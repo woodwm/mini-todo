@@ -88,6 +88,11 @@ body { margin: 0; padding: clamp(6px, 2vw, 32px); background: light-dark(#f4f3ef
 #hz-context .relations{border-top:1px solid var(--rule);padding-top:9px}
 #hz-context .relations button{background:var(--wash);font-size:12px}
 #hz-context .details form label{flex:1 0 100%;margin-bottom:6px}
+#hz-context .child-row{display:flex;align-items:start;gap:4px}
+#hz-context .details .child-row button{border:0}
+#hz-context .child-name{display:block;text-align:left;min-width:0;flex:1}
+#hz-context .child-name small{margin-top:2px}
+#hz-context .child-row [aria-pressed=true] + button{text-decoration:line-through;color:var(--dim)}
 #hz-context .details button.crumb{color:var(--dim);border:0;font-size:12px;text-align:left;padding:4px 0}
 #hz-context .details .close{margin-left:auto;border:0;padding:3px 7px}
 #hz-context .rename{flex:1;min-width:0;background:var(--paper);padding:3px;color:var(--ink);width:100%;border:1px solid var(--hot)}
@@ -145,13 +150,20 @@ function row(a){
 const list=kids(a.id),n=list.filter(k=>k.d).length,active=a.id===selected,related=selected&&(a.p===selected||get(selected)?.p===a.id)
 return '<div class="task '+(a.d?'done ':'')+(active?'picked':related?'related':'')+'" data-id="'+a.id+'" draggable="'+!mode+'"><button class="tick" data-act="check" aria-label="'+(a.d?'Reopen ':'Complete ')+esc(a.t)+'" aria-pressed="'+a.d+'"><span>'+(a.d?'✓':'')+'</span></button><button class="name" data-act="pick" aria-haspopup="dialog" aria-expanded="'+active+'">'+esc(a.t)+(list.length?'<small><span class="meter"><i style="width:'+100*n/list.length+'%"></i></span>'+n+' of '+list.length+'</small>':'')+'</button></div>'
 }
-const link=a=>'<button data-act="pick" data-ref="'+a.id+'">'+(a.d?'✓ ':'')+esc(a.t)+' · '+lanes[a.l]+'</button>'
+function childRow(item){
+  return '<div class="child-row"><button class="tick" data-act="child-check" data-ref="'+item.id+
+    '" aria-pressed="'+item.d+'" aria-label="'+(item.d?'Reopen ':'Complete ')+esc(item.t)+'"><span>'+(item.d?'✓':'')+
+    '</span></button><button class="child-name" data-act="pick" data-ref="'+item.id+'">'+esc(item.t)+
+    '<small>'+lanes[item.l]+'</small></button></div>'
+}
 function eligibleParents(a){
   return items.filter(b=>b!==a && b.id!==a.p && !ancestors(b).includes(a))
 }
 function details(){
-const a=get(selected),fresh=mode==='new',split=mode==='split',move=mode==='move',edit=mode==='edit'
-const actions='<button data-act="edit">Edit</button><button data-act="move">Move</button><button class="primary" data-act="split">Break down</button>'
+const a=get(selected),fresh=mode==='new',adding=mode==='child',edit=mode==='edit'
+const label=a && a.l>=2?'Add subgoal':'Add subtask'
+const addButton='<button data-act="child">＋ '+label+'</button>'
+const actions='<button data-act="edit">Edit</button>'+addButton
 if(mode==='link'){
   const choices=eligibleParents(a)
   panel.innerHTML='<strong>Link to a parent</strong><form class="line"><label>Parent item<select name="parent" required><option value="">Choose an item</option>'+
@@ -169,24 +181,32 @@ if(mode==='link'){
 if(mode==='quick'){
 const links=(eligibleParents(a).length?'<button data-act="link">Link…</button>':'')+
   (a.p?'<button data-act="unlink">Unlink</button>':'')
-panel.innerHTML='<button data-act="rename">Rename</button>'+actions.replace('class="primary"','')+links+'<button data-act="toggle">'+(a.d?'Reopen':'Complete')+'</button><button data-act="delete">Delete</button>';return}
+panel.innerHTML='<button data-act="rename">Rename</button>'+actions+links+'<button data-act="toggle">'+(a.d?'Reopen':'Complete')+'</button><button data-act="delete">Delete</button>';return}
 if(mode==='info'){
 panel.innerHTML='<div class="line"><span class="context">'+lanes[a.l]+'</span><button class="close" data-act="cancel" aria-label="Close">✕</button></div>'+
 (get(a.p)?'<button class="crumb" data-act="pick" data-ref="'+a.p+'">↳ '+esc(get(a.p).t)+'</button>':'')+
-'<strong>'+esc(a.t)+'</strong><div class="line actions">'+actions+'</div>'+
-(kids(a.id).length?'<div class="line relations">Steps · '+kids(a.id).filter(c=>c.d).length+' of '+kids(a.id).length+' done '+kids(a.id).map(link).join('')+'</div>':'')
+'<strong>'+esc(a.t)+'</strong>'+kids(a.id).map(childRow).join('')+
+'<div class="line actions">'+addButton+'<button data-act="edit">Edit</button></div>'
 return}
-const title=fresh?'New item':split?'Break down':move?'Move':'Edit'
+const title=fresh?'New item':adding?label:'Edit'
 if(mode){
-const dest=fresh?target:split?Math.max(0,a.l-1):move?(a.l?0:1):a.l
-panel.innerHTML='<div class="line"><strong>'+title+(fresh?'':' · '+esc(a.t))+'</strong></div>'+
-(split?'<small>Creates a linked item. The original stays in '+lanes[a.l]+'.</small>':move?'<small>Moves this item to another horizon.</small>':'')+
-'<form class="line">'+(move?'':'<label>'+(split?'New step':'Title')+'<input name="text" maxlength="100" required autocomplete="off" placeholder="What needs doing?" value="'+(edit?esc(a.t):'')+'"></label>')+
-'<label>'+(move?'Move to':'Plan for')+'<select name="period">'+lanes.map((l,i)=>move&&i===a.l?'':opt(i,l,dest)).join('')+'</select></label>'+
-(edit?'<button type="button" data-act="delete">Delete</button>':'')+'<button type="button" data-act="cancel">Cancel</button><button class="primary">'+(split?'Add step':move?'Move':fresh?'Add':'Save')+'</button></form>'
+const dest=fresh?target:adding?Math.max(0,a.l-1):a.l
+panel.innerHTML='<strong>'+title+'</strong>'+
+(adding?'<small>↳ '+esc(a.t)+'</small>':'')+
+'<form class="line"><label>Title<input name="text" maxlength="100" required autocomplete="off" placeholder="What needs doing?" value="'+(edit?esc(a.t):'')+'"></label>'+
+'<label>Plan for<select name="period">'+lanes.map((l,i)=>opt(i,l,dest)).join('')+'</select></label>'+
+'<button type="button" data-act="cancel">Cancel</button><button class="primary">'+(edit?'Save':'Add')+'</button></form>'
 const form=q("form");for(const [key,val] of Object.entries(drafts.get(draftKey())||{})){const field=form.elements.namedItem(key);if(field&&(field.tagName==="INPUT"||Array.from(field.options).some(o=>o.value===val)))field.value=val}form.querySelector('input,select').focus({preventScroll:true})
-form.onsubmit=e=>{e.preventDefault();const l=+form.elements.period.value,t=form.elements.text?.value.trim();if(!move&&!t)return form.elements.text.focus()
-change(()=>{if(move)a.l=l;else if(edit)Object.assign(a,{l,t});else{const id=next();items.push({id,l,t,d:false,p:split?a.id:0});if(fresh)selected=id}},(move?'Moved to ':edit?'Saved in ':split?'Step added to ':'Added to ')+lanes[l])}
+form.onsubmit=e=>{
+  e.preventDefault()
+  const l=+form.elements.period.value,t=form.elements.text.value.trim()
+  if(!t)return form.elements.text.focus()
+  change(()=>{
+    if(edit)Object.assign(a,{l,t})
+    else items.push({id:next(),l,t,d:false,p:adding?a.id:0})
+  },(edit?'Saved in ':'Added to ')+lanes[l])
+  if(adding)show('info',a.id,nameOf(a.id))
+}
 }}
 let anchor=null
 const drafts=new Map(),draftKey=()=>mode+":"+selected+":"+(mode==="new"?target:0)
@@ -251,6 +271,11 @@ case 'undo':undo();break
 case 'pick':show('info',id,nameOf(id),!e.detail||!!b.dataset.ref);break
 case 'unlink':change(()=>a.p=0,'Unlinked');break
 case 'rename':rename(id);break
+case 'child-check':
+  change(()=>a.d=!a.d,a.d?'Reopened':'Completed')
+  show('info',a.p,nameOf(a.p))
+  panel.querySelector('[data-act="child-check"][data-ref="'+id+'"]').focus({preventScroll:true})
+  break
 case 'check':case 'toggle':change(()=>a.d=!a.d,a.d?'Reopened':'Completed');q('[data-id="'+id+'"] .tick').focus({preventScroll:true});break
 case 'delete':change(()=>{kids(id).forEach(c=>c.p=0);items=items.filter(c=>c.id!==id)},'Deleted · Linked steps kept');break
 case 'cancel':hide(true);break

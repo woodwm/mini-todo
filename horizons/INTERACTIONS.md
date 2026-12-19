@@ -16,20 +16,22 @@ Draft for the first GPUI implementation. Use one board and one item type for dai
 | --- | --- | --- | --- |
 | Capture | Add in a lane | Focus Add and press Return | Anchor the creation popover to the Add button in that lane. Return saves, Escape discards. |
 | Create with context | New item | Cmd/Ctrl+N | Details open with Today selected. Create an independent item. |
-| Inspect | Click title | Return on title | Show parent, steps, Edit, Move and Break down. |
+| Inspect | Click title | Return on title | Show the optional parent breadcrumb, child rows with completion circles, the add action and Edit. |
 | Rename | Double-click title | F2 | Replace the title in place. Commit with Return or blur. Escape restores the original. |
-| Quick actions | Right-click row | Shift+F10 | Offer Rename, Edit, Move, Break down, Complete or Reopen, and Delete. Offer Link when a valid parent exists and Unlink only for linked items. |
+| Quick actions | Right-click row | Shift+F10 | Offer Rename, Edit, Add subtask or Add subgoal, Complete or Reopen, and Delete. Offer Link when a valid parent exists and Unlink only for linked items. |
 | Dismiss | Click outside | Escape | Close the popover. Escape returns focus to the trigger. An outside click can activate another row immediately. |
 | Edit | Select Edit in the popover | Activate Edit | Edit title and placement while preserving any parent link. Save once or cancel without changes. |
-| Move | Drop before a row or onto empty lane space | Choose Plan for in details | Insert before target or append. Preserve ID, deadline, children and goal link. |
+| Move | Drop before a row or onto empty lane space | Choose Edit → Plan for | Insert before target or append. Preserve ID, deadline, children and parent link. |
 | Reorder | Drag within lane | Cmd/Ctrl+Up or Down on title | Move one position, preserving focus. |
 | Complete | Select circle | Space on circle | Keep the row in place, strike through its title and update direct parent progress. Repeat to reopen. |
-| Break down | Select an item and choose Break down | Activate Break down and enter a title | Create a linked item one horizon shorter by default, or Today for a daily parent. Allow a different destination. Keep the parent selected and in place. |
+| Add child | Choose Add subtask for Today or Week and Add subgoal for Month, Year or Lifetime | Activate the same action and enter a title | Create a linked item one horizon shorter by default, or Today for a daily parent. Allow a different destination. Keep the parent selected and in place. |
 | Link | Right-click → Link | Shift+F10 → Link, then choose a parent | Change only the relationship. Exclude self and descendants. |
 | Unlink | Right-click → Unlink | Shift+F10 → Unlink | Clear only the parent link. Undo restores it. |
 | Review | Select parent or step in details | Activate a related item | Select its single row and anchor the popover to that row. |
-| Remove | Delete in details | Activate Delete | Detach immediate children and keep their placements. Undo restores links and position. |
+| Remove | Right-click → Delete | Activate Delete | Detach immediate children and keep their placements. Undo restores links and position. |
 | Undo | Toolbar Undo | Cmd/Ctrl+Z outside text fields | Reverse one successful mutation. Text fields use native editing history. |
+
+The parent horizon determines the label only. Both actions create the same item type. Default destinations for Today, Week, Month, Year and Lifetime are Today, Today, Week, Month and Year respectively. Keep the parent popover open after adding or completing a child.
 
 ## Popover placement
 
@@ -39,6 +41,6 @@ Prefer the right side of the row with a 9 px gap. Flip left at the right edge, t
 
 Reject blank titles and cycles. Never infer a deadline from placement or mark a parent complete automatically. On write failure retain the draft, restore the last saved board and offer Retry. Cache unfinished form drafts by item and action when dismissing by outside click. Explicit cancellation clears the draft. Return focus to the originating row or add action after editing.
 
-Start with H01–H05 in PLAN.md using Today and This week. Add the remaining lanes, date navigation and reordering during H06–H09. Implement links and Break down with H10. Period navigation is independent per lane. Use Monday-based weeks and explicit carry-forward for unfinished work.
+Start with H01–H05 in PLAN.md using Today and This week. Add the remaining lanes, date navigation and reordering during H06–H09. Implement links and child creation with H10. Period navigation is independent per lane. Use Monday-based weeks and explicit carry-forward for unfinished work.
 
 Acceptance scenario: link Draft proposal to Submit manuscript. Move it from This week to Today, then complete it. Select Submit manuscript and check that its steps show Draft proposal once and the count increases by one. Undo twice and verify the original position and count. Repeat with keyboard alone, restart offline and verify the saved state.
