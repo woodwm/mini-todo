@@ -36,7 +36,7 @@ The first launch upgrades the local Horizons schema to version 5 in a transactio
 
 ## Project boards
 
-Choose **Boards ＋** in the sidebar or **Boards… → New board** in the compact page menu. Enter a unique name and choose Blank, Research, Launch, Learning, Personal or Travel. The preview shows the tasks and their links. Tasks start in Inbox unless you select **Use current periods** to place dated steps in the current day, week, month or year.
+Choose **Boards ＋** in the sidebar or **Boards… → New board** in the compact page menu. Enter a unique name and choose Blank, Research, Launch, Learning, Personal or Travel. The large, read-only preview shows the columns, cards and linked steps as they will appear. Scroll sideways to see more columns or vertically within a column to see more cards. Toggle **Use current periods** to preview planned dates before creating the board. Tasks start in Inbox unless you select **Use current periods** to place dated steps in the current day, week, month or year.
 
 Try `cargo run --locked -- --board-demo` for a sample Manuscript board. Its database is stored in `Horizons/BoardDemo`, separate from the standard demo and personal profile. Changes persist between launches.
 
@@ -50,7 +50,7 @@ Try `cargo run --locked -- --board-demo` for a sample Manuscript board. Its data
 | Travel | Wishlist → Planning → Booked → Ready |
 
 - Switch between **Board** for workflow and **List** for tasks grouped by planning period. The same tasks appear in both views.
-- Use **＋ Column** to add a stage. The column’s **•••** menu controls its name, colour, position and collapsed state. Deleting a column moves its cards to the first remaining column. At least one column stays on the board.
+- Use **＋ Column** to add a stage. The column’s **•••** menu controls its name, colour, position and collapsed state. Choose **No colour** to hide the dot beside its title. Deleting a column moves its cards to the first remaining column. At least one column stays on the board.
 - Drag a card between columns or right-click and select **Move to column…**. Moving a card preserves its schedule, deadline and completion state, even in a column named Done. Click the circle to complete the task.
 - Right-click a card and select **Deadline…** to set a date independently of its planned period. Save an empty date to clear it. Cards preview up to two direct steps and show progress across all direct steps.
 - Press Return in **＋ Add card** to add an unscheduled task to that column. New children inherit their parent’s board and column. Adding from **New item** or List uses the first column, as does moving a task onto another sidebar board.

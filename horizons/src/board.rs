@@ -470,7 +470,14 @@ impl Board {
             return;
         }
         if title.is_empty() {
-            self.error = Some("Enter a title".into());
+            self.error = Some(
+                if matches!(self.panel, Some(Panel::BoardName(_))) {
+                    "Enter a name"
+                } else {
+                    "Enter a title"
+                }
+                .into(),
+            );
             cx.notify();
             return;
         }
@@ -1483,7 +1490,11 @@ impl Render for Board {
                     })),
             )
             .when_some(self.panel, |s, panel| {
-                s.child(self.popover(panel, p, window, cx))
+                if matches!(panel, Panel::BoardName(None)) {
+                    s.child(self.chooser(p, window, cx))
+                } else {
+                    s.child(self.popover(panel, p, window, cx))
+                }
             })
     }
 }

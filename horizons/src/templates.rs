@@ -16,7 +16,7 @@ pub(super) struct Draft {
     steps: Vec<Step>,
     columns: Vec<store::Column>,
     dated: bool,
-    pub(super) saving_template: bool,
+    saving_template: bool,
     source: String,
     selected: Option<usize>,
 }
@@ -93,6 +93,50 @@ fn starter(style: usize) -> Vec<Step> {
         .collect()
 }
 
+impl Draft {
+    fn layout(&self) -> Vec<store::Column> {
+        if self.columns.is_empty() {
+            store::workflow(self.style)
+        } else {
+            self.columns.clone()
+        }
+    }
+    fn planned_steps(&self) -> Vec<Step> {
+        let mut steps = self.steps.clone();
+        if !self.dated && !self.saving_template {
+            for step in &mut steps {
+                step.lane = Horizon::Inbox;
+            }
+        }
+        steps
+    }
+    // Preview IDs are local to the read-only board. Step links use the same indices as creation.
+    fn preview(&self, day: NaiveDate) -> Vec<Item> {
+        let steps = self.planned_steps();
+        let mut totals = vec![0; steps.len()];
+        for parent in steps.iter().filter_map(|step| step.parent) {
+            totals[parent] += 1;
+        }
+        steps
+            .into_iter()
+            .enumerate()
+            .map(|(index, step)| Item {
+                id: index as i64,
+                title: step.title,
+                lane: step.lane,
+                period: step.lane.start(day),
+                column: Some(step.column),
+                parent: step.parent.map(|i| i as i64),
+                progress: (0, totals[index]),
+                project: None,
+                deadline: None,
+                done: false,
+                schedule: Schedule::default(),
+            })
+            .collect()
+    }
+}
+
 impl Board {
     pub(super) fn badge(&self, id: i64) -> Div {
         let style = self
@@ -105,21 +149,12 @@ impl Board {
     }
 
     pub(super) fn start_board(&mut self, title: String, cx: &mut Context<Self>) {
-        let mut steps = self.draft.steps.clone();
-        if !self.draft.dated && !self.draft.saving_template {
-            for step in &mut steps {
-                step.lane = Horizon::Inbox;
-            }
-        }
+        let mut steps = self.draft.planned_steps();
         let board = Project {
             id: mini_todo_core::ids::new_id(),
             name: title,
             style: self.draft.style,
-            columns: if self.draft.columns.is_empty() {
-                store::workflow(self.draft.style)
-            } else {
-                self.draft.columns.clone()
-            },
+            columns: self.draft.layout(),
             archived: false,
             favourite: false,
             template: if self.draft.saving_template {
@@ -220,151 +255,276 @@ impl Board {
             }))
     }
 
-    pub(super) fn chooser(&self, p: Palette, cx: &mut Context<Self>) -> Div {
-        let draft = &self.draft;
-        let mut body = div().flex().flex_col().gap_2();
-        if !draft.saving_template {
-            let builtins = [
-                "Blank", "Research", "Launch", "Learning", "Personal", "Travel",
-            ]
-            .into_iter()
-            .enumerate()
-            .map(|(i, label)| (label.to_string(), i, None));
-            let saved = self
-                .projects
-                .iter()
-                .filter(|b| b.template.is_some())
-                .map(|b| (b.name.clone(), b.style, Some(b.id)));
-            body = body.child(
-                div()
-                    .id("templates")
-                    .max_h(px(156.))
-                    .overflow_y_scroll()
+    fn template_options(&self, p: Palette, cx: &mut Context<Self>) -> Stateful<Div> {
+        let builtins = [
+            "Blank", "Research", "Launch", "Learning", "Personal", "Travel",
+        ]
+        .into_iter()
+        .enumerate()
+        .map(|(i, label)| (label.to_string(), i, None));
+        let saved = self
+            .projects
+            .iter()
+            .filter(|b| b.template.is_some())
+            .map(|b| (b.name.clone(), b.style, Some(b.id)));
+        div()
+            .id("templates")
+            .flex()
+            .flex_wrap()
+            .gap_2()
+            .max_h(px(82.))
+            .flex_shrink_0()
+            .overflow_y_scroll()
+            .children(
+                builtins
+                    .chain(saved)
+                    .enumerate()
+                    .map(|(index, (label, style, id))| {
+                        let selected = self.draft.selected == Some(index)
+                            || (index == 0 && self.draft.source.is_empty());
+                        let (icon, color) = STYLES[style % STYLES.len()];
+                        div()
+                            .id(("template", index))
+                            .flex()
+                            .items_center()
+                            .gap_2()
+                            .px_3()
+                            .py_2()
+                            .max_w(px(220.))
+                            .rounded_md()
+                            .bg(p.wash)
+                            .cursor_pointer()
+                            .hover(move |s| s.bg(p.line).text_color(p.ink))
+                            .when(selected, |s| s.bg(p.ink).text_color(p.paper))
+                            .child(div().text_color(rgb(color)).child(icon))
+                            .child(div().min_w_0().truncate().child(label.clone()))
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                if this.busy {
+                                    return;
+                                }
+                                let saved = id.map(|id| this.project(id));
+                                this.draft = Draft {
+                                    style,
+                                    source: label.clone(),
+                                    selected: Some(index),
+                                    columns: saved
+                                        .map(|b| b.columns.clone())
+                                        .unwrap_or_else(|| store::workflow(style)),
+                                    steps: saved
+                                        .and_then(|b| b.template.clone())
+                                        .unwrap_or_else(|| starter(style)),
+                                    dated: this.draft.dated,
+                                    ..Default::default()
+                                };
+                                cx.notify()
+                            }))
+                    }),
+            )
+    }
+
+    fn board_preview(&self, columns: &[store::Column], width: Pixels, p: Palette) -> Stateful<Div> {
+        let items = self.draft.preview(today_date());
+        let count = columns.len() as f32;
+        let card_width = ((width - px(12.) * (count - 1.)) / count).clamp(px(186.), px(290.));
+        let empty_hint = div()
+            .flex_1()
+            .min_w(px(125.))
+            .p_3()
+            .text_color(p.muted)
+            .child("Start with one empty column. You can rename it and add more after creation.");
+        div()
+            .id(("preview", self.draft.selected.unwrap_or(usize::MAX)))
+            .flex_1()
+            .min_h_0()
+            .flex()
+            .gap_3()
+            .overflow_x_scroll()
+            .children(columns.iter().map(|column| {
+                let cards = items.iter().filter(|i| i.column == Some(column.id));
+                let count = cards.clone().count();
+                let stack = div()
                     .flex()
-                    .flex_wrap()
-                    .gap_1()
-                    .children(builtins.chain(saved).enumerate().map(
-                        |(index, (label, style, id))| {
-                            let selected = draft.selected == Some(index)
-                                || (index == 0 && draft.source.is_empty());
-                            let (icon, color) = STYLES[style % STYLES.len()];
-                            div()
-                                .id(("template", index))
-                                .w(px(138.))
-                                .flex()
-                                .items_center()
-                                .gap_2()
-                                .p_2()
-                                .rounded_md()
-                                .cursor_pointer()
-                                .bg(p.wash)
-                                .when(selected, |s| s.bg(p.ink).text_color(p.paper))
-                                .child(div().text_color(rgb(color)).child(icon))
-                                .child(div().truncate().child(label.clone()))
-                                .on_click(cx.listener(move |this, _, _, cx| {
-                                    this.draft = Draft {
-                                        style,
-                                        source: label.clone(),
-                                        columns: id
-                                            .map(|id| this.project(id).columns.clone())
-                                            .unwrap_or_else(|| store::workflow(style)),
-                                        selected: Some(index),
-                                        steps: id
-                                            .and_then(|id| {
-                                                this.projects
-                                                    .iter()
-                                                    .find(|b| b.id == id)?
-                                                    .template
-                                                    .clone()
-                                            })
-                                            .unwrap_or_else(|| starter(style)),
-                                        ..Default::default()
-                                    };
-                                    cx.notify()
-                                }))
-                        },
-                    )),
-            );
-        }
-        if !draft.columns.is_empty() {
-            body = body.child(
-                div().text_xs().text_color(p.muted).child(
-                    draft
-                        .columns
-                        .iter()
-                        .map(|c| c.name.as_str())
-                        .collect::<Vec<_>>()
-                        .join("  →  "),
-                ),
-            );
-        } else {
-            body = body.child(
-                div()
-                    .text_xs()
-                    .text_color(p.muted)
-                    .child("Start with one column and add your own."),
-            );
-        }
-        if !draft.steps.is_empty() {
-            body = body
-                .child(div().text_xs().text_color(p.muted).child(format!(
-                    "{} items · {}",
-                    draft.steps.len(),
-                    draft.source
-                )))
-                .child(
-                    div()
-                        .id("steps")
-                        .max_h(px(180.))
-                        .overflow_y_scroll()
-                        .children(draft.steps.iter().map(|step| {
-                            let label = if draft.dated || draft.saving_template {
-                                step.lane.title()
+                    .flex_col()
+                    .w(card_width)
+                    .flex_shrink_0()
+                    .bg(p.wash)
+                    .rounded_lg()
+                    .p_2()
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap_1()
+                            .py_1()
+                            .mb_2()
+                            .child(div().text_color(p.muted).child(if column.collapsed {
+                                "▸"
                             } else {
-                                "Inbox"
-                            };
-                            div()
-                                .flex()
-                                .gap_1()
-                                .py(px(3.))
-                                .text_xs()
-                                .child(
-                                    div()
-                                        .flex_1()
-                                        .min_w_0()
-                                        .when(
-                                            step.parent
-                                                .and_then(|i| draft.steps.get(i))
-                                                .is_some_and(|parent| parent.parent.is_some()),
-                                            |s| s.pl_3(),
-                                        )
-                                        .truncate()
-                                        .child(format!(
-                                            "{}{}",
-                                            if step.parent.is_some() { "↳ " } else { "" },
-                                            step.title
-                                        )),
-                                )
-                                .child(div().text_color(p.muted).child(label))
-                        })),
-                );
-            if !draft.saving_template {
-                body = body.child(self.action(
-                    if draft.dated {
-                        "☑ Use current periods"
+                                "▾"
+                            }))
+                            .child(Self::column_label(column, count, p)),
+                    );
+                if column.collapsed {
+                    return stack.h(px(54.)).w(px(180.));
+                }
+                stack.h_full().child(
+                    div()
+                        .id(("preview-cards", column.id as u64))
+                        .flex_1()
+                        .min_h_0()
+                        .overflow_y_scroll()
+                        .children(cards.map(|item| self.preview_card(item, &items, p))),
+                )
+            }))
+            .when(items.is_empty() && columns.len() == 1, |s| {
+                s.child(empty_hint)
+            })
+    }
+
+    pub(super) fn chooser(&self, p: Palette, w: &Window, cx: &mut Context<Self>) -> Div {
+        let view = w.viewport_size();
+        let width = (view.width - px(32.)).min(px(1180.));
+        let height = (view.height - px(32.)).min(px(850.));
+        let draft = &self.draft;
+        let saving = draft.saving_template;
+        let columns = draft.layout();
+        let name = if saving {
+            "Template name"
+        } else {
+            "Board name"
+        };
+        let heading = if saving {
+            "Save as template"
+        } else {
+            "New board"
+        };
+        let total = draft.steps.len();
+        let caption = format!(
+            "{}  ·  {} column{}  ·  {} card{}",
+            if draft.source.is_empty() {
+                "Blank"
+            } else {
+                &draft.source
+            },
+            columns.len(),
+            if columns.len() == 1 { "" } else { "s" },
+            total,
+            if total == 1 { "" } else { "s" }
+        );
+        let header = div()
+            .flex()
+            .items_center()
+            .gap_3()
+            .flex_shrink_0()
+            .child(
+                div()
+                    .font_family("Georgia")
+                    .text_size(px(25.))
+                    .line_height(px(34.))
+                    .child(heading),
+            )
+            .child(div().flex_1())
+            .child(div().text_xs().text_color(p.muted).child(name))
+            .child(
+                div()
+                    .w((width * 0.45).min(px(380.)))
+                    .child(Input::new(&self.input).disabled(self.busy)),
+            );
+        let footer = div()
+            .flex()
+            .items_center()
+            .gap_2()
+            .flex_shrink_0()
+            .when(
+                !saving && draft.steps.iter().any(|step| !step.lane.undated()),
+                |s| {
+                    s.child(
+                        self.action(
+                            if draft.dated {
+                                "☑ Use current periods"
+                            } else {
+                                "☐ Use current periods"
+                            },
+                            p,
+                            cx,
+                            |this, _, cx| {
+                                if !this.busy {
+                                    this.draft.dated = !this.draft.dated;
+                                    cx.notify()
+                                }
+                            },
+                        )
+                        .text_xs(),
+                    )
+                },
+            )
+            .child(div().flex_1())
+            .child(self.action("Cancel", p, cx, |this, w, cx| {
+                if !this.busy {
+                    this.panel = None;
+                    this.error = None;
+                    this.focus.focus(w, cx);
+                    cx.notify()
+                }
+            }))
+            .child(
+                div()
+                    .id("create-board")
+                    .rounded_md()
+                    .px_4()
+                    .py_2()
+                    .cursor_pointer()
+                    .bg(p.ink)
+                    .text_color(p.paper)
+                    .hover(move |s| s.bg(p.accent))
+                    .child(if saving {
+                        "Save template"
                     } else {
-                        "☐ Use current periods"
-                    },
-                    p,
-                    cx,
-                    |this, _, cx| {
-                        this.draft.dated = !this.draft.dated;
-                        cx.notify()
-                    },
-                ));
-            }
-        }
-        body
+                        "Create board"
+                    })
+                    .on_click(cx.listener(|this, _, _, cx| this.save(cx))),
+            );
+        div()
+            .absolute()
+            .inset_0()
+            .occlude()
+            .bg(rgba(0x17192266))
+            .flex()
+            .justify_center()
+            .items_center()
+            .child(
+                div()
+                    .id("board-chooser")
+                    .w(width)
+                    .h(height)
+                    .bg(p.paper)
+                    .rounded_xl()
+                    .shadow_lg()
+                    .p_4()
+                    .flex()
+                    .flex_col()
+                    .gap_3()
+                    .child(header)
+                    .when(!saving, |s| s.child(self.template_options(p, cx)))
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap_2()
+                            .text_xs()
+                            .text_color(p.muted)
+                            .child(div().font_weight(FontWeight::SEMIBOLD).child("Preview"))
+                            .child(div().min_w_0().truncate().child(caption))
+                            .when(!saving && total > 0 && !draft.dated, |s| {
+                                s.child(div().flex_1()).child("Unscheduled in Inbox")
+                            }),
+                    )
+                    .child(self.board_preview(&columns, width - px(32.), p))
+                    .when_some(self.error.clone(), |s, e| {
+                        s.child(div().text_color(p.accent).text_xs().child(e))
+                    })
+                    .child(footer),
+            )
     }
 }
 
@@ -404,4 +564,58 @@ pub(crate) fn seed_board_demo(db: &Database, day: NaiveDate) -> rusqlite::Result
         save(Change::Complete(ids[2], true))?;
     }
     Ok(())
+}
+
+#[core::prelude::v1::test]
+fn preview_matches_created_boards() {
+    let day: NaiveDate = "2027-01-03".parse().unwrap();
+    let root = std::env::temp_dir().join(format!("preview-{}", mini_todo_core::ids::new_id()));
+    let db = store::open(&root, false, day).unwrap();
+    for style in 0..STYLES.len() {
+        for dated in [false, true] {
+            let draft = Draft {
+                style,
+                dated,
+                steps: starter(style),
+                ..Default::default()
+            };
+            let expected = draft.preview(day);
+            let board = Project {
+                id: mini_todo_core::ids::new_id(),
+                name: format!("{style}-{dated}"),
+                style,
+                columns: draft.layout(),
+                archived: false,
+                favourite: false,
+                template: None,
+            };
+            let id = board.id;
+            let result = store::commit(
+                &db,
+                Change::Start(board, draft.planned_steps(), day),
+                Schedule::default(),
+                None,
+            )
+            .unwrap();
+            let cards: Vec<_> = result
+                .items
+                .iter()
+                .filter(|i| i.project == Some(id))
+                .collect();
+            assert_eq!(expected.len(), cards.len());
+            for (preview, card) in expected.iter().zip(&cards) {
+                assert_eq!(preview.title, card.title);
+                assert_eq!(preview.column, card.column);
+                assert_eq!(preview.lane, card.lane);
+                assert_eq!(preview.period, card.period);
+                assert_eq!(preview.progress, card.progress);
+                assert_eq!(
+                    preview.parent.map(|idx| cards[idx as usize].id),
+                    card.parent
+                );
+            }
+        }
+    }
+    drop(db);
+    std::fs::remove_dir_all(root).unwrap();
 }

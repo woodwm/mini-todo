@@ -2,10 +2,9 @@ use super::*;
 use calendar::Dragged;
 use store::Column;
 
-const COLORS: [u32; 6] = [0x7588ab, 0xd89a46, 0x9b79c5, 0x4989b8, 0x449c80, 0xd36e58];
-fn color(c: &Column) -> Rgba {
-    rgb(COLORS[c.color % COLORS.len()])
-}
+const COLORS: [u32; 6] = [0x8492a6, 0xb69a6b, 0x9c8dad, 0x7797a9, 0x769989, 0xb88376];
+// Stored alongside palette indices, independent of future palette additions.
+const NO_COLOR: usize = 255;
 
 impl Board {
     pub(super) fn project(&self, id: i64) -> &Project {
@@ -209,6 +208,18 @@ impl Board {
                                 }))
                         })),
                 )
+                .child(self.action(
+                    if columns[index].color == NO_COLOR {
+                        "✓ No colour"
+                    } else {
+                        "No colour"
+                    },
+                    p,
+                    cx,
+                    move |this, _, cx| {
+                        this.update_column(id, col, cx, |cols, k| cols[k].color = NO_COLOR)
+                    },
+                ))
                 .child(self.action("Rename column", p, cx, move |this, w, cx| {
                     this.open(
                         Panel::ColumnName(id, Some(col)),
@@ -257,7 +268,28 @@ impl Board {
             _ => unreachable!(),
         }
     }
-    fn card(&self, item: &Item, p: Palette, cx: &mut Context<Self>) -> Stateful<Div> {
+    pub(super) fn preview_card(&self, item: &Item, items: &[Item], p: Palette) -> Stateful<Div> {
+        self.card_face(
+            item,
+            items,
+            div().p_1().child(
+                div()
+                    .size(px(17.))
+                    .rounded_full()
+                    .border_1()
+                    .border_color(p.muted),
+            ),
+            p,
+        )
+    }
+
+    fn card_face(
+        &self,
+        item: &Item,
+        items: &[Item],
+        tick: impl IntoElement,
+        p: Palette,
+    ) -> Stateful<Div> {
         let (id, lane) = (item.id, item.lane);
         let (done, total) = item.progress;
         let mut info = vec![];
@@ -277,23 +309,16 @@ impl Board {
             .bg(p.paper)
             .border_1()
             .border_color(p.line)
-            .cursor_pointer()
-            .hover(move |s| s.border_color(p.muted))
             .child(
-                div()
-                    .flex()
-                    .items_start()
-                    .gap_1()
-                    .child(self.tick(item, p, cx))
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .pt(px(2.))
-                            .font_weight(FontWeight::MEDIUM)
-                            .when(item.done, |s| s.text_color(p.muted).line_through())
-                            .child(item.title.clone()),
-                    ),
+                div().flex().items_start().gap_1().child(tick).child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .pt(px(2.))
+                        .font_weight(FontWeight::MEDIUM)
+                        .when(item.done, |s| s.text_color(p.muted).line_through())
+                        .child(item.title.clone()),
+                ),
             )
             .when(!info.is_empty(), |s| {
                 s.child(
@@ -338,7 +363,7 @@ impl Board {
                         ),
                 )
                 .children(
-                    self.items
+                    items
                         .iter()
                         .filter(|child| child.parent == Some(id))
                         .take(2)
@@ -356,6 +381,12 @@ impl Board {
                         }),
                 )
             })
+    }
+    fn card(&self, item: &Item, p: Palette, cx: &mut Context<Self>) -> Stateful<Div> {
+        let (id, lane) = (item.id, item.lane);
+        self.card_face(item, &self.items, self.tick(item, p, cx), p)
+            .cursor_pointer()
+            .hover(move |s| s.border_color(p.muted))
             .on_mouse_down(
                 MouseButton::Right,
                 cx.listener(move |this, e: &MouseDownEvent, w, cx| {
@@ -368,6 +399,38 @@ impl Board {
             .on_drag(Dragged(id, item.title.clone()), |drag, _, _, cx| {
                 cx.new(|_| drag.clone())
             })
+    }
+    pub(super) fn column_label(column: &Column, count: usize, p: Palette) -> Div {
+        div()
+            .flex()
+            .min_w_0()
+            .items_center()
+            .gap_1()
+            .when_some(COLORS.get(column.color).copied(), |s, tint| {
+                s.child(
+                    div()
+                        .size(px(8.))
+                        .flex_shrink_0()
+                        .rounded_full()
+                        .bg(rgb(tint))
+                        .mr(px(2.)),
+                )
+            })
+            .child(
+                div()
+                    .min_w_0()
+                    .truncate()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child(column.name.clone()),
+            )
+            .child(
+                div()
+                    .ml(px(2.))
+                    .flex_shrink_0()
+                    .text_color(p.muted)
+                    .text_xs()
+                    .child(count.to_string()),
+            )
     }
     fn stack(
         &self,
@@ -383,7 +446,7 @@ impl Board {
             .iter()
             .filter(|i| i.project == Some(board) && i.column == Some(col));
         let count = items.clone().count();
-        let tint = color(column);
+
         let title = div()
             .flex()
             .items_center()
@@ -394,7 +457,7 @@ impl Board {
                     .id(("fold", col as u64))
                     .cursor_pointer()
                     .text_color(p.muted)
-                    .p_1()
+                    .py_1()
                     .child(if column.collapsed { "▸" } else { "▾" })
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.update_column(board, col, cx, |cols, i| {
@@ -402,15 +465,8 @@ impl Board {
                         })
                     })),
             )
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .truncate()
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .child(column.name.clone()),
-            )
-            .child(div().text_color(p.muted).text_xs().child(count.to_string()))
+            .child(Self::column_label(column, count, p))
+            .child(div().flex_1())
             .child(
                 div()
                     .id(("options", col as u64))
@@ -437,11 +493,9 @@ impl Board {
             .flex_shrink_0()
             .rounded_lg()
             .bg(p.wash)
-            .border_t_2()
-            .border_color(tint)
             .p_2()
             .child(title)
-            .drag_over::<Dragged>(move |s, _, _, _| s.bg(p.line).border_color(p.accent))
+            .drag_over::<Dragged>(move |s, _, _, _| s.bg(p.line))
             .on_drop(cx.listener(move |this, d: &Dragged, _, cx| {
                 let item = this.item(d.0);
                 if item.project != Some(board) || item.column != Some(col) {

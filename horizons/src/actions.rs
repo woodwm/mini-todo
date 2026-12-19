@@ -236,20 +236,11 @@ impl Board {
                 .when(task.is_some() && !self.projects.iter().any(|b|!b.archived&&b.template.is_none()), |s| {
                     s.child("Create a board from Boards first.")
                 }),
-            Panel::BoardName(_) | Panel::Rename(_) => body
-                .child(div().font_weight(FontWeight::SEMIBOLD).child(match panel {
-                    Panel::Rename(_) => "Rename item",
-                    Panel::BoardName(Some(_)) => "Rename board",
-                    _ if self.draft.saving_template => "Save as template",
-                    _ => "New board",
-                }))
-                .when(matches!(panel,Panel::BoardName(_)),|s|s.child(div().text_xs().text_color(p.muted).child(if matches!(panel,Panel::BoardName(None))&&self.draft.saving_template {"Template name"}else{"Board name"})))
+            Panel::BoardName(Some(_)) | Panel::Rename(_) => body
+                .child(div().font_weight(FontWeight::SEMIBOLD).child(if matches!(panel,Panel::Rename(_)){"Rename item"}else{"Rename board"}))
                 .child(Input::new(&self.input))
-                .when(matches!(panel,Panel::BoardName(None)),|s|s.child(self.chooser(p,cx)))
-                .when_some(self.error.clone(), |s, e| {
-                    s.child(div().text_color(p.accent).child(e))
-                })
-                .child(self.action(if matches!(panel,Panel::BoardName(None))&&!self.draft.saving_template {"Create board"}else{"Save"}, p, cx, |this, _, cx| this.save(cx)).bg(p.wash).text_color(p.accent).font_weight(FontWeight::SEMIBOLD)),
+                .when_some(self.error.clone(), |s, e|s.child(div().text_color(p.accent).child(e)))
+                .child(self.action("Save",p,cx,|this,_,cx|this.save(cx)).bg(p.wash).text_color(p.accent).font_weight(FontWeight::SEMIBOLD)),
             Panel::ConfirmMove(id,place)=>body
                 .child(format!("Move “{}” to {}?",self.item(id).title,place.lane.subtitle(place.date)))
                 .child("This clears the time block and repeat rule.")
