@@ -39,6 +39,14 @@ Open **Days** or launch with `--days`. Click the week heading on Horizons or a w
 - Click a day heading to select the date for **New item**, or use **＋ Add** under that day. **Week goals ＋** creates an item for the week without assigning a day.
 - Drag a task title between days or into the week goals area. **Edit** also lets you schedule a task for a different week. Undo reverses the move.
 
+## Weeks
+
+Open **Weeks** or launch with `--weeks`. Click the month heading on Horizons to open that month. The arrows beside the month browse adjacent months. **Today** returns to the current week.
+
+- Each column covers a complete Monday–Sunday week. Weeks shared by two months show the same items in both. The count below each date range covers tasks assigned to individual days.
+- Click a week heading to open it in **Days**. You can also select a week with the arrow keys and press Return.
+- Use **＋ Add** in a column to create a weekly goal. Drag titles between weeks or to and from **Month goals**. Moving a parent keeps its linked tasks on their own dates. Undo restores the previous placement.
+
 ## Local macOS build
 
 ```sh

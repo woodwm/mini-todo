@@ -33,6 +33,17 @@ impl Board {
                 "z" if !typing && !e.keystroke.modifiers.shift => self.undo_last(cx),
                 _ => return,
             }
+        } else if self.page == Page::Weeks {
+            match key {
+                "left" | "up" => self.selected -= Duration::weeks(1),
+                "right" | "down" => self.selected += Duration::weeks(1),
+                "enter" => {
+                    self.open_days(self.selected, w, cx);
+                    return;
+                }
+                _ => return,
+            }
+            self.reveal_period();
         } else if matches!(self.page, Page::Calendar | Page::Days) {
             let days = match key {
                 "left" => -1,
@@ -53,7 +64,7 @@ impl Board {
             };
             self.selected += Duration::days(days);
             if self.page == Page::Days {
-                self.reveal_day()
+                self.reveal_period()
             }
         }
         cx.notify()
@@ -64,7 +75,7 @@ impl Board {
         div()
             .flex()
             .items_center()
-            .gap_2()
+            .gap_1()
             .when(wide, |s| {
                 s.child(
                     div()
@@ -115,6 +126,7 @@ impl Board {
                     Page::Horizons => "◒",
                     Page::Calendar => "▦",
                     Page::Days => "▥",
+                    Page::Weeks => "▤",
                 })
             })
             .when(page == self.page, |s| {
@@ -129,6 +141,10 @@ impl Board {
             })
             .on_click(cx.listener(move |this, _, w, cx| {
                 if this.busy {
+                    return;
+                }
+                if page == Page::Weeks {
+                    this.open_weeks(this.selected, w, cx);
                     return;
                 }
                 if page == Page::Days {

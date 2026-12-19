@@ -9,6 +9,8 @@ mod days;
 mod inbox;
 #[path = "navigation.rs"]
 mod navigation;
+#[path = "weeks.rs"]
+mod weeks;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Page {
@@ -16,16 +18,27 @@ enum Page {
     Horizons,
     Calendar,
     Days,
+    Weeks,
 }
 
 impl Page {
-    const ALL: [Self; 4] = [Self::Inbox, Self::Horizons, Self::Calendar, Self::Days];
+    const ALL: [Self; 5] = [
+        Self::Inbox,
+        Self::Horizons,
+        Self::Calendar,
+        Self::Days,
+        Self::Weeks,
+    ];
+    fn is_planner(self) -> bool {
+        matches!(self, Self::Days | Self::Weeks)
+    }
     fn title(self) -> &'static str {
         match self {
             Self::Inbox => "Inbox",
             Self::Horizons => "Horizons",
             Self::Calendar => "Calendar",
             Self::Days => "Days",
+            Self::Weeks => "Weeks",
         }
     }
 }
@@ -161,6 +174,8 @@ impl Board {
             db,
             page: if std::env::args().any(|a| a == "--inbox") {
                 Page::Inbox
+            } else if std::env::args().any(|a| a == "--weeks") {
+                Page::Weeks
             } else if std::env::args().any(|a| a == "--days") {
                 Page::Days
             } else if std::env::args().any(|a| a == "--calendar") {
@@ -189,8 +204,8 @@ impl Board {
             busy: false,
             error: None,
         };
-        if board.page == Page::Days {
-            board.reveal_day();
+        if board.page.is_planner() {
+            board.reveal_period();
         }
         board
     }
@@ -240,7 +255,9 @@ impl Board {
             Panel::Earlier(_) => now,
             Panel::List(place) => place.date,
             Panel::New(None) if lane == Horizon::Inbox => now,
-            Panel::New(None) if matches!(self.page, Page::Calendar | Page::Days) => self.selected,
+            Panel::New(None) if matches!(self.page, Page::Calendar | Page::Days | Page::Weeks) => {
+                self.selected
+            }
             Panel::New(None) => self.periods[lane as usize],
         };
         self.date_input.update(cx, |field, cx| {
@@ -419,13 +436,13 @@ impl Board {
                             .when(item.done, |s| s.line_through().text_color(p.muted))
                             .child(item.title.clone()),
                     )
-                    .when(self.page == Page::Days, |s| {
+                    .when(self.page.is_planner(), |s| {
                         s.on_drag(
                             calendar::Dragged(id, item.title.clone()),
                             |drag, _, _, cx| cx.new(|_| drag.clone()),
                         )
                     })
-                    .when(self.page != Page::Days && item.period != current, |s| {
+                    .when(!self.page.is_planner() && item.period != current, |s| {
                         s.child(
                             div()
                                 .text_xs()
@@ -489,11 +506,15 @@ impl Board {
                     .child(
                         div()
                             .id(("lane-heading", lane as usize))
-                            .when(lane == Horizon::Week, |s| {
+                            .when(matches!(lane, Horizon::Week | Horizon::Month), |s| {
                                 s.cursor_pointer()
                                     .hover(move |s| s.text_color(p.accent))
                                     .on_click(cx.listener(move |this, _, w, cx| {
-                                        this.open_days(date, w, cx)
+                                        if lane == Horizon::Month {
+                                            this.open_weeks(date, w, cx)
+                                        } else {
+                                            this.open_days(date, w, cx)
+                                        }
                                     }))
                             })
                             .font_family("Georgia")
@@ -884,7 +905,11 @@ impl Render for Board {
                 div()
                     .flex()
                     .items_center()
-                    .px_5()
+                    .px(if window.viewport_size().width < px(580.) {
+                        px(8.)
+                    } else {
+                        px(20.)
+                    })
                     .py_3()
                     .gap_2()
                     .child(self.navigation(p, window, cx))
@@ -930,10 +955,10 @@ impl Render for Board {
                             .on_click(cx.listener(|this, e: &ClickEvent, w, cx| {
                                 this.open(
                                     Panel::New(None),
-                                    if this.page == Page::Inbox {
-                                        Horizon::Inbox
-                                    } else {
-                                        Horizon::Today
+                                    match this.page {
+                                        Page::Inbox => Horizon::Inbox,
+                                        Page::Weeks => Horizon::Week,
+                                        _ => Horizon::Today,
                                     },
                                     e.position(),
                                     w,
@@ -954,8 +979,8 @@ impl Render for Board {
                     .map(|s| {
                         if self.page == Page::Inbox {
                             s.child(self.inbox_page(p, window, cx))
-                        } else if self.page == Page::Days {
-                            s.child(self.days_page(p, window, cx))
+                        } else if self.page.is_planner() {
+                            s.child(self.planner_page(p, window, cx))
                         } else if self.page == Page::Calendar {
                             s.child(self.calendar_page(p, window, cx))
                         } else {

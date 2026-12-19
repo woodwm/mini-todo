@@ -16,7 +16,7 @@ pub(super) fn shift(date: NaiveDate, lane: Horizon, n: i32) -> NaiveDate {
     }
 }
 
-fn weeks(date: NaiveDate) -> Vec<NaiveDate> {
+pub(super) fn weeks(date: NaiveDate) -> Vec<NaiveDate> {
     let first = date.with_day(1).unwrap();
     let start = Horizon::Week.start(first).unwrap();
     (0..6)
@@ -69,9 +69,12 @@ impl Board {
                             5 => {
                                 if this.page == Page::Days {
                                     this.selected = advance(this.selected, Horizon::Week);
-                                    this.reveal_day();
+                                    this.reveal_period();
                                 } else {
                                     this.selected = advance(this.selected, Horizon::Month);
+                                    if this.page == Page::Weeks {
+                                        this.reveal_period()
+                                    }
                                 }
                                 this.focus.focus(w, cx)
                             }
@@ -204,7 +207,11 @@ impl Board {
                                     this.selected = date
                                 }
                                 if lane == Horizon::Week {
-                                    this.open_days(date, w, cx)
+                                    this.open_days(
+                                        super::weeks::week_anchor(this.selected, date),
+                                        w,
+                                        cx,
+                                    )
                                 } else {
                                     this.open(Panel::List(place), lane, e.position(), w, cx)
                                 }
