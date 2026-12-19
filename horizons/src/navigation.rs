@@ -32,6 +32,7 @@ impl Board {
             if !self.busy {
                 self.panel = None;
                 self.inline = None;
+                self.adding_card = None;
                 self.focus.focus(w, cx);
                 cx.notify()
             }

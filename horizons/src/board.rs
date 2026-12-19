@@ -11,12 +11,15 @@ mod days;
 mod hours;
 #[path = "inbox.rs"]
 mod inbox;
+#[path = "kanban.rs"]
+mod kanban;
 #[path = "months.rs"]
 mod months;
 #[path = "navigation.rs"]
 mod navigation;
 #[path = "templates.rs"]
 mod templates;
+pub(crate) use templates::seed_board_demo;
 #[path = "weeks.rs"]
 mod weeks;
 
@@ -124,6 +127,11 @@ fn landscape() -> Arc<RenderImage> {
 enum Panel {
     Menu(i64),
     BoardMenu(i64),
+    MoveCard(i64, i64),
+    ColumnMenu(i64, i64),
+    ColumnName(i64, Option<i64>),
+    RemoveColumn(i64, i64),
+    Deadline(i64),
     Search(Option<i64>),
     Boards(Option<i64>),
     BoardName(Option<i64>),
@@ -139,12 +147,14 @@ enum Panel {
     Edit(i64),
 }
 
-type CaptureKey = (Page, Horizon, Option<NaiveDate>);
+type CaptureKey = (Page, Horizon, Option<NaiveDate>, Option<i64>);
 pub struct Board {
     db: Arc<Database>,
     items: Vec<Item>,
     projects: Vec<Project>,
     draft: templates::Draft,
+    lists: std::collections::HashSet<i64>,
+    adding_card: Option<(i64, i64)>,
     expanded: bool,
     inline: Option<(Page, Placement)>,
     capture_key: Option<CaptureKey>,
@@ -237,10 +247,20 @@ impl Board {
             }
         })
         .detach();
+        let demo_board = if demo && std::env::args().any(|a| a == "--board-demo") {
+            projects
+                .iter()
+                .find(|b| !b.archived && b.template.is_none())
+                .map(|b| b.id)
+        } else {
+            None
+        };
         let board = Self {
             db,
             projects,
             draft: Default::default(),
+            lists: Default::default(),
+            adding_card: None,
             expanded: false,
             inline: None,
             capture_key: None,
@@ -249,7 +269,9 @@ impl Board {
             time,
             repeat: Repeat::Off,
             timeline: ScrollHandle::new(),
-            page: if std::env::args().any(|a| a == "--hours") {
+            page: if let Some(id) = demo_board {
+                Page::Project(id)
+            } else if std::env::args().any(|a| a == "--hours") {
                 Page::Hours
             } else if std::env::args().any(|a| a == "--inbox") {
                 Page::Inbox
@@ -348,6 +370,11 @@ impl Board {
                 }
             }
             Panel::Earlier(_)
+            | Panel::MoveCard(..)
+            | Panel::ColumnMenu(..)
+            | Panel::ColumnName(..)
+            | Panel::Deadline(_)
+            | Panel::RemoveColumn(..)
             | Panel::BoardMenu(_)
             | Panel::Menu(_)
             | Panel::Search(_)
@@ -387,7 +414,12 @@ impl Board {
         }
         if matches!(
             panel,
-            Panel::New(_) | Panel::Edit(_) | Panel::Rename(_) | Panel::BoardName(_)
+            Panel::New(_)
+                | Panel::Edit(_)
+                | Panel::Rename(_)
+                | Panel::BoardName(_)
+                | Panel::ColumnName(..)
+                | Panel::Deadline(_)
         ) {
             let schedule = if let Panel::Edit(id) = panel {
                 self.item(id).schedule
@@ -403,6 +435,12 @@ impl Board {
                 )
             });
             let title = match panel {
+                Panel::ColumnName(board, Some(col)) => self.column(board, col).name.clone(),
+                Panel::Deadline(id) => self
+                    .item(id)
+                    .deadline
+                    .map(|d| d.to_string())
+                    .unwrap_or_default(),
                 Panel::BoardName(Some(id)) => self.project_name(id).to_owned(),
                 Panel::Rename(id) | Panel::Edit(id) => self.item(id).title.clone(),
                 _ => String::new(),
@@ -416,12 +454,31 @@ impl Board {
     }
     fn save(&mut self, cx: &mut Context<Self>) {
         let title = self.input.read(cx).value().trim().to_owned();
+        if let Some(Panel::Deadline(id)) = self.panel {
+            let date = if title.is_empty() {
+                None
+            } else if let Ok(day) = title.parse::<NaiveDate>()
+                && (1..=9999).contains(&day.year())
+            {
+                Some(day)
+            } else {
+                self.error = Some("Enter a deadline as YYYY-MM-DD".into());
+                cx.notify();
+                return;
+            };
+            self.write(Change::Deadline(id, date), cx);
+            return;
+        }
         if title.is_empty() {
             self.error = Some("Enter a title".into());
             cx.notify();
             return;
         }
         match self.panel {
+            Some(Panel::ColumnName(board, col)) => {
+                self.save_column(board, col, title, cx);
+                return;
+            }
             Some(Panel::BoardName(project)) => {
                 if self
                     .projects
@@ -513,10 +570,17 @@ impl Board {
             _ => None,
         };
         let project = match &change {
-            Change::Create(_, _, Some(id)) => self.item(*id).project,
+            Change::Create(_, _, Some(id)) => {
+                self.item(*id).project.map(|b| (b, self.item(*id).column))
+            }
             Change::Create(..) => {
                 if let Page::Project(id) = self.page {
-                    Some(id)
+                    let column = if self.panel.is_none() {
+                        self.active_column(id)
+                    } else {
+                        None
+                    };
+                    Some((id, column))
                 } else {
                     None
                 }
@@ -538,7 +602,27 @@ impl Board {
                     .collect(),
             )),
             Change::Link(id, _) => Some(Change::Link(*id, self.item(*id).parent)),
-            Change::Assign(id, _) => Some(Change::Assign(*id, self.item(*id).project)),
+            Change::Assign(id, _) => Some(Change::Assign(
+                *id,
+                self.item(*id).project.map(|b| (b, self.item(*id).column)),
+            )),
+            Change::Deadline(id, _) => Some(Change::Deadline(*id, self.item(*id).deadline)),
+            Change::Layout(id, columns, _) => {
+                let restore = self
+                    .items
+                    .iter()
+                    .filter(|i| i.project == Some(*id))
+                    .filter_map(|item| {
+                        let old = item.column?;
+                        (!columns.iter().any(|c| c.id == old)).then_some((item.id, old))
+                    })
+                    .collect();
+                Some(Change::Layout(
+                    *id,
+                    self.project(*id).columns.clone(),
+                    restore,
+                ))
+            }
             Change::Project(id, _) => Some(Change::Project(
                 *id,
                 self.projects
@@ -891,7 +975,12 @@ impl Board {
                 }
             }));
         match panel {
-            Panel::BoardMenu(_)
+            Panel::MoveCard(..)
+            | Panel::ColumnMenu(..)
+            | Panel::ColumnName(..)
+            | Panel::Deadline(_)
+            | Panel::RemoveColumn(..)
+            | Panel::BoardMenu(_)
             | Panel::Menu(_)
             | Panel::Search(_)
             | Panel::Boards(_)
@@ -1204,11 +1293,12 @@ impl Render for Board {
                 .update(cx, |field, cx| field.set_value("", window, cx));
         }
         let target = match self.page {
-            Page::Project(_) | Page::Inbox => Some((self.page, Horizon::Inbox, None)),
+            Page::Project(id) => Some((self.page, Horizon::Inbox, None, self.active_column(id))),
+            Page::Inbox => Some((self.page, Horizon::Inbox, None, None)),
             page => self
                 .inline
                 .filter(|(active, _)| *active == page)
-                .map(|(_, place)| (page, place.lane, place.lane.start(place.date))),
+                .map(|(_, place)| (page, place.lane, place.lane.start(place.date), None)),
         };
         if target != self.capture_key {
             let text = self.capture.read(cx).value().to_string();
@@ -1330,7 +1420,7 @@ impl Render for Board {
                     )
                     .map(|s| {
                         if let Page::Project(id) = self.page {
-                            s.child(self.project_page(id, p, cx))
+                            s.child(self.project_page(id, p, window, cx))
                         } else if self.page == Page::Hours {
                             s.child(self.hours_page(p, window, cx))
                         } else if self.page == Page::Inbox {

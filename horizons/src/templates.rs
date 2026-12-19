@@ -14,6 +14,7 @@ const STYLES: [(&str, u32); 6] = [
 pub(super) struct Draft {
     style: usize,
     steps: Vec<Step>,
+    columns: Vec<store::Column>,
     dated: bool,
     pub(super) saving_template: bool,
     source: String,
@@ -75,7 +76,16 @@ fn starter(style: usize) -> Vec<Step> {
             (Inbox, Some(0)),
             (Inbox, Some(0)),
         ])
-        .map(|(title, (lane, parent))| Step {
+        .enumerate()
+        .map(|(i, (title, (lane, parent)))| Step {
+            column: match style {
+                1 => [0, 1, 0, 1, 1, 2][i],
+                2 => [0, 0, 1, 1, 2, 0][i],
+                3 => [0, 1, 0, 1, 2, 2][i],
+                4 => [0, 1, 1, 2, 2, 0][i],
+                5 => [0, 1, 1, 1, 0, 0][i],
+                _ => 0,
+            },
             title: title.into(),
             lane,
             parent,
@@ -105,6 +115,11 @@ impl Board {
             id: mini_todo_core::ids::new_id(),
             name: title,
             style: self.draft.style,
+            columns: if self.draft.columns.is_empty() {
+                store::workflow(self.draft.style)
+            } else {
+                self.draft.columns.clone()
+            },
             archived: false,
             favourite: false,
             template: if self.draft.saving_template {
@@ -131,6 +146,7 @@ impl Board {
         self.draft = Draft {
             style: self.projects.iter().find(|b| b.id == id).unwrap().style,
             source: self.project_name(id).to_owned(),
+            columns: self.project(id).columns.clone(),
             selected: None,
             saving_template: template,
             dated: false,
@@ -138,6 +154,7 @@ impl Board {
                 .iter()
                 .map(|i| Step {
                     title: i.title.clone(),
+                    column: i.column.unwrap_or(0),
                     lane: i.lane,
                     parent: i.parent.and_then(|pid| indices.get(&pid).copied()),
                 })
@@ -248,6 +265,9 @@ impl Board {
                                     this.draft = Draft {
                                         style,
                                         source: label.clone(),
+                                        columns: id
+                                            .map(|id| this.project(id).columns.clone())
+                                            .unwrap_or_else(|| store::workflow(style)),
                                         selected: Some(index),
                                         steps: id
                                             .and_then(|id| {
@@ -264,6 +284,25 @@ impl Board {
                                 }))
                         },
                     )),
+            );
+        }
+        if !draft.columns.is_empty() {
+            body = body.child(
+                div().text_xs().text_color(p.muted).child(
+                    draft
+                        .columns
+                        .iter()
+                        .map(|c| c.name.as_str())
+                        .collect::<Vec<_>>()
+                        .join("  →  "),
+                ),
+            );
+        } else {
+            body = body.child(
+                div()
+                    .text_xs()
+                    .text_color(p.muted)
+                    .child("Start with one column and add your own."),
             );
         }
         if !draft.steps.is_empty() {
@@ -335,9 +374,34 @@ fn starters_have_local_parents_and_blank_has_no_tasks() {
     for style in 1..STYLES.len() {
         let items = starter(style);
         assert_eq!(items.len(), 6);
+        let columns = store::workflow(style);
+        assert!(
+            items
+                .iter()
+                .all(|item| columns.iter().any(|c| c.id == item.column))
+        );
         assert!(items[0].parent.is_none());
         for (index, step) in items.iter().enumerate().skip(1) {
             assert!(step.parent.is_some_and(|i| i < index));
         }
     }
+}
+
+pub(crate) fn seed_board_demo(db: &Database, day: NaiveDate) -> rusqlite::Result<()> {
+    let board = Project {
+        id: mini_todo_core::ids::new_id(),
+        name: "Manuscript".into(),
+        style: 1,
+        favourite: false,
+        archived: false,
+        template: None,
+        columns: store::workflow(1),
+    };
+    let save = |change| store::commit(db, change, Schedule::default(), None);
+    let result = save(Change::Start(board, starter(1), day))?;
+    if let Some((_, ids)) = result.started {
+        save(Change::Deadline(ids[0], Some(day + Duration::days(27))))?;
+        save(Change::Complete(ids[2], true))?;
+    }
+    Ok(())
 }

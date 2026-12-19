@@ -9,11 +9,21 @@ use std::sync::Arc;
 actions!(horizons, [Quit]);
 
 fn main() -> Result<(), String> {
-    let demo = std::env::args().any(|arg| arg == "--demo");
+    let board_demo = std::env::args().any(|arg| arg == "--board-demo");
+    let demo = board_demo || std::env::args().any(|arg| arg == "--demo");
     let base = dirs::data_local_dir().ok_or("Cannot find application data directory")?;
-    let dir = store::profile(&base, demo);
+    let dir = if board_demo {
+        base.join("Horizons").join("BoardDemo")
+    } else {
+        store::profile(&base, demo)
+    };
+    let seed_board = board_demo && !dir.join("data.db").exists();
     paths::set_app_data_dir(dir.clone())?;
-    let db = Arc::new(store::open(&dir, demo, Local::now().date_naive())?);
+    let day = Local::now().date_naive();
+    let db = Arc::new(store::open(&dir, demo && !board_demo, day)?);
+    if seed_board {
+        board::seed_board_demo(&db, day).map_err(|e| e.to_string())?;
+    }
     let projects = store::load_projects(&db).map_err(|e| e.to_string())?;
     let items = store::load(&db).map_err(|e| e.to_string())?;
     gpui_kit::application()

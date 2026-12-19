@@ -40,6 +40,9 @@ impl Board {
         {
             labels.push(self.project_name(id).to_string());
         }
+        if let Some(day) = item.deadline {
+            labels.push(format!("Due {day}"));
+        }
         labels.join(" · ")
     }
 
@@ -163,12 +166,17 @@ impl Board {
                         })
                         .on_drop(cx.listener(move |this, d: &calendar::Dragged, _, cx| {
                             if this.item(d.0).project != Some(id) {
-                                this.write(Change::Assign(d.0, Some(id)), cx)
+                                this.write(Change::Assign(d.0, Some((id, None))), cx)
                             }
                         }))
                         .on_click(cx.listener(move |this, _, w, cx| {
                             if let Some(task) = task {
-                                this.write(Change::Assign(task, Some(id)), cx)
+                                if this.item(task).project == Some(id) {
+                                    this.panel = None;
+                                    cx.notify()
+                                } else {
+                                    this.write(Change::Assign(task, Some((id, None))), cx)
+                                }
                             } else {
                                 if this.busy {
                                     return;
@@ -186,6 +194,7 @@ impl Board {
     pub(super) fn actions_panel(&self, panel: Panel, p: Palette, cx: &mut Context<Self>) -> Div {
         let body = div().flex().flex_col().gap_1();
         match panel {
+            Panel::MoveCard(..)|Panel::ColumnMenu(..)|Panel::ColumnName(..)|Panel::RemoveColumn(..)|Panel::Deadline(_)=>self.column_panel(panel,p,cx),
             Panel::BoardMenu(id)=>self.board_menu(id,p,cx),
             Panel::Pages => body
                 .children(
@@ -295,6 +304,7 @@ impl Board {
                     },
                 ))
                 .child(self.action("Edit and schedule…", p, cx, next(Panel::Edit(id))))
+                .child(self.action("Deadline…",p,cx,next(Panel::Deadline(id))))
                 .child(self.action(
                     if done { "Reopen" } else { "Complete" },
                     p,
@@ -316,6 +326,7 @@ impl Board {
                         this.write(Change::Link(id, None), cx)
                     }))
                 })
+                .when_some(item.project.filter(|id|self.projects.iter().any(|b|b.id==*id)),|s,board|s.child(self.action("Move to column…",p,cx,next(Panel::MoveCard(board,id)))))
                 .child(self.action("Move to board…", p, cx, next(Panel::Boards(Some(id)))))
                 .child(self.action(
                     "Delete…",
@@ -328,7 +339,13 @@ impl Board {
         }
     }
 
-    pub(super) fn project_page(&self, id: i64, p: Palette, cx: &mut Context<Self>) -> Div {
+    pub(super) fn project_page(
+        &self,
+        id: i64,
+        p: Palette,
+        w: &Window,
+        cx: &mut Context<Self>,
+    ) -> Div {
         let items = self.items.iter().filter(|i| i.project == Some(id));
         let header = div()
             .flex()
@@ -345,15 +362,39 @@ impl Board {
                     .line_height(px(34.))
                     .child(self.project_name(id).to_string()),
             )
-            .child(self.action("Board options ▾", p, cx, move |this, w, cx| {
-                this.open(
-                    Panel::BoardMenu(id),
-                    Horizon::Inbox,
-                    point(w.viewport_size().width - px(90.), px(95.)),
-                    w,
-                    cx,
+            .when(!self.lists.contains(&id), |s| {
+                s.child(
+                    self.action("＋ Column", p, cx, move |this, w, cx| {
+                        this.open(
+                            Panel::ColumnName(id, None),
+                            Horizon::Inbox,
+                            point(w.viewport_size().width - px(280.), px(95.)),
+                            w,
+                            cx,
+                        )
+                    })
+                    .text_color(p.accent),
                 )
-            }));
+            })
+            .child(self.view_switch(id, p, cx))
+            .child(self.action(
+                if w.viewport_size().width < px(670.) {
+                    "•••"
+                } else {
+                    "Board options ▾"
+                },
+                p,
+                cx,
+                move |this, w, cx| {
+                    this.open(
+                        Panel::BoardMenu(id),
+                        Horizon::Inbox,
+                        point(w.viewport_size().width - px(90.), px(95.)),
+                        w,
+                        cx,
+                    )
+                },
+            ));
         let total = items.clone().count();
         let done = items.clone().filter(|i| i.done).count();
         let progress = div()
@@ -374,6 +415,18 @@ impl Board {
                         .w(relative(done as f32 / total.max(1) as f32)),
                 ),
             );
+        let page = div()
+            .flex()
+            .flex_col()
+            .flex_1()
+            .min_w_0()
+            .min_h_0()
+            .px_4()
+            .child(header)
+            .child(progress);
+        if !self.lists.contains(&id) {
+            return page.child(self.kanban(id, p, w, cx));
+        }
         let capture = self.capture_bar(p, cx);
         let groups = Horizon::ALL.into_iter().filter_map(|lane| {
             let mut group: Vec<_> = items.clone().filter(|i| i.lane == lane).collect();
@@ -390,7 +443,7 @@ impl Board {
                     .children(group.into_iter().map(|i| self.row(i, p, cx))),
             )
         });
-        div().flex().flex_col().flex_1().min_w_0().px_5().child(header).child(progress).child(capture)
+        page.child(capture)
             .child(div().id("project-items").flex_1().min_h_0().overflow_y_scroll()
                 .when(items.clone().next().is_none(),|s|s.child(div().py_3().text_color(p.muted).child("Add your first task above. It will appear here and in Inbox until you schedule it.")))
                 .children(groups))

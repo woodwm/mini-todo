@@ -15,7 +15,7 @@ Select **Draft proposal**, choose **Edit**, select **Day** and **Current**, and 
 
 ## Quick capture
 
-Choose **＋ Add** in a Horizons, Days, Weeks or Months column and press Return to save a title in that period. Keep typing to add more. Escape closes the inline field. Inbox and project boards have a permanent entry field. Unsubmitted inline drafts stay separate by board or period during the session.
+Choose **＋ Add** in a Horizons, Days, Weeks or Months column and press Return to save a title in that period. Keep typing to add more. Escape closes the inline field. Inbox and the project List view have a permanent entry field. In Board view use **＋ Add card** in the target column. Unsubmitted inline drafts stay separate by board or period during the session.
 
 **New item** or Cmd/Ctrl+N opens a compact editor using the active view. Select **Plan…** to change the period, date, time or repetition. Selecting a time slot in Hours opens the expanded editor.
 
@@ -25,7 +25,7 @@ Open **Inbox** or launch with `--inbox`. Type a task and press Return to save it
 
 Choose **Today** to schedule an item immediately, or **Plan…** to choose another date or horizon. To move a scheduled task back, choose **Edit → Inbox → Save**. Completed Inbox tasks appear under **Completed**. The sidebar count includes only open Inbox items.
 
-The first launch upgrades the local Horizons schema to version 4 in a transaction. Use this build for upgraded profiles. Older versions do not understand deleted items, boards or schedules.
+The first launch upgrades the local Horizons schema to version 5 in a transaction. Existing board tasks start in the first workflow column with their dates and completion states intact. Use this build for upgraded profiles. Older versions do not understand deleted items, boards or schedules.
 
 ## Organising tasks
 
@@ -38,9 +38,24 @@ The first launch upgrades the local Horizons schema to version 4 in a transactio
 
 Choose **Boards ＋** in the sidebar or **Boards… → New board** in the compact page menu. Enter a unique name and choose Blank, Research, Launch, Learning, Personal or Travel. The preview shows the tasks and their links. Tasks start in Inbox unless you select **Use current periods** to place dated steps in the current day, week, month or year.
 
-- Type under the board title to add Inbox tasks to this board. Drag a task title onto a sidebar board or use **Move to board…** to change its assignment without changing its schedule. Each task belongs to at most one board. New children inherit their parent’s board.
+Try `cargo run --locked -- --board-demo` for a sample Manuscript board. Its database is stored in `Horizons/BoardDemo`, separate from the standard demo and personal profile. Changes persist between launches.
+
+| Template | Workflow |
+| --- | --- |
+| Blank | To do |
+| Research | Ideas → Experiments → Writing → Review → Published |
+| Launch | Backlog → In progress → Review → Done |
+| Learning | Resources → Studying → Practising → Mastered |
+| Personal | Someday → Next → Doing → Done |
+| Travel | Wishlist → Planning → Booked → Ready |
+
+- Switch between **Board** for workflow and **List** for tasks grouped by planning period. The same tasks appear in both views.
+- Use **＋ Column** to add a stage. The column’s **•••** menu controls its name, colour, position and collapsed state. Deleting a column moves its cards to the first remaining column. At least one column stays on the board.
+- Drag a card between columns or right-click and select **Move to column…**. Moving a card preserves its schedule, deadline and completion state, even in a column named Done. Click the circle to complete the task.
+- Right-click a card and select **Deadline…** to set a date independently of its planned period. Save an empty date to clear it. Cards preview up to two direct steps and show progress across all direct steps.
+- Press Return in **＋ Add card** to add an unscheduled task to that column. New children inherit their parent’s board and column. Adding from **New item** or List uses the first column, as does moving a task onto another sidebar board.
 - The progress bar counts completed tasks across all periods. **Board options** lets you rename, favourite, duplicate, archive or delete the board. Favourites appear first. Archiving hides the board from the sidebar and keeps all its tasks in place. Restore it from **Archived…** or the compact **Boards…** list. Deleting a board also leaves its tasks in place.
-- **Duplicate board** makes a fresh checklist. **Save as template…** on a populated board saves a snapshot for reuse from the new board picker. Both copy titles and links within that board, including completed steps as open work. Exact dates, times, repeat rules and links to other boards are omitted. Board and template names share one namespace.
+- **Duplicate board** makes a fresh checklist. **Save as template…** on a populated board saves a snapshot for reuse from the new board picker. Both preserve columns, colours, card placement, titles and links within that board, including completed steps as open work. Deadlines, exact dates, times, repeat rules and links to other boards are omitted. Board and template names share one namespace.
 - Undo immediately after creating a board removes the board and the tasks it generated together.
 
 ## Hours and recurring tasks
@@ -49,7 +64,7 @@ Open **Hours** or launch with `--hours`. Use the date arrows to change days. Sel
 
 Select **Day** in the editor to enter a local time range such as `09:15-10:45`. Leave the range empty for an untimed task. Blocks must end the same day, with 24:00 allowed as an end time. Moving off a day clears the time and repetition.
 
-**Repeat on completion** supports daily, weekly, monthly and yearly intervals. Each completion creates one next occurrence based on the planned date, retaining title, time, parent and board. Month-end schedules return to the original day when possible. Undo removes the new occurrence and reopens the old one. Reopening and completing an older occurrence again does not duplicate its successor. To stop a series, set **Off** on the latest pending occurrence.
+**Repeat on completion** supports daily, weekly, monthly and yearly intervals. Each completion creates one next occurrence based on the planned date, retaining title, time, parent, board and column. Deadlines apply only to the current occurrence. Month-end schedules return to the original day when possible. Undo removes the new occurrence and reopens the old one. Reopening and completing an older occurrence again does not duplicate its successor. To stop a series, set **Off** on the latest pending occurrence.
 
 ## Calendar and scheduling
 

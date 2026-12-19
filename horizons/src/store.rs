@@ -131,10 +131,40 @@ pub struct Schedule {
 }
 
 #[derive(Clone, Debug)]
+pub struct Column {
+    pub id: i64,
+    pub name: String,
+    pub color: usize,
+    pub collapsed: bool,
+}
+
+pub fn workflow(style: usize) -> Vec<Column> {
+    let names: &[&str] = match style {
+        1 => &["Ideas", "Experiments", "Writing", "Review", "Published"],
+        2 => &["Backlog", "In progress", "Review", "Done"],
+        3 => &["Resources", "Studying", "Practising", "Mastered"],
+        4 => &["Someday", "Next", "Doing", "Done"],
+        5 => &["Wishlist", "Planning", "Booked", "Ready"],
+        _ => &["To do"],
+    };
+    names
+        .iter()
+        .enumerate()
+        .map(|(i, name)| Column {
+            id: i as i64,
+            name: name.to_string(),
+            color: if i + 1 == names.len() && i > 0 { 4 } else { i },
+            collapsed: false,
+        })
+        .collect()
+}
+
+#[derive(Clone, Debug)]
 pub struct Project {
     pub id: i64,
     pub name: String,
     pub style: usize,
+    pub columns: Vec<Column>,
     pub favourite: bool,
     pub archived: bool,
     pub template: Option<Vec<Step>>,
@@ -145,6 +175,7 @@ pub struct Step {
     pub title: String,
     pub lane: Horizon,
     pub parent: Option<usize>,
+    pub column: i64,
 }
 
 #[derive(Debug)]
@@ -158,6 +189,8 @@ pub struct Item {
     pub progress: (usize, usize),
     pub schedule: Schedule,
     pub project: Option<i64>,
+    pub column: Option<i64>,
+    pub deadline: Option<NaiveDate>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -190,7 +223,9 @@ pub enum Change {
     Delete(i64),
     Restore(i64, Vec<i64>),
     Link(i64, Option<i64>),
-    Assign(i64, Option<i64>),
+    Assign(i64, Option<(i64, Option<i64>)>),
+    Layout(i64, Vec<Column>, Vec<(i64, i64)>),
+    Deadline(i64, Option<NaiveDate>),
     Project(i64, Option<String>),
     Start(Project, Vec<Step>, NaiveDate),
     UndoStart(i64, Vec<i64>),
@@ -265,6 +300,19 @@ pub fn open(dir: &Path, demo: bool, date: NaiveDate) -> std::result::Result<Data
                     parent INTEGER, PRIMARY KEY(project,position));
                 INSERT INTO horizons_migrations VALUES (4);")?;
         }
+        if version<5 {
+            tx.execute_batch("CREATE TABLE board_columns(
+                project INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+                col INTEGER NOT NULL, position INTEGER NOT NULL, name TEXT NOT NULL,
+                color INTEGER NOT NULL, collapsed INTEGER NOT NULL, PRIMARY KEY(project,col));
+                ALTER TABLE placements ADD COLUMN board_column INTEGER;
+                ALTER TABLE placements ADD COLUMN deadline TEXT;
+                ALTER TABLE template_steps ADD COLUMN board_column INTEGER NOT NULL DEFAULT 0;
+                UPDATE placements SET board_column=0 WHERE project IS NOT NULL;
+                INSERT INTO horizons_migrations VALUES(5);")?;
+            let boards=tx.prepare("SELECT id,style FROM projects")?.query_map([],|r|Ok((r.get::<_,i64>(0)?,r.get::<_,usize>(1)?)))?.collect::<Result<Vec<_>>>()?;
+            for (id,style) in boards{write_columns(tx,id,&workflow(style))?;}
+        }
         Ok(())
     })
     .map_err(|e| e.to_string())?;
@@ -327,7 +375,7 @@ fn read(c: &Connection) -> Result<Vec<Item>> {
             SELECT parent AS owner, sum(completed) AS done, count(*) AS total
             FROM placements JOIN todos ON item=id WHERE parent IS NOT NULL AND removed=0 GROUP BY parent
         )
-        SELECT id,title,lane,completed,period,parent,coalesce(done,0),coalesce(total,0),project,cadence,anchor,starts,ends
+        SELECT id,title,lane,completed,period,parent,coalesce(done,0),coalesce(total,0),project,cadence,anchor,starts,ends,board_column,deadline
         FROM todos JOIN placements ON item=id LEFT JOIN progress ON owner=id WHERE removed=0
         ORDER BY sort_order,id",
     )?;
@@ -352,6 +400,11 @@ fn read(c: &Connection) -> Result<Vec<Item>> {
                     .transpose()?,
                 parent: r.get(5)?,
                 project: r.get(8)?,
+                column: r.get(13)?,
+                deadline: r
+                    .get::<_, Option<String>>(14)?
+                    .map(|d| d.parse().map_err(|_| rusqlite::Error::InvalidQuery))
+                    .transpose()?,
                 schedule: Schedule {
                     repeat: Repeat::ALL[r.get::<_, usize>(9)?],
                     anchor: r.get(10)?,
@@ -367,10 +420,58 @@ pub fn load(db: &Database) -> Result<Vec<Item>> {
     db.with_connection(read)
 }
 
+fn write_columns(c: &Connection, project: i64, columns: &[Column]) -> Result<()> {
+    if columns.is_empty() {
+        return Err(rusqlite::Error::InvalidQuery);
+    }
+    c.execute("DELETE FROM board_columns WHERE project=?1", [project])?;
+    for (position, col) in columns.iter().enumerate() {
+        c.execute(
+            "INSERT INTO board_columns VALUES (?1,?2,?3,?4,?5,?6)",
+            (
+                project,
+                col.id,
+                position,
+                &col.name,
+                col.color,
+                col.collapsed,
+            ),
+        )?;
+    }
+    Ok(())
+}
+
+fn assign(c: &Connection, item: i64, target: Option<(i64, Option<i64>)>) -> Result<()> {
+    let (project, col) = if let Some((board, target)) = target {
+        let col=c.query_row("SELECT col FROM board_columns WHERE project=?1 AND (?2 IS NULL OR col=?2) ORDER BY position LIMIT 1",(board,target),|r|r.get::<_,i64>(0))?;
+        (Some(board), Some(col))
+    } else {
+        (None, None)
+    };
+    c.execute(
+        "UPDATE placements SET project=?1,board_column=?2 WHERE item=?3",
+        (project, col, item),
+    )?;
+    Ok(())
+}
+
 fn projects(c: &Connection) -> Result<Vec<Project>> {
+    let mut layouts = std::collections::HashMap::<i64, Vec<Column>>::new();
+    let mut cols = c.prepare(
+        "SELECT project,col,name,color,collapsed FROM board_columns ORDER BY project,position",
+    )?;
+    let mut rows = cols.query([])?;
+    while let Some(row) = rows.next()? {
+        layouts.entry(row.get(0)?).or_default().push(Column {
+            id: row.get(1)?,
+            name: row.get(2)?,
+            color: row.get(3)?,
+            collapsed: row.get(4)?,
+        });
+    }
     let mut templates = std::collections::HashMap::<i64, Vec<Step>>::new();
     let mut query = c.prepare(
-        "SELECT s.project,s.title,s.lane,s.parent FROM template_steps s
+        "SELECT s.project,s.title,s.lane,s.parent,s.board_column FROM template_steps s
         JOIN projects p ON p.id=s.project WHERE p.name IS NOT NULL ORDER BY s.project,s.position",
     )?;
     let mut rows = query.query([])?;
@@ -379,6 +480,7 @@ fn projects(c: &Connection) -> Result<Vec<Project>> {
             title: row.get(1)?,
             lane: Horizon::ALL[row.get::<_, usize>(2)?],
             parent: row.get(3)?,
+            column: row.get(4)?,
         });
     }
     c.prepare("SELECT id,name,style,favourite,archived FROM projects WHERE name IS NOT NULL ORDER BY archived,favourite DESC,name")?
@@ -387,7 +489,7 @@ fn projects(c: &Connection) -> Result<Vec<Project>> {
             Ok(Project {
                 id,
                 name: r.get(1)?,
-                style: r.get(2)?,
+                style: r.get(2)?,columns:layouts.remove(&id).ok_or(rusqlite::Error::InvalidQuery)?,
                 favourite: r.get(3)?,
                 archived: r.get(4)?,
                 template:templates.remove(&id),
@@ -456,7 +558,7 @@ fn complete(tx: &Connection, id: i64, done: bool) -> Result<Option<i64>> {
         return Ok(None);
     };
     let child = insert(tx, &title, Horizon::Today, parent, date)?;
-    tx.execute("UPDATE placements SET (project,cadence,starts,ends)=(SELECT project,cadence,starts,ends FROM placements WHERE item=?1),anchor=?2,previous=?1 WHERE item=?3",(id,anchor,child))?;
+    tx.execute("UPDATE placements SET (project,board_column,cadence,starts,ends)=(SELECT project,board_column,cadence,starts,ends FROM placements WHERE item=?1),anchor=?2,previous=?1 WHERE item=?3",(id,anchor,child))?;
     Ok(Some(child))
 }
 
@@ -472,7 +574,7 @@ pub fn commit(
     db: &Database,
     change: Change,
     schedule: Schedule,
-    project: Option<i64>,
+    project: Option<(i64, Option<i64>)>,
 ) -> Result<Saved> {
     db.with_transaction(|tx|{
         let mut created=None;
@@ -481,7 +583,7 @@ pub fn commit(
             Change::Create(title,Placement{lane,date},parent)=>{
                 let id=insert(tx,&title,lane,parent,date)?;
                 if lane==Horizon::Today{set_schedule(tx,id,schedule)?;}
-                tx.execute("UPDATE placements SET project=?1 WHERE item=?2",(project,id))?;
+                assign(tx,id,project)?;
                 created=Some(id);
             }
             Change::RemoveCreated(id)=>remove_created(tx,id)?,
@@ -498,25 +600,34 @@ pub fn commit(
                 for child in children {link(tx,child,Some(id))?;}
             }
             Change::Link(id,parent)=>link(tx,id,parent)?,
-            Change::Assign(id,project)=>{
-                tx.execute("UPDATE placements SET project=?1 WHERE item=?2",(project,id))?;
+            Change::Assign(id,target)=>assign(tx,id,target)?,
+            Change::Deadline(id,date)=>{
+                tx.execute("UPDATE placements SET deadline=?1 WHERE item=?2",(date.map(|d|d.to_string()),id))?;
+            }
+            Change::Layout(board,columns,restore)=>{
+                write_columns(tx,board,&columns)?;
+                // Deleted columns release their cards into the first remaining column.
+                tx.execute("UPDATE placements SET board_column=?2 WHERE project=?1 AND removed=0 AND
+                    NOT EXISTS(SELECT 1 FROM board_columns WHERE project=?1 AND col=placements.board_column)",(board,columns[0].id))?;
+                for (item,col) in restore {assign(tx,item,Some((board,Some(col))))?;}
             }
             Change::Organise(id,favourite,archived)=>{
                 tx.execute("UPDATE projects SET favourite=?2, archived=?3 WHERE id=?1",(id,favourite,archived))?;
             }
             Change::Start(board, steps, date)=>{
                 tx.execute("INSERT INTO projects(id,name,style) VALUES (?1,?2,?3)",(board.id,board.name,board.style))?;
+                write_columns(tx,board.id,&board.columns)?;
                 let mut ids=Vec::new();
                 if let Some(template)=board.template {
                     for (index,step) in template.iter().enumerate(){
-                        tx.execute("INSERT INTO template_steps VALUES (?1,?2,?3,?4,?5)",(board.id,index,&step.title,step.lane as usize,step.parent))?;
+                        tx.execute("INSERT INTO template_steps VALUES (?1,?2,?3,?4,?5,?6)",(board.id,index,&step.title,step.lane as usize,step.parent,step.column))?;
                     }
                 } else {
                     // A user may have linked an older task to a newer parent.
 
                     for step in &steps {
                         let id=insert(tx,&step.title,step.lane,None,date)?;
-                        tx.execute("UPDATE placements SET project=?1 WHERE item=?2",(board.id,id))?;
+                        assign(tx,id,Some((board.id,Some(step.column))))?;
                         ids.push(id);
                     }
                     for (id,step) in ids.iter().zip(steps) {
@@ -533,7 +644,9 @@ pub fn commit(
                 tx.execute("DELETE FROM projects WHERE id=?1",[id])?;
             }
             Change::Project(id,name)=>{
-                tx.execute("INSERT INTO projects(id,name) VALUES (?1,?2) ON CONFLICT(id) DO UPDATE SET name=excluded.name",(id,name))?;
+                let inserted=tx.execute("INSERT INTO projects(id,name) VALUES (?1,?2) ON CONFLICT(id) DO NOTHING",(id,&name))?;
+                if inserted==1{write_columns(tx,id,&workflow(0))?;}
+                else{tx.execute("UPDATE projects SET name=?2 WHERE id=?1",(id,name))?;}
             }
             Change::Complete(id,done)=>{created=complete(tx,id,done)?;}
             Change::Edit(id,ref title,place)|Change::Scheduled(id,ref title,place,_)=>{
@@ -755,7 +868,7 @@ mod tests {
             &db,
             Change::Create("Review".into(), Placement::new(Today, day), Some(parent)),
             schedule,
-            Some(10),
+            Some((10, None)),
         )
         .unwrap()
         .created
@@ -791,6 +904,86 @@ mod tests {
 mod board_tests {
     use super::*;
     #[test]
+    fn migrate_board_and_move_cards_without_rescheduling() {
+        let root = std::env::temp_dir().join(format!("kanban-test-{}", ids::new_id()));
+        let date: NaiveDate = "2027-01-18".parse().unwrap();
+        let db = open(&root, false, date).unwrap();
+        let schedule = Schedule {
+            block: Some((480, 510)),
+            repeat: Repeat::Weekly,
+            anchor: None,
+        };
+        let item = commit(
+            &db,
+            Change::Create("Review".into(), Placement::new(Horizon::Today, date), None),
+            schedule,
+            None,
+        )
+        .unwrap()
+        .created
+        .unwrap();
+        // Reproduce a v4 project with one assigned, scheduled task.
+        db.with_transaction(|tx| -> Result<()> {
+            tx.execute_batch(
+                "DROP TABLE board_columns;
+                ALTER TABLE placements DROP COLUMN board_column;
+                ALTER TABLE placements DROP COLUMN deadline;
+                ALTER TABLE template_steps DROP COLUMN board_column;
+                DELETE FROM horizons_migrations WHERE version=5;
+                INSERT INTO projects(id,name,style) VALUES (10,'Research',1);
+                UPDATE placements SET project=10;",
+            )?;
+            Ok(())
+        })
+        .unwrap();
+        drop(db);
+        let db = open(&root, false, date).unwrap();
+        let save = |change| commit(&db, change, Schedule::default(), None).unwrap();
+        let mut cols = load_projects(&db).unwrap().remove(0).columns;
+        assert_eq!(cols.len(), 5);
+        assert_eq!(load(&db).unwrap()[0].column, Some(0));
+        save(Change::Deadline(item, Some(date)));
+        let moved = save(Change::Assign(item, Some((10, Some(2)))));
+        assert_eq!(moved.items[0].column, Some(2));
+        assert!(!moved.items[0].done);
+        cols.swap(0, 2);
+        cols[0].color = 5;
+        cols[0].collapsed = true;
+        cols[0].name = "Drafts".into();
+        save(Change::Layout(10, cols.clone(), vec![]));
+        let persisted = load_projects(&db).unwrap().remove(0).columns;
+        assert_eq!(persisted[0].name, "Drafts");
+        assert_eq!(persisted[0].color, 5);
+        assert!(persisted[0].collapsed);
+        let deleted = save(Change::Layout(10, cols[1..].to_vec(), vec![]));
+        assert_eq!(deleted.items[0].column, Some(1));
+        save(Change::Layout(10, cols, vec![(item, 2)]));
+        assert!(
+            commit(
+                &db,
+                Change::Assign(item, Some((10, Some(99)))),
+                Schedule::default(),
+                None
+            )
+            .is_err()
+        );
+        let next = save(Change::Complete(item, true));
+        assert_eq!(next.items[1].column, Some(2));
+        assert_eq!(next.items[1].deadline, None);
+        save(Change::UndoOccurrence(item, next.created.unwrap()));
+        drop(db);
+        let db = open(&root, false, date).unwrap();
+        let items = load(&db).unwrap();
+        assert_eq!(items.len(), 1);
+        assert_eq!(items[0].column, Some(2));
+        assert_eq!(items[0].period, Some(date));
+        assert_eq!(items[0].deadline, Some(date));
+        assert_eq!(items[0].schedule, schedule);
+        drop(db);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
     fn template_snapshot_and_atomic_board_undo() {
         let root = std::env::temp_dir().join(format!("board-test-{}", ids::new_id()));
         let date = "2026-12-19".parse().unwrap();
@@ -799,6 +992,7 @@ mod board_tests {
             id,
             name: format!("Board {id}"),
             style: 3,
+            columns: workflow(3),
             favourite: false,
             archived: false,
             template: None,
@@ -806,11 +1000,13 @@ mod board_tests {
         let steps = vec![
             Step {
                 title: "Read".into(),
+                column: 2,
                 lane: Horizon::Week,
                 parent: Some(1),
             },
             Step {
                 title: "Learn".into(),
+                column: 0,
                 lane: Horizon::Year,
                 parent: None,
             },
@@ -823,6 +1019,7 @@ mod board_tests {
         assert!(save(Change::Start(template, vec![], date)).items.is_empty());
         let saved = load_projects(&db).unwrap().pop().unwrap().template.unwrap();
         let result = save(Change::Start(board(2), saved, date));
+        assert_eq!(result.items[0].column, Some(2));
         assert_eq!(result.items[0].parent, Some(result.items[1].id));
         assert_eq!(result.items[0].period, Horizon::Week.start(date));
         assert_eq!(result.items[1].progress, (0, 1));
@@ -843,6 +1040,7 @@ mod board_tests {
         assert!(save(Change::UndoStart(1, vec![])).projects.is_empty());
         let invalid = Step {
             title: "Invalid".into(),
+            column: 0,
             lane: Horizon::Inbox,
             parent: Some(9),
         };
