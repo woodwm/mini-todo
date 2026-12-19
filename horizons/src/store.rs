@@ -68,15 +68,38 @@ pub struct Item {
     pub title: String,
     pub lane: Horizon,
     pub done: bool,
-    pub period: Option<String>,
+    pub period: Option<NaiveDate>,
     pub parent: Option<i64>,
     pub progress: (usize, usize),
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Placement {
+    pub lane: Horizon,
+    pub date: NaiveDate,
+}
+
+impl Placement {
+    pub fn new(lane: Horizon, date: NaiveDate) -> Self {
+        Self { lane, date }
+    }
+    pub fn matches(self, item: &Item) -> bool {
+        self.lane == item.lane && self.lane.start(self.date) == item.period
+    }
+}
+
+impl Item {
+    pub fn placement(&self, fallback: NaiveDate) -> Placement {
+        Placement::new(self.lane, self.period.unwrap_or(fallback))
+    }
+}
+
+#[derive(Clone)]
 pub enum Change {
-    Create(String, Horizon, Option<i64>),
+    Create(String, Placement, Option<i64>),
     Complete(i64, bool),
-    Edit(i64, String, Horizon),
+    Edit(i64, String, Placement),
+    RemoveCreated(i64),
 }
 
 pub fn profile(base: &Path, demo: bool) -> PathBuf {
@@ -182,7 +205,18 @@ fn read(c: &Connection) -> Result<Vec<Item>> {
                 title: r.get(1)?,
                 lane: Horizon::ALL[r.get::<_, usize>(2)?],
                 done: r.get(3)?,
-                period: r.get(4)?,
+                period: r
+                    .get::<_, Option<String>>(4)?
+                    .map(|value| {
+                        value.parse().map_err(|err| {
+                            rusqlite::Error::FromSqlConversionFailure(
+                                4,
+                                rusqlite::types::Type::Text,
+                                Box::new(err),
+                            )
+                        })
+                    })
+                    .transpose()?,
                 parent: r.get(5)?,
                 progress: (r.get(6)?, r.get(7)?),
             })
@@ -195,17 +229,22 @@ pub fn load(db: &Database) -> Result<Vec<Item>> {
 }
 
 // Task fields and their placement are committed together. A failed refresh rolls back the write.
-pub fn apply(db: &Database, change: Change, date: NaiveDate) -> Result<Vec<Item>> {
+pub fn apply(db: &Database, change: Change) -> Result<(Vec<Item>, Option<i64>)> {
     db.with_transaction(|tx|{
+        let mut created=None;
         match change {
-            Change::Create(title,lane,parent)=>{insert(tx,&title,lane,parent,date)?;}
+            Change::Create(title,Placement{lane,date},parent)=>{created=Some(insert(tx,&title,lane,parent,date)?);}
+            Change::RemoveCreated(id) => {
+                tx.execute("DELETE FROM placements WHERE item=?1",[id])?;
+                tx.execute("DELETE FROM todos WHERE id=?1",[id])?;
+            }
             Change::Complete(id,done)=>{tx.execute("UPDATE todos SET completed=?1, updated_at=datetime('now','localtime') WHERE id=?2",(done,id))?;}
-            Change::Edit(id,title,lane)=>{
+            Change::Edit(id,title,Placement{lane,date})=>{
                 tx.execute("UPDATE todos SET title=?1,updated_at=datetime('now','localtime') WHERE id=?2",(title,id))?;
-                tx.execute("UPDATE placements SET lane=?1,period=?2 WHERE item=?3 AND lane<>?1",(lane as usize,lane.start(date).map(|d|d.to_string()),id))?;
+                tx.execute("UPDATE placements SET lane=?1,period=?2 WHERE item=?3",(lane as usize,lane.start(date).map(|d|d.to_string()),id))?;
             }
         }
-        read(tx)
+        Ok((read(tx)?,created))
     })
 }
 
@@ -213,6 +252,42 @@ pub fn apply(db: &Database, change: Change, date: NaiveDate) -> Result<Vec<Item>
 mod tests {
     use super::*;
     use Horizon::*;
+    fn apply(db: &Database, change: Change) -> Result<Vec<Item>> {
+        let creating = matches!(change, Change::Create(..));
+        let (items, created) = super::apply(db, change)?;
+        assert_eq!(created.is_some(), creating);
+        if let Some(id) = created {
+            assert_eq!(items.last().unwrap().id, id);
+        }
+        Ok(items)
+    }
+    #[test]
+    fn schedule_across_year_and_undo() {
+        let root = std::env::temp_dir().join(format!("calendar-test-{}", ids::new_id()));
+        let day = NaiveDate::from_ymd_opt(2027, 1, 1).unwrap();
+        let db = open(&root, false, day).unwrap();
+        let weekly = Placement::new(Week, day);
+        let parent = apply(&db, Change::Create("Paper".into(), weekly, None)).unwrap()[0].id;
+        let id = apply(&db, Change::Create("Review".into(), weekly, Some(parent))).unwrap()[1].id;
+        assert_eq!(Week.start(day).unwrap().to_string(), "2026-12-28");
+        let edit = |lane, date| Change::Edit(id, "Read".into(), Placement::new(lane, date));
+        apply(&db, edit(Today, day)).unwrap();
+        let tomorrow = day.succ_opt().unwrap();
+        apply(&db, edit(Today, tomorrow)).unwrap();
+        drop(db);
+        let db = open(&root, false, day).unwrap();
+        let saved = load(&db).unwrap();
+        assert!(Placement::new(Today, tomorrow).matches(&saved[1]));
+        assert_eq!(saved[1].parent, Some(parent));
+        assert!(weekly.matches(&apply(&db, edit(Week, day)).unwrap()[1]));
+        assert_eq!(
+            apply(&db, Change::RemoveCreated(id)).unwrap()[0].progress,
+            (0, 0)
+        );
+        drop(db);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
     #[test]
     fn monday_and_leap_day() {
         let date = NaiveDate::from_ymd_opt(2025, 1, 1).unwrap();
@@ -245,18 +320,32 @@ mod tests {
             .iter()
             .find(|i| i.parent == Some(intro.id) && !i.done)
             .unwrap();
-        let items = apply(&samples, Change::Complete(child.id, true), day).unwrap();
+        let items = apply(&samples, Change::Complete(child.id, true)).unwrap();
         let updated = items.iter().find(|i| i.id == intro.id).unwrap();
         assert_eq!(updated.progress, (2, 2));
         assert!(!updated.done);
         drop(samples);
         let db = open(&personal, false, day).unwrap();
         assert!(load(&db).unwrap().is_empty());
-        let created = apply(&db, Change::Create("Draft".into(), Week, None), day).unwrap();
+        let created = apply(
+            &db,
+            Change::Create("Draft".into(), Placement::new(Week, day), None),
+        )
+        .unwrap();
         let id = created[0].id;
-        apply(&db, Change::Edit(id, "Proposal".into(), Today), day).unwrap();
-        apply(&db, Change::Complete(id, true), day).unwrap();
-        assert!(apply(&db, Change::Create("Invalid".into(), Today, Some(-1)), day).is_err());
+        apply(
+            &db,
+            Change::Edit(id, "Proposal".into(), Placement::new(Today, day)),
+        )
+        .unwrap();
+        apply(&db, Change::Complete(id, true)).unwrap();
+        assert!(
+            apply(
+                &db,
+                Change::Create("Invalid".into(), Placement::new(Today, day), Some(-1))
+            )
+            .is_err()
+        );
         assert_eq!(
             db.with_connection(
                 |c| c.query_row("SELECT count(*) FROM todos", [], |r| r.get::<_, usize>(0))

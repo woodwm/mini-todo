@@ -1,5 +1,13 @@
 use crate::store::{self, Change, Horizon, Item};
-use chrono::Local;
+use chrono::{Datelike, Duration, Local, Months, NaiveDate};
+use store::Placement;
+#[path = "calendar.rs"]
+mod calendar;
+
+fn today_date() -> NaiveDate {
+    Local::now().date_naive()
+}
+
 use gpui_kit::{
     component::input::{Input, InputEvent, InputState},
     prelude::FluentBuilder,
@@ -59,6 +67,8 @@ fn landscape() -> Arc<RenderImage> {
 
 #[derive(Clone, Copy)]
 enum Panel {
+    Earlier(Horizon),
+    List(Placement),
     Inspect(i64),
     New(Option<i64>),
     Edit(i64),
@@ -72,6 +82,14 @@ pub struct Board {
     panel: Option<Panel>,
     position: Point<Pixels>,
     lane: Horizon,
+    calendar: bool,
+    sidebar: bool,
+    selected: NaiveDate,
+    periods: [NaiveDate; 5],
+    last_day: NaiveDate,
+    date_input: Entity<InputState>,
+    focus: FocusHandle,
+    undo: Vec<Change>,
     input: Entity<InputState>,
     busy: bool,
     error: Option<String>,
@@ -92,8 +110,26 @@ impl Board {
             }
         })
         .detach();
+        let date_input = cx.new(|cx| InputState::new(window, cx).placeholder("YYYY-MM-DD"));
+        cx.subscribe_in(&date_input, window, |this, _, event: &InputEvent, _, cx| {
+            if matches!(event, InputEvent::PressEnter { .. }) {
+                this.save(cx)
+            }
+        })
+        .detach();
+        let now = today_date();
+        let focus = cx.focus_handle();
+        focus.focus(window, cx);
         Self {
             db,
+            calendar: std::env::args().any(|arg| arg == "--calendar"),
+            sidebar: true,
+            selected: now,
+            periods: [now; 5],
+            last_day: now,
+            date_input,
+            focus,
+            undo: Vec::new(),
             items,
             demo,
             sky: landscape(),
@@ -111,6 +147,21 @@ impl Board {
             .find(|i| i.id == id)
             .expect("visible item")
     }
+    fn add_at(
+        &mut self,
+        place: Placement,
+        at: Point<Pixels>,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.busy {
+            return;
+        }
+        self.open(Panel::New(None), place.lane, at, w, cx);
+        self.date_input.update(cx, |field, cx| {
+            field.set_value(place.date.to_string(), w, cx)
+        });
+    }
     fn open(
         &mut self,
         panel: Panel,
@@ -122,11 +173,30 @@ impl Board {
         if self.busy {
             return;
         }
+        let now = today_date();
+        let date = match panel {
+            Panel::Inspect(id) | Panel::Edit(id) => self.item(id).period.unwrap_or(now),
+            Panel::New(Some(id)) => {
+                let parent = self.item(id);
+                if Placement::new(parent.lane, now).matches(parent) {
+                    now
+                } else {
+                    parent.period.unwrap_or(now)
+                }
+            }
+            Panel::Earlier(_) => now,
+            Panel::List(place) => place.date,
+            Panel::New(None) if self.calendar => self.selected,
+            Panel::New(None) => self.periods[lane as usize],
+        };
+        self.date_input.update(cx, |field, cx| {
+            field.set_value(date.to_string(), window, cx)
+        });
         self.position = at;
         self.lane = lane;
         self.error = None;
         self.panel = Some(panel);
-        if !matches!(panel, Panel::Inspect(_)) {
+        if matches!(panel, Panel::New(_) | Panel::Edit(_)) {
             let title = match panel {
                 Panel::Edit(id) => self.item(id).title.clone(),
                 _ => String::new(),
@@ -145,17 +215,55 @@ impl Board {
             cx.notify();
             return;
         }
+        let date = if self.lane == Horizon::Lifetime {
+            today_date()
+        } else {
+            let Ok(date) = self.date_input.read(cx).value().trim().parse::<NaiveDate>() else {
+                self.error = Some("Use a date like 2026-12-16".into());
+                cx.notify();
+                return;
+            };
+            if !(1..=9999).contains(&date.year()) {
+                self.error = Some("Use a year from 0001 to 9999".into());
+                cx.notify();
+                return;
+            }
+            date
+        };
+        let place = Placement::new(self.lane, date);
         let change = match self.panel {
-            Some(Panel::New(parent)) => Change::Create(title, self.lane, parent),
-            Some(Panel::Edit(id)) => Change::Edit(id, title, self.lane),
+            Some(Panel::New(parent)) => Change::Create(title, place, parent),
+            Some(Panel::Edit(id)) => Change::Edit(id, title, place),
             _ => return,
         };
         self.write(change, cx)
     }
     fn write(&mut self, change: Change, cx: &mut Context<Self>) {
+        self.commit(change, false, cx)
+    }
+    fn undo_last(&mut self, cx: &mut Context<Self>) {
+        if self.panel.is_none()
+            && let Some(change) = self.undo.last().cloned()
+        {
+            self.commit(change, true, cx)
+        }
+    }
+    fn commit(&mut self, change: Change, undoing: bool, cx: &mut Context<Self>) {
         if self.busy {
             return;
         }
+        let inverse = match &change {
+            Change::Complete(id, _) => Some(Change::Complete(*id, self.item(*id).done)),
+            Change::Edit(id, ..) => {
+                let old = self.item(*id);
+                Some(Change::Edit(
+                    *id,
+                    old.title.clone(),
+                    old.placement(today_date()),
+                ))
+            }
+            _ => None,
+        };
         self.busy = true;
         self.error = None;
         let db = self.db.clone();
@@ -166,13 +274,20 @@ impl Board {
         };
         let job = cx
             .background_executor()
-            .spawn(async move { store::apply(&db, change, Local::now().date_naive()) });
+            .spawn(async move { store::apply(&db, change) });
         cx.spawn(async move |this, cx| {
             let result = job.await;
             let _ = this.update(cx, |this, cx| {
                 this.busy = false;
                 match result {
-                    Ok(items) => {
+                    Ok((items, created)) => {
+                        if undoing {
+                            this.undo.pop();
+                        } else if let Some(back) = inverse {
+                            this.undo.push(back);
+                        } else if let Some(id) = created {
+                            this.undo.push(Change::RemoveCreated(id));
+                        }
                         this.items = items;
                         this.panel = next;
                     }
@@ -208,14 +323,15 @@ impl Board {
                             .child("✓")
                     }),
             )
-            .on_click(
-                cx.listener(move |this, _, _, cx| this.write(Change::Complete(id, !done), cx)),
-            )
+            .on_click(cx.listener(move |this, _, _, cx| {
+                cx.stop_propagation();
+                this.write(Change::Complete(id, !done), cx)
+            }))
     }
     fn row(&self, item: &Item, p: Palette, cx: &mut Context<Self>) -> Div {
         let (id, lane) = (item.id, item.lane);
         let (done, total) = item.progress;
-        let current = lane.start(Local::now().date_naive()).map(|d| d.to_string());
+        let current = lane.start(today_date());
         let selected = matches!(self.panel,Some(Panel::Inspect(i)|Panel::Edit(i)) if i==id);
         div()
             .flex()
@@ -245,7 +361,7 @@ impl Board {
                             div()
                                 .text_xs()
                                 .text_color(p.muted)
-                                .child(item.period.clone().unwrap_or_default()),
+                                .child(item.period.unwrap_or_else(today_date).to_string()),
                         )
                     })
                     .when(total > 0, |s| {
@@ -276,7 +392,13 @@ impl Board {
     }
     fn lane(&self, lane: Horizon, p: Palette, cx: &mut Context<Self>) -> Div {
         let today = lane == Horizon::Today;
-        let date = Local::now().date_naive();
+        let date = self.periods[lane as usize];
+        let place = Placement::new(lane, date);
+        let earlier = self
+            .items
+            .iter()
+            .filter(|i| i.lane == lane && !i.done && i.period < lane.start(today_date()))
+            .count();
         div()
             .flex()
             .flex_col()
@@ -301,8 +423,15 @@ impl Board {
                             .text_size(px(26.))
                             .line_height(px(34.))
                             .when(today, |s| s.text_color(p.accent))
-                            .child(lane.title()),
+                            .child(if lane.start(date) == lane.start(today_date()) {
+                                lane.title()
+                            } else {
+                                calendar::name(lane)
+                            }),
                     )
+                    .when(lane != Horizon::Lifetime, |s| {
+                        s.child(self.period_controls(lane, p, cx))
+                    })
                     .child(
                         div()
                             .text_size(px(12.))
@@ -314,13 +443,30 @@ impl Board {
             .child(
                 div()
                     .id(("items", lane as usize))
+                    .when(
+                        earlier > 0 && lane.start(date) == lane.start(today_date()),
+                        |s| {
+                            s.child(
+                                div()
+                                    .id(("earlier", lane as usize))
+                                    .text_xs()
+                                    .text_color(p.accent)
+                                    .cursor_pointer()
+                                    .p_2()
+                                    .child(format!("Review earlier ({earlier})"))
+                                    .on_click(cx.listener(move |this, e: &ClickEvent, w, cx| {
+                                        this.open(Panel::Earlier(lane), lane, e.position(), w, cx)
+                                    })),
+                            )
+                        },
+                    )
                     .flex_1()
                     .overflow_y_scroll()
                     .pb_4()
                     .children(
                         self.items
                             .iter()
-                            .filter(|i| i.lane == lane)
+                            .filter(|i| place.matches(i))
                             .map(|i| self.row(i, p, cx)),
                     )
                     .child(
@@ -366,6 +512,52 @@ impl Board {
                 }
             }));
         match panel {
+            Panel::Earlier(lane) => {
+                content = content.child("Earlier unfinished items").child(
+                    div()
+                        .id("earlier-list")
+                        .max_h(px(260.))
+                        .overflow_y_scroll()
+                        .children(
+                            self.items
+                                .iter()
+                                .filter(|i| {
+                                    i.lane == lane && !i.done && i.period < lane.start(today_date())
+                                })
+                                .map(|i| self.row(i, p, cx)),
+                        ),
+                );
+            }
+            Panel::List(place) => {
+                content = content
+                    .child(
+                        div()
+                            .font_weight(FontWeight::BOLD)
+                            .child(place.lane.subtitle(place.date)),
+                    )
+                    .child(
+                        div()
+                            .id("all-items")
+                            .max_h(px(240.))
+                            .overflow_y_scroll()
+                            .children(
+                                self.items
+                                    .iter()
+                                    .filter(|i| place.matches(i))
+                                    .map(|i| self.row(i, p, cx)),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .id("add-here")
+                            .cursor_pointer()
+                            .text_color(p.accent)
+                            .child("＋ Add item")
+                            .on_click(cx.listener(move |this, _, w, cx| {
+                                this.add_at(place, this.position, w, cx)
+                            })),
+                    );
+            }
             Panel::Inspect(id) => {
                 let item = self.item(id);
                 let lane = item.lane;
@@ -414,12 +606,9 @@ impl Board {
                                                 })
                                                 .child(i.title.clone()),
                                         )
-                                        .child(
-                                            div()
-                                                .text_xs()
-                                                .text_color(p.muted)
-                                                .child(i.lane.title()),
-                                        )
+                                        .child(div().text_xs().text_color(p.muted).child(
+                                            i.lane.subtitle(i.period.unwrap_or_else(today_date)),
+                                        ))
                                 },
                             )),
                     )
@@ -486,13 +675,19 @@ impl Board {
                                     .text_size(px(12.))
                                     .bg(p.wash)
                                     .when(self.lane == lane, |s| s.bg(p.ink).text_color(p.paper))
-                                    .child(lane.title())
+                                    .child(calendar::name(lane))
                                     .on_click(cx.listener(move |this, _, _, cx| {
                                         this.lane = lane;
                                         cx.notify()
                                     }))
                             }),
                         ))
+                        .when(self.lane != Horizon::Lifetime, |s| {
+                            s.child(self.date_editor(p, cx))
+                        })
+                        .when_some(self.error.clone(), |s, e| {
+                            s.child(div().text_color(p.accent).text_xs().child(e))
+                        })
                         .child(
                             div()
                                 .flex()
@@ -550,13 +745,36 @@ impl Render for Board {
             WindowAppearance::Dark | WindowAppearance::VibrantDark
         );
         let p = Palette::new(dark);
-        let today = self.items.iter().filter(|i| i.lane == Horizon::Today);
+        let day = today_date();
+        if self.last_day != day {
+            for date in self
+                .periods
+                .iter_mut()
+                .chain(std::iter::once(&mut self.selected))
+            {
+                if *date == self.last_day {
+                    *date = day
+                }
+            }
+            self.last_day = day;
+        }
+        if self.panel.is_none() && !self.focus.is_focused(window) {
+            self.focus.focus(window, cx);
+        }
+
+        let now = day;
+        let today = self
+            .items
+            .iter()
+            .filter(|i| Placement::new(Horizon::Today, now).matches(i));
         let summary = format!(
             "{} of {} done today",
             today.clone().filter(|i| i.done).count(),
             today.count()
         );
         div()
+            .track_focus(&self.focus)
+            .on_key_down(cx.listener(Self::keys))
             .relative()
             .size_full()
             .flex()
@@ -572,17 +790,31 @@ impl Render for Board {
                     .px_5()
                     .py_3()
                     .gap_2()
-                    .child(div().text_size(px(26.)).text_color(p.accent).child("◒"))
+                    .child(self.navigation(p, window, cx))
                     .child(
                         div()
                             .font_weight(FontWeight::BOLD)
                             .text_size(px(20.))
-                            .child("Horizons"),
+                            .child(if self.calendar {
+                                "Calendar"
+                            } else {
+                                "Horizons"
+                            }),
                     )
-                    .when(self.demo, |s| {
+                    .when(self.demo && window.viewport_size().width > px(535.), |s| {
                         s.child(div().text_xs().text_color(p.muted).child("Demo"))
                     })
                     .child(div().flex_1())
+                    .child(
+                        div()
+                            .id("undo")
+                            .cursor_pointer()
+                            .text_color(p.muted)
+                            .when(self.undo.is_empty(), |s| s.opacity(0.45))
+                            .px_2()
+                            .child("Undo")
+                            .on_click(cx.listener(|this, _, _, cx| this.undo_last(cx))),
+                    )
                     .child(
                         div()
                             .id("new")
@@ -599,20 +831,47 @@ impl Render for Board {
                     ),
             )
             .child(
-                img(self.sky.clone())
-                    .w_full()
-                    .h(px(108.))
-                    .flex_shrink_0()
-                    .object_fit(ObjectFit::Fill),
-            )
-            .child(
                 div()
-                    .id("board")
                     .flex()
                     .flex_1()
                     .min_h_0()
-                    .overflow_x_scroll()
-                    .children(Horizon::ALL.into_iter().map(|lane| self.lane(lane, p, cx))),
+                    .when(
+                        self.sidebar && window.viewport_size().width >= px(1120.),
+                        |s| s.child(self.sidebar(p, cx)),
+                    )
+                    .map(|s| {
+                        if self.calendar {
+                            s.child(self.calendar_page(p, window, cx))
+                        } else {
+                            s.child(
+                                div()
+                                    .flex()
+                                    .flex_col()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .child(
+                                        img(self.sky.clone())
+                                            .w_full()
+                                            .h(px(108.))
+                                            .flex_shrink_0()
+                                            .object_fit(ObjectFit::Fill),
+                                    )
+                                    .child(
+                                        div()
+                                            .id("board")
+                                            .flex()
+                                            .flex_1()
+                                            .min_h_0()
+                                            .overflow_x_scroll()
+                                            .children(
+                                                Horizon::ALL
+                                                    .into_iter()
+                                                    .map(|lane| self.lane(lane, p, cx)),
+                                            ),
+                                    ),
+                            )
+                        }
+                    }),
             )
             .child(
                 div()

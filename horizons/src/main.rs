@@ -34,7 +34,11 @@ fn main() -> Result<(), String> {
                 app_id: Some(id.into()),
                 window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
                     None,
-                    size(px(1180.), px(680.)),
+                    if cfg!(feature = "preview") && std::env::args().any(|a| a == "--narrow") {
+                        size(px(560.), px(680.))
+                    } else {
+                        size(px(1180.), px(680.))
+                    },
                     cx,
                 ))),
                 window_min_size: Some(size(px(480.), px(440.))),

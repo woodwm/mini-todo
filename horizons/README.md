@@ -13,7 +13,15 @@ The first command opens a separate sample board. Quit it before running the seco
 
 Select **Draft proposal**, choose **Edit**, select **Today**, and save. Click its circle to complete it. Quit and reopen the demo to verify the change. Select **Write introduction** to add a subtask or **Submit manuscript** to add a subgoal. Children can be scheduled independently. Their progress updates the parent without completing it automatically.
 
-The board currently groups items by horizon. Prior periods remain visible with a date label. Date navigation, drag and drop, deletion, undo, inline renaming, context menus, linking existing items and sync are planned. The HTML prototype demonstrates some of these future interactions.
+## Calendar and scheduling
+
+Select **Calendar** or launch with `--calendar`. The two views share the same tasks. Use the sidebar or the compact view switch at the top of a smaller window. Cmd+B toggles the sidebar on wide windows.
+
+- Click an empty day, week or month area to create an item there. Click a date, week label or **+N more** to see its full list. Use the arrow keys and Return to browse days. Escape closes a popover or cancels a drag.
+- Drag a visible task title to a day, week or month to reschedule it. To keep a goal in place and schedule one step, use **Add subtask** or **Add subgoal** instead.
+- In **Edit**, choose the planning period and enter a date as YYYY-MM-DD. The arrows step by the selected unit. **Current** uses today's date. Weeks start on Monday. Scheduling leaves deadlines unchanged.
+- On Horizons, browse each column independently. **Review earlier** lists unfinished items from prior periods. Reschedule them explicitly with **Edit**.
+- Use **Undo** or Cmd+Z outside a text field to reverse changes in the current session. The app saves locally after each change.
 
 ## Local macOS build
 
@@ -32,4 +40,4 @@ cargo test --locked
 cargo clippy --locked --all-targets --no-deps
 ```
 
-On macOS, `cargo run --locked --features preview -- --demo --preview` renders the current demo board to `target/preview.png` and exits. Only the preview build enables GPUI's renderer test support.
+On macOS, `cargo run --locked --features preview -- --demo --preview` renders the current demo board to `target/preview.png` and exits. Add `--calendar` for the calendar and `--narrow` for a compact preview. Only the preview build enables GPUI's renderer test support.
