@@ -3,6 +3,8 @@ use chrono::{Datelike, Duration, Local, Months, NaiveDate};
 use store::Placement;
 #[path = "calendar.rs"]
 mod calendar;
+#[path = "days.rs"]
+mod days;
 #[path = "inbox.rs"]
 mod inbox;
 #[path = "navigation.rs"]
@@ -13,15 +15,17 @@ enum Page {
     Inbox,
     Horizons,
     Calendar,
+    Days,
 }
 
 impl Page {
-    const ALL: [Self; 3] = [Self::Inbox, Self::Horizons, Self::Calendar];
+    const ALL: [Self; 4] = [Self::Inbox, Self::Horizons, Self::Calendar, Self::Days];
     fn title(self) -> &'static str {
         match self {
             Self::Inbox => "Inbox",
             Self::Horizons => "Horizons",
             Self::Calendar => "Calendar",
+            Self::Days => "Days",
         }
     }
 }
@@ -110,6 +114,7 @@ pub struct Board {
     show_completed: bool,
     sidebar: bool,
     selected: NaiveDate,
+    agenda: ScrollHandle,
     periods: [NaiveDate; 5],
     last_day: NaiveDate,
     date_input: Entity<InputState>,
@@ -152,10 +157,12 @@ impl Board {
         let now = today_date();
         let focus = cx.focus_handle();
         focus.focus(window, cx);
-        Self {
+        let board = Self {
             db,
             page: if std::env::args().any(|a| a == "--inbox") {
                 Page::Inbox
+            } else if std::env::args().any(|a| a == "--days") {
+                Page::Days
             } else if std::env::args().any(|a| a == "--calendar") {
                 Page::Calendar
             } else {
@@ -166,6 +173,7 @@ impl Board {
             show_completed: false,
             sidebar: true,
             selected: now,
+            agenda: ScrollHandle::new(),
             periods: [now; 5],
             last_day: now,
             date_input,
@@ -180,7 +188,11 @@ impl Board {
             input,
             busy: false,
             error: None,
+        };
+        if board.page == Page::Days {
+            board.reveal_day();
         }
+        board
     }
     fn item(&self, id: i64) -> &Item {
         self.items
@@ -228,7 +240,7 @@ impl Board {
             Panel::Earlier(_) => now,
             Panel::List(place) => place.date,
             Panel::New(None) if lane == Horizon::Inbox => now,
-            Panel::New(None) if self.page == Page::Calendar => self.selected,
+            Panel::New(None) if matches!(self.page, Page::Calendar | Page::Days) => self.selected,
             Panel::New(None) => self.periods[lane as usize],
         };
         self.date_input.update(cx, |field, cx| {
@@ -407,7 +419,13 @@ impl Board {
                             .when(item.done, |s| s.line_through().text_color(p.muted))
                             .child(item.title.clone()),
                     )
-                    .when(item.period != current, |s| {
+                    .when(self.page == Page::Days, |s| {
+                        s.on_drag(
+                            calendar::Dragged(id, item.title.clone()),
+                            |drag, _, _, cx| cx.new(|_| drag.clone()),
+                        )
+                    })
+                    .when(self.page != Page::Days && item.period != current, |s| {
                         s.child(
                             div()
                                 .text_xs()
@@ -470,6 +488,14 @@ impl Board {
                     .border_color(p.line)
                     .child(
                         div()
+                            .id(("lane-heading", lane as usize))
+                            .when(lane == Horizon::Week, |s| {
+                                s.cursor_pointer()
+                                    .hover(move |s| s.text_color(p.accent))
+                                    .on_click(cx.listener(move |this, _, w, cx| {
+                                        this.open_days(date, w, cx)
+                                    }))
+                            })
                             .font_family("Georgia")
                             .text_size(px(26.))
                             .line_height(px(34.))
@@ -873,7 +899,7 @@ impl Render for Board {
                             )
                         },
                     )
-                    .when(self.demo && window.viewport_size().width > px(535.), |s| {
+                    .when(self.demo && window.viewport_size().width > px(640.), |s| {
                         s.child(div().text_xs().text_color(p.muted).child("Demo"))
                     })
                     .child(div().flex_1())
@@ -896,7 +922,7 @@ impl Render for Board {
                             .px_4()
                             .py_2()
                             .cursor_pointer()
-                            .child(if window.viewport_size().width < px(540.) {
+                            .child(if window.viewport_size().width < px(630.) {
                                 "＋"
                             } else {
                                 "＋ New item"
@@ -928,6 +954,8 @@ impl Render for Board {
                     .map(|s| {
                         if self.page == Page::Inbox {
                             s.child(self.inbox_page(p, window, cx))
+                        } else if self.page == Page::Days {
+                            s.child(self.days_page(p, window, cx))
                         } else if self.page == Page::Calendar {
                             s.child(self.calendar_page(p, window, cx))
                         } else {

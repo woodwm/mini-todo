@@ -23,13 +23,21 @@ The first launch upgrades the local placements table to version 2. Use this buil
 
 ## Calendar and scheduling
 
-Select **Calendar** or launch with `--calendar`. All three pages share the same tasks. Use the sidebar or the compact view switch at the top of a smaller window. Cmd+B toggles the sidebar on wide windows.
+Select **Calendar** or launch with `--calendar`. All pages share the same tasks. Use the sidebar or the compact view switch at the top of a smaller window. Cmd+B toggles the sidebar on wide windows.
 
-- Click an empty day, week or month area to create an item there. Click a date, week label or **+N more** to see its full list. Use the arrow keys and Return to browse days. Escape closes a popover or cancels a drag.
+- Click an empty day, week or month area to create an item there. Click a date or **+N more** to see its full list. Use the arrow keys and Return to browse days. Escape closes a popover or cancels a drag.
 - Drag a visible task title to a day, week or month to reschedule it. To keep a goal in place and schedule one step, use **Add subtask** or **Add subgoal** instead.
 - In **Edit**, choose the planning period and enter a date as YYYY-MM-DD. The arrows step by the selected unit. **Current** uses today's date. Weeks start on Monday. Scheduling leaves deadlines unchanged.
 - On Horizons, browse each column independently. **Review earlier** lists unfinished items from prior periods. Reschedule them explicitly with **Edit**.
 - Use **Undo** or Cmd+Z outside a text field to reverse changes in the current session. The app saves locally after each change.
+
+## Days
+
+Open **Days** or launch with `--days`. Click the week heading on Horizons or a week number in Calendar to open that week. Days and Calendar share the selected date. The week runs Monday through Sunday. Narrow windows show a vertical agenda.
+
+- Use the arrows beside the date range to browse weeks. **Today** returns to the current week. The keyboard arrows change the selected day or week. Return opens the selected day's list.
+- Click a day heading to select the date for **New item**, or use **＋ Add** under that day. **Week goals ＋** creates an item for the week without assigning a day.
+- Drag a task title between days or into the week goals area. **Edit** also lets you schedule a task for a different week. Undo reverses the move.
 
 ## Local macOS build
 

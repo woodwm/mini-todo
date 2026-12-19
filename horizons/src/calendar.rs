@@ -26,7 +26,7 @@ fn weeks(date: NaiveDate) -> Vec<NaiveDate> {
 }
 
 #[derive(Clone)]
-pub(super) struct Dragged(i64, String);
+pub(super) struct Dragged(pub(super) i64, pub(super) String);
 impl Render for Dragged {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
         div()
@@ -41,7 +41,7 @@ impl Render for Dragged {
 }
 
 impl Board {
-    fn controls(&self, id: usize, p: Palette, cx: &mut Context<Self>) -> Div {
+    pub(super) fn controls(&self, id: usize, p: Palette, cx: &mut Context<Self>) -> Div {
         div()
             .flex()
             .gap_1()
@@ -67,7 +67,12 @@ impl Board {
                         let advance = |d, l| if step == 0 { now } else { shift(d, l, step) };
                         match id {
                             5 => {
-                                this.selected = advance(this.selected, Horizon::Month);
+                                if this.page == Page::Days {
+                                    this.selected = advance(this.selected, Horizon::Week);
+                                    this.reveal_day();
+                                } else {
+                                    this.selected = advance(this.selected, Horizon::Month);
+                                }
                                 this.focus.focus(w, cx)
                             }
                             6 => {
@@ -113,6 +118,13 @@ impl Board {
             .child(self.controls(6, p, cx))
     }
 
+    pub(super) fn move_task(&mut self, id: i64, place: Placement, cx: &mut Context<Self>) {
+        let item = self.item(id);
+        if !place.matches(item) {
+            self.write(Change::Edit(item.id, item.title.clone(), place), cx)
+        }
+    }
+
     fn cell(
         &self,
         place: Placement,
@@ -156,12 +168,7 @@ impl Board {
             .when(daily && date == self.selected, |s| s.border_color(p.accent))
             .hover(move |s| s.border_color(p.accent))
             .drag_over::<Dragged>(move |s, _, _, _| s.bg(p.line).border_color(p.accent))
-            .on_drop(cx.listener(move |this, d: &Dragged, _, cx| {
-                let item = this.item(d.0);
-                if !place.matches(item) {
-                    this.write(Change::Edit(item.id, item.title.clone(), place), cx)
-                }
-            }))
+            .on_drop(cx.listener(move |this, d: &Dragged, _, cx| this.move_task(d.0, place, cx)))
             .on_click(cx.listener(move |this, e: &ClickEvent, w, cx| {
                 if daily {
                     this.selected = date
@@ -196,7 +203,11 @@ impl Board {
                                 if daily {
                                     this.selected = date
                                 }
-                                this.open(Panel::List(place), lane, e.position(), w, cx)
+                                if lane == Horizon::Week {
+                                    this.open_days(date, w, cx)
+                                } else {
+                                    this.open(Panel::List(place), lane, e.position(), w, cx)
+                                }
                             })),
                     )
                     .child(div().text_color(p.muted).cursor_pointer().child("+")),
