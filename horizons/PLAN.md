@@ -21,7 +21,7 @@ Create “Draft proposal” in This Week, move it to Today, close the app, reope
 
 ## Third milestone — linked items and recovery
 
-- [ ] H10 — Use a single item type. Add Break down to create a linked step while leaving its parent in place. Allow linking existing items through the item popover. Prevent cycles. Show completed and total direct children. Verify that moving an item preserves its parent link and removing a parent preserves its steps.
+- [ ] H10 — Use a single item type. Add Break down to create a linked step while leaving its parent in place. Keep Link and Unlink in the context menu. Show a clickable parent breadcrumb only for linked items. Prevent cycles. Show completed and total direct children. Verify that moving an item preserves its parent link and removing a parent preserves its steps.
 - [ ] H11 — Add local backup and restore covering tasks, placements and parent links. Round-trip into a clean profile and verify that invalid backups leave current data intact.
 - [ ] H12 — Test a full planning session from a yearly goal to a daily action. Measure startup, idle resource use and scrolling with 10,000 sample tasks. Record hardware and results before setting performance budgets.
 - [ ] H13 — Run Horizons tests, run shared core tests if touched and smoke-test Mini Todo alongside Horizons. Document build instructions, data locations and recovery steps.
