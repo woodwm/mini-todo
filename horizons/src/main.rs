@@ -14,6 +14,7 @@ fn main() -> Result<(), String> {
     let dir = store::profile(&base, demo);
     paths::set_app_data_dir(dir.clone())?;
     let db = Arc::new(store::open(&dir, demo, Local::now().date_naive())?);
+    let projects = store::load_projects(&db).map_err(|e| e.to_string())?;
     let items = store::load(&db).map_err(|e| e.to_string())?;
     gpui_kit::application()
         .with_assets(assets::Assets)
@@ -63,7 +64,7 @@ fn main() -> Result<(), String> {
                     cx.quit();
                     false
                 });
-                let board = cx.new(|cx| board::Board::new(db, items, demo, window, cx));
+                let board = cx.new(|cx| board::Board::new(db, items, projects, demo, window, cx));
                 #[cfg(all(target_os = "macos", feature = "preview"))]
                 if demo && std::env::args().any(|arg| arg == "--preview") {
                     window.on_next_frame(|window, _| {

@@ -11,7 +11,13 @@ The first command opens a separate sample board. Quit it before running the seco
 
 ## Try it
 
-Select **Draft proposal**, choose **Edit**, select **Today**, and save. Click its circle to complete it. Quit and reopen the demo to verify the change. Select **Write introduction** to add a subtask or **Submit manuscript** to add a subgoal. Children can be scheduled independently. Their progress updates the parent without completing it automatically.
+Select **Draft proposal**, choose **Edit**, select **Day** and **Current**, and save. Click its circle to complete it. Quit and reopen the demo to verify the change. Select **Write introduction** to add a subtask or **Submit manuscript** to add a subgoal. Children can be scheduled independently. Their progress updates the parent without completing it automatically.
+
+## Quick capture
+
+Choose **＋ Add** in a Horizons, Days, Weeks or Months column and press Return to save a title in that period. Keep typing to add more. Escape closes the inline field. Inbox and project boards have a permanent entry field. Unsubmitted inline drafts stay separate by board or period during the session.
+
+**New item** or Cmd/Ctrl+N opens a compact editor using the active view. Select **Plan…** to change the period, date, time or repetition. Selecting a time slot in Hours opens the expanded editor.
 
 ## Inbox
 
@@ -19,7 +25,31 @@ Open **Inbox** or launch with `--inbox`. Type a task and press Return to save it
 
 Choose **Today** to schedule an item immediately, or **Plan…** to choose another date or horizon. To move a scheduled task back, choose **Edit → Inbox → Save**. Completed Inbox tasks appear under **Completed**. The sidebar count includes only open Inbox items.
 
-The first launch upgrades the local placements table to version 2. Use this build for profiles containing Inbox items. Earlier builds only recognise the original five lanes.
+The first launch upgrades the local Horizons schema to version 4 in a transaction. Use this build for upgraded profiles. Older versions do not understand deleted items, boards or schedules.
+
+## Organising tasks
+
+- Drag a task title between Horizons columns to place it in the destination column’s displayed period. The original item and its links are preserved. Click a dated column heading to open Hours, Days, Weeks or Months.
+- Right-click a title or open **More…** in its details. Rename, edit, complete, add a child or delete the item. Deleting a parent leaves its immediate children independent. Undo restores their links. Deleted tasks are hidden locally and retained in the database.
+- Choose **Link to parent…** or **Change parent…** to find an existing parent. You can also unlink it. Parent changes preserve placement. The picker excludes the task and its descendants.
+- **Search** or Cmd+F finds task titles across all periods, including completed items and Inbox. Results show up to 100 matches. Select one to open details.
+
+## Project boards
+
+Choose **Boards ＋** in the sidebar or **Boards… → New board** in the compact page menu. Enter a unique name and choose Blank, Research, Launch, Learning, Personal or Travel. The preview shows the tasks and their links. Tasks start in Inbox unless you select **Use current periods** to place dated steps in the current day, week, month or year.
+
+- Type under the board title to add Inbox tasks to this board. Drag a task title onto a sidebar board or use **Move to board…** to change its assignment without changing its schedule. Each task belongs to at most one board. New children inherit their parent’s board.
+- The progress bar counts completed tasks across all periods. **Board options** lets you rename, favourite, duplicate, archive or delete the board. Favourites appear first. Archiving hides the board from the sidebar and keeps all its tasks in place. Restore it from **Archived…** or the compact **Boards…** list. Deleting a board also leaves its tasks in place.
+- **Duplicate board** makes a fresh checklist. **Save as template…** on a populated board saves a snapshot for reuse from the new board picker. Both copy titles and links within that board, including completed steps as open work. Exact dates, times, repeat rules and links to other boards are omitted. Board and template names share one namespace.
+- Undo immediately after creating a board removes the board and the tasks it generated together.
+
+## Hours and recurring tasks
+
+Open **Hours** or launch with `--hours`. Use the date arrows to change days. Select a half-hour slot or drag a task from **Any time** onto the timeline. Drag it back to remove its time. A drop onto another block uses that block’s start time. Overlapping blocks appear side by side.
+
+Select **Day** in the editor to enter a local time range such as `09:15-10:45`. Leave the range empty for an untimed task. Blocks must end the same day, with 24:00 allowed as an end time. Moving off a day clears the time and repetition.
+
+**Repeat on completion** supports daily, weekly, monthly and yearly intervals. Each completion creates one next occurrence based on the planned date, retaining title, time, parent and board. Month-end schedules return to the original day when possible. Undo removes the new occurrence and reopens the old one. Reopening and completing an older occurrence again does not duplicate its successor. To stop a series, set **Off** on the latest pending occurrence.
 
 ## Calendar and scheduling
 
@@ -46,6 +76,14 @@ Open **Weeks** or launch with `--weeks`. Click the month heading on Horizons to 
 - Each column covers a complete Monday–Sunday week. Weeks shared by two months show the same items in both. The count below each date range covers tasks assigned to individual days.
 - Click a week heading to open it in **Days**. You can also select a week with the arrow keys and press Return.
 - Use **＋ Add** in a column to create a weekly goal. Drag titles between weeks or to and from **Month goals**. Moving a parent keeps its linked tasks on their own dates. Undo restores the previous placement.
+
+## Months
+
+Open **Months** or launch with `--months`. Click the year heading on Horizons to open that year. The grid shows all twelve months, with yearly goals above and a completed count for each populated month.
+
+- Use the year arrows to browse and **Today** to return. Select a month with the arrow keys or click its empty space. **New item** uses that month. Click **＋ Add** to add directly to a month.
+- Click a month name or press Return to open its weeks. The selected date is shared with Weeks, Days and Calendar.
+- Drag a goal between months or into **Year goals** to leave the month open. Moving a goal preserves its children and their dates. Use **Edit** for a different year.
 
 ## Local macOS build
 

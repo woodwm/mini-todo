@@ -1,9 +1,9 @@
 use chrono::{Datelike, Days, NaiveDate};
 use mini_todo_core::{Database, ids};
-use rusqlite::{Connection, Result};
+use rusqlite::{Connection, OptionalExtension, Result};
 use std::path::{Path, PathBuf};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[repr(usize)]
 pub enum Horizon {
     Today,
@@ -78,6 +78,75 @@ impl Horizon {
     }
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[repr(usize)]
+pub enum Repeat {
+    #[default]
+    Off,
+    Daily,
+    Weekly,
+    Monthly,
+    Yearly,
+}
+
+impl Repeat {
+    pub const ALL: [Self; 5] = [
+        Self::Off,
+        Self::Daily,
+        Self::Weekly,
+        Self::Monthly,
+        Self::Yearly,
+    ];
+    pub fn label(self) -> &'static str {
+        ["Off", "Daily", "Weekly", "Monthly", "Yearly"][self as usize]
+    }
+    fn next(self, date: NaiveDate, anchor: u32) -> Option<NaiveDate> {
+        let next = match self {
+            Self::Off => return None,
+            Self::Daily => date.succ_opt()?,
+            Self::Weekly => date.checked_add_days(Days::new(7))?,
+            Self::Monthly | Self::Yearly => {
+                let d = date.checked_add_months(chrono::Months::new(if self == Self::Monthly {
+                    1
+                } else {
+                    12
+                }))?;
+                let last = d
+                    .with_day(1)?
+                    .checked_add_months(chrono::Months::new(1))?
+                    .pred_opt()?
+                    .day();
+                d.with_day(anchor.min(last))?
+            }
+        };
+        (next.year() <= 9999).then_some(next)
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Schedule {
+    pub block: Option<(u16, u16)>,
+    pub repeat: Repeat,
+    pub anchor: Option<u32>,
+}
+
+#[derive(Clone, Debug)]
+pub struct Project {
+    pub id: i64,
+    pub name: String,
+    pub style: usize,
+    pub favourite: bool,
+    pub archived: bool,
+    pub template: Option<Vec<Step>>,
+}
+
+#[derive(Clone, Debug)]
+pub struct Step {
+    pub title: String,
+    pub lane: Horizon,
+    pub parent: Option<usize>,
+}
+
 #[derive(Debug)]
 pub struct Item {
     pub id: i64,
@@ -87,6 +156,8 @@ pub struct Item {
     pub period: Option<NaiveDate>,
     pub parent: Option<i64>,
     pub progress: (usize, usize),
+    pub schedule: Schedule,
+    pub project: Option<i64>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -116,6 +187,16 @@ pub enum Change {
     Complete(i64, bool),
     Edit(i64, String, Placement),
     RemoveCreated(i64),
+    Delete(i64),
+    Restore(i64, Vec<i64>),
+    Link(i64, Option<i64>),
+    Assign(i64, Option<i64>),
+    Project(i64, Option<String>),
+    Start(Project, Vec<Step>, NaiveDate),
+    UndoStart(i64, Vec<i64>),
+    Organise(i64, bool, bool),
+    Scheduled(i64, String, Placement, Schedule),
+    UndoOccurrence(i64, i64),
 }
 
 pub fn profile(base: &Path, demo: bool) -> PathBuf {
@@ -160,6 +241,29 @@ pub fn open(dir: &Path, demo: bool, date: NaiveDate) -> std::result::Result<Data
             DROP TABLE placements;
             ALTER TABLE placements_v2 RENAME TO placements;
             INSERT INTO horizons_migrations VALUES (2);")?;
+        }
+        if version<3{
+            tx.execute_batch("CREATE TABLE projects(id INTEGER PRIMARY KEY, name TEXT COLLATE NOCASE UNIQUE);
+                ALTER TABLE placements ADD COLUMN project INTEGER REFERENCES projects(id);
+                ALTER TABLE placements ADD COLUMN removed INTEGER NOT NULL DEFAULT 0;
+                ALTER TABLE placements ADD COLUMN cadence INTEGER NOT NULL DEFAULT 0 CHECK(cadence BETWEEN 0 AND 4);
+                ALTER TABLE placements ADD COLUMN anchor INTEGER;
+                ALTER TABLE placements ADD COLUMN starts INTEGER;
+                ALTER TABLE placements ADD COLUMN ends INTEGER;
+                ALTER TABLE placements ADD COLUMN previous INTEGER REFERENCES todos(id) ON DELETE SET NULL;
+                CREATE UNIQUE INDEX occurrence ON placements(previous);
+                CREATE INDEX placement_parent ON placements(parent);
+                INSERT INTO horizons_migrations VALUES (3);")?;
+        }
+        if version < 4 {
+            tx.execute_batch("ALTER TABLE projects ADD COLUMN style INTEGER NOT NULL DEFAULT 0;
+                ALTER TABLE projects ADD COLUMN favourite INTEGER NOT NULL DEFAULT 0;
+                ALTER TABLE projects ADD COLUMN archived INTEGER NOT NULL DEFAULT 0;
+                CREATE TABLE template_steps(
+                    project INTEGER REFERENCES projects(id) ON DELETE CASCADE,
+                    position INTEGER, title TEXT NOT NULL, lane INTEGER CHECK(lane BETWEEN 0 AND 5),
+                    parent INTEGER, PRIMARY KEY(project,position));
+                INSERT INTO horizons_migrations VALUES (4);")?;
         }
         Ok(())
     })
@@ -221,10 +325,10 @@ fn read(c: &Connection) -> Result<Vec<Item>> {
     let mut statement = c.prepare(
         "WITH progress AS (
             SELECT parent AS owner, sum(completed) AS done, count(*) AS total
-            FROM placements JOIN todos ON item=id WHERE parent IS NOT NULL GROUP BY parent
+            FROM placements JOIN todos ON item=id WHERE parent IS NOT NULL AND removed=0 GROUP BY parent
         )
-        SELECT id,title,lane,completed,period,parent,coalesce(done,0),coalesce(total,0)
-        FROM todos JOIN placements ON item=id LEFT JOIN progress ON owner=id
+        SELECT id,title,lane,completed,period,parent,coalesce(done,0),coalesce(total,0),project,cadence,anchor,starts,ends
+        FROM todos JOIN placements ON item=id LEFT JOIN progress ON owner=id WHERE removed=0
         ORDER BY sort_order,id",
     )?;
     statement
@@ -247,6 +351,12 @@ fn read(c: &Connection) -> Result<Vec<Item>> {
                     })
                     .transpose()?,
                 parent: r.get(5)?,
+                project: r.get(8)?,
+                schedule: Schedule {
+                    repeat: Repeat::ALL[r.get::<_, usize>(9)?],
+                    anchor: r.get(10)?,
+                    block: r.get::<_, Option<u16>>(11)?.zip(r.get(12)?),
+                },
                 progress: (r.get(6)?, r.get(7)?),
             })
         })?
@@ -257,23 +367,184 @@ pub fn load(db: &Database) -> Result<Vec<Item>> {
     db.with_connection(read)
 }
 
-// Task fields and their placement are committed together. A failed refresh rolls back the write.
-pub fn apply(db: &Database, change: Change) -> Result<(Vec<Item>, Option<i64>)> {
+fn projects(c: &Connection) -> Result<Vec<Project>> {
+    let mut templates = std::collections::HashMap::<i64, Vec<Step>>::new();
+    let mut query = c.prepare(
+        "SELECT s.project,s.title,s.lane,s.parent FROM template_steps s
+        JOIN projects p ON p.id=s.project WHERE p.name IS NOT NULL ORDER BY s.project,s.position",
+    )?;
+    let mut rows = query.query([])?;
+    while let Some(row) = rows.next()? {
+        templates.entry(row.get(0)?).or_default().push(Step {
+            title: row.get(1)?,
+            lane: Horizon::ALL[row.get::<_, usize>(2)?],
+            parent: row.get(3)?,
+        });
+    }
+    c.prepare("SELECT id,name,style,favourite,archived FROM projects WHERE name IS NOT NULL ORDER BY archived,favourite DESC,name")?
+        .query_map([], |r| {
+            let id=r.get(0)?;
+            Ok(Project {
+                id,
+                name: r.get(1)?,
+                style: r.get(2)?,
+                favourite: r.get(3)?,
+                archived: r.get(4)?,
+                template:templates.remove(&id),
+            })
+        })?
+        .collect()
+}
+pub fn load_projects(db: &Database) -> Result<Vec<Project>> {
+    db.with_connection(projects)
+}
+
+fn set_schedule(c: &Connection, id: i64, s: Schedule) -> Result<()> {
+    if s.block
+        .is_some_and(|(start, end)| start >= end || end > 1440)
+    {
+        return Err(rusqlite::Error::InvalidQuery);
+    }
+    c.execute(
+        "UPDATE placements SET cadence=?1,anchor=?2,starts=?3,ends=?4 WHERE item=?5",
+        (
+            s.repeat as usize,
+            s.anchor,
+            s.block.map(|b| b.0),
+            s.block.map(|b| b.1),
+            id,
+        ),
+    )?;
+    Ok(())
+}
+
+fn remove_created(tx: &Connection, id: i64) -> Result<()> {
+    tx.execute("DELETE FROM placements WHERE item=?1", [id])?;
+    tx.execute("DELETE FROM todos WHERE id=?1", [id])?;
+    Ok(())
+}
+
+fn link(tx: &Connection, id: i64, parent: Option<i64>) -> Result<()> {
+    if let Some(pid) = parent {
+        let valid:bool=tx.query_row("WITH RECURSIVE descendants(id) AS (
+             SELECT ?1 UNION SELECT item FROM placements JOIN descendants ON parent=descendants.id
+        ) SELECT EXISTS(SELECT 1 FROM placements WHERE item=?2 AND removed=0 AND item NOT IN descendants)",(id,pid),|r|r.get(0))?;
+        if !valid {
+            return Err(rusqlite::Error::InvalidQuery);
+        }
+    }
+    tx.execute(
+        "UPDATE placements SET parent=?1 WHERE item=?2",
+        (parent, id),
+    )?;
+    Ok(())
+}
+
+fn complete(tx: &Connection, id: i64, done: bool) -> Result<Option<i64>> {
+    let changed=tx.execute("UPDATE todos SET completed=?1, updated_at=datetime('now','localtime') WHERE id=?2 AND completed<>?1",(done,id))?;
+    if !done || changed == 0 {
+        return Ok(None);
+    }
+    let next=tx.query_row("SELECT title,period,cadence,anchor,parent FROM placements JOIN todos ON item=id
+        WHERE item=?1 AND lane=0 AND cadence>0 AND removed=0 AND NOT EXISTS(SELECT 1 FROM placements WHERE previous=?1)",[id],|r|Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?,r.get::<_,usize>(2)?,r.get::<_,Option<u32>>(3)?,r.get::<_,Option<i64>>(4)?))).optional()?;
+    let Some((title, date, frequency, anchor, parent)) = next else {
+        return Ok(None);
+    };
+    let day: NaiveDate = date.parse().map_err(|_| rusqlite::Error::InvalidQuery)?;
+    let anchor = anchor.unwrap_or(day.day());
+    let Some(date) = Repeat::ALL[frequency].next(day, anchor) else {
+        return Ok(None);
+    };
+    let child = insert(tx, &title, Horizon::Today, parent, date)?;
+    tx.execute("UPDATE placements SET (project,cadence,starts,ends)=(SELECT project,cadence,starts,ends FROM placements WHERE item=?1),anchor=?2,previous=?1 WHERE item=?3",(id,anchor,child))?;
+    Ok(Some(child))
+}
+
+pub struct Saved {
+    pub items: Vec<Item>,
+    pub projects: Vec<Project>,
+    pub created: Option<i64>,
+    pub started: Option<(i64, Vec<i64>)>,
+}
+
+// Keep the mutation, any next occurrence and the refreshed views in one transaction.
+pub fn commit(
+    db: &Database,
+    change: Change,
+    schedule: Schedule,
+    project: Option<i64>,
+) -> Result<Saved> {
     db.with_transaction(|tx|{
         let mut created=None;
+        let mut started=None;
         match change {
-            Change::Create(title,Placement{lane,date},parent)=>{created=Some(insert(tx,&title,lane,parent,date)?);}
-            Change::RemoveCreated(id) => {
-                tx.execute("DELETE FROM placements WHERE item=?1",[id])?;
-                tx.execute("DELETE FROM todos WHERE id=?1",[id])?;
+            Change::Create(title,Placement{lane,date},parent)=>{
+                let id=insert(tx,&title,lane,parent,date)?;
+                if lane==Horizon::Today{set_schedule(tx,id,schedule)?;}
+                tx.execute("UPDATE placements SET project=?1 WHERE item=?2",(project,id))?;
+                created=Some(id);
             }
-            Change::Complete(id,done)=>{tx.execute("UPDATE todos SET completed=?1, updated_at=datetime('now','localtime') WHERE id=?2",(done,id))?;}
-            Change::Edit(id,title,Placement{lane,date})=>{
+            Change::RemoveCreated(id)=>remove_created(tx,id)?,
+            Change::UndoOccurrence(id,next)=>{
+                remove_created(tx,next)?;
+                complete(tx,id,false)?;
+            }
+            Change::Delete(id)=>{
+                tx.execute("UPDATE placements SET parent=NULL WHERE parent=?1",[id])?;
+                tx.execute("UPDATE placements SET removed=1 WHERE item=?1",[id])?;
+            }
+            Change::Restore(id,children)=>{
+                tx.execute("UPDATE placements SET removed=0 WHERE item=?1",[id])?;
+                for child in children {link(tx,child,Some(id))?;}
+            }
+            Change::Link(id,parent)=>link(tx,id,parent)?,
+            Change::Assign(id,project)=>{
+                tx.execute("UPDATE placements SET project=?1 WHERE item=?2",(project,id))?;
+            }
+            Change::Organise(id,favourite,archived)=>{
+                tx.execute("UPDATE projects SET favourite=?2, archived=?3 WHERE id=?1",(id,favourite,archived))?;
+            }
+            Change::Start(board, steps, date)=>{
+                tx.execute("INSERT INTO projects(id,name,style) VALUES (?1,?2,?3)",(board.id,board.name,board.style))?;
+                let mut ids=Vec::new();
+                if let Some(template)=board.template {
+                    for (index,step) in template.iter().enumerate(){
+                        tx.execute("INSERT INTO template_steps VALUES (?1,?2,?3,?4,?5)",(board.id,index,&step.title,step.lane as usize,step.parent))?;
+                    }
+                } else {
+                    // A user may have linked an older task to a newer parent.
+
+                    for step in &steps {
+                        let id=insert(tx,&step.title,step.lane,None,date)?;
+                        tx.execute("UPDATE placements SET project=?1 WHERE item=?2",(board.id,id))?;
+                        ids.push(id);
+                    }
+                    for (id,step) in ids.iter().zip(steps) {
+                        if let Some(index)=step.parent {
+                            let parent=ids.get(index).ok_or(rusqlite::Error::InvalidQuery)?;
+                            link(tx,*id,Some(*parent))?;
+                        }
+                    }
+                }
+                started=Some((board.id,ids));
+            }
+            Change::UndoStart(id,items)=>{
+                for item in items {remove_created(tx,item)?;}
+                tx.execute("DELETE FROM projects WHERE id=?1",[id])?;
+            }
+            Change::Project(id,name)=>{
+                tx.execute("INSERT INTO projects(id,name) VALUES (?1,?2) ON CONFLICT(id) DO UPDATE SET name=excluded.name",(id,name))?;
+            }
+            Change::Complete(id,done)=>{created=complete(tx,id,done)?;}
+            Change::Edit(id,ref title,place)|Change::Scheduled(id,ref title,place,_)=>{
                 tx.execute("UPDATE todos SET title=?1,updated_at=datetime('now','localtime') WHERE id=?2",(title,id))?;
-                tx.execute("UPDATE placements SET lane=?1,period=?2 WHERE item=?3",(lane as usize,lane.start(date).map(|d|d.to_string()),id))?;
+                let period=place.lane.start(place.date).map(|d|d.to_string());
+                tx.execute("UPDATE placements SET lane=?1,period=?2,anchor=CASE WHEN period=?2 THEN anchor ELSE NULL END WHERE item=?3",(place.lane as usize,period,id))?;
+                if place.lane!=Horizon::Today{set_schedule(tx,id,Schedule::default())?;}
+                else if let Change::Scheduled(_,_,_,s)=change{set_schedule(tx,id,s)?;}
             }
         }
-        Ok((read(tx)?,created))
+        Ok(Saved{items:read(tx)?,projects:projects(tx)?,created,started})
     })
 }
 
@@ -283,7 +554,7 @@ mod tests {
     use Horizon::*;
     fn apply(db: &Database, change: Change) -> Result<Vec<Item>> {
         let creating = matches!(change, Change::Create(..));
-        let (items, created) = super::apply(db, change)?;
+        let Saved { items, created, .. } = commit(db, change, Schedule::default(), None)?;
         assert_eq!(created.is_some(), creating);
         if let Some(id) = created {
             assert_eq!(items.last().unwrap().id, id);
@@ -424,6 +695,169 @@ mod tests {
             load(&open(&demo, true, day).unwrap()).unwrap().len(),
             initial.len()
         );
+        std::fs::remove_dir_all(root).unwrap();
+    }
+    #[test]
+    fn link_delete_restore_preserves_dates_and_progress() {
+        let root = std::env::temp_dir().join(format!("links-{}", ids::new_id()));
+        let day = "2027-02-01".parse().unwrap();
+        let db = open(&root, false, day).unwrap();
+        let add = |name: &str, lane| {
+            apply(
+                &db,
+                Change::Create(name.into(), Placement::new(lane, day), None),
+            )
+            .unwrap()
+            .last()
+            .unwrap()
+            .id
+        };
+        let (a, b, c) = (add("A", Year), add("B", Month), add("C", Today));
+        apply(&db, Change::Link(b, Some(a))).unwrap();
+        apply(&db, Change::Link(c, Some(b))).unwrap();
+        assert!(apply(&db, Change::Link(a, Some(c))).is_err());
+        assert!(apply(&db, Change::Link(a, Some(a))).is_err());
+        apply(&db, Change::Complete(c, true)).unwrap();
+        let before = load(&db).unwrap();
+        assert_eq!(before[1].progress, (1, 1));
+        let deleted = apply(&db, Change::Delete(b)).unwrap();
+        assert_eq!(deleted.len(), 2);
+        assert_eq!(deleted[0].progress, (0, 0));
+        assert_eq!((deleted[1].parent, deleted[1].period), (None, Some(day)));
+        let restored = apply(&db, Change::Restore(b, vec![c])).unwrap();
+        assert_eq!(restored[1].parent, Some(a));
+        assert_eq!(restored[1].progress, (1, 1));
+        let unlinked = apply(&db, Change::Link(c, None)).unwrap();
+        assert_eq!(unlinked[1].progress, (0, 0));
+        drop(db);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+    #[test]
+    fn recurring_blocks_stay_on_board_and_undo_atomically() {
+        let root = std::env::temp_dir().join(format!("blocks-{}", ids::new_id()));
+        let day: NaiveDate = "2028-01-31".parse().unwrap();
+        let db = open(&root, false, day).unwrap();
+        let save = |change| commit(&db, change, Schedule::default(), None).unwrap();
+        save(Change::Project(10, Some("Work".into())));
+        let parent = save(Change::Create(
+            "Project".into(),
+            Placement::new(Year, day),
+            None,
+        ))
+        .created
+        .unwrap();
+        let schedule = Schedule {
+            repeat: Repeat::Monthly,
+            block: Some((510, 570)),
+            anchor: None,
+        };
+        let id = commit(
+            &db,
+            Change::Create("Review".into(), Placement::new(Today, day), Some(parent)),
+            schedule,
+            Some(10),
+        )
+        .unwrap()
+        .created
+        .unwrap();
+        let second = save(Change::Complete(id, true)).created.unwrap();
+        save(Change::Complete(id, false));
+        assert!(save(Change::Complete(id, true)).created.is_none());
+        let items = load(&db).unwrap();
+        assert_eq!(items.len(), 3);
+        assert_eq!(items[2].period.unwrap().to_string(), "2028-02-29");
+        assert_eq!(items[2].schedule.block, schedule.block);
+        assert_eq!(items[2].parent, Some(parent));
+        assert_eq!(items[2].project, Some(10));
+        let third = save(Change::Complete(second, true));
+        assert_eq!(third.items[3].period.unwrap().to_string(), "2028-03-31");
+        let undone = save(Change::UndoOccurrence(second, third.created.unwrap()));
+        assert!(!undone.items[2].done);
+        assert_eq!(undone.items.len(), 3);
+        save(Change::Project(10, Some("Research".into())));
+        drop(db);
+        let db = open(&root, false, day).unwrap();
+        assert_eq!(load_projects(&db).unwrap()[0].name, "Research");
+        let items = apply(&db, Change::Assign(second, None)).unwrap();
+        assert_eq!(items[2].project, None);
+        assert_eq!(items[1].project, Some(10));
+        assert_eq!(items[2].schedule.repeat, Repeat::Monthly);
+        drop(db);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+}
+
+#[cfg(test)]
+mod board_tests {
+    use super::*;
+    #[test]
+    fn template_snapshot_and_atomic_board_undo() {
+        let root = std::env::temp_dir().join(format!("board-test-{}", ids::new_id()));
+        let date = "2026-12-19".parse().unwrap();
+        let db = open(&root, false, date).unwrap();
+        let board = |id| Project {
+            id,
+            name: format!("Board {id}"),
+            style: 3,
+            favourite: false,
+            archived: false,
+            template: None,
+        };
+        let steps = vec![
+            Step {
+                title: "Read".into(),
+                lane: Horizon::Week,
+                parent: Some(1),
+            },
+            Step {
+                title: "Learn".into(),
+                lane: Horizon::Year,
+                parent: None,
+            },
+        ];
+        let save = |change| commit(&db, change, Schedule::default(), None).unwrap();
+        let template = Project {
+            template: Some(steps),
+            ..board(1)
+        };
+        assert!(save(Change::Start(template, vec![], date)).items.is_empty());
+        let saved = load_projects(&db).unwrap().pop().unwrap().template.unwrap();
+        let result = save(Change::Start(board(2), saved, date));
+        assert_eq!(result.items[0].parent, Some(result.items[1].id));
+        assert_eq!(result.items[0].period, Horizon::Week.start(date));
+        assert_eq!(result.items[1].progress, (0, 1));
+        assert!(result.items.iter().all(|i| i.project == Some(2) && !i.done));
+        let archived = save(Change::Organise(2, true, true));
+        assert!(
+            archived
+                .projects
+                .iter()
+                .any(|b| b.id == 2 && b.archived && b.favourite && b.style == 3)
+        );
+        assert_eq!(archived.items.len(), 2);
+        save(Change::Organise(2, false, false));
+        let (id, items) = result.started.unwrap();
+        let undone = save(Change::UndoStart(id, items));
+        assert!(undone.items.is_empty());
+        assert_eq!(undone.projects.len(), 1);
+        assert!(save(Change::UndoStart(1, vec![])).projects.is_empty());
+        let invalid = Step {
+            title: "Invalid".into(),
+            lane: Horizon::Inbox,
+            parent: Some(9),
+        };
+        assert!(
+            commit(
+                &db,
+                Change::Start(board(3), vec![invalid], date),
+                Schedule::default(),
+                None
+            )
+            .is_err()
+        );
+        assert!(load_projects(&db).unwrap().is_empty());
+        assert!(load(&db).unwrap().is_empty());
+        drop(db);
         std::fs::remove_dir_all(root).unwrap();
     }
 }

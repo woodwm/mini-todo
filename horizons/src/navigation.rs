@@ -1,12 +1,37 @@
 use super::*;
 
 impl Board {
+    pub(super) fn open_planner(
+        &mut self,
+        page: Page,
+        date: NaiveDate,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.busy {
+            return;
+        }
+        self.page = page;
+        self.panel = None;
+        self.selected = date;
+        if page == Page::Hours {
+            self.reveal_hours()
+        } else if page == Page::Months {
+            self.reveal_month(w)
+        } else {
+            self.reveal_period()
+        }
+        self.focus.focus(w, cx);
+        cx.notify()
+    }
+
     pub(super) fn keys(&mut self, e: &KeyDownEvent, w: &mut Window, cx: &mut Context<Self>) {
         let key = e.keystroke.key.as_str();
         if key == "escape" {
             cx.stop_active_drag(w);
             if !self.busy {
                 self.panel = None;
+                self.inline = None;
                 self.focus.focus(w, cx);
                 cx.notify()
             }
@@ -15,10 +40,13 @@ impl Board {
         if self.panel.is_some() {
             return;
         }
-        let typing =
-            self.page == Page::Inbox && self.capture.read(cx).focus_handle(cx).is_focused(w);
+        let typing = self.capture.read(cx).focus_handle(cx).is_focused(w);
         if e.keystroke.modifiers.platform || e.keystroke.modifiers.control {
             match key {
+                "n" => {
+                    self.new_item(point(w.viewport_size().width - px(35.), px(65.)), w, cx);
+                    return;
+                }
                 "i" if e.keystroke.modifiers.shift => {
                     self.open(
                         Panel::New(None),
@@ -29,16 +57,50 @@ impl Board {
                     );
                     return;
                 }
+                "f" => {
+                    self.open(
+                        Panel::Search(None),
+                        Horizon::Inbox,
+                        point(px(80.), px(70.)),
+                        w,
+                        cx,
+                    );
+                    return;
+                }
                 "b" => self.sidebar = !self.sidebar,
                 "z" if !typing && !e.keystroke.modifiers.shift => self.undo_last(cx),
                 _ => return,
             }
+        } else if typing {
+            return;
+        } else if self.page == Page::Hours {
+            match key {
+                "left" => self.selected -= Duration::days(1),
+                "right" => self.selected += Duration::days(1),
+                _ => return,
+            }
+            self.reveal_hours()
+        } else if self.page == Page::Months {
+            let stride = months::columns(w) as i32;
+            let step = match key {
+                "left" => -1,
+                "right" => 1,
+                "up" => -stride,
+                "down" => stride,
+                "enter" => {
+                    self.open_planner(Page::Weeks, self.selected, w, cx);
+                    return;
+                }
+                _ => return,
+            };
+            self.selected = calendar::shift(self.selected, Horizon::Month, step);
+            self.reveal_month(w);
         } else if self.page == Page::Weeks {
             match key {
                 "left" | "up" => self.selected -= Duration::weeks(1),
                 "right" | "down" => self.selected += Duration::weeks(1),
                 "enter" => {
-                    self.open_days(self.selected, w, cx);
+                    self.open_planner(Page::Days, self.selected, w, cx);
                     return;
                 }
                 _ => return,
@@ -76,6 +138,9 @@ impl Board {
             .flex()
             .items_center()
             .gap_1()
+            .when(w.viewport_size().width < px(580.), |s| {
+                s.text_size(px(12.)).gap_0()
+            })
             .when(wide, |s| {
                 s.child(
                     div()
@@ -91,14 +156,21 @@ impl Board {
                 )
             })
             .when(!wide || !self.sidebar, |s| {
-                s.children(
-                    Page::ALL
-                        .into_iter()
-                        .map(|page| self.page_button(page, false, p, cx)),
+                s.child(
+                    div()
+                        .id("pages")
+                        .cursor_pointer()
+                        .p_1()
+                        .rounded_md()
+                        .bg(p.wash)
+                        .child(format!("{} ▾", self.page.title()))
+                        .on_click(cx.listener(|this, e: &ClickEvent, w, cx| {
+                            this.open(Panel::Pages, Horizon::Inbox, e.position(), w, cx)
+                        })),
                 )
             })
     }
-    fn page_button(
+    pub(super) fn page_button(
         &self,
         page: Page,
         sidebar: bool,
@@ -127,6 +199,9 @@ impl Board {
                     Page::Calendar => "▦",
                     Page::Days => "▥",
                     Page::Weeks => "▤",
+                    Page::Months => "▦",
+                    Page::Hours => "◷",
+                    Page::Project(_) => "▢",
                 })
             })
             .when(page == self.page, |s| {
@@ -143,15 +218,14 @@ impl Board {
                 if this.busy {
                     return;
                 }
-                if page == Page::Weeks {
-                    this.open_weeks(this.selected, w, cx);
-                    return;
-                }
-                if page == Page::Days {
-                    this.open_days(this.selected, w, cx);
+                if page.is_planner() {
+                    this.open_planner(page, this.selected, w, cx);
                     return;
                 }
                 this.page = page;
+                if page == Page::Hours {
+                    this.reveal_hours()
+                }
                 this.panel = None;
                 if page == Page::Inbox {
                     this.capture.update(cx, |input, cx| input.focus(w, cx))
@@ -161,9 +235,21 @@ impl Board {
                 cx.notify()
             }))
     }
-    pub(super) fn sidebar(&self, p: Palette, cx: &mut Context<Self>) -> Div {
+    pub(super) fn sidebar(&self, p: Palette, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         div()
-            .w(px(120.))
+            .id("sidebar")
+            .overflow_y_scroll()
+            .w(px(
+                if self
+                    .projects
+                    .iter()
+                    .any(|b| b.template.is_none() && !b.archived)
+                {
+                    160.
+                } else {
+                    120.
+                },
+            ))
             .flex_shrink_0()
             .bg(p.wash)
             .p_2()
@@ -175,5 +261,33 @@ impl Board {
                     .into_iter()
                     .map(|page| self.page_button(page, true, p, cx)),
             )
+            .child(
+                div()
+                    .id("manage-projects")
+                    .cursor_pointer()
+                    .mt_4()
+                    .p_2()
+                    .text_xs()
+                    .text_color(p.muted)
+                    .child("BOARDS   ＋")
+                    .on_click(cx.listener(|this, e: &ClickEvent, w, cx| {
+                        this.open(Panel::BoardName(None), Horizon::Inbox, e.position(), w, cx)
+                    })),
+            )
+            .child(self.project_links(None, p, cx))
+            .when(self.projects.iter().any(|b| b.archived), |s| {
+                s.child(
+                    div()
+                        .id("archives")
+                        .cursor_pointer()
+                        .p_2()
+                        .text_xs()
+                        .text_color(p.muted)
+                        .child("Archived…")
+                        .on_click(cx.listener(|this, e: &ClickEvent, w, cx| {
+                            this.open(Panel::Boards(None), Horizon::Inbox, e.position(), w, cx)
+                        })),
+                )
+            })
     }
 }

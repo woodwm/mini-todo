@@ -10,18 +10,6 @@ pub(super) fn week_anchor(selected: NaiveDate, monday: NaiveDate) -> NaiveDate {
 }
 
 impl Board {
-    pub(super) fn open_weeks(&mut self, date: NaiveDate, w: &mut Window, cx: &mut Context<Self>) {
-        if self.busy {
-            return;
-        }
-        self.page = Page::Weeks;
-        self.panel = None;
-        self.selected = date;
-        self.reveal_period();
-        self.focus.focus(w, cx);
-        cx.notify()
-    }
-
     pub(super) fn week_heading(
         &self,
         monday: NaiveDate,
@@ -72,7 +60,9 @@ impl Board {
             )
             .child(Horizon::Week.subtitle(monday))
             .child(div().text_color(p.muted).text_xs().mt_1().child(label))
-            .on_click(cx.listener(move |this, _, w, cx| this.open_days(target, w, cx)))
+            .on_click(
+                cx.listener(move |this, _, w, cx| this.open_planner(Page::Days, target, w, cx)),
+            )
     }
 }
 

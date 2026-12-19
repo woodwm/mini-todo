@@ -1,36 +1,49 @@
 use crate::store::{self, Change, Horizon, Item};
 use chrono::{Datelike, Duration, Local, Months, NaiveDate};
-use store::Placement;
+use store::{Placement, Project, Repeat, Schedule};
+#[path = "actions.rs"]
+mod actions;
 #[path = "calendar.rs"]
 mod calendar;
 #[path = "days.rs"]
 mod days;
+#[path = "hours.rs"]
+mod hours;
 #[path = "inbox.rs"]
 mod inbox;
+#[path = "months.rs"]
+mod months;
 #[path = "navigation.rs"]
 mod navigation;
+#[path = "templates.rs"]
+mod templates;
 #[path = "weeks.rs"]
 mod weeks;
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
 enum Page {
     Inbox,
     Horizons,
     Calendar,
     Days,
     Weeks,
+    Months,
+    Hours,
+    Project(i64),
 }
 
 impl Page {
-    const ALL: [Self; 5] = [
+    const ALL: [Self; 7] = [
         Self::Inbox,
         Self::Horizons,
         Self::Calendar,
+        Self::Hours,
         Self::Days,
         Self::Weeks,
+        Self::Months,
     ];
     fn is_planner(self) -> bool {
-        matches!(self, Self::Days | Self::Weeks)
+        matches!(self, Self::Days | Self::Weeks | Self::Months)
     }
     fn title(self) -> &'static str {
         match self {
@@ -39,6 +52,9 @@ impl Page {
             Self::Calendar => "Calendar",
             Self::Days => "Days",
             Self::Weeks => "Weeks",
+            Self::Months => "Months",
+            Self::Hours => "Hours",
+            Self::Project(_) => "Project board",
         }
     }
 }
@@ -106,6 +122,16 @@ fn landscape() -> Arc<RenderImage> {
 
 #[derive(Clone, Copy)]
 enum Panel {
+    Menu(i64),
+    BoardMenu(i64),
+    Search(Option<i64>),
+    Boards(Option<i64>),
+    BoardName(Option<i64>),
+    ConfirmDelete(i64),
+    ConfirmBoard(i64),
+    ConfirmMove(i64, Placement),
+    Rename(i64),
+    Pages,
     Earlier(Horizon),
     List(Placement),
     Inspect(i64),
@@ -113,9 +139,20 @@ enum Panel {
     Edit(i64),
 }
 
+type CaptureKey = (Page, Horizon, Option<NaiveDate>);
 pub struct Board {
     db: Arc<Database>,
     items: Vec<Item>,
+    projects: Vec<Project>,
+    draft: templates::Draft,
+    expanded: bool,
+    inline: Option<(Page, Placement)>,
+    capture_key: Option<CaptureKey>,
+    drafts: std::collections::HashMap<CaptureKey, String>,
+    query: Entity<InputState>,
+    time: Entity<InputState>,
+    repeat: Repeat,
+    timeline: ScrollHandle,
     demo: bool,
     sky: Arc<RenderImage>,
     panel: Option<Panel>,
@@ -128,6 +165,7 @@ pub struct Board {
     sidebar: bool,
     selected: NaiveDate,
     agenda: ScrollHandle,
+    month_scroll: ScrollHandle,
     periods: [NaiveDate; 5],
     last_day: NaiveDate,
     date_input: Entity<InputState>,
@@ -142,11 +180,12 @@ impl Board {
     pub fn new(
         db: Arc<Database>,
         items: Vec<Item>,
+        projects: Vec<Project>,
         demo: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        let input = cx.new(|cx| InputState::new(window, cx).placeholder("What needs doing?"));
+        let input = cx.new(|cx| InputState::new(window, cx).placeholder("Enter a title…"));
         cx.subscribe_in(&input, window, |this, _, event: &InputEvent, _, cx| {
             if matches!(event, InputEvent::PressEnter { .. }) {
                 this.save(cx)
@@ -167,13 +206,55 @@ impl Board {
             }
         })
         .detach();
+        let query = cx.new(|cx| InputState::new(window, cx).placeholder("Search tasks and goals…"));
+        cx.subscribe_in(&query, window, |_, _, _: &InputEvent, _, cx| cx.notify())
+            .detach();
+        let time = cx.new(|cx| InputState::new(window, cx).placeholder("09:00-10:00"));
+        cx.subscribe_in(&time, window, |this, _, event: &InputEvent, _, cx| {
+            if matches!(event, InputEvent::PressEnter { .. }) {
+                this.save(cx)
+            }
+        })
+        .detach();
         let now = today_date();
         let focus = cx.focus_handle();
         focus.focus(window, cx);
+        cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor()
+                    .timer(std::time::Duration::from_secs(60))
+                    .await;
+                if this
+                    .update(cx, |board, cx| {
+                        if board.page == Page::Hours || board.last_day != today_date() {
+                            cx.notify()
+                        }
+                    })
+                    .is_err()
+                {
+                    break;
+                }
+            }
+        })
+        .detach();
         let board = Self {
             db,
-            page: if std::env::args().any(|a| a == "--inbox") {
+            projects,
+            draft: Default::default(),
+            expanded: false,
+            inline: None,
+            capture_key: None,
+            drafts: Default::default(),
+            query,
+            time,
+            repeat: Repeat::Off,
+            timeline: ScrollHandle::new(),
+            page: if std::env::args().any(|a| a == "--hours") {
+                Page::Hours
+            } else if std::env::args().any(|a| a == "--inbox") {
                 Page::Inbox
+            } else if std::env::args().any(|a| a == "--months") {
+                Page::Months
             } else if std::env::args().any(|a| a == "--weeks") {
                 Page::Weeks
             } else if std::env::args().any(|a| a == "--days") {
@@ -189,6 +270,7 @@ impl Board {
             sidebar: true,
             selected: now,
             agenda: ScrollHandle::new(),
+            month_scroll: ScrollHandle::new(),
             periods: [now; 5],
             last_day: now,
             date_input,
@@ -204,7 +286,11 @@ impl Board {
             busy: false,
             error: None,
         };
-        if board.page.is_planner() {
+        if board.page == Page::Hours {
+            board.reveal_hours()
+        } else if board.page == Page::Months {
+            board.reveal_month(window)
+        } else if board.page.is_planner() {
             board.reveal_period();
         }
         board
@@ -214,6 +300,15 @@ impl Board {
             .iter()
             .find(|i| i.id == id)
             .expect("visible item")
+    }
+    fn new_item(&mut self, at: Point<Pixels>, w: &mut Window, cx: &mut Context<Self>) {
+        let lane = match self.page {
+            Page::Inbox | Page::Project(_) => Horizon::Inbox,
+            Page::Weeks => Horizon::Week,
+            Page::Months => Horizon::Month,
+            _ => Horizon::Today,
+        };
+        self.open(Panel::New(None), lane, at, w, cx)
     }
     fn add_at(
         &mut self,
@@ -252,10 +347,22 @@ impl Board {
                     parent.period.unwrap_or(now)
                 }
             }
-            Panel::Earlier(_) => now,
+            Panel::Earlier(_)
+            | Panel::BoardMenu(_)
+            | Panel::Menu(_)
+            | Panel::Search(_)
+            | Panel::Boards(_)
+            | Panel::BoardName(_)
+            | Panel::Pages
+            | Panel::ConfirmDelete(_)
+            | Panel::ConfirmBoard(_)
+            | Panel::ConfirmMove(_, _)
+            | Panel::Rename(_) => now,
             Panel::List(place) => place.date,
             Panel::New(None) if lane == Horizon::Inbox => now,
-            Panel::New(None) if matches!(self.page, Page::Calendar | Page::Days | Page::Weeks) => {
+            Panel::New(None)
+                if matches!(self.page, Page::Calendar | Page::Hours) || self.page.is_planner() =>
+            {
                 self.selected
             }
             Panel::New(None) => self.periods[lane as usize],
@@ -267,9 +374,37 @@ impl Board {
         self.lane = lane;
         self.error = None;
         self.panel = Some(panel);
-        if matches!(panel, Panel::New(_) | Panel::Edit(_)) {
+        self.inline = None;
+        self.expanded = matches!(panel, Panel::Edit(_));
+        if matches!(panel, Panel::BoardName(None)) {
+            self.draft = Default::default();
+        }
+        if matches!(panel, Panel::Search(_)) {
+            self.query.update(cx, |q, cx| {
+                q.set_value("", window, cx);
+                q.focus(window, cx)
+            });
+        }
+        if matches!(
+            panel,
+            Panel::New(_) | Panel::Edit(_) | Panel::Rename(_) | Panel::BoardName(_)
+        ) {
+            let schedule = if let Panel::Edit(id) = panel {
+                self.item(id).schedule
+            } else {
+                Schedule::default()
+            };
+            self.repeat = schedule.repeat;
+            self.time.update(cx, |t, cx| {
+                t.set_value(
+                    schedule.block.map(hours::range).unwrap_or_default(),
+                    window,
+                    cx,
+                )
+            });
             let title = match panel {
-                Panel::Edit(id) => self.item(id).title.clone(),
+                Panel::BoardName(Some(id)) => self.project_name(id).to_owned(),
+                Panel::Rename(id) | Panel::Edit(id) => self.item(id).title.clone(),
                 _ => String::new(),
             };
             self.input.update(cx, |input, cx| {
@@ -285,6 +420,34 @@ impl Board {
             self.error = Some("Enter a title".into());
             cx.notify();
             return;
+        }
+        match self.panel {
+            Some(Panel::BoardName(project)) => {
+                if self
+                    .projects
+                    .iter()
+                    .any(|p| Some(p.id) != project && p.name.to_lowercase() == title.to_lowercase())
+                {
+                    self.error = Some("This board name is in use".into());
+                    cx.notify();
+                    return;
+                }
+                if let Some(id) = project {
+                    self.write(Change::Project(id, Some(title)), cx)
+                } else {
+                    self.start_board(title, cx)
+                }
+                return;
+            }
+            Some(Panel::Rename(id)) => {
+                self.write(
+                    Change::Edit(id, title, self.item(id).placement(today_date())),
+                    cx,
+                );
+                return;
+            }
+            Some(Panel::New(_) | Panel::Edit(_)) => {}
+            _ => return,
         }
         let date = if self.lane.undated() {
             today_date()
@@ -302,43 +465,95 @@ impl Board {
             date
         };
         let place = Placement::new(self.lane, date);
+        let mut schedule = Schedule::default();
+        if self.lane == Horizon::Today {
+            let Ok(block) = hours::parse_range(self.time.read(cx).value().trim()) else {
+                self.error = Some("Enter a time range like 09:00-10:30 or leave it blank.".into());
+                cx.notify();
+                return;
+            };
+            schedule.repeat = self.repeat;
+            schedule.block = block;
+            if let Some(Panel::Edit(id)) = self.panel {
+                let old = self.item(id);
+                if old.period == Some(date) && old.schedule.repeat == self.repeat {
+                    schedule.anchor = old.schedule.anchor
+                }
+            }
+        }
         let change = match self.panel {
             Some(Panel::New(parent)) => Change::Create(title, place, parent),
-            Some(Panel::Edit(id)) => Change::Edit(id, title, place),
+            Some(Panel::Edit(id)) => Change::Scheduled(id, title, place, schedule),
             _ => return,
         };
-        self.write(change, cx)
+        self.commit(change, false, schedule, cx)
     }
     fn write(&mut self, change: Change, cx: &mut Context<Self>) {
-        self.commit(change, false, cx)
+        self.commit(change, false, Schedule::default(), cx)
     }
     fn undo_last(&mut self, cx: &mut Context<Self>) {
         if self.panel.is_none()
             && let Some(change) = self.undo.last().cloned()
         {
-            self.commit(change, true, cx)
+            self.commit(change, true, Schedule::default(), cx)
         }
     }
-    fn commit(&mut self, change: Change, undoing: bool, cx: &mut Context<Self>) {
+    fn commit(
+        &mut self,
+        change: Change,
+        undoing: bool,
+        schedule: Schedule,
+        cx: &mut Context<Self>,
+    ) {
         if self.busy {
             return;
         }
         let capture = match &change {
-            Change::Create(title, place, None)
-                if self.panel.is_none() && place.lane == Horizon::Inbox =>
-            {
-                Some(title.clone())
+            Change::Create(title, _, None) if self.panel.is_none() => Some(title.clone()),
+            _ => None,
+        };
+        let project = match &change {
+            Change::Create(_, _, Some(id)) => self.item(*id).project,
+            Change::Create(..) => {
+                if let Page::Project(id) = self.page {
+                    Some(id)
+                } else {
+                    None
+                }
             }
             _ => None,
         };
         let inverse = match &change {
+            Change::Organise(id, ..) => self
+                .projects
+                .iter()
+                .find(|b| b.id == *id)
+                .map(|b| Change::Organise(*id, b.favourite, b.archived)),
+            Change::Delete(id) => Some(Change::Restore(
+                *id,
+                self.items
+                    .iter()
+                    .filter(|i| i.parent == Some(*id))
+                    .map(|i| i.id)
+                    .collect(),
+            )),
+            Change::Link(id, _) => Some(Change::Link(*id, self.item(*id).parent)),
+            Change::Assign(id, _) => Some(Change::Assign(*id, self.item(*id).project)),
+            Change::Project(id, _) => Some(Change::Project(
+                *id,
+                self.projects
+                    .iter()
+                    .find(|p| p.id == *id)
+                    .map(|p| p.name.clone()),
+            )),
             Change::Complete(id, _) => Some(Change::Complete(*id, self.item(*id).done)),
-            Change::Edit(id, ..) => {
+            Change::Edit(id, ..) | Change::Scheduled(id, ..) => {
                 let old = self.item(*id);
-                Some(Change::Edit(
+                Some(Change::Scheduled(
                     *id,
                     old.title.clone(),
                     old.placement(today_date()),
+                    old.schedule,
                 ))
             }
             _ => None,
@@ -348,22 +563,54 @@ impl Board {
         let db = self.db.clone();
         let next = match change {
             Change::Create(_, _, Some(parent)) => Some(Panel::Inspect(parent)),
-            Change::Complete(..) => self.panel,
+            Change::Complete(..) if !matches!(self.panel, Some(Panel::Menu(_))) => self.panel,
+            Change::Link(id, _) | Change::Assign(id, _) if !undoing && self.panel.is_some() => {
+                Some(Panel::Inspect(id))
+            }
+            _ => None,
+        };
+        let new_board = match &change {
+            Change::Project(id, Some(_)) => Some(*id),
+            Change::Start(b, ..) if b.template.is_none() => Some(b.id),
             _ => None,
         };
         let job = cx
             .background_executor()
-            .spawn(async move { store::apply(&db, change) });
+            .spawn(async move { store::commit(&db, change, schedule, project) });
         cx.spawn(async move |this, cx| {
             let result = job.await;
             let _ = this.update(cx, |this, cx| {
                 this.busy = false;
                 match result {
-                    Ok((items, created)) => {
+                    Ok(store::Saved {
+                        items,
+                        projects,
+                        created,
+                        started,
+                    }) => {
+                        this.projects = projects;
+                        if let Some(id) = new_board {
+                            this.page = Page::Project(id)
+                        }
+                        if let Page::Project(id) = this.page
+                            && !this
+                                .projects
+                                .iter()
+                                .any(|p| p.id == id && !p.archived && p.template.is_none())
+                        {
+                            this.page = Page::Horizons
+                        }
+
                         if undoing {
                             this.undo.pop();
+                        } else if let Some((id, ids)) = started {
+                            this.undo.push(Change::UndoStart(id, ids));
                         } else if let Some(back) = inverse {
-                            this.undo.push(back);
+                            if let (Change::Complete(id, false), Some(next)) = (&back, created) {
+                                this.undo.push(Change::UndoOccurrence(*id, next));
+                            } else {
+                                this.undo.push(back);
+                            }
                         } else if let Some(id) = created {
                             this.undo.push(Change::RemoveCreated(id));
                         }
@@ -436,20 +683,53 @@ impl Board {
                             .when(item.done, |s| s.line_through().text_color(p.muted))
                             .child(item.title.clone()),
                     )
-                    .when(self.page.is_planner(), |s| {
+                    .on_mouse_down(
+                        MouseButton::Right,
+                        cx.listener(move |this, e: &MouseDownEvent, w, cx| {
+                            this.open(Panel::Menu(id), lane, e.position, w, cx)
+                        }),
+                    )
+                    .when(item.schedule != Schedule::default(), |s| {
+                        s.child(
+                            div()
+                                .text_xs()
+                                .text_color(p.accent)
+                                .child(hours::summary(item.schedule)),
+                        )
+                    })
+                    .when(self.panel.is_none() && self.page != Page::Calendar, |s| {
                         s.on_drag(
                             calendar::Dragged(id, item.title.clone()),
                             |drag, _, _, cx| cx.new(|_| drag.clone()),
                         )
                     })
-                    .when(!self.page.is_planner() && item.period != current, |s| {
-                        s.child(
-                            div()
-                                .text_xs()
-                                .text_color(p.muted)
-                                .child(item.period.unwrap_or_else(today_date).to_string()),
-                        )
-                    })
+                    .when(
+                        (!self.page.is_planner() && item.period != current)
+                            || (matches!(self.page, Page::Project(_)) && item.period.is_some()),
+                        |s| {
+                            s.child(
+                                div()
+                                    .text_xs()
+                                    .text_color(p.muted)
+                                    .child(item.period.unwrap_or_else(today_date).to_string()),
+                            )
+                        },
+                    )
+                    .when_some(
+                        item.project.filter(|id| {
+                            !matches!(self.page, Page::Project(_))
+                                && !self.project_name(*id).is_empty()
+                        }),
+                        |s, id| {
+                            s.child(
+                                div()
+                                    .text_xs()
+                                    .text_color(p.muted)
+                                    .truncate()
+                                    .child(self.project_name(id).to_string()),
+                            )
+                        },
+                    )
                     .when(total > 0, |s| {
                         s.child(
                             div()
@@ -506,17 +786,25 @@ impl Board {
                     .child(
                         div()
                             .id(("lane-heading", lane as usize))
-                            .when(matches!(lane, Horizon::Week | Horizon::Month), |s| {
-                                s.cursor_pointer()
-                                    .hover(move |s| s.text_color(p.accent))
-                                    .on_click(cx.listener(move |this, _, w, cx| {
-                                        if lane == Horizon::Month {
-                                            this.open_weeks(date, w, cx)
-                                        } else {
-                                            this.open_days(date, w, cx)
-                                        }
-                                    }))
-                            })
+                            .when(
+                                matches!(
+                                    lane,
+                                    Horizon::Today | Horizon::Week | Horizon::Month | Horizon::Year
+                                ),
+                                |s| {
+                                    s.cursor_pointer()
+                                        .hover(move |s| s.text_color(p.accent))
+                                        .on_click(cx.listener(move |this, _, w, cx| {
+                                            let page = match lane {
+                                                Horizon::Today => Page::Hours,
+                                                Horizon::Year => Page::Months,
+                                                Horizon::Month => Page::Weeks,
+                                                _ => Page::Days,
+                                            };
+                                            this.open_planner(page, date, w, cx)
+                                        }))
+                                },
+                            )
                             .font_family("Georgia")
                             .text_size(px(26.))
                             .line_height(px(34.))
@@ -541,6 +829,10 @@ impl Board {
             .child(
                 div()
                     .id(("items", lane as usize))
+                    .drag_over::<calendar::Dragged>(move |s, _, _, _| s.bg(p.wash))
+                    .on_drop(cx.listener(move |this, d: &calendar::Dragged, _, cx| {
+                        this.move_task(d.0, place, cx)
+                    }))
                     .when(
                         earlier > 0 && lane.start(date) == lane.start(today_date()),
                         |s| {
@@ -567,20 +859,7 @@ impl Board {
                             .filter(|i| place.matches(i))
                             .map(|i| self.row(i, p, cx)),
                     )
-                    .child(
-                        div()
-                            .id(("add", lane as usize))
-                            .cursor_pointer()
-                            .p_2()
-                            .mt_1()
-                            .rounded_md()
-                            .text_color(p.muted)
-                            .hover(move |s| s.bg(p.wash).text_color(p.ink))
-                            .child("＋  Add item")
-                            .on_click(cx.listener(move |this, e: &ClickEvent, w, cx| {
-                                this.open(Panel::New(None), lane, e.position(), w, cx)
-                            })),
-                    ),
+                    .child(self.inline_add(place, lane as usize, p, cx)),
             )
     }
     fn popover(
@@ -592,6 +871,8 @@ impl Board {
     ) -> impl IntoElement {
         let mut content = div()
             .id("popover")
+            .max_h(window.viewport_size().height - px(24.))
+            .overflow_y_scroll()
             .w(px(320.))
             .p_4()
             .flex()
@@ -610,6 +891,18 @@ impl Board {
                 }
             }));
         match panel {
+            Panel::BoardMenu(_)
+            | Panel::Menu(_)
+            | Panel::Search(_)
+            | Panel::Boards(_)
+            | Panel::BoardName(_)
+            | Panel::Rename(_)
+            | Panel::ConfirmDelete(_)
+            | Panel::ConfirmBoard(_)
+            | Panel::ConfirmMove(_, _)
+            | Panel::Pages => {
+                content = content.child(self.actions_panel(panel, p, cx));
+            }
             Panel::Earlier(lane) => {
                 content = content.child("Earlier unfinished items").child(
                     div()
@@ -688,6 +981,12 @@ impl Board {
                     )
                     .child(
                         div()
+                            .text_xs()
+                            .text_color(p.muted)
+                            .child(self.item_details(item)),
+                    )
+                    .child(
+                        div()
                             .id("children")
                             .max_h(px(150.))
                             .overflow_y_scroll()
@@ -743,6 +1042,16 @@ impl Board {
                             )
                             .child(
                                 div()
+                                    .id("more-actions")
+                                    .cursor_pointer()
+                                    .p_2()
+                                    .child("More…")
+                                    .on_click(cx.listener(move |this, _, w, cx| {
+                                        this.open(Panel::Menu(id), lane, this.position, w, cx)
+                                    })),
+                            )
+                            .child(
+                                div()
                                     .id("edit")
                                     .cursor_pointer()
                                     .p_2()
@@ -774,12 +1083,23 @@ impl Board {
                     content
                         .child(div().font_weight(FontWeight::SEMIBOLD).child(title))
                         .child(Input::new(&self.input).disabled(self.busy))
-                        .child(div().text_xs().text_color(p.muted).child("Plan for"))
+                        .when(!self.expanded,|s|{
+                            let mut label=calendar::name(self.lane).to_string();
+                            if !self.lane.undated(){label.push_str(&format!(" · {}",self.date_input.read(cx).value()));}
+                            let project=match panel {
+                                Panel::New(Some(id))=>self.item(id).project,
+                                _=>if let Page::Project(id)=self.page{Some(id)}else{None},
+                            };
+                            if let Some(id)=project {label.push_str(&format!(" · {}",self.project_name(id)));}
+                            s.child(div().id("expand").cursor_pointer().rounded_md().bg(p.wash).p_2().text_xs().text_color(p.accent).flex().gap_2().child(div().flex_1().min_w_0().truncate().child(label)).child("Plan… ▾")
+                            .on_click(cx.listener(|this,_,_,cx|{this.expanded=true;cx.notify()})))
+                        })
+                        .when(self.expanded,|s|s.child(div().text_xs().text_color(p.muted).child("Plan for"))
                         .child(div().flex().flex_wrap().gap_1().children(
                             Horizon::ALL.into_iter().map(|lane| {
                                 div()
                                     .id(("choice", lane as usize))
-                                    .p_2()
+                                    .px_1().py_2()
                                     .rounded_md()
                                     .cursor_pointer()
                                     .text_size(px(12.))
@@ -793,6 +1113,10 @@ impl Board {
                             }),
                         ))
                         .when(!self.lane.undated(), |s| s.child(self.date_editor(p, cx)))
+                        .when(matches!(panel,Panel::Edit(id) if self.lane!=Horizon::Today && self.item(id).schedule!=Schedule::default()),|s|s.child(div().text_xs().text_color(p.accent).child("Moving off a day clears the time and repeat rule.")))
+                        .when(self.lane == Horizon::Today, |s| {
+                            s.child(self.schedule_editor(p, cx))
+                        }))
                         .when_some(self.error.clone(), |s, e| {
                             s.child(div().text_color(p.accent).text_xs().child(e))
                         })
@@ -829,7 +1153,14 @@ impl Board {
                         );
             }
         }
-        let mut at = self.position;
+        let mut at = if matches!(panel, Panel::ConfirmMove(..)) {
+            point(
+                window.viewport_size().width / 2. - px(170.),
+                window.viewport_size().height / 2. - px(60.),
+            )
+        } else {
+            self.position
+        };
         at.x += if at.x + px(340.) > window.viewport_size().width {
             px(-330.)
         } else {
@@ -872,10 +1203,30 @@ impl Render for Board {
             self.capture
                 .update(cx, |field, cx| field.set_value("", window, cx));
         }
+        let target = match self.page {
+            Page::Project(_) | Page::Inbox => Some((self.page, Horizon::Inbox, None)),
+            page => self
+                .inline
+                .filter(|(active, _)| *active == page)
+                .map(|(_, place)| (page, place.lane, place.lane.start(place.date))),
+        };
+        if target != self.capture_key {
+            let text = self.capture.read(cx).value().to_string();
+            if let Some(old) = self.capture_key
+                && !text.is_empty()
+            {
+                self.drafts.insert(old, text);
+            }
+            let draft = target
+                .and_then(|k| self.drafts.remove(&k))
+                .unwrap_or_default();
+            self.capture
+                .update(cx, |field, cx| field.set_value(draft, window, cx));
+            self.capture_key = target;
+        }
         if self.panel.is_none()
             && !self.focus.is_focused(window)
-            && !(self.page == Page::Inbox
-                && self.capture.read(cx).focus_handle(cx).is_focused(window))
+            && !self.capture.read(cx).focus_handle(cx).is_focused(window)
         {
             self.focus.focus(window, cx);
         }
@@ -924,10 +1275,21 @@ impl Render for Board {
                             )
                         },
                     )
-                    .when(self.demo && window.viewport_size().width > px(640.), |s| {
+                    .when(self.demo && window.viewport_size().width > px(710.), |s| {
                         s.child(div().text_xs().text_color(p.muted).child("Demo"))
                     })
                     .child(div().flex_1())
+                    .child(
+                        div()
+                            .id("find")
+                            .cursor_pointer()
+                            .text_color(p.muted)
+                            .p_1()
+                            .child("Search")
+                            .on_click(cx.listener(|this, e: &ClickEvent, w, cx| {
+                                this.open(Panel::Search(None), Horizon::Inbox, e.position(), w, cx)
+                            })),
+                    )
                     .child(
                         div()
                             .id("undo")
@@ -941,29 +1303,19 @@ impl Render for Board {
                     .child(
                         div()
                             .id("new")
-                            .bg(p.ink)
-                            .text_color(p.paper)
+                            .bg(p.wash)
+                            .text_color(p.accent)
                             .rounded_md()
-                            .px_4()
+                            .px_3()
                             .py_2()
-                            .cursor_pointer()
-                            .child(if window.viewport_size().width < px(630.) {
+                            .hover(move |s| s.bg(p.line))
+                            .child(if window.viewport_size().width < px(710.) {
                                 "＋"
                             } else {
                                 "＋ New item"
                             })
                             .on_click(cx.listener(|this, e: &ClickEvent, w, cx| {
-                                this.open(
-                                    Panel::New(None),
-                                    match this.page {
-                                        Page::Inbox => Horizon::Inbox,
-                                        Page::Weeks => Horizon::Week,
-                                        _ => Horizon::Today,
-                                    },
-                                    e.position(),
-                                    w,
-                                    cx,
-                                )
+                                this.new_item(e.position(), w, cx)
                             })),
                     ),
             )
@@ -977,8 +1329,14 @@ impl Render for Board {
                         |s| s.child(self.sidebar(p, cx)),
                     )
                     .map(|s| {
-                        if self.page == Page::Inbox {
+                        if let Page::Project(id) = self.page {
+                            s.child(self.project_page(id, p, cx))
+                        } else if self.page == Page::Hours {
+                            s.child(self.hours_page(p, window, cx))
+                        } else if self.page == Page::Inbox {
                             s.child(self.inbox_page(p, window, cx))
+                        } else if self.page == Page::Months {
+                            s.child(self.months_page(p, window, cx))
                         } else if self.page.is_planner() {
                             s.child(self.planner_page(p, window, cx))
                         } else if self.page == Page::Calendar {

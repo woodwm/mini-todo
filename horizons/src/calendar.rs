@@ -67,7 +67,13 @@ impl Board {
                         let advance = |d, l| if step == 0 { now } else { shift(d, l, step) };
                         match id {
                             5 => {
-                                if this.page == Page::Days {
+                                if this.page == Page::Hours {
+                                    this.selected = advance(this.selected, Horizon::Today);
+                                    this.reveal_hours();
+                                } else if this.page == Page::Months {
+                                    this.selected = advance(this.selected, Horizon::Year);
+                                    this.reveal_month(w);
+                                } else if this.page == Page::Days {
                                     this.selected = advance(this.selected, Horizon::Week);
                                     this.reveal_period();
                                 } else {
@@ -123,7 +129,10 @@ impl Board {
 
     pub(super) fn move_task(&mut self, id: i64, place: Placement, cx: &mut Context<Self>) {
         let item = self.item(id);
-        if !place.matches(item) {
+        if place.lane != Horizon::Today && item.schedule != Schedule::default() {
+            self.panel = Some(Panel::ConfirmMove(id, place));
+            cx.notify();
+        } else if !place.matches(item) {
             self.write(Change::Edit(item.id, item.title.clone(), place), cx)
         }
     }
@@ -207,7 +216,8 @@ impl Board {
                                     this.selected = date
                                 }
                                 if lane == Horizon::Week {
-                                    this.open_days(
+                                    this.open_planner(
+                                        Page::Days,
                                         super::weeks::week_anchor(this.selected, date),
                                         w,
                                         cx,
@@ -238,7 +248,17 @@ impl Board {
                             .cursor_pointer()
                             .when(item.done, |s| s.line_through().text_color(p.muted))
                             .hover(move |s| s.text_color(p.accent))
-                            .child(item.title.clone())
+                            .child(if let Some((start, _)) = item.schedule.block {
+                                format!("{:02}:{:02}  {}", start / 60, start % 60, item.title)
+                            } else {
+                                item.title.clone()
+                            })
+                            .on_mouse_down(
+                                MouseButton::Right,
+                                cx.listener(move |this, e: &MouseDownEvent, w, cx| {
+                                    this.open(Panel::Menu(id), lane, e.position, w, cx)
+                                }),
+                            )
                             .on_drag(Dragged(id, item.title.clone()), |d, _, _, cx| {
                                 cx.new(|_| d.clone())
                             })

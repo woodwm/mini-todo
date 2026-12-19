@@ -31,18 +31,6 @@ impl Board {
         self.agenda.scroll_to_item(index);
     }
 
-    pub(super) fn open_days(&mut self, date: NaiveDate, w: &mut Window, cx: &mut Context<Self>) {
-        if self.busy {
-            return;
-        }
-        self.page = Page::Days;
-        self.panel = None;
-        self.selected = date;
-        self.reveal_period();
-        self.focus.focus(w, cx);
-        cx.notify()
-    }
-
     fn period_column(
         &self,
         date: NaiveDate,
@@ -93,19 +81,7 @@ impl Board {
                 }))
                 .into_any_element()
         };
-        let add = div()
-            .id(("add-day", key))
-            .cursor_pointer()
-            .px_2()
-            .py_2()
-            .rounded_md()
-            .text_color(p.muted)
-            .hover(move |s| s.bg(p.wash).text_color(p.accent))
-            .child("＋ Add")
-            .on_click(cx.listener(move |this, e: &ClickEvent, w, cx| {
-                this.selected = target;
-                this.add_at(Placement::new(lane, target), e.position(), w, cx)
-            }));
+        let add = self.inline_add(Placement::new(lane, target), key, p, cx);
         let tasks = div()
             .id(("day-tasks", key))
             .pt_1()
@@ -136,17 +112,17 @@ impl Board {
             .child(tasks)
     }
 
-    fn goals_bar(
+    pub(super) fn goals_bar(
         &self,
         place: Placement,
         stacked: bool,
         p: Palette,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
-        let monthly = place.lane == Horizon::Month;
+        let unit = calendar::name(place.lane);
         let goals = self.items.iter().filter(|i| place.matches(i));
         div()
-            .id("weekly-goals")
+            .id("planner-goals")
             .flex()
             .items_center()
             .bg(p.wash)
@@ -159,16 +135,12 @@ impl Board {
             .on_drop(cx.listener(move |this, d: &Dragged, _, cx| this.move_task(d.0, place, cx)))
             .child(
                 div()
-                    .id("add-week")
+                    .id("add-goal")
                     .cursor_pointer()
                     .text_color(p.accent)
                     .py_2()
                     .font_weight(FontWeight::SEMIBOLD)
-                    .child(if monthly {
-                        "Month goals  ＋"
-                    } else {
-                        "Week goals  ＋"
-                    })
+                    .child(format!("{unit} goals  ＋"))
                     .on_click(cx.listener(move |this, e: &ClickEvent, w, cx| {
                         this.add_at(place, e.position(), w, cx)
                     })),
@@ -186,11 +158,10 @@ impl Board {
                             .flex_wrap()
                             .items_center()
                             .when(goals.clone().next().is_none(), |s| {
-                                s.child(div().text_xs().text_color(p.muted).child(if monthly {
-                                    "Drag a goal here to plan it for the month."
-                                } else {
-                                    "Drag a task here to plan it for the week."
-                                }))
+                                s.child(div().text_xs().text_color(p.muted).child(format!(
+                                    "Drag a task here to plan it for the {}.",
+                                    unit.to_lowercase()
+                                )))
                             })
                             .children(goals.map(|i| {
                                 div()

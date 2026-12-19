@@ -8,17 +8,82 @@ impl Board {
     }
 
     pub(super) fn capture_item(&mut self, cx: &mut Context<Self>) {
-        if self.busy || self.panel.is_some() || self.page != Page::Inbox {
+        if self.busy || self.panel.is_some() {
             return;
         }
         let title = self.capture.read(cx).value().trim().to_owned();
         if title.is_empty() {
             return;
         }
-        self.write(
-            Change::Create(title, Placement::new(Horizon::Inbox, today_date()), None),
-            cx,
-        )
+        let place = match self.page {
+            Page::Project(_) | Page::Inbox => Placement::new(Horizon::Inbox, today_date()),
+            page => match self.inline {
+                Some((active, place)) if active == page => place,
+                _ => return,
+            },
+        };
+        self.write(Change::Create(title, place, None), cx)
+    }
+
+    pub(super) fn capture_bar(&self, p: Palette, cx: &mut Context<Self>) -> Div {
+        div()
+            .flex()
+            .items_center()
+            .gap_2()
+            .mb_3()
+            .child(div().flex_1().min_w_0().child(Input::new(&self.capture)))
+            .child(
+                div()
+                    .id("capture")
+                    .cursor_pointer()
+                    .rounded_md()
+                    .bg(p.wash)
+                    .text_color(p.accent)
+                    .px_4()
+                    .py_2()
+                    .hover(move |s| s.bg(p.line))
+                    .child("Add")
+                    .on_click(cx.listener(|this, _, _, cx| this.capture_item(cx))),
+            )
+    }
+
+    pub(super) fn inline_add(
+        &self,
+        place: Placement,
+        key: usize,
+        p: Palette,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        if let Some((page, active)) = self.inline
+            && page == self.page
+            && active.lane == place.lane
+            && active.lane.start(active.date) == place.lane.start(place.date)
+        {
+            return div()
+                .py_1()
+                .child(Input::new(&self.capture))
+                .into_any_element();
+        }
+        div()
+            .id(("inline", key))
+            .cursor_pointer()
+            .rounded_md()
+            .p_2()
+            .text_color(p.muted)
+            .hover(move |s| s.bg(p.wash).text_color(p.accent))
+            .child("＋ Add")
+            .on_click(cx.listener(move |this, _, w, cx| {
+                if this.busy {
+                    return;
+                }
+                if this.page.is_planner() {
+                    this.selected = place.date;
+                }
+                this.inline = Some((this.page, place));
+                this.capture.update(cx, |field, cx| field.focus(w, cx));
+                cx.notify()
+            }))
+            .into_any_element()
     }
 
     fn inbox_row(&self, item: &Item, p: Palette, cx: &mut Context<Self>) -> Div {
@@ -91,25 +156,7 @@ impl Board {
                     .text_xs()
                     .child(format!("{count} open")),
             );
-        let capture = div()
-            .flex()
-            .items_center()
-            .gap_2()
-            .mb_3()
-            .child(div().flex_1().min_w_0().child(Input::new(&self.capture)))
-            .child(
-                div()
-                    .id("capture")
-                    .cursor_pointer()
-                    .rounded_md()
-                    .bg(p.wash)
-                    .text_color(p.accent)
-                    .px_4()
-                    .py_2()
-                    .hover(move |s| s.bg(p.line))
-                    .child("Add")
-                    .on_click(cx.listener(|this, _, _, cx| this.capture_item(cx))),
-            );
+        let capture = self.capture_bar(p, cx);
         let marker = if self.show_completed { "▾" } else { "▸" };
         let list = div()
             .id("inbox-items")
