@@ -1,0 +1,280 @@
+use chrono::{Datelike, Days, NaiveDate};
+use mini_todo_core::{Database, ids};
+use rusqlite::{Connection, Result};
+use std::path::{Path, PathBuf};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(usize)]
+pub enum Horizon {
+    Today,
+    Week,
+    Month,
+    Year,
+    Lifetime,
+}
+
+impl Horizon {
+    pub const ALL: [Self; 5] = [
+        Self::Today,
+        Self::Week,
+        Self::Month,
+        Self::Year,
+        Self::Lifetime,
+    ];
+
+    pub fn title(self) -> &'static str {
+        match self {
+            Self::Today => "Today",
+            Self::Week => "This week",
+            Self::Month => "This month",
+            Self::Year => "This year",
+            Self::Lifetime => "Lifetime",
+        }
+    }
+
+    pub fn start(self, date: NaiveDate) -> Option<NaiveDate> {
+        match self {
+            Self::Today => Some(date),
+            Self::Week => {
+                date.checked_sub_days(Days::new(date.weekday().num_days_from_monday().into()))
+            }
+            Self::Month => date.with_day(1),
+            Self::Year => date.with_ordinal(1),
+            Self::Lifetime => None,
+        }
+    }
+
+    pub fn subtitle(self, date: NaiveDate) -> String {
+        match self {
+            Self::Today => date.format("%a, %-d %b").to_string(),
+            Self::Week => {
+                let monday = self.start(date).unwrap();
+                format!(
+                    "{} – {}",
+                    monday.format("%-d %b"),
+                    (monday + Days::new(6)).format("%-d %b")
+                )
+            }
+            Self::Month => date.format("%B %Y").to_string(),
+            Self::Year => date.year().to_string(),
+            Self::Lifetime => "Anytime".into(),
+        }
+    }
+}
+
+#[derive(Debug)]
+pub struct Item {
+    pub id: i64,
+    pub title: String,
+    pub lane: Horizon,
+    pub done: bool,
+    pub period: Option<String>,
+    pub parent: Option<i64>,
+    pub progress: (usize, usize),
+}
+
+pub enum Change {
+    Create(String, Horizon, Option<i64>),
+    Complete(i64, bool),
+    Edit(i64, String, Horizon),
+}
+
+pub fn profile(base: &Path, demo: bool) -> PathBuf {
+    base.join("Horizons")
+        .join(if demo { "Demo" } else { "Personal" })
+}
+
+pub fn open(dir: &Path, demo: bool, date: NaiveDate) -> std::result::Result<Database, String> {
+    let db = Database::open(&dir.join("data.db"))?;
+    db.with_transaction(|tx| -> Result<()> {
+        tx.execute_batch(
+            "CREATE TABLE IF NOT EXISTS horizons_migrations(version INTEGER PRIMARY KEY)",
+        )?;
+        let version: i64 = tx.query_row(
+            "SELECT coalesce(max(version),0) FROM horizons_migrations",
+            [],
+            |r| r.get(0),
+        )?;
+        if version == 0 {
+            tx.execute_batch(
+                "CREATE TABLE placements (
+                item INTEGER PRIMARY KEY REFERENCES todos(id) ON DELETE CASCADE,
+                lane INTEGER NOT NULL CHECK(lane BETWEEN 0 AND 4),
+                period TEXT, parent INTEGER REFERENCES todos(id) ON DELETE SET NULL,
+                CHECK ((lane=4) = (period IS NULL))
+            );
+            INSERT INTO horizons_migrations VALUES (1);",
+            )?;
+            if demo {
+                seed(tx, date)?;
+            }
+        }
+        Ok(())
+    })
+    .map_err(|e| e.to_string())?;
+    Ok(db)
+}
+
+fn insert(
+    c: &Connection,
+    title: &str,
+    lane: Horizon,
+    parent: Option<i64>,
+    day: NaiveDate,
+) -> Result<i64> {
+    let id = ids::insert_with_fresh_id(ids::new_id, |id| {
+        c.execute("INSERT INTO todos(id,title,sort_order) SELECT ?1,?2,coalesce(max(sort_order),0)+1 FROM todos",(id,title))?;
+        Ok(())
+    })?;
+    c.execute(
+        "INSERT INTO placements(item,lane,period,parent) VALUES (?1,?2,?3,?4)",
+        (
+            id,
+            lane as usize,
+            lane.start(day).map(|d| d.to_string()),
+            parent,
+        ),
+    )?;
+    Ok(id)
+}
+
+fn seed(c: &Connection, day: NaiveDate) -> Result<()> {
+    use Horizon::*;
+    let add = |title, lane, parent| insert(c, title, lane, parent, day);
+    let career = add("Become a professor", Lifetime, None)?;
+    add("Write a book", Lifetime, None)?;
+    add("Walk the Camino", Lifetime, None)?;
+    let papers = add("Publish three papers", Year, Some(career))?;
+    let race = add("Run a marathon", Year, None)?;
+    let japan = add("Explore Japan", Year, None)?;
+    let manuscript = add("Submit manuscript", Month, Some(papers))?;
+    let distance = add("Run 80 km", Month, Some(race))?;
+    let kyoto = add("Plan Kyoto trip", Month, Some(japan))?;
+    let intro = add("Write introduction", Week, Some(manuscript))?;
+    add("Draft proposal", Week, None)?;
+    let run = add("Run 20 km", Week, Some(distance))?;
+    let tickets = add("Book train tickets", Week, Some(kyoto))?;
+    add("Read two papers", Today, Some(intro))?;
+    add("Run 5 km", Today, Some(run))?;
+    add("Call Mum", Today, None)?;
+    let refs = add("Collect references", Today, Some(intro))?;
+    c.execute(
+        "UPDATE todos SET completed=1 WHERE id IN (?1,?2)",
+        (tickets, refs),
+    )?;
+    Ok(())
+}
+
+fn read(c: &Connection) -> Result<Vec<Item>> {
+    let mut statement = c.prepare(
+        "WITH progress AS (
+            SELECT parent AS owner, sum(completed) AS done, count(*) AS total
+            FROM placements JOIN todos ON item=id WHERE parent IS NOT NULL GROUP BY parent
+        )
+        SELECT id,title,lane,completed,period,parent,coalesce(done,0),coalesce(total,0)
+        FROM todos JOIN placements ON item=id LEFT JOIN progress ON owner=id
+        ORDER BY sort_order,id",
+    )?;
+    statement
+        .query_map([], |r| {
+            Ok(Item {
+                id: r.get(0)?,
+                title: r.get(1)?,
+                lane: Horizon::ALL[r.get::<_, usize>(2)?],
+                done: r.get(3)?,
+                period: r.get(4)?,
+                parent: r.get(5)?,
+                progress: (r.get(6)?, r.get(7)?),
+            })
+        })?
+        .collect()
+}
+
+pub fn load(db: &Database) -> Result<Vec<Item>> {
+    db.with_connection(read)
+}
+
+// Task fields and their placement are committed together. A failed refresh rolls back the write.
+pub fn apply(db: &Database, change: Change, date: NaiveDate) -> Result<Vec<Item>> {
+    db.with_transaction(|tx|{
+        match change {
+            Change::Create(title,lane,parent)=>{insert(tx,&title,lane,parent,date)?;}
+            Change::Complete(id,done)=>{tx.execute("UPDATE todos SET completed=?1, updated_at=datetime('now','localtime') WHERE id=?2",(done,id))?;}
+            Change::Edit(id,title,lane)=>{
+                tx.execute("UPDATE todos SET title=?1,updated_at=datetime('now','localtime') WHERE id=?2",(title,id))?;
+                tx.execute("UPDATE placements SET lane=?1,period=?2 WHERE item=?3 AND lane<>?1",(lane as usize,lane.start(date).map(|d|d.to_string()),id))?;
+            }
+        }
+        read(tx)
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use Horizon::*;
+    #[test]
+    fn monday_and_leap_day() {
+        let date = NaiveDate::from_ymd_opt(2025, 1, 1).unwrap();
+        assert_eq!(Week.subtitle(date), "30 Dec – 5 Jan");
+        assert_eq!(
+            Month
+                .start(NaiveDate::from_ymd_opt(2024, 2, 29).unwrap())
+                .unwrap()
+                .day(),
+            1
+        );
+        assert_eq!(Lifetime.start(date), None);
+    }
+
+    #[test]
+    fn isolated_round_trip() {
+        let root = std::env::temp_dir().join(format!("horizons-test-{}", ids::new_id()));
+        let day = NaiveDate::from_ymd_opt(2026, 4, 15).unwrap();
+        let personal = profile(&root, false);
+        let demo = profile(&root, true);
+        let samples = open(&demo, true, day).unwrap();
+        let initial = load(&samples).unwrap();
+        assert_eq!(initial.len(), 17);
+        let intro = initial
+            .iter()
+            .find(|i| i.title == "Write introduction")
+            .unwrap();
+        assert_eq!(intro.progress, (1, 2));
+        let child = initial
+            .iter()
+            .find(|i| i.parent == Some(intro.id) && !i.done)
+            .unwrap();
+        let items = apply(&samples, Change::Complete(child.id, true), day).unwrap();
+        let updated = items.iter().find(|i| i.id == intro.id).unwrap();
+        assert_eq!(updated.progress, (2, 2));
+        assert!(!updated.done);
+        drop(samples);
+        let db = open(&personal, false, day).unwrap();
+        assert!(load(&db).unwrap().is_empty());
+        let created = apply(&db, Change::Create("Draft".into(), Week, None), day).unwrap();
+        let id = created[0].id;
+        apply(&db, Change::Edit(id, "Proposal".into(), Today), day).unwrap();
+        apply(&db, Change::Complete(id, true), day).unwrap();
+        assert!(apply(&db, Change::Create("Invalid".into(), Today, Some(-1)), day).is_err());
+        assert_eq!(
+            db.with_connection(
+                |c| c.query_row("SELECT count(*) FROM todos", [], |r| r.get::<_, usize>(0))
+            )
+            .unwrap(),
+            1
+        );
+        drop(db);
+        let saved = load(&open(&personal, false, day).unwrap()).unwrap();
+        assert_eq!(saved.len(), 1);
+        assert_eq!(saved[0].lane, Today);
+        assert_eq!(saved[0].id, id);
+        assert!(saved[0].done);
+        assert_eq!(saved[0].title, "Proposal");
+        assert_eq!(
+            load(&open(&demo, true, day).unwrap()).unwrap().len(),
+            initial.len()
+        );
+        std::fs::remove_dir_all(root).unwrap();
+    }
+}
