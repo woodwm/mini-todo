@@ -1,7 +1,7 @@
 use super::*;
 
 pub(super) fn name(lane: Horizon) -> &'static str {
-    ["Day", "Week", "Month", "Year", "Lifetime"][lane as usize]
+    ["Day", "Week", "Month", "Year", "Lifetime", "Inbox"][lane as usize]
 }
 
 pub(super) fn shift(date: NaiveDate, lane: Horizon, n: i32) -> NaiveDate {
@@ -12,7 +12,7 @@ pub(super) fn shift(date: NaiveDate, lane: Horizon, n: i32) -> NaiveDate {
             let count = Months::new(n.unsigned_abs() * if lane == Horizon::Year { 12 } else { 1 });
             if n < 0 { date - count } else { date + count }
         }
-        Horizon::Lifetime => date,
+        Horizon::Lifetime | Horizon::Inbox => date,
     }
 }
 
@@ -41,133 +41,6 @@ impl Render for Dragged {
 }
 
 impl Board {
-    pub(super) fn keys(&mut self, e: &KeyDownEvent, w: &mut Window, cx: &mut Context<Self>) {
-        let key = e.keystroke.key.as_str();
-        if key == "escape" {
-            cx.stop_active_drag(w);
-            if !self.busy {
-                self.panel = None;
-                self.focus.focus(w, cx);
-                cx.notify()
-            }
-            return;
-        }
-        if self.panel.is_some() {
-            return;
-        }
-        if e.keystroke.modifiers.platform || e.keystroke.modifiers.control {
-            match key {
-                "b" => self.sidebar = !self.sidebar,
-                "z" if !e.keystroke.modifiers.shift => self.undo_last(cx),
-                _ => return,
-            }
-        } else if self.calendar {
-            let days = match key {
-                "left" => -1,
-                "right" => 1,
-                "up" => -7,
-                "down" => 7,
-                "enter" => {
-                    self.open(
-                        Panel::List(Placement::new(Horizon::Today, self.selected)),
-                        Horizon::Today,
-                        point(px(100.), px(100.)),
-                        w,
-                        cx,
-                    );
-                    return;
-                }
-                _ => return,
-            };
-            self.selected += Duration::days(days);
-        }
-        cx.notify()
-    }
-
-    pub(super) fn navigation(&self, p: Palette, w: &Window, cx: &mut Context<Self>) -> Div {
-        let wide = w.viewport_size().width >= px(1120.);
-        div()
-            .flex()
-            .items_center()
-            .gap_2()
-            .when(wide, |s| {
-                s.child(
-                    div()
-                        .id("toggle")
-                        .cursor_pointer()
-                        .text_size(px(20.))
-                        .text_color(p.accent)
-                        .child("☰")
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.sidebar = !this.sidebar;
-                            cx.notify()
-                        })),
-                )
-            })
-            .when(!wide || !self.sidebar, |s| {
-                s.child(
-                    div()
-                        .id("switch")
-                        .cursor_pointer()
-                        .rounded_md()
-                        .bg(p.wash)
-                        .px_2()
-                        .py_1()
-                        .child(if self.calendar {
-                            "Horizons"
-                        } else {
-                            "Calendar"
-                        })
-                        .on_click(cx.listener(|this, _, w, cx| {
-                            this.calendar = !this.calendar;
-                            this.focus.focus(w, cx);
-                            cx.notify()
-                        })),
-                )
-            })
-    }
-
-    pub(super) fn sidebar(&self, p: Palette, cx: &mut Context<Self>) -> Div {
-        div()
-            .w(px(120.))
-            .flex_shrink_0()
-            .bg(p.wash)
-            .p_2()
-            .pt_4()
-            .border_r_1()
-            .border_color(p.line)
-            .children(
-                ["Horizons", "Calendar"]
-                    .into_iter()
-                    .enumerate()
-                    .map(|(i, label)| {
-                        let calendar = i == 1;
-                        div()
-                            .id(label)
-                            .flex()
-                            .items_center()
-                            .gap_2()
-                            .p_2()
-                            .mb_1()
-                            .rounded_md()
-                            .cursor_pointer()
-                            .hover(move |s| s.bg(p.line))
-                            .when(calendar == self.calendar, |s| {
-                                s.bg(p.paper)
-                                    .text_color(p.accent)
-                                    .font_weight(FontWeight::SEMIBOLD)
-                            })
-                            .child(if calendar { "▦" } else { "◒" })
-                            .child(label)
-                            .on_click(cx.listener(move |this, _, w, cx| {
-                                this.calendar = calendar;
-                                this.focus.focus(w, cx);
-                                cx.notify()
-                            }))
-                    }),
-            )
-    }
-
     fn controls(&self, id: usize, p: Palette, cx: &mut Context<Self>) -> Div {
         div()
             .flex()

@@ -3,6 +3,28 @@ use chrono::{Datelike, Duration, Local, Months, NaiveDate};
 use store::Placement;
 #[path = "calendar.rs"]
 mod calendar;
+#[path = "inbox.rs"]
+mod inbox;
+#[path = "navigation.rs"]
+mod navigation;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Page {
+    Inbox,
+    Horizons,
+    Calendar,
+}
+
+impl Page {
+    const ALL: [Self; 3] = [Self::Inbox, Self::Horizons, Self::Calendar];
+    fn title(self) -> &'static str {
+        match self {
+            Self::Inbox => "Inbox",
+            Self::Horizons => "Horizons",
+            Self::Calendar => "Calendar",
+        }
+    }
+}
 
 fn today_date() -> NaiveDate {
     Local::now().date_naive()
@@ -82,7 +104,10 @@ pub struct Board {
     panel: Option<Panel>,
     position: Point<Pixels>,
     lane: Horizon,
-    calendar: bool,
+    page: Page,
+    capture: Entity<InputState>,
+    captured: Option<String>,
+    show_completed: bool,
     sidebar: bool,
     selected: NaiveDate,
     periods: [NaiveDate; 5],
@@ -117,12 +142,28 @@ impl Board {
             }
         })
         .detach();
+        let capture = cx.new(|cx| InputState::new(window, cx).placeholder("Add a task or idea…"));
+        cx.subscribe_in(&capture, window, |this, _, event: &InputEvent, _, cx| {
+            if matches!(event, InputEvent::PressEnter { .. }) {
+                this.capture_item(cx)
+            }
+        })
+        .detach();
         let now = today_date();
         let focus = cx.focus_handle();
         focus.focus(window, cx);
         Self {
             db,
-            calendar: std::env::args().any(|arg| arg == "--calendar"),
+            page: if std::env::args().any(|a| a == "--inbox") {
+                Page::Inbox
+            } else if std::env::args().any(|a| a == "--calendar") {
+                Page::Calendar
+            } else {
+                Page::Horizons
+            },
+            capture,
+            captured: None,
+            show_completed: false,
             sidebar: true,
             selected: now,
             periods: [now; 5],
@@ -186,7 +227,8 @@ impl Board {
             }
             Panel::Earlier(_) => now,
             Panel::List(place) => place.date,
-            Panel::New(None) if self.calendar => self.selected,
+            Panel::New(None) if lane == Horizon::Inbox => now,
+            Panel::New(None) if self.page == Page::Calendar => self.selected,
             Panel::New(None) => self.periods[lane as usize],
         };
         self.date_input.update(cx, |field, cx| {
@@ -215,7 +257,7 @@ impl Board {
             cx.notify();
             return;
         }
-        let date = if self.lane == Horizon::Lifetime {
+        let date = if self.lane.undated() {
             today_date()
         } else {
             let Ok(date) = self.date_input.read(cx).value().trim().parse::<NaiveDate>() else {
@@ -252,6 +294,14 @@ impl Board {
         if self.busy {
             return;
         }
+        let capture = match &change {
+            Change::Create(title, place, None)
+                if self.panel.is_none() && place.lane == Horizon::Inbox =>
+            {
+                Some(title.clone())
+            }
+            _ => None,
+        };
         let inverse = match &change {
             Change::Complete(id, _) => Some(Change::Complete(*id, self.item(*id).done)),
             Change::Edit(id, ..) => {
@@ -288,6 +338,7 @@ impl Board {
                         } else if let Some(id) = created {
                             this.undo.push(Change::RemoveCreated(id));
                         }
+                        this.captured = capture;
                         this.items = items;
                         this.panel = next;
                     }
@@ -561,7 +612,11 @@ impl Board {
             Panel::Inspect(id) => {
                 let item = self.item(id);
                 let lane = item.lane;
-                let child = Horizon::ALL[(lane as usize).saturating_sub(1)];
+                let child = if lane == Horizon::Inbox {
+                    lane
+                } else {
+                    Horizon::BOARD[(lane as usize).saturating_sub(1)]
+                };
                 if let Some(parent) = item.parent {
                     let parent = self.item(parent);
                     let (pid, pl) = (parent.id, parent.lane);
@@ -625,11 +680,16 @@ impl Board {
                                     .rounded_md()
                                     .text_color(p.accent)
                                     .hover(move |s| s.bg(p.wash))
-                                    .child(if matches!(lane, Horizon::Today | Horizon::Week) {
-                                        "＋ Add subtask"
-                                    } else {
-                                        "＋ Add subgoal"
-                                    })
+                                    .child(
+                                        if matches!(
+                                            lane,
+                                            Horizon::Today | Horizon::Week | Horizon::Inbox
+                                        ) {
+                                            "＋ Add subtask"
+                                        } else {
+                                            "＋ Add subgoal"
+                                        },
+                                    )
                                     .on_click(cx.listener(move |this, _, w, cx| {
                                         this.open(Panel::New(Some(id)), child, this.position, w, cx)
                                     })),
@@ -652,7 +712,10 @@ impl Board {
                 let title = match panel {
                     Panel::Edit(_) => "Edit item",
                     Panel::New(Some(id)) => {
-                        if matches!(self.item(id).lane, Horizon::Today | Horizon::Week) {
+                        if matches!(
+                            self.item(id).lane,
+                            Horizon::Today | Horizon::Week | Horizon::Inbox
+                        ) {
                             "Add subtask"
                         } else {
                             "Add subgoal"
@@ -682,9 +745,7 @@ impl Board {
                                     }))
                             }),
                         ))
-                        .when(self.lane != Horizon::Lifetime, |s| {
-                            s.child(self.date_editor(p, cx))
-                        })
+                        .when(!self.lane.undated(), |s| s.child(self.date_editor(p, cx)))
                         .when_some(self.error.clone(), |s, e| {
                             s.child(div().text_color(p.accent).text_xs().child(e))
                         })
@@ -758,7 +819,17 @@ impl Render for Board {
             }
             self.last_day = day;
         }
-        if self.panel.is_none() && !self.focus.is_focused(window) {
+        if let Some(saved) = self.captured.take()
+            && self.capture.read(cx).value().trim() == saved
+        {
+            self.capture
+                .update(cx, |field, cx| field.set_value("", window, cx));
+        }
+        if self.panel.is_none()
+            && !self.focus.is_focused(window)
+            && !(self.page == Page::Inbox
+                && self.capture.read(cx).focus_handle(cx).is_focused(window))
+        {
             self.focus.focus(window, cx);
         }
 
@@ -791,15 +862,16 @@ impl Render for Board {
                     .py_3()
                     .gap_2()
                     .child(self.navigation(p, window, cx))
-                    .child(
-                        div()
-                            .font_weight(FontWeight::BOLD)
-                            .text_size(px(20.))
-                            .child(if self.calendar {
-                                "Calendar"
-                            } else {
-                                "Horizons"
-                            }),
+                    .when(
+                        self.sidebar && window.viewport_size().width >= px(1120.),
+                        |s| {
+                            s.child(
+                                div()
+                                    .font_weight(FontWeight::BOLD)
+                                    .text_size(px(20.))
+                                    .child(self.page.title()),
+                            )
+                        },
                     )
                     .when(self.demo && window.viewport_size().width > px(535.), |s| {
                         s.child(div().text_xs().text_color(p.muted).child("Demo"))
@@ -824,9 +896,23 @@ impl Render for Board {
                             .px_4()
                             .py_2()
                             .cursor_pointer()
-                            .child("＋ New item")
+                            .child(if window.viewport_size().width < px(540.) {
+                                "＋"
+                            } else {
+                                "＋ New item"
+                            })
                             .on_click(cx.listener(|this, e: &ClickEvent, w, cx| {
-                                this.open(Panel::New(None), Horizon::Today, e.position(), w, cx)
+                                this.open(
+                                    Panel::New(None),
+                                    if this.page == Page::Inbox {
+                                        Horizon::Inbox
+                                    } else {
+                                        Horizon::Today
+                                    },
+                                    e.position(),
+                                    w,
+                                    cx,
+                                )
                             })),
                     ),
             )
@@ -840,7 +926,9 @@ impl Render for Board {
                         |s| s.child(self.sidebar(p, cx)),
                     )
                     .map(|s| {
-                        if self.calendar {
+                        if self.page == Page::Inbox {
+                            s.child(self.inbox_page(p, window, cx))
+                        } else if self.page == Page::Calendar {
                             s.child(self.calendar_page(p, window, cx))
                         } else {
                             s.child(
@@ -864,7 +952,7 @@ impl Render for Board {
                                             .min_h_0()
                                             .overflow_x_scroll()
                                             .children(
-                                                Horizon::ALL
+                                                Horizon::BOARD
                                                     .into_iter()
                                                     .map(|lane| self.lane(lane, p, cx)),
                                             ),

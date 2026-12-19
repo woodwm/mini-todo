@@ -1,0 +1,155 @@
+use super::*;
+
+impl Board {
+    pub(super) fn keys(&mut self, e: &KeyDownEvent, w: &mut Window, cx: &mut Context<Self>) {
+        let key = e.keystroke.key.as_str();
+        if key == "escape" {
+            cx.stop_active_drag(w);
+            if !self.busy {
+                self.panel = None;
+                self.focus.focus(w, cx);
+                cx.notify()
+            }
+            return;
+        }
+        if self.panel.is_some() {
+            return;
+        }
+        let typing =
+            self.page == Page::Inbox && self.capture.read(cx).focus_handle(cx).is_focused(w);
+        if e.keystroke.modifiers.platform || e.keystroke.modifiers.control {
+            match key {
+                "i" if e.keystroke.modifiers.shift => {
+                    self.open(
+                        Panel::New(None),
+                        Horizon::Inbox,
+                        point(px(80.), px(80.)),
+                        w,
+                        cx,
+                    );
+                    return;
+                }
+                "b" => self.sidebar = !self.sidebar,
+                "z" if !typing && !e.keystroke.modifiers.shift => self.undo_last(cx),
+                _ => return,
+            }
+        } else if self.page == Page::Calendar {
+            let days = match key {
+                "left" => -1,
+                "right" => 1,
+                "up" => -7,
+                "down" => 7,
+                "enter" => {
+                    self.open(
+                        Panel::List(Placement::new(Horizon::Today, self.selected)),
+                        Horizon::Today,
+                        point(px(100.), px(100.)),
+                        w,
+                        cx,
+                    );
+                    return;
+                }
+                _ => return,
+            };
+            self.selected += Duration::days(days);
+        }
+        cx.notify()
+    }
+
+    pub(super) fn navigation(&self, p: Palette, w: &Window, cx: &mut Context<Self>) -> Div {
+        let wide = w.viewport_size().width >= px(1120.);
+        div()
+            .flex()
+            .items_center()
+            .gap_2()
+            .when(wide, |s| {
+                s.child(
+                    div()
+                        .id("toggle")
+                        .cursor_pointer()
+                        .text_size(px(20.))
+                        .text_color(p.accent)
+                        .child("☰")
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.sidebar = !this.sidebar;
+                            cx.notify()
+                        })),
+                )
+            })
+            .when(!wide || !self.sidebar, |s| {
+                s.children(
+                    Page::ALL
+                        .into_iter()
+                        .map(|page| self.page_button(page, false, p, cx)),
+                )
+            })
+    }
+    fn page_button(
+        &self,
+        page: Page,
+        sidebar: bool,
+        p: Palette,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
+        let count = if page == Page::Inbox && sidebar {
+            self.inbox_count()
+        } else {
+            0
+        };
+        div()
+            .id(page.title())
+            .flex()
+            .items_center()
+            .gap_1()
+            .px_2()
+            .py_2()
+            .rounded_md()
+            .cursor_pointer()
+            .hover(move |s| s.bg(p.line))
+            .when(sidebar, |s| {
+                s.mb_1().child(match page {
+                    Page::Inbox => "↓",
+                    Page::Horizons => "◒",
+                    Page::Calendar => "▦",
+                })
+            })
+            .when(page == self.page, |s| {
+                s.bg(if sidebar { p.paper } else { p.wash })
+                    .text_color(p.accent)
+                    .font_weight(FontWeight::SEMIBOLD)
+            })
+            .child(page.title())
+            .when(sidebar && page == Page::Inbox && count > 0, |s| {
+                s.child(div().flex_1())
+                    .child(div().text_xs().text_color(p.muted).child(count.to_string()))
+            })
+            .on_click(cx.listener(move |this, _, w, cx| {
+                if this.busy {
+                    return;
+                }
+                this.page = page;
+                this.panel = None;
+                if page == Page::Inbox {
+                    this.capture.update(cx, |input, cx| input.focus(w, cx))
+                } else {
+                    this.focus.focus(w, cx)
+                }
+                cx.notify()
+            }))
+    }
+    pub(super) fn sidebar(&self, p: Palette, cx: &mut Context<Self>) -> Div {
+        div()
+            .w(px(120.))
+            .flex_shrink_0()
+            .bg(p.wash)
+            .p_2()
+            .pt_4()
+            .border_r_1()
+            .border_color(p.line)
+            .children(
+                Page::ALL
+                    .into_iter()
+                    .map(|page| self.page_button(page, true, p, cx)),
+            )
+    }
+}

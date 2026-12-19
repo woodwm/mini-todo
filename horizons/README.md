@@ -13,9 +13,17 @@ The first command opens a separate sample board. Quit it before running the seco
 
 Select **Draft proposal**, choose **Edit**, select **Today**, and save. Click its circle to complete it. Quit and reopen the demo to verify the change. Select **Write introduction** to add a subtask or **Submit manuscript** to add a subgoal. Children can be scheduled independently. Their progress updates the parent without completing it automatically.
 
+## Inbox
+
+Open **Inbox** or launch with `--inbox`. Type a task and press Return to save it without a date. Cmd+Shift+I opens a new Inbox item from any page when no popover is open. Unscheduled items stay separate from Lifetime goals.
+
+Choose **Today** to schedule an item immediately, or **Plan…** to choose another date or horizon. To move a scheduled task back, choose **Edit → Inbox → Save**. Completed Inbox tasks appear under **Completed**. The sidebar count includes only open Inbox items.
+
+The first launch upgrades the local placements table to version 2. Use this build for profiles containing Inbox items. Earlier builds only recognise the original five lanes.
+
 ## Calendar and scheduling
 
-Select **Calendar** or launch with `--calendar`. The two views share the same tasks. Use the sidebar or the compact view switch at the top of a smaller window. Cmd+B toggles the sidebar on wide windows.
+Select **Calendar** or launch with `--calendar`. All three pages share the same tasks. Use the sidebar or the compact view switch at the top of a smaller window. Cmd+B toggles the sidebar on wide windows.
 
 - Click an empty day, week or month area to create an item there. Click a date, week label or **+N more** to see its full list. Use the arrow keys and Return to browse days. Escape closes a popover or cancels a drag.
 - Drag a visible task title to a day, week or month to reschedule it. To keep a goal in place and schedule one step, use **Add subtask** or **Add subgoal** instead.

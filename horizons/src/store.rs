@@ -11,16 +11,30 @@ pub enum Horizon {
     Month,
     Year,
     Lifetime,
+    Inbox,
 }
 
 impl Horizon {
-    pub const ALL: [Self; 5] = [
+    pub const BOARD: [Self; 5] = [
         Self::Today,
         Self::Week,
         Self::Month,
         Self::Year,
         Self::Lifetime,
     ];
+
+    pub const ALL: [Self; 6] = [
+        Self::Today,
+        Self::Week,
+        Self::Month,
+        Self::Year,
+        Self::Lifetime,
+        Self::Inbox,
+    ];
+
+    pub fn undated(self) -> bool {
+        matches!(self, Self::Lifetime | Self::Inbox)
+    }
 
     pub fn title(self) -> &'static str {
         match self {
@@ -29,6 +43,7 @@ impl Horizon {
             Self::Month => "This month",
             Self::Year => "This year",
             Self::Lifetime => "Lifetime",
+            Self::Inbox => "Inbox",
         }
     }
 
@@ -40,7 +55,7 @@ impl Horizon {
             }
             Self::Month => date.with_day(1),
             Self::Year => date.with_ordinal(1),
-            Self::Lifetime => None,
+            Self::Lifetime | Self::Inbox => None,
         }
     }
 
@@ -58,6 +73,7 @@ impl Horizon {
             Self::Month => date.format("%B %Y").to_string(),
             Self::Year => date.year().to_string(),
             Self::Lifetime => "Anytime".into(),
+            Self::Inbox => "Inbox".into(),
         }
     }
 }
@@ -131,6 +147,19 @@ pub fn open(dir: &Path, demo: bool, date: NaiveDate) -> std::result::Result<Data
             if demo {
                 seed(tx, date)?;
             }
+        }
+        if version<2 {
+            // Preserve the five original lane numbers. Inbox is a separate undated lane.
+            tx.execute_batch("CREATE TABLE placements_v2 (
+                item INTEGER PRIMARY KEY REFERENCES todos(id) ON DELETE CASCADE,
+                lane INTEGER NOT NULL CHECK(lane BETWEEN 0 AND 5),
+                period TEXT, parent INTEGER REFERENCES todos(id) ON DELETE SET NULL,
+                CHECK ((lane IN (4,5)) = (period IS NULL))
+            );
+            INSERT INTO placements_v2(item,lane,period,parent) SELECT item,lane,period,parent FROM placements;
+            DROP TABLE placements;
+            ALTER TABLE placements_v2 RENAME TO placements;
+            INSERT INTO horizons_migrations VALUES (2);")?;
         }
         Ok(())
     })
@@ -261,6 +290,37 @@ mod tests {
         }
         Ok(items)
     }
+    #[test]
+    fn inbox_round_trip_and_scheduling() {
+        let root = std::env::temp_dir().join(format!("inbox-test-{}", ids::new_id()));
+        let date = NaiveDate::from_ymd_opt(2026, 12, 21).unwrap();
+        let db = open(&root, true, date).unwrap();
+        let original = load(&db).unwrap();
+        let parent = original.iter().find(|i| i.lane == Week).unwrap().id;
+        let inbox = Placement::new(Inbox, date);
+        let items = apply(&db, Change::Create("Idea".into(), inbox, Some(parent))).unwrap();
+        let id = items.last().unwrap().id;
+        drop(db);
+        let db = open(&root, true, date).unwrap();
+        let saved = load(&db).unwrap();
+        assert_eq!(saved.len(), original.len() + 1);
+        assert_eq!(saved.iter().filter(|i| inbox.matches(i)).count(), 1);
+        assert!(!Placement::new(Lifetime, date).matches(saved.last().unwrap()));
+        let day = Placement::new(Today, date);
+        let scheduled = apply(&db, Change::Edit(id, "Idea".into(), day)).unwrap();
+        assert!(day.matches(scheduled.last().unwrap()));
+        assert_eq!(scheduled.last().unwrap().parent, Some(parent));
+        assert!(!scheduled.iter().any(|i| inbox.matches(i)));
+        apply(&db, Change::Complete(id, true)).unwrap();
+        let back = apply(&db, Change::Edit(id, "Idea".into(), inbox)).unwrap();
+        let idea = back.last().unwrap();
+        assert!(inbox.matches(idea) && idea.done);
+        assert_eq!(idea.id, id);
+        assert_eq!(idea.parent, Some(parent));
+        drop(db);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
     #[test]
     fn schedule_across_year_and_undo() {
         let root = std::env::temp_dir().join(format!("calendar-test-{}", ids::new_id()));
