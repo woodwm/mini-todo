@@ -1,0 +1,142 @@
+name: Horizons CI
+
+on:
+  push:
+    branches: [main, codex/horizons]
+    paths:
+      - 'horizons/**'
+      - 'pc-gpui/Cargo.toml'
+      - 'pc-gpui/crates/core/**'
+      - 'shared/mini-todo-markdown/**'
+      - 'shared/mini-todo-protocol/**'
+      - '.github/workflows/horizons-ci.yml'
+  pull_request:
+    branches: [main, codex/horizons]
+    paths:
+      - 'horizons/**'
+      - 'pc-gpui/Cargo.toml'
+      - 'pc-gpui/crates/core/**'
+      - 'shared/mini-todo-markdown/**'
+      - 'shared/mini-todo-protocol/**'
+      - '.github/workflows/horizons-ci.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Horizons (${{ matrix.os }})
+    outputs:
+      linux-artifact: ${{ steps.packages.outputs.artifact-id }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-15, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 120
+    defaults:
+      run:
+        working-directory: horizons
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Linux build and packaging dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libx11-xcb-dev \
+            libxcb1-dev libvulkan-dev libfontconfig-dev libfreetype-dev libssl-dev libzstd-dev \
+            libasound2-dev libpipewire-0.3-dev pkg-config clang cmake dpkg-dev rpm desktop-file-utils
+
+      - name: Install Rust stable
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - name: Rust cache
+        uses: swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.os }}
+          workspaces: './horizons -> target'
+
+      - name: Format check
+        run: cargo fmt --check
+
+      - name: Clippy
+        run: cargo clippy --all-targets --locked -- -D warnings
+
+      - name: Tests
+        run: cargo test --locked --no-fail-fast
+
+      - name: Release build
+        run: cargo build --release --locked
+
+      - name: Package and verify Linux builds
+        if: runner.os == 'Linux'
+        run: |
+          desktop-file-validate linux/com.woodwm.horizons.desktop
+          version=$(cargo metadata --locked --no-deps --format-version 1 | jq -er '.packages[] | select(.name == "horizons").version')
+          cmake -S linux -B target/packaging -DHORIZONS_VERSION="$version"
+          cpack --config target/packaging/CPackConfig.cmake -B target/dist \
+            -D "CPACK_PACKAGE_FILE_NAME=horizons-$version-${{ matrix.os }}-x86_64"
+          cd target/dist
+          dpkg-deb --contents *.deb | grep -E '/usr/bin/horizons$'
+          rpm -qpl *.rpm | grep -Fx /usr/bin/horizons
+          tar -tzf *.tar.gz | grep -E '/usr/bin/horizons$'
+          sha256sum *.deb *.rpm *.tar.gz > SHA256SUMS
+
+      - name: Upload Linux packages
+        id: packages
+        if: runner.os == 'Linux'
+        uses: actions/upload-artifact@v4
+        with:
+          name: horizons-${{ matrix.os }}-x86_64
+          path: |
+            horizons/target/dist/*.deb
+            horizons/target/dist/*.rpm
+            horizons/target/dist/*.tar.gz
+            horizons/target/dist/SHA256SUMS
+          if-no-files-found: error
+
+  linux-compatibility:
+    name: Test Ubuntu 24.04 packages on Ubuntu 26.04
+    needs: build
+    if: ${{ !cancelled() && needs.build.outputs.linux-artifact != '' }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    steps:
+      - name: Download Ubuntu 24.04 packages
+        uses: actions/download-artifact@v4
+        with:
+          artifact-ids: ${{ needs.build.outputs.linux-artifact }}
+          merge-multiple: true
+
+      - name: Verify checksums and install the Debian package
+        run: |
+          sha256sum --check SHA256SUMS
+          sudo apt-get update
+          sudo apt-get install -y ./*.deb libarchive-tools xvfb xauth xdotool dbus-x11 \
+            mesa-vulkan-drivers fonts-liberation libxkbcommon-x11-0
+
+      - name: Launch each packaged executable on a virtual display
+        run: |
+          mkdir archive rpm
+          tar -xzf ./*.tar.gz --strip-components=1 -C archive
+          bsdtar -xf ./*.rpm -C rpm
+          xvfb-run -a dbus-run-session -- bash -eu <<'SMOKE'
+          for app in /usr/bin/horizons archive/usr/bin/horizons rpm/usr/bin/horizons; do
+            echo "Testing $app"
+            export XDG_DATA_HOME="$(mktemp -d)"
+            "$app" --demo &
+            pid=$!
+            trap 'kill "$pid" 2>/dev/null || true' EXIT
+            timeout 45s xdotool search --sync --onlyvisible --name 'Horizons'
+            sleep 2
+            kill -0 "$pid"
+            kill "$pid"
+            wait "$pid" || true
+            trap - EXIT
+          done
+          SMOKE

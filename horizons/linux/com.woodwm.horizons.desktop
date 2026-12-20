@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Horizons
+Comment=Plan tasks and manage your calendar
+Exec=horizons
+Icon=office-calendar
+Terminal=false
+Categories=Office;Calendar;ProjectManagement;
