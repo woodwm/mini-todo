@@ -34,18 +34,18 @@ fn history_tracks_successful_saves_and_generated_ids() {
         )
     });
     step(&|b, cx| {
-        assert_eq!(b.commands.history_len(), 1);
+        assert_eq!(b.commands.labels().len(), 1);
         b.write(Change::Complete(b.items[0].id, true), cx);
     });
     step(&|b, cx| {
         assert_eq!(b.items.len(), 2);
-        assert_eq!(b.commands.history_len(), 2);
+        assert_eq!(b.commands.labels().len(), 2);
         // Invalid board assignment must not replace the undo for completion.
         b.write(Change::Assign(b.items[0].id, Some((-1, None))), cx);
     });
     step(&|b, cx| {
         assert!(b.error.is_some());
-        assert_eq!(b.commands.history_len(), 2);
+        assert_eq!(b.commands.labels().len(), 2);
         b.undo_last(cx);
     });
     step(&|b, cx| {
@@ -191,7 +191,7 @@ fn picker_previews_cancels_and_confirms_a_range() {
     cx.update(|_, cx| {
         let b = board.read(cx);
         assert!(b.panel.is_none() && b.item(id).priority && !b.item(id).done);
-        assert_eq!(b.commands.history_len(), 1);
+        assert_eq!(b.commands.labels().len(), 1);
         assert!(!b.period_notes.contains_key(&place));
         assert!(store::load_period_notes(&b.db).unwrap().is_empty());
     });

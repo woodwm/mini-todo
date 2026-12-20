@@ -276,7 +276,7 @@ pub fn export(db: &Database) -> Outcome<PathBuf> {
     Ok(dir)
 }
 
-#[cfg(all(test, target_os = "macos"))]
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::{

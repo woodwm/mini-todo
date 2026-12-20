@@ -2926,11 +2926,10 @@ dependencies = [
  "gpui-kit",
  "gpui-pre-macos",
  "gpui-pre-windows",
- "html5ever",
+ "horizons-core",
  "image",
  "mail-parser",
  "markdown",
- "markup5ever_rcdom",
  "mini-todo-core",
  "mini-todo-markdown",
  "raw-window-handle",
@@ -2940,6 +2939,22 @@ dependencies = [
  "tempfile",
  "url",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "horizons-core"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "html5ever",
+ "mail-parser",
+ "markup5ever_rcdom",
+ "mini-todo-core",
+ "mini-todo-markdown",
+ "rusqlite",
+ "serde_json",
+ "tempfile",
+ "url",
 ]
 
 [[package]]

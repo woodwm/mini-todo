@@ -1,6 +1,6 @@
-pub(crate) mod document;
+pub mod document;
 mod history;
-pub(crate) mod planning;
+pub mod planning;
 #[cfg(test)]
 mod tests;
 
@@ -11,17 +11,17 @@ use history::{Pending, Snapshot};
 use mini_todo_core::Database;
 
 #[derive(Default)]
-pub(crate) struct Commands {
+pub struct Commands {
     history: Vec<history::Entry>,
 }
 
-pub(crate) struct PreparedCommand {
+pub struct PreparedCommand {
     change: Change,
     pending: Pending,
 }
 
 // Only a successful transaction can produce a history update.
-pub(crate) struct Committed {
+pub struct Committed {
     saved: store::Saved,
     pending: Pending,
 }
@@ -57,11 +57,6 @@ impl PreparedCommand {
 impl Commands {
     pub fn can_undo(&self) -> bool {
         !self.history.is_empty()
-    }
-
-    #[cfg(all(test, target_os = "macos", feature = "preview"))]
-    pub fn history_len(&self) -> usize {
-        self.history.len()
     }
 
     pub fn clear_history(&mut self) {
@@ -112,7 +107,7 @@ impl Commands {
 
     // Called after a successful autosave, before replacing the displayed values.
     // Consecutive saves in one editor session share the first inverse.
-    pub fn record_document(&mut self, item: &Item, slot: Option<usize>) -> usize {
+    fn record_document(&mut self, item: &Item, slot: Option<usize>) -> usize {
         if slot != Some(self.history.len()) {
             self.history.push(history::Entry {
                 label: format!("Edited · {}", item.title),

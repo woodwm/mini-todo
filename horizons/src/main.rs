@@ -1,20 +1,17 @@
 #![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
 
-mod application;
 mod board;
 mod calendar_preferences;
-mod domain;
 mod email;
 #[cfg(all(target_os = "macos", feature = "eventkit"))]
 mod eventkit;
 mod external;
 #[cfg(target_os = "macos")]
 mod promises;
-mod reader;
-mod store;
 
 use chrono::Local;
 use gpui_kit::*;
+use horizons_core::{application, domain, reader, store};
 use mini_todo_core::db::paths;
 use std::sync::Arc;
 

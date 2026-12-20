@@ -1,7 +1,7 @@
 use crate::domain::Horizon;
 use chrono::{Datelike, Duration, NaiveDate};
 
-pub(crate) fn parse_date(text: &str, today: NaiveDate) -> Option<NaiveDate> {
+pub fn parse_date(text: &str, today: NaiveDate) -> Option<NaiveDate> {
     let text = text.trim().to_lowercase();
     let date = match text.as_str() {
         "today" => today,
@@ -30,7 +30,7 @@ pub(crate) fn parse_date(text: &str, today: NaiveDate) -> Option<NaiveDate> {
 
 // The visible page determines the group. Move to the original target index
 // so a downward drag lands after the target and an upward one before it.
-pub(crate) fn reordered(mut group: Vec<i64>, from: i64, to: i64) -> Option<Vec<i64>> {
+pub fn reordered(mut group: Vec<i64>, from: i64, to: i64) -> Option<Vec<i64>> {
     if from == to {
         return None;
     }

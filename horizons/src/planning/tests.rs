@@ -113,7 +113,7 @@ fn schedule_draft_applies_and_undoes_as_one_change() {
         assert_eq!(b.item(id).schedule.block, Some((555, 645)));
         assert_eq!(b.item(id).schedule.repeat, Repeat::Weekly);
         assert_eq!(b.item(id).deadline, deadline);
-        assert_eq!(b.commands.history_len(), 1);
+        assert_eq!(b.commands.labels().len(), 1);
         b.prepare_details(w, cx);
         assert!(matches!(b.panel,Some(Panel::Inspect(task,Some(_))) if task==id));
         b.open_when(id, at, w, cx);

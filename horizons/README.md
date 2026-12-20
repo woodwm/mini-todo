@@ -218,12 +218,25 @@ open target/debug/Horizons.app --args --demo
 
 This creates a local, ad hoc signed development app. Opening the app without arguments uses the personal profile.
 
-## Checks
+## Rust workspace
+
+The root package builds the Horizons desktop app. The `horizons-core` library in
+`crates/horizons-core` owns the task and project models, command and undo logic,
+document saves, Markdown conversion, SQLite migrations and recovery. The desktop
+retains the windows, calendar integration and native build steps.
+
+Run these commands from `horizons/` to test the library independently and then
+verify both packages together.
 
 ```sh
-cargo fmt --check
-cargo test --locked
-cargo clippy --locked --all-targets --no-deps
+cargo test --locked -p horizons-core
+cargo test --locked --workspace
+cargo fmt -p horizons -p horizons-core --check
+cargo clippy --workspace --locked --all-targets -- -D warnings
 ```
+
+The standalone core disables the shared Markdown crate's default GUI feature.
+Use temporary profiles for tests. This extraction does not coordinate concurrent
+writers, so avoid opening a live desktop profile from another process.
 
 On macOS, `cargo run --locked --features preview -- --demo --preview` renders the current demo board to `target/preview.png` and exits. Add `--calendar` for the calendar and `--narrow` for a compact preview. Only the preview build enables GPUI's renderer test support.

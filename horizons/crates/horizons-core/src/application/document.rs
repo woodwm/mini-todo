@@ -3,7 +3,7 @@ use crate::{domain::Item, store};
 use mini_todo_core::Database;
 use std::sync::Arc;
 
-pub(crate) fn normalize_tags(value: &str) -> String {
+pub fn normalize_tags(value: &str) -> String {
     let mut seen = std::collections::HashSet::new();
     value
         .split(',')
@@ -15,7 +15,7 @@ pub(crate) fn normalize_tags(value: &str) -> String {
 
 // The debounce worker and an immediate navigation/quit flush may meet
 // at the same snapshot. Only one of them can write it.
-pub(crate) struct DocumentSave {
+pub struct DocumentSave {
     id: i64,
     title: String,
     notes: String,
@@ -24,7 +24,7 @@ pub(crate) struct DocumentSave {
 }
 
 impl DocumentSave {
-    pub(crate) fn snapshot(
+    pub fn snapshot(
         item: &Item,
         title: &str,
         notes: &str,
@@ -47,7 +47,7 @@ impl DocumentSave {
         }))
     }
 
-    pub(crate) fn persist(&self, db: &Database) -> &Result<(), String> {
+    pub fn persist(&self, db: &Database) -> &Result<(), String> {
         self.result.get_or_init(|| {
             store::autosave(db, self.id, &self.title, &self.notes, &self.tags)
                 .map_err(|e| format!("Save failed: {e}"))
@@ -56,35 +56,35 @@ impl DocumentSave {
 }
 
 #[derive(Default)]
-pub(crate) struct DocumentSession {
+pub struct DocumentSession {
     pending: Option<Arc<DocumentSave>>,
     undo_slot: Option<usize>,
 }
 
 impl DocumentSession {
-    pub(crate) fn is_saving(&self) -> bool {
+    pub fn is_saving(&self) -> bool {
         self.pending.is_some()
     }
 
-    pub(crate) fn start(&mut self, snapshot: DocumentSave) -> Arc<DocumentSave> {
+    pub fn start(&mut self, snapshot: DocumentSave) -> Arc<DocumentSave> {
         debug_assert!(!self.is_saving());
         let pending = Arc::new(snapshot);
         self.pending = Some(pending.clone());
         pending
     }
 
-    pub(crate) fn take_pending(&mut self) -> Option<Arc<DocumentSave>> {
+    pub fn take_pending(&mut self) -> Option<Arc<DocumentSave>> {
         self.pending.take()
     }
 
     // A flush or a newer editor may have superseded the background callback.
-    pub(crate) fn consume(&mut self, save: &Arc<DocumentSave>) -> bool {
+    pub fn consume(&mut self, save: &Arc<DocumentSave>) -> bool {
         self.pending
             .take_if(|current| Arc::ptr_eq(current, save))
             .is_some()
     }
 
-    pub(crate) fn finish(
+    pub fn finish(
         &mut self,
         save: &DocumentSave,
         db: &Database,

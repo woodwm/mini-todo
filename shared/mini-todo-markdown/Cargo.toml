@@ -4,6 +4,10 @@ version = "0.1.0"
 edition = "2024"
 publish = false
 
+[features]
+default = ["gui"]
+gui = ["dep:gpui-kit"]
+
 [dependencies]
-gpui-kit = "=0.7.3"
+gpui-kit = { version = "=0.7.3", optional = true }
 markdown = "1"
