@@ -1,7 +1,23 @@
 use super::*;
 
+pub(super) const NEW_HINT: &str = if cfg!(target_os = "macos") {
+    "New task · ⌘N"
+} else {
+    "New task · Ctrl+N"
+};
+pub(super) const SEARCH_HINT: &str = if cfg!(target_os = "macos") {
+    "Search tasks · ⌘F"
+} else {
+    "Search tasks · Ctrl+F"
+};
+pub(super) const UNDO_HINT: &str = if cfg!(target_os = "macos") {
+    "Undo last change · ⌘Z"
+} else {
+    "Undo last change · Ctrl+Z"
+};
+
 impl Board {
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "windows", target_os = "macos"))]
     pub(super) fn show_about(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         drop(w.prompt(
             PromptLevel::Info,
@@ -12,7 +28,7 @@ impl Board {
         ));
     }
 
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "windows", target_os = "macos"))]
     pub(super) fn show_getting_started(&mut self, _w: &mut Window, cx: &mut Context<Self>) {
         self.selection.help = false;
         self.guide = true;
@@ -25,7 +41,7 @@ impl Board {
     }
 
     pub(super) fn shortcut_help(&self, p: Palette, window: &Window, cx: &mut Context<Self>) -> Div {
-        let size = window.viewport_size();
+        let size = workspace_size(window);
         let cmd = if cfg!(target_os = "macos") {
             "⌘"
         } else {
@@ -100,15 +116,21 @@ impl Board {
             .child(row("Undo", &[cmd, "Z"]))
             .child(row("Toggle sidebar", &[cmd, "B"]))
             .child(row("Toggle shortcuts", &["?"]))
-            .when(cfg!(target_os = "macos"), |card| {
-                card.child(row("Settings", &[cmd, ","]))
-                    .child(heading("Navigation"))
-                    .child(row(Page::Inbox.title(), &[cmd, "1"]))
-                    .child(row(Page::Today.title(), &[cmd, "2"]))
-                    .child(row(Page::Horizons.title(), &[cmd, "3"]))
-                    .child(row(Page::Calendar.title(), &[cmd, "4"]))
-                    .child(row(Page::Completed.title(), &[cmd, "5"]))
-                    .child(row("Go to Today", &[cmd, "T"]))
+            .when(
+                cfg!(any(target_os = "macos", target_os = "windows")),
+                |card| {
+                    card.child(row("Settings", &[cmd, ","]))
+                        .child(heading("Navigation"))
+                        .child(row(Page::Inbox.title(), &[cmd, "1"]))
+                        .child(row(Page::Today.title(), &[cmd, "2"]))
+                        .child(row(Page::Horizons.title(), &[cmd, "3"]))
+                        .child(row(Page::Calendar.title(), &[cmd, "4"]))
+                        .child(row(Page::Completed.title(), &[cmd, "5"]))
+                        .child(row("Go to Today", &[cmd, "T"]))
+                },
+            )
+            .when(cfg!(target_os = "windows"), |card| {
+                card.child(row("File, Edit, View, Help", &["Alt", "F / E / V / H"]))
             })
             .child(heading("Task lists"))
             .child(div().text_xs().text_color(p.muted).mb_1().child(

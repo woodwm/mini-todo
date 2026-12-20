@@ -28,6 +28,12 @@ open target/debug/Horizons.app
 
 In Day view, choose **Calendars → Connect**. macOS requires full calendar permission to read events. Horizons only reads and shows availability for the selected day, with event titles hidden. No calendars are selected initially. Calendar data and choices stay in memory for the session. **Hide** stops refreshing and keeps your selection. **Disconnect** also forgets the selection. To revoke system access, use **System Settings → Privacy & Security → Calendars**.
 
+## Windows menus
+
+The title bar contains **File**, **Edit**, **View** and **Help**. Press **Alt+F**, **Alt+E**, **Alt+V** or **Alt+H** to open one directly. **F10** opens File. Use the arrow keys to move through commands, Enter to choose and Esc to dismiss. The menu preserves the focused text field.
+
+**Ctrl+1** through **Ctrl+5** open Inbox, Today focus, Horizons, Calendar and Completed. **Ctrl+T** returns the current planning scale to today. **Ctrl+B** toggles the sidebar in a wide window. **File → Settings** opens with **Ctrl+,**. Use **Ctrl+N** for a task in the current view, **Ctrl+Shift+I** for an Inbox task and **Ctrl+F** to search.
+
 ## macOS menus
 
 Press **⌘1–5** to open Inbox, Today focus, Horizons, Calendar or Completed, in that order. **View → Calendar View** opens Day, Week, Month, Year or Agenda. **Go to Today** (⌘T) returns a dated calendar to today at the same scale. In Horizons it resets the columns to the current periods. Use **⌘B** to hide or show the sidebar in a wide window.

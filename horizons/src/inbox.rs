@@ -84,7 +84,11 @@ impl Board {
             return div()
                 .debug_selector(|| "inline-input".into())
                 .on_mouse_down_out(cx.listener(|this, event: &MouseDownEvent, w, cx| {
-                    if event.button != MouseButton::Left || this.busy || this.selection.help {
+                    if event.button != MouseButton::Left
+                        || this.busy
+                        || this.selection.help
+                        || this.menu_click(event)
+                    {
                         return;
                     }
                     // Let controls such as Shortcuts request that focus stay in the input.
@@ -220,7 +224,7 @@ impl Board {
                     .flex_col()
                     .flex_1()
                     .min_h_0()
-                    .pt(if w.viewport_size().height > px(550.) {
+                    .pt(if workspace_size(w).height > px(550.) {
                         px(24.)
                     } else {
                         px(12.)
@@ -235,13 +239,13 @@ impl Board {
                     )
                     .child(capture)
                     .child(list)
-                    .child(
-                        div()
-                            .py_3()
-                            .text_xs()
-                            .text_color(p.muted)
-                            .child("Add to Inbox from any view   ⌘⇧I"),
-                    ),
+                    .child(div().py_3().text_xs().text_color(p.muted).child(
+                        if cfg!(target_os = "macos") {
+                            "Add to Inbox from any view   ⌘⇧I"
+                        } else {
+                            "Add to Inbox from any view   Ctrl+Shift+I"
+                        },
+                    )),
             )
     }
 }
@@ -328,7 +332,7 @@ fn clicking_away_dismisses_inline_add_and_preserves_the_draft() {
         assert!(cx.debug_bounds("inline-input").is_some());
     };
     let dismiss = |cx: &mut VisualTestContext| {
-        cx.simulate_click(point(px(2.), px(2.)), Modifiers::default());
+        cx.simulate_click(point(px(2.), title_height() + px(2.)), Modifiers::default());
         draw(cx);
         assert!(cx.debug_bounds("inline-input").is_none());
     };

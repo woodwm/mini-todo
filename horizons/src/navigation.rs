@@ -1,6 +1,6 @@
 use super::*;
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "windows", target_os = "macos"))]
 impl Page {
     pub(super) fn can_go_to_today(self) -> bool {
         matches!(self, Self::Horizons | Self::Calendar | Self::Hours) || self.is_planner()
@@ -38,7 +38,7 @@ impl Board {
         cx.notify()
     }
 
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "windows", target_os = "macos"))]
     pub(super) fn go_to_today(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         if self.busy || !self.page.can_go_to_today() {
             return;
@@ -170,9 +170,11 @@ impl Board {
             self.dismiss_shortcuts(cx);
         }
         if command {
-            // Command shortcuts on macOS are routed through the native menu actions.
-            // Retain Control shortcuts here, including on other platforms.
-            if cfg!(target_os = "macos") && e.keystroke.modifiers.platform {
+            // The menu owns Command on macOS and Ctrl on Windows, even when
+            // an action is disabled. Keep the raw fallback for other platforms.
+            if cfg!(target_os = "windows")
+                || (cfg!(target_os = "macos") && e.keystroke.modifiers.platform)
+            {
                 return;
             }
             match key {
@@ -362,7 +364,7 @@ impl Board {
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
         ui::primary_button("new", p)
-            .tooltip(planning::hint("New task · ⌘N"))
+            .tooltip(planning::hint(shortcuts::NEW_HINT))
             .when(compact, |s| s.px_2())
             .gap_1()
             .child(icon("plus", p.paper))
@@ -373,7 +375,7 @@ impl Board {
     pub(super) fn search_button(&self, p: Palette, cx: &mut Context<Self>) -> Stateful<Div> {
         div()
             .id("find")
-            .tooltip(planning::hint("Search tasks · ⌘F"))
+            .tooltip(planning::hint(shortcuts::SEARCH_HINT))
             .rounded_md()
             .hover(move |s| s.bg(p.line))
             .cursor_pointer()

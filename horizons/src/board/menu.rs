@@ -6,9 +6,6 @@ actions!(
     [
         About,
         Settings,
-        Hide,
-        HideOthers,
-        ShowAll,
         NewTask,
         NewInboxTask,
         NewBoard,
@@ -30,26 +27,41 @@ actions!(
     ]
 );
 
+#[cfg(target_os = "macos")]
+actions!(horizons, [Hide, HideOthers, ShowAll]);
+
 pub(super) fn install(cx: &mut App) {
-    cx.on_action(|_: &Hide, cx| cx.hide());
-    cx.on_action(|_: &HideOthers, cx| cx.hide_other_apps());
-    cx.on_action(|_: &ShowAll, cx| cx.unhide_other_apps());
+    #[cfg(target_os = "macos")]
+    {
+        cx.on_action(|_: &Hide, cx| cx.hide());
+        cx.on_action(|_: &HideOthers, cx| cx.hide_other_apps());
+        cx.on_action(|_: &ShowAll, cx| cx.unhide_other_apps());
+        cx.bind_keys([
+            KeyBinding::new("cmd-h", Hide, None),
+            KeyBinding::new("alt-cmd-h", HideOthers, None),
+        ]);
+    }
+    let modifier = if cfg!(target_os = "macos") {
+        "cmd"
+    } else {
+        "ctrl"
+    };
+    let key = |suffix: &str| format!("{modifier}-{suffix}");
     let board = Some("HorizonsBoard");
     cx.bind_keys([
-        KeyBinding::new("cmd-h", Hide, None),
-        KeyBinding::new("alt-cmd-h", HideOthers, None),
-        KeyBinding::new("cmd-,", Settings, board),
-        KeyBinding::new("cmd-n", NewTask, board),
-        KeyBinding::new("cmd-shift-i", NewInboxTask, board),
-        KeyBinding::new("cmd-f", SearchTasks, board),
-        KeyBinding::new("cmd-b", ToggleSidebar, board),
-        KeyBinding::new("cmd-1", Inbox, board),
-        KeyBinding::new("cmd-2", TodayFocus, board),
-        KeyBinding::new("cmd-3", Horizons, board),
-        KeyBinding::new("cmd-4", Calendar, board),
-        KeyBinding::new("cmd-5", Completed, board),
-        KeyBinding::new("cmd-t", GoToToday, board),
-        KeyBinding::new("cmd-z", input::Undo, Some("HorizonsBoard && !Input")),
+        KeyBinding::new(&key(","), Settings, board),
+        KeyBinding::new(&key("n"), NewTask, board),
+        KeyBinding::new(&key("shift-i"), NewInboxTask, board),
+        KeyBinding::new(&key("f"), SearchTasks, board),
+        KeyBinding::new(&key("b"), ToggleSidebar, board),
+        KeyBinding::new(&key("1"), Inbox, board),
+        KeyBinding::new(&key("2"), TodayFocus, board),
+        KeyBinding::new(&key("3"), Horizons, board),
+        KeyBinding::new(&key("4"), Calendar, board),
+        KeyBinding::new(&key("5"), Completed, board),
+        KeyBinding::new(&key("t"), GoToToday, board),
+        // Input fields own their own undo/redo, including Ctrl+Y on Windows.
+        KeyBinding::new(&key("z"), input::Undo, Some("HorizonsBoard && !Input")),
     ]);
 }
 
@@ -57,6 +69,7 @@ pub(super) fn install(cx: &mut App) {
 pub(super) struct MenuState {
     page: Page,
     sidebar: bool,
+    #[cfg(target_os = "macos")]
     shortcut: &'static str,
 }
 
@@ -69,12 +82,14 @@ impl MenuState {
         }
     }
 
+    #[cfg(target_os = "macos")]
     fn capture_title(self) -> String {
         format!("Quick Capture…    {}", self.shortcut)
     }
 
     // GPUI 0.3.9 retains every registered menu action for the life of the app.
     // Keep the menu installed and patch only the native labels and checkmarks.
+    #[cfg(target_os = "macos")]
     fn refresh(self, old: Self) {
         if self.sidebar != old.sidebar {
             update_item(old.sidebar_title(), self.sidebar_title(), false);
@@ -103,9 +118,10 @@ impl MenuState {
         }
     }
 
-    fn menus(self) -> Vec<Menu> {
+    #[cfg(target_os = "macos")]
+    fn mac_menus(self) -> Vec<Menu> {
         use MenuItem as M;
-        let view = |page: Page, item: M| item.checked(self.checked(page));
+        let [file, edit, view, help] = self.common_menus();
         vec![
             Menu::new("Horizons").items([
                 M::action("About Horizons", About),
@@ -121,6 +137,17 @@ impl MenuState {
                 M::Separator,
                 M::action("Quit Horizons", crate::Quit),
             ]),
+            file,
+            edit,
+            view,
+            help,
+        ]
+    }
+
+    fn common_menus(self) -> [Menu; 4] {
+        use MenuItem as M;
+        let view = |page: Page, item: M| item.checked(self.checked(page));
+        [
             Menu::new("File").items([
                 M::action("New Task…", NewTask),
                 M::action("New Inbox Task…", NewInboxTask),
@@ -163,9 +190,42 @@ impl MenuState {
             ]),
         ]
     }
+
+    #[cfg(any(windows_menu, test))]
+    fn windows_layout(self, available: impl Fn(&dyn Action) -> bool) -> Vec<Menu> {
+        use MenuItem as M;
+        fn validate(menu: &mut Menu, available: &impl Fn(&dyn Action) -> bool) {
+            for item in &mut menu.items {
+                match item {
+                    M::Action {
+                        action, disabled, ..
+                    } => *disabled = !available(action.as_ref()),
+                    M::Submenu(child) => {
+                        validate(child, available);
+                        child.disabled = child.items.iter().all(M::is_disabled);
+                    }
+                    _ => {}
+                }
+            }
+        }
+        let [mut file, edit, view, mut help] = self.common_menus();
+        file.items
+            .extend([M::Separator, M::action("Settings…", Settings)]);
+        help.items
+            .extend([M::Separator, M::action("About Horizons", About)]);
+        let mut menus = vec![file, edit, view, help];
+        for menu in &mut menus {
+            validate(menu, &available);
+        }
+        // Quit is global, outside the focus path. Alt+F4 belongs to the native window.
+        menus[0]
+            .items
+            .extend([M::Separator, M::action("Exit", crate::Quit)]);
+        menus
+    }
 }
 
-#[cfg(not(test))]
+#[cfg(all(target_os = "macos", not(test)))]
 fn update_item(old: &str, new: &str, checked: bool) {
     use std::ffi::{CString, c_char};
     unsafe extern "C" {
@@ -177,21 +237,36 @@ fn update_item(old: &str, new: &str, checked: bool) {
     unsafe { hz_update_menu_item(old.as_ptr(), new.as_ptr(), checked) }
 }
 
-#[cfg(test)]
+#[cfg(all(test, target_os = "macos"))]
 fn update_item(_: &str, _: &str, _: bool) {}
 
 impl Board {
+    fn current_menu_state(&self, w: &Window) -> MenuState {
+        MenuState {
+            page: self.page,
+            sidebar: w.viewport_size().width >= px(SIDEBAR_MIN) && self.sidebar,
+            #[cfg(target_os = "macos")]
+            shortcut: capture::shortcut_label(),
+        }
+    }
+
+    // Query the focus path before the popup takes focus, so Edit targets the active field.
+    #[cfg(any(windows_menu, all(test, feature = "preview")))]
+    pub(super) fn windows_menus(&self, w: &Window, cx: &App) -> Vec<Menu> {
+        self.current_menu_state(w)
+            .windows_layout(|action| w.is_action_available(action, cx))
+    }
+
     pub(super) fn with_menu(&mut self, root: Div, w: &Window, cx: &mut Context<Self>) -> Div {
         let wide = w.viewport_size().width >= px(SIDEBAR_MIN);
-        let state = MenuState {
-            page: self.page,
-            sidebar: wide && self.sidebar,
-            shortcut: capture::shortcut_label(),
-        };
-        match self.menu_state.replace(state) {
-            None => cx.set_menus(state.menus()),
-            Some(old) if old != state => state.refresh(old),
-            _ => {}
+        #[cfg(target_os = "macos")]
+        {
+            let state = self.current_menu_state(w);
+            match self.menu_state.replace(state) {
+                None => cx.set_menus(state.mac_menus()),
+                Some(old) if old != state => state.refresh(old),
+                _ => {}
+            }
         }
         let root = root.on_action(cx.listener(|b, _: &About, w, cx| b.show_about(w, cx)));
         // GPUI uses listeners on the focus path for native menu validation.
@@ -250,7 +325,7 @@ impl Board {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, target_os = "macos"))]
 #[core::prelude::v1::test]
 fn menu_labels_and_checks_follow_the_active_view() {
     let menus = MenuState {
@@ -258,7 +333,7 @@ fn menu_labels_and_checks_follow_the_active_view() {
         sidebar: false,
         shortcut: "Off",
     }
-    .menus();
+    .mac_menus();
     assert_eq!(
         menus.iter().map(|m| m.name.as_ref()).collect::<Vec<&str>>(),
         ["Horizons", "File", "Edit", "View", "Help"]
@@ -284,7 +359,55 @@ fn menu_labels_and_checks_follow_the_active_view() {
     );
 }
 
-#[cfg(all(test, feature = "preview"))]
+#[cfg(test)]
+#[core::prelude::v1::test]
+fn windows_layout_respects_action_availability_and_calendar_selection() {
+    let state = MenuState {
+        page: Page::Weeks,
+        sidebar: true,
+        #[cfg(target_os = "macos")]
+        shortcut: "Off",
+    };
+    let menus = state.windows_layout(|action| {
+        action.as_any().is::<input::Copy>() || action.as_any().is::<About>()
+    });
+    assert_eq!(
+        menus.iter().map(|m| m.name.as_ref()).collect::<Vec<&str>>(),
+        ["File", "Edit", "View", "Help"]
+    );
+    let enabled = |menu: &Menu, label: &str| {
+        menu.items
+            .iter()
+            .find_map(|item| match item {
+                MenuItem::Action { name, disabled, .. } if name == label => Some(!disabled),
+                _ => None,
+            })
+            .expect("missing command")
+    };
+    assert!(!enabled(&menus[0], "Settings…"));
+    assert!(enabled(&menus[0], "Exit"));
+    assert!(enabled(&menus[1], "Copy"));
+    assert!(!enabled(&menus[1], "Paste"));
+    assert!(enabled(&menus[3], "About Horizons"));
+    let calendar = menus[2]
+        .items
+        .iter()
+        .find_map(|item| match item {
+            MenuItem::Submenu(child) if child.name == "Calendar View" => Some(child),
+            _ => None,
+        })
+        .expect("missing Calendar View");
+    assert!(calendar.disabled);
+    assert!(!enabled(calendar, "Month"));
+    assert!(calendar.items.iter().any(|item| {
+        matches!(item, MenuItem::Action { name, checked: true, .. } if name == "Month")
+    }));
+}
+
+#[cfg(all(
+    test,
+    any(target_os = "windows", all(target_os = "macos", feature = "preview"))
+))]
 #[core::prelude::v1::test]
 fn menu_and_shortcuts_preserve_drafts_and_respect_editor_focus() {
     let dir = tempfile::tempdir().unwrap();
@@ -295,7 +418,15 @@ fn menu_and_shortcuts_preserve_drafts_and_respect_editor_focus() {
     let (board, cx) = app.add_window_view(|w, cx| Board::new(db, vec![], vec![], false, w, cx));
     let draw = |cx: &mut VisualTestContext| cx.update(|w, cx| w.draw(cx).clear(cx));
     draw(cx);
-    cx.simulate_keystrokes("cmd-1");
+    let press = |cx: &mut VisualTestContext, suffix: &str| {
+        let modifier = if cfg!(target_os = "windows") {
+            "ctrl"
+        } else {
+            "cmd"
+        };
+        cx.simulate_keystrokes(&format!("{modifier}-{suffix}"));
+    };
+    press(cx, "1");
     draw(cx);
     cx.update(|w, cx| {
         assert!(board.read(cx).page == Page::Inbox);
@@ -307,13 +438,13 @@ fn menu_and_shortcuts_preserve_drafts_and_respect_editor_focus() {
         assert!(!w.is_action_available(&GoToToday, cx));
     });
     for (key, page) in [
-        ("cmd-2", Page::Today),
-        ("cmd-3", Page::Horizons),
-        ("cmd-4", Page::Calendar),
-        ("cmd-5", Page::Completed),
-        ("cmd-,", Page::Settings),
+        ("2", Page::Today),
+        ("3", Page::Horizons),
+        ("4", Page::Calendar),
+        ("5", Page::Completed),
+        (",", Page::Settings),
     ] {
-        cx.simulate_keystrokes(key);
+        press(cx, key);
         draw(cx);
         cx.update(|_, cx| assert!(board.read(cx).page == page, "{key}"));
     }
@@ -324,19 +455,26 @@ fn menu_and_shortcuts_preserve_drafts_and_respect_editor_focus() {
         assert!(w.is_action_available(&GoToToday, cx));
         board.update(cx, |b, _| b.selected = day - Duration::days(100));
     });
-    cx.simulate_keystrokes("cmd-t");
+    press(cx, "t");
     draw(cx);
     cx.update(|_, cx| assert_eq!(board.read(cx).selected, day));
     cx.dispatch_action(Inbox);
     draw(cx);
     cx.update(|_, cx| assert_eq!(board.read(cx).capture.read(cx).value(), "Draft"));
-    cx.simulate_keystrokes("cmd-n");
+    press(cx, "n");
     draw(cx);
     cx.update(|w, cx| {
         assert!(board.read(cx).panel.is_some());
         assert!(!w.is_action_available(&Calendar, cx));
+        let menus = board.read(cx).windows_menus(w, cx);
+        assert!(menus[2].items.iter().any(
+            |item| matches!(item, MenuItem::Action{name,disabled:true,..} if name == "Calendar")
+        ));
+        assert!(menus[1].items.iter().any(
+            |item| matches!(item, MenuItem::Action{name,disabled:false,..} if name == "Select All")
+        ));
     });
-    cx.simulate_keystrokes("cmd-4");
+    press(cx, "4");
     draw(cx);
     cx.update(|_, cx| assert!(board.read(cx).page == Page::Inbox));
 }

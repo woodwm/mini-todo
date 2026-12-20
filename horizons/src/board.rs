@@ -34,7 +34,7 @@ mod spans;
 use email_drop::{Destination, EmailDrop};
 #[path = "kanban.rs"]
 mod kanban;
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "windows", target_os = "macos"))]
 mod menu;
 #[path = "months.rs"]
 mod months;
@@ -48,6 +48,24 @@ pub(crate) use templates::seed_board_demo;
 mod undo;
 #[path = "weeks.rs"]
 mod weeks;
+#[cfg(windows_menu)]
+mod windows;
+#[cfg(all(test, windows_menu))]
+mod windows_tests;
+
+fn title_height() -> Pixels {
+    if cfg!(windows_menu) {
+        gpui_kit::component::TITLE_BAR_HEIGHT
+    } else {
+        px(0.)
+    }
+}
+
+fn workspace_size(w: &Window) -> Size<Pixels> {
+    let mut size = w.viewport_size();
+    size.height -= title_height();
+    size
+}
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 enum Page {
@@ -266,6 +284,8 @@ pub struct Board {
     show_completed: bool,
     #[cfg(target_os = "macos")]
     menu_state: Option<menu::MenuState>,
+    #[cfg(windows_menu)]
+    windows_menu: Option<windows::OpenMenu>,
     sidebar: bool,
     calendar_expanded: bool,
     selected: NaiveDate,
@@ -286,6 +306,15 @@ pub struct Board {
 }
 
 impl Board {
+    // Outside-click handlers run before a menu button can prevent focus changes.
+    fn menu_click(&self, event: &MouseDownEvent) -> bool {
+        #[cfg(windows_menu)]
+        if self.windows_menu.is_some() {
+            return true;
+        }
+        event.position.y >= px(0.) && event.position.y < title_height()
+    }
+
     pub fn new(
         db: Arc<Database>,
         items: Vec<Item>,
@@ -295,8 +324,10 @@ impl Board {
         cx: &mut Context<Self>,
     ) -> Self {
         // Horizons owns one board per application, including in the test harness.
-        #[cfg(target_os = "macos")]
+        #[cfg(any(target_os = "windows", target_os = "macos"))]
         menu::install(cx);
+        #[cfg(windows_menu)]
+        windows::install(window, cx);
         gpui_kit::component::theme::Theme::update(cx, |theme| {
             theme.colors.caret = Palette::new(theme.mode.is_dark()).accent.into();
         });
@@ -399,6 +430,8 @@ impl Board {
             show_completed: false,
             #[cfg(target_os = "macos")]
             menu_state: None,
+            #[cfg(windows_menu)]
+            windows_menu: None,
             sidebar: true,
             selected: now,
             agenda: ScrollHandle::new(),

@@ -81,7 +81,10 @@ impl Board {
                 .capture_action(cx.listener(|b, _: &gpui_kit::base::input::Redo, w, cx| {
                     b.live_history(true, w, cx)
                 }))
-                .on_mouse_down_out(cx.listener(|b, _, w, cx| {
+                .on_mouse_down_out(cx.listener(|b, event: &MouseDownEvent, w, cx| {
+                    if b.menu_click(event) {
+                        return;
+                    }
                     if let Some((_, d)) = &mut b.full
                         && d.editing
                     {

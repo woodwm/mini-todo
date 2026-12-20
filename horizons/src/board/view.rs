@@ -96,9 +96,10 @@ impl Render for Board {
             }
         };
         let root = div();
-        #[cfg(target_os = "macos")]
+        #[cfg(any(target_os = "windows", target_os = "macos"))]
         let root = self.with_menu(root, window, cx);
-        root.track_focus(&self.focus)
+        let workspace = root
+            .track_focus(&self.focus)
             .when(self.selection.help, |s| {
                 s.capture_key_down(cx.listener(|b, e: &KeyDownEvent, _, cx| {
                     if e.keystroke.key == "escape" {
@@ -162,7 +163,7 @@ impl Render for Board {
                     .child(
                         div()
                             .id("undo")
-                            .tooltip(planning::hint("Undo last change · ⌘Z"))
+                            .tooltip(planning::hint(shortcuts::UNDO_HINT))
                             .py_1()
                             .rounded_md()
                             .when(self.commands.can_undo(), |s| {
@@ -225,7 +226,7 @@ impl Render for Board {
                                                 img(self.sky.clone())
                                                     .w_full()
                                                     .h(px(
-                                                        if window.viewport_size().height < px(610.)
+                                                        if workspace_size(window).height < px(610.)
                                                         {
                                                             64.
                                                         } else {
@@ -384,6 +385,11 @@ impl Render for Board {
                 } else {
                     s.child(self.popover(panel, p, window, cx))
                 }
-            })
+            });
+        #[cfg(windows_menu)]
+        let workspace = self
+            .with_windows_title(div().size_full().flex().flex_col(), p, window, cx)
+            .child(workspace.flex_1().min_h_0());
+        workspace
     }
 }

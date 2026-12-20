@@ -150,7 +150,10 @@ impl Board {
                     .border_b_1()
                     .border_color(p.accent)
                     .on_click(|_, _, cx| cx.stop_propagation())
-                    .on_mouse_down_out(cx.listener(move |b, _, _, cx| {
+                    .on_mouse_down_out(cx.listener(move |b, event: &MouseDownEvent, _, cx| {
+                        if b.menu_click(event) {
+                            return;
+                        }
                         if b.editing_note(place).is_some() && !b.finish_note(cx) {
                             cx.stop_propagation();
                         }

@@ -55,7 +55,7 @@ impl Board {
         let underneath = details && self.inspector.is_some();
         let mut content = div()
             .id(if details { "task-inspector" } else { "popover" })
-            .max_h(window.viewport_size().height - px(24.))
+            .max_h(workspace_size(window).height - px(24.))
             .overflow_y_scroll()
             .w(px(width))
             .p_4()
@@ -71,7 +71,10 @@ impl Board {
             .rounded_xl()
             .shadow_lg()
             .occlude()
-            .on_mouse_down_out(cx.listener(move |this, _, _, cx| {
+            .on_mouse_down_out(cx.listener(move |this, event: &MouseDownEvent, _, cx| {
+                if this.menu_click(event) {
+                    return;
+                }
                 if !underneath && !this.busy && this.flush_document(cx) {
                     this.panel = None;
                     cx.notify()
@@ -331,7 +334,7 @@ impl Board {
         let mut at = if matches!(panel, Panel::ConfirmMove(..)) {
             point(
                 window.viewport_size().width / 2. - px(170.),
-                window.viewport_size().height / 2. - px(60.),
+                title_height() + workspace_size(window).height / 2. - px(60.),
             )
         } else {
             self.position
@@ -349,9 +352,12 @@ impl Board {
         at.y -= px(20.);
 
         if details {
-            at = point(window.viewport_size().width - px(width + 10.), px(10.));
+            at = point(
+                window.viewport_size().width - px(width + 10.),
+                title_height() + px(10.),
+            );
             content = content
-                .h(window.viewport_size().height - px(20.))
+                .h(workspace_size(window).height - px(20.))
                 .relative()
                 .child(
                     div()
@@ -378,7 +384,10 @@ impl Board {
         deferred(
             anchored()
                 .position(at)
-                .snap_to_window_with_margin(px(10.))
+                .snap_to_window_with_margin(Edges {
+                    top: title_height() + px(10.),
+                    ..Edges::all(px(10.))
+                })
                 .child(content),
         )
         .with_priority(if details { 1 } else { 3 })

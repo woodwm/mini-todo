@@ -421,7 +421,7 @@ impl Board {
         w: &Window,
         cx: &mut Context<Self>,
     ) -> Div {
-        let view = w.viewport_size();
+        let view = workspace_size(w);
         let columns = draft.layout();
         let width = chooser_width(view.width, columns.len());
         let height = (view.height - px(32.)).min(px(476.));

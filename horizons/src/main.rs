@@ -1,3 +1,5 @@
+#![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
+
 mod application;
 mod board;
 mod domain;
@@ -43,14 +45,19 @@ fn main() -> Result<(), String> {
             gpui_kit::init(cx);
             let id = "com.woodwm.horizons";
             cx.set_app_identity(id, "Horizons");
+            #[cfg(not(target_os = "windows"))]
             cx.bind_keys([
                 KeyBinding::new("cmd-q", Quit, None),
                 KeyBinding::new("cmd-w", Quit, None),
             ]);
-            #[cfg(not(target_os = "macos"))]
+            #[cfg(not(any(target_os = "windows", target_os = "macos")))]
             cx.set_menus(vec![
                 Menu::new("Horizons").items([MenuItem::action("Quit Horizons", Quit)]),
             ]);
+            #[cfg(windows_menu)]
+            let base = gpui_kit::component::TitleBar::window_options();
+            #[cfg(not(windows_menu))]
+            let base = WindowOptions::default();
             let options = WindowOptions {
                 app_id: Some(id.into()),
                 window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
@@ -72,9 +79,9 @@ fn main() -> Result<(), String> {
                         }
                         .into(),
                     ),
-                    ..Default::default()
+                    ..base.titlebar.unwrap_or_default()
                 }),
-                ..Default::default()
+                ..base
             };
             gpui_kit::open_window(options, cx, |window, cx| {
                 // This is a single-window app. Quit while the native view is still

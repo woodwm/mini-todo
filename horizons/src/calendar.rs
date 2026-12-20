@@ -469,7 +469,7 @@ impl Board {
         let narrow = w.viewport_size().width < px(900.);
         let rows = weeks(self.selected);
         let horizontal_limit = ((f32::from(w.viewport_size().width) - 300.) / 200.) as usize;
-        let height = (f32::from(w.viewport_size().height) - 212.) / rows.len() as f32;
+        let height = (f32::from(workspace_size(w).height) - 212.) / rows.len() as f32;
         let limit = (((height - 50.) / 25.) as usize).clamp(1, 6);
         div()
             .flex()
