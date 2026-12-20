@@ -17,16 +17,20 @@ New profiles show a short guide. Dismiss it at any time and reopen it from **Set
 
 ## Calendar availability in Day view
 
-On the demo board, open **Calendar → Day → Calendars → Use samples** and select University or Personal. Sample calendars never use your accounts. Select an event to see its time and calendar. Escape closes the details. **List** shows overlapping entries together. Busy indicators are advisory and leave task scheduling unchanged.
+On the demo board, open **Settings → Calendars → Use samples** and select University or Personal. Return to **Calendar → Day** to see sample availability. Samples never use your accounts and reset on restart. Select an event to see its time and calendar. Escape closes the details. **List** shows overlapping entries together. Busy indicators are advisory and leave task scheduling unchanged.
 
-For the optional macOS 14+ pilot, quit Horizons and build the personal app from this directory.
+On macOS, default builds include EventKit. Connecting personal calendars requires macOS 14 or later and the app bundle, which carries the system permission description. To try it, quit Horizons and run these commands from this directory.
 
 ```sh
-HORIZONS_EVENTKIT=1 ./bundle-macos.sh
+./bundle-macos.sh
 open target/debug/Horizons.app
 ```
 
-In Day view, choose **Calendars → Connect**. macOS requires full calendar permission to read events. Horizons only reads and shows availability for the selected day, with event titles hidden. No calendars are selected initially. Calendar data and choices stay in memory for the session. **Hide** stops refreshing and keeps your selection. **Disconnect** also forgets the selection. To revoke system access, use **System Settings → Privacy & Security → Calendars**.
+Calendar access stays off until you choose **Settings → Calendars → Connect**. Launching the bare executable with `cargo run` cannot request permission. To build without EventKit, use `HORIZONS_EVENTKIT=0 ./bundle-macos.sh`.
+
+macOS requires full calendar permission. Horizons reads availability from calendars configured in macOS and keeps event titles hidden. In **Settings → Calendars**, select the calendars to include. Horizons stores only their identifiers in `Personal/calendar-selection.json`, separate from tasks. After restarting, choose **Show** in Day or **Resume** in Settings to load them again.
+
+In **Calendar → Day**, use **Calendars** to temporarily hide individual sources, refresh availability or open **Manage calendars…**. **Hide** stops refreshing all calendars and keeps your selection. **Disconnect** in Settings clears the saved selection and session data. To revoke system access, use **System Settings → Privacy & Security → Calendars**.
 
 ## Windows menus
 

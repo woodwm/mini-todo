@@ -30,6 +30,9 @@ pub struct Snapshot {
 pub struct Calendar {
     pub visible: bool,
     pub selected: Vec<String>,
+    pub hidden: Vec<String>,
+    pub preference_error: Option<String>,
+    pub sources_only: bool,
     pub expanded: bool,
     pub all_day_open: bool,
     pub list_open: bool,
@@ -42,6 +45,37 @@ pub struct Calendar {
 }
 
 impl Calendar {
+    pub fn with_selection(selected: Vec<String>) -> Self {
+        Self {
+            selected,
+            ..Self::default()
+        }
+    }
+
+    pub fn toggle_hidden(&mut self, id: &str) {
+        if !self.selected.iter().any(|s| s == id) {
+            return;
+        }
+        if let Some(index) = self.hidden.iter().position(|s| s == id) {
+            self.hidden.remove(index);
+        } else {
+            self.hidden.push(id.to_owned());
+        }
+        self.invalidate();
+    }
+
+    #[cfg(all(target_os = "macos", feature = "eventkit"))]
+    pub fn requested_sources(&self) -> Vec<String> {
+        if self.sources_only {
+            return Vec::new();
+        }
+        self.selected
+            .iter()
+            .filter(|s| !self.hidden.contains(s))
+            .cloned()
+            .collect()
+    }
+
     pub fn begin(&mut self, day: NaiveDate) -> u64 {
         if self.day != Some(day) {
             self.detail = None;
@@ -108,6 +142,7 @@ impl Calendar {
     pub fn disconnect(&mut self) {
         self.hide();
         self.selected.clear();
+        self.hidden.clear();
     }
 
     pub fn apply(&mut self, ticket: u64, result: Result<Snapshot, String>) {
@@ -128,7 +163,9 @@ impl Calendar {
             .sort_by(|a, b| (&a.name, &a.id).cmp(&(&b.name, &b.id)));
         let mut seen = HashSet::new();
         data.events.retain(|event| {
-            self.selected.contains(&event.source)
+            !self.sources_only
+                && self.selected.contains(&event.source)
+                && !self.hidden.contains(&event.source)
                 && data.sources.iter().any(|s| s.id == event.source)
                 && (event.all_day || (event.start < event.end && event.end <= 1440))
                 && seen.insert(event.id.clone())
@@ -181,6 +218,36 @@ pub fn demo(day: NaiveDate) -> Snapshot {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(all(target_os = "macos", feature = "eventkit"))]
+    #[test]
+    fn saved_selection_is_independent_of_temporary_visibility_and_source_discovery() {
+        let day = "2028-02-29".parse().unwrap();
+        let selected = vec!["sample-home".to_owned(), "sample-work".to_owned()];
+        let mut c = Calendar::with_selection(selected.clone());
+        assert!(!c.visible);
+        c.visible = true;
+        c.sources_only = true;
+        assert!(c.requested_sources().is_empty());
+        let ticket = c.begin(day);
+        c.apply(ticket, Ok(demo(day)));
+        assert_eq!(c.sources().len(), 2);
+        assert!(c.events(day).is_empty());
+        c.sources_only = false;
+        let old = c.begin(day);
+        c.toggle_hidden("sample-work");
+        c.apply(old, Ok(demo(day)));
+        assert!(c.events(day).is_empty());
+        assert_eq!(c.requested_sources(), ["sample-home"]);
+        let next = c.begin(day);
+        c.apply(next, Ok(demo(day)));
+        assert_eq!(c.events(day).len(), 2);
+        assert_eq!(c.selected, selected);
+        let restored = Calendar::with_selection(c.selected.clone());
+        assert!(restored.hidden.is_empty() && !restored.visible);
+        c.disconnect();
+        assert!(c.selected.is_empty() && c.hidden.is_empty());
+    }
+
     #[test]
     fn missing_source_keeps_remaining_events_and_can_be_forgotten() {
         let day = "2028-02-29".parse().unwrap();

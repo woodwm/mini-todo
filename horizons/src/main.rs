@@ -2,6 +2,7 @@
 
 mod application;
 mod board;
+mod calendar_preferences;
 mod domain;
 mod email;
 #[cfg(all(target_os = "macos", feature = "eventkit"))]

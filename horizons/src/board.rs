@@ -391,7 +391,10 @@ impl Board {
         #[cfg(all(target_os = "macos", feature = "eventkit"))]
         if !demo {
             cx.observe_window_activation(window, |b, w, cx| {
-                if w.is_window_active() && b.external.visible && b.page == Page::Hours {
+                if w.is_window_active()
+                    && b.external.visible
+                    && matches!(b.page, Page::Hours | Page::Settings)
+                {
                     b.calendar_reader.refresh = true;
                     cx.notify();
                 }
@@ -400,7 +403,9 @@ impl Board {
         }
         let startup = store::recovery::preference(&db, "startup");
         let mut board = Self {
-            external: Default::default(),
+            external: crate::external::Calendar::with_selection(crate::calendar_preferences::load(
+                demo,
+            )),
             #[cfg(all(target_os = "macos", feature = "eventkit"))]
             calendar_reader: Default::default(),
             calendar_expanded: true,

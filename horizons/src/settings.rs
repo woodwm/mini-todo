@@ -272,6 +272,14 @@ impl Board {
                     )),
             )
     }
+    pub(super) fn open_calendar_settings(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        if self.busy || !self.calendars_supported() {
+            return;
+        }
+        self.tools.scroll.set_offset(Default::default());
+        self.navigate_to(Page::Settings, w, cx);
+    }
+
     pub(super) fn tools_page(&self, p: Palette, cx: &mut Context<Self>) -> impl IntoElement {
         let heading = |text: &'static str| {
             div()
@@ -316,6 +324,16 @@ impl Board {
                     )
             }))
         } else {
+            let body = body.when(self.calendars_supported(), |s| {
+                s.child(heading("Calendars"))
+                    .child(
+                        div()
+                            .w_full()
+                            .min_w_0()
+                            .child(self.calendar_management(p, cx)),
+                    )
+                    .child(div().mt_4().border_t_1().border_color(p.line))
+            });
             let daily = self.tools.daily;
             let startup = ui::segments(p).w_full().max_w(px(320.)).children(
                 ["Horizons", "Today", "Inbox"].into_iter().map(|name| {
@@ -591,5 +609,36 @@ fn export_feedback_stays_visible_after_long_backup_list() {
     assert!(
         status.top() >= viewport.top() && status.bottom() <= viewport.bottom(),
         "{status:?} outside {viewport:?}"
+    );
+}
+
+#[cfg(all(test, debug_assertions, target_os = "macos", feature = "preview"))]
+#[::core::prelude::v1::test]
+fn calendar_settings_return_to_top_on_narrow_windows() {
+    let root = tempfile::tempdir().unwrap();
+    let db = Arc::new(store::open(root.path(), false, today_date()).unwrap());
+    let mut app = TestAppContext::single();
+    app.update(gpui_kit::init);
+    let (board, cx) = app.add_window_view(|w, cx| Board::new(db, vec![], vec![], true, w, cx));
+    cx.simulate_resize(size(px(480.), px(420.)));
+    cx.update(|w, cx| {
+        board.update(cx, |b, cx| b.navigate_to(Page::Settings, w, cx));
+        w.draw(cx).clear(cx);
+        board.read(cx).tools.scroll.scroll_to_bottom();
+        w.draw(cx).clear(cx);
+        assert!(board.read(cx).tools.scroll.offset().y < px(0.));
+        board.update(cx, |b, cx| b.navigate_to(Page::Hours, w, cx));
+        w.draw(cx).clear(cx);
+        board.update(cx, |b, cx| b.open_calendar_settings(w, cx));
+        w.draw(cx).clear(cx);
+        let b = board.read(cx);
+        assert!(b.page == Page::Settings);
+        assert!(!b.external.visible);
+    });
+    let connect = cx.debug_bounds("calendar-connect").unwrap();
+    let viewport = cx.update(|_, cx| board.read(cx).tools.scroll.bounds());
+    assert!(
+        connect.top() >= viewport.top() && connect.bottom() <= viewport.bottom(),
+        "{connect:?} outside {viewport:?}"
     );
 }

@@ -176,10 +176,26 @@ fn demo_calendars_require_selection_and_disconnect_clears_session() {
         cx.update(|w, cx| w.draw(cx).clear(cx));
     };
     cx.simulate_resize(size(px(480.), px(540.)));
-    click(cx, "calendar-options");
+    click(cx, "calendar-manage");
+    cx.update(|_, cx| assert!(board.read(cx).page == Page::Settings));
     click(cx, "calendar-connect");
     cx.update(|_, cx| assert!(board.read(cx).external.events(day).is_empty()));
     click(cx, "calendar-source-1");
+    cx.update(|w, cx| {
+        let c = &board.read(cx).external;
+        assert_eq!(c.selected, ["sample-work"]);
+        assert!(c.events(day).is_empty());
+        board.update(cx, |b, cx| b.navigate_to(Page::Hours, w, cx));
+    });
+    click(cx, "calendar-options");
+    click(cx, "calendar-visibility-0");
+    cx.update(|_, cx| {
+        let c = &board.read(cx).external;
+        assert_eq!(c.selected, ["sample-work"]);
+        assert!(c.events(day).is_empty());
+    });
+    click(cx, "calendar-visibility-0");
+    click(cx, "calendar-options");
     cx.update(|_, cx| assert_eq!(board.read(cx).external.events(day).len(), 4));
     click(cx, "calendar-all-day");
     click(cx, "calendar-event-list");
@@ -191,6 +207,7 @@ fn demo_calendars_require_selection_and_disconnect_clears_session() {
     click(cx, "calendar-show");
     cx.update(|_, cx| assert_eq!(board.read(cx).external.events(day).len(), 4));
     click(cx, "calendar-hide");
+    click(cx, "calendar-manage");
     click(cx, "calendar-disconnect");
     cx.update(|_, cx| assert!(board.read(cx).external.selected.is_empty()));
     assert_eq!(writes(&db), before);

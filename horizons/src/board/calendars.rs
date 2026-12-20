@@ -41,9 +41,20 @@ impl Drop for Native {
 }
 
 impl Board {
+    pub(super) fn calendars_supported(&self) -> bool {
+        self.demo || cfg!(all(target_os = "macos", feature = "eventkit"))
+    }
+
+    fn save_calendar_selection(&mut self) {
+        let c = &mut self.external;
+        c.hidden.retain(|id| c.selected.contains(id));
+        c.preference_error = crate::calendar_preferences::save(self.demo, &c.selected).err();
+    }
+
     fn hide_calendars(&mut self, forget: bool) {
         if forget {
-            self.external.disconnect()
+            self.external.disconnect();
+            self.save_calendar_selection();
         } else {
             self.external.hide()
         }
@@ -55,7 +66,8 @@ impl Board {
 
     fn connect_calendars(&mut self, prompt: bool, cx: &mut Context<Self>) {
         self.external.visible = true;
-        self.external.expanded = self.external.selected.is_empty();
+        self.external.expanded = false;
+        self.external.sources_only = self.page == Page::Settings;
         self.external.invalidate();
         if !self.demo {
             #[cfg(all(target_os = "macos", feature = "eventkit"))]
@@ -73,12 +85,20 @@ impl Board {
                 cx.stop_active_drag(_window);
             }
             self.hide_calendars(true);
-            self.external.expanded = true;
             self.external.error =
                 Some("Calendar access was revoked. Reconnect to try again.".into());
             return;
         }
-        if self.page != Page::Hours {
+        // Settings needs only the list of sources. Never reuse its empty
+        // event snapshot in Hours, even when the date has not changed.
+        let sources_only = self.page == Page::Settings;
+        if sources_only != self.external.sources_only {
+            self.external.expanded = false;
+            self.external.list_open = false;
+            self.external.sources_only = sources_only;
+            self.external.invalidate();
+        }
+        if !matches!(self.page, Page::Hours | Page::Settings) {
             if self.external.day.is_some() {
                 self.external.invalidate();
             }
@@ -163,7 +183,7 @@ impl Board {
                             }
                             if state.authorized && !eventkit::authorized() {
                                 cx.notify();
-                            } else if b.page == Page::Hours
+                            } else if matches!(b.page, Page::Hours | Page::Settings)
                                 && eventkit::revision() != state.revision
                             {
                                 state.refresh = true;
@@ -177,7 +197,7 @@ impl Board {
                 }
             }));
         }
-        let selected = self.external.selected.clone();
+        let selected = self.external.requested_sources();
         // A system permission dialog or slow provider must never hold up the UI or app exit.
         let (tx, rx) = async_channel::bounded(1);
         std::thread::spawn(move || {
@@ -201,7 +221,10 @@ impl Board {
                 if result.is_ok() {
                     state.authorized = true;
                 }
-                if b.page == Page::Hours && b.selected == day && revision == eventkit::revision() {
+                if matches!(b.page, Page::Hours | Page::Settings)
+                    && b.selected == day
+                    && revision == eventkit::revision()
+                {
                     state.ready = Some((ticket, result));
                 } else {
                     state.refresh = true;
@@ -235,11 +258,11 @@ impl Board {
         } else {
             selected.push(id);
         }
-        self.external.invalidate();
+        self.save_calendar_selection();
         cx.notify();
     }
 
-    fn source_picker(&self, p: Palette, cx: &mut Context<Self>) -> Div {
+    pub(super) fn calendar_management(&self, p: Palette, cx: &mut Context<Self>) -> Div {
         let c = &self.external;
         let mut body = div()
             .flex()
@@ -249,23 +272,69 @@ impl Board {
             .rounded_md()
             .bg(p.wash)
             .text_xs();
+        if let Some(error) = &c.preference_error {
+            body = body
+                .child(div().text_color(p.accent).child(error.clone()))
+                .child(self.action("Retry saving", p, cx, |b, _, cx| {
+                    b.save_calendar_selection();
+                    cx.notify();
+                }));
+        }
+        if let Some(error) = &c.error {
+            body = body.child(div().text_color(p.accent).child(error.clone()));
+        }
+        let disconnect = self
+            .action("Disconnect", p, cx, |b, _, cx| {
+                b.hide_calendars(true);
+                cx.notify();
+            })
+            .debug_selector(|| "calendar-disconnect".into());
         if !c.visible {
+            if !c.selected.is_empty() {
+                body = body.child(format!("{} selected · Hidden", c.selected.len()));
+            }
             let text = if self.demo {
                 "Preview sample calendars for this session. No personal data is accessed."
             } else {
-                "macOS requires full calendar access to read events. Horizons only reads availability. Event titles stay hidden. Disconnect clears this session. Revoke access in System Settings."
+                "macOS requires full access. Horizons reads availability and keeps titles hidden. Only calendar choices are saved. Revoke access in System Settings."
             };
             return body.child(text).child(
-                div().flex().child(
-                    ui::primary(
-                        "connect-calendar",
-                        if self.demo { "Use samples" } else { "Connect" },
-                        p,
+                div()
+                    .flex()
+                    .gap_2()
+                    .child(
+                        ui::primary(
+                            "connect-calendar",
+                            if !c.selected.is_empty() {
+                                "Resume"
+                            } else if self.demo {
+                                "Use samples"
+                            } else {
+                                "Connect"
+                            },
+                            p,
+                        )
+                        .debug_selector(|| "calendar-connect".into())
+                        .on_click(cx.listener(|b, _, _, cx| b.connect_calendars(true, cx))),
                     )
-                    .debug_selector(|| "calendar-connect".into())
-                    .on_click(cx.listener(|b, _, _, cx| b.connect_calendars(true, cx))),
-                ),
+                    .when(!c.selected.is_empty(), |s| s.child(disconnect)),
             );
+        }
+        let status = if c.loading {
+            "Loading calendars…"
+        } else if c.error.is_some() {
+            "Calendar access unavailable."
+        } else if c.sources().is_empty() {
+            "No calendars found."
+        } else if self.demo {
+            "Choose sample calendars to show in Day for this session."
+        } else {
+            "Choose calendars for Day. Only your selection is saved. Event titles stay hidden."
+        };
+        body = body.child(status);
+        if c.error.is_some() {
+            body =
+                body.child(self.action("Retry", p, cx, |b, _, cx| b.connect_calendars(true, cx)));
         }
         body =
             body.child(
@@ -297,12 +366,15 @@ impl Board {
                     })),
             );
         if c.missing_count() > 0 {
-            body = body.child(
-                self.action("Forget unavailable calendars", p, cx, |b, _, cx| {
-                    b.external.forget_missing();
-                    cx.notify();
-                }),
-            );
+            body = body
+                .child(format!("Unavailable calendars: {}", c.missing_count()))
+                .child(
+                    self.action("Forget unavailable calendars", p, cx, |b, _, cx| {
+                        b.external.forget_missing();
+                        b.save_calendar_selection();
+                        cx.notify();
+                    }),
+                );
         }
         body.child(
             div()
@@ -311,14 +383,11 @@ impl Board {
                 .when(!c.selected.is_empty(), |s| {
                     s.child(self.action("Clear selection", p, cx, |b, _, cx| {
                         b.external.selected.clear();
-                        b.external.invalidate();
+                        b.save_calendar_selection();
                         cx.notify();
                     }))
                 })
-                .child(self.action("Disconnect", p, cx, |b, _, cx| {
-                    b.hide_calendars(true);
-                    cx.notify();
-                })),
+                .child(disconnect),
         )
     }
 
@@ -380,11 +449,17 @@ impl Board {
     }
 
     pub(super) fn calendar_controls(&self, p: Palette, cx: &mut Context<Self>) -> Div {
-        if !self.demo && !cfg!(all(target_os = "macos", feature = "eventkit")) {
+        if !self.calendars_supported() {
             return div();
         }
         let c = &self.external;
         let events = c.events(self.selected);
+        let can_filter = c.visible && !c.selected.is_empty();
+        let manage = |cx: &mut Context<Self>| {
+            self.action("Manage calendars…", p, cx, Self::open_calendar_settings)
+                .debug_selector(|| "calendar-manage".into())
+                .text_color(p.muted)
+        };
         let missing = c.missing_count();
         let retry = c.error.is_some() || missing > 0;
         let status = if !c.visible {
@@ -398,7 +473,9 @@ impl Board {
         } else if c.sources().is_empty() {
             "No calendars".into()
         } else if c.selected.is_empty() {
-            "Select calendars".into()
+            "No selection".into()
+        } else if c.selected.iter().all(|id| c.hidden.contains(id)) {
+            "All hidden".into()
         } else {
             match events.len() {
                 0 => "No events".into(),
@@ -406,30 +483,33 @@ impl Board {
                 n => format!("{n} events"),
             }
         };
+        let options = if can_filter {
+            self.action(
+                if c.expanded {
+                    "Calendars ▴"
+                } else {
+                    "Calendars ▾"
+                },
+                p,
+                cx,
+                |b, _, cx| {
+                    b.external.expanded = !b.external.expanded;
+                    b.external.detail = None;
+                    b.external.list_open = false;
+                    cx.notify();
+                },
+            )
+            .debug_selector(|| "calendar-options".into())
+            .text_color(p.muted)
+        } else {
+            manage(cx)
+        };
         let header = div()
             .flex()
             .items_center()
             .gap_1()
             .text_xs()
-            .child(
-                self.action(
-                    if c.expanded {
-                        "Calendars ▴"
-                    } else {
-                        "Calendars ▾"
-                    },
-                    p,
-                    cx,
-                    |b, _, cx| {
-                        b.external.expanded = !b.external.expanded;
-                        b.external.detail = None;
-                        b.external.list_open = false;
-                        cx.notify();
-                    },
-                )
-                .debug_selector(|| "calendar-options".into())
-                .text_color(p.muted),
-            )
+            .child(options)
             .child(
                 div()
                     .flex_1()
@@ -438,7 +518,7 @@ impl Board {
                     .text_color(p.muted)
                     .child(status),
             )
-            .when(c.visible, |s| {
+            .when(can_filter, |s| {
                 s.when(!events.is_empty(), |s| {
                     s.child(
                         self.action(
@@ -484,13 +564,6 @@ impl Board {
                     self.action("Show", p, cx, |b, _, cx| b.connect_calendars(false, cx))
                         .debug_selector(|| "calendar-show".into()),
                 )
-                .child(
-                    self.action("Disconnect", p, cx, |b, _, cx| {
-                        b.hide_calendars(true);
-                        cx.notify();
-                    })
-                    .debug_selector(|| "calendar-disconnect".into()),
-                )
             });
         let mut controls = div()
             .when(self.panel.is_some(), |s| {
@@ -513,8 +586,46 @@ impl Board {
             };
             controls = controls.child(div().text_color(p.accent).child(message));
         }
-        if c.expanded {
-            return controls.child(self.source_picker(p, cx));
+        if c.expanded && can_filter {
+            let sources = c.sources().iter().filter(|s| c.selected.contains(&s.id));
+            return controls.child(
+                div()
+                    .rounded_md()
+                    .bg(p.wash)
+                    .px_2()
+                    .child(
+                        div()
+                            .id("calendar-visibility")
+                            .max_h(px(96.))
+                            .overflow_y_scroll()
+                            .children(sources.enumerate().map(|(i, source)| {
+                                let id = source.id.clone();
+                                div()
+                                    .id(("visibility", i))
+                                    .debug_selector(move || format!("calendar-visibility-{i}"))
+                                    .flex()
+                                    .items_center()
+                                    .gap_2()
+                                    .py_1()
+                                    .cursor_pointer()
+                                    .hover(move |s| s.text_color(p.accent))
+                                    .child(if c.hidden.contains(&id) { "○" } else { "✓" })
+                                    .child(div().size(px(9.)).rounded_full().bg(rgb(source.color)))
+                                    .child(
+                                        div()
+                                            .flex_1()
+                                            .min_w_0()
+                                            .truncate()
+                                            .child(source.name.clone()),
+                                    )
+                                    .on_click(cx.listener(move |b, _, _, cx| {
+                                        b.external.toggle_hidden(&id);
+                                        cx.notify();
+                                    }))
+                            })),
+                    )
+                    .child(manage(cx)),
+            );
         }
         if let Some(event) = events.iter().find(|e| Some(&e.id) == c.detail.as_ref()) {
             let name = c
