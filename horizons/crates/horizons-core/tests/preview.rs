@@ -120,36 +120,6 @@ fn preview_does_not_write_and_generated_ids_stay_symbolic() -> Result<()> {
 }
 
 #[test]
-fn approval_requires_original_actor_clock_and_workspace_state() -> Result<()> {
-    let (_dir, db) = fixture();
-    let api = service(&db, "alice", now());
-    let req = request(&db, json!([{"op":"create_task","title":"One"}]));
-    for other in [
-        service(&db, "bob", now()),
-        service(&db, "alice", now() + chrono::Duration::days(1)),
-        service(
-            &db,
-            "alice",
-            now().with_timezone(&FixedOffset::east_opt(9 * 3600).unwrap()),
-        ),
-    ] {
-        let plan = api.preview(req.clone())?.plan;
-        assert_eq!(
-            other.apply_preview(plan).unwrap_err().code,
-            Code::PreviewStale
-        );
-    }
-    let plan = api.preview(req)?.plan;
-    store::commit(&db, Change::Project(3, Some("Changed".into())))?;
-    assert_eq!(
-        api.apply_preview(plan).unwrap_err().code,
-        Code::PreviewStale
-    );
-    assert!(store::load(&db)?.is_empty());
-    Ok(())
-}
-
-#[test]
 fn warnings_exclude_archived_tasks_and_redact_hidden_parents() -> Result<()> {
     let (_dir, db) = fixture();
     let api = service(&db, "alice", now());
@@ -290,11 +260,12 @@ fn preview_token_survives_reopening_and_receipt_retry() -> Result<()> {
 }
 
 #[test]
-fn preview_token_is_bound_to_request_context_and_workspace_state() -> Result<()> {
+fn preview_approval_is_bound_to_request_context_and_workspace_state() -> Result<()> {
     let (_dir, db) = fixture();
     let api = service(&db, "alice", now());
     let req = request(&db, json!([{"op":"create_task","title":"Initial"}]));
-    let token = api.preview(req.clone())?.preview_token;
+    let preview = api.preview(req.clone())?;
+    let token = preview.preview_token;
     let stale = |service: &MutationService, request: MutationRequest| {
         assert_eq!(
             service
@@ -324,6 +295,12 @@ fn preview_token_is_bound_to_request_context_and_workspace_state() -> Result<()>
             now().with_timezone(&FixedOffset::east_opt(9 * 3600).unwrap()),
         ),
     ] {
+        // Check both the in-process plan and the serialized approval token.
+        let plan = api.preview(req.clone())?.plan;
+        assert_eq!(
+            changed.apply_preview(plan).unwrap_err().code,
+            Code::PreviewStale
+        );
         stale(&changed, req.clone());
     }
     let with = |ctx| MutationService::new(db.clone(), ctx, Arc::new(StaticClock(now())));
@@ -359,7 +336,12 @@ fn preview_token_is_bound_to_request_context_and_workspace_state() -> Result<()>
     );
     let backup = store::recovery::snapshot(&db, "manual").unwrap();
     store::commit(&db, Change::Project(7, Some("New board".into())))?;
+    assert_eq!(
+        api.apply_preview(preview.plan).unwrap_err().code,
+        Code::PreviewStale
+    );
     stale(&api, req.clone());
+    assert!(store::load(&db)?.is_empty());
     store::recovery::restore(&db, &backup).unwrap();
     assert_eq!(
         api.apply_with_preview(req, &token).unwrap_err().code,

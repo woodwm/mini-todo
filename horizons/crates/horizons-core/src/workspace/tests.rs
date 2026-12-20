@@ -30,6 +30,12 @@ fn ownership_lasts_until_the_last_service_drops() {
     assert_eq!(busy.kind(), ErrorKind::Busy);
     assert_eq!(busy.code(), "profile_busy");
     assert!(busy.source().unwrap().is::<store::ProfileError>());
+    assert!(matches!(
+        store::open_profile(&dir, false, day()),
+        Err(store::ProfileError::Busy)
+    ));
+    assert!(store::open(&dir, false, day()).is_err());
+    query.snapshot().unwrap();
     assert_eq!(query.generation().unwrap(), generation);
     drop(query);
     let reopened = Workspace::open_existing(&dir, day()).unwrap().unwrap();

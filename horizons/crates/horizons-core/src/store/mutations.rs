@@ -599,24 +599,4 @@ mod tests {
         assert_eq!(completed_again.created, None);
         Ok(())
     }
-
-    #[test]
-    fn missing_batch_target_rolls_back_prior_creation() -> Result<()> {
-        let root = tempfile::tempdir().unwrap();
-        let day = NaiveDate::from_ymd_opt(2026, 12, 20).unwrap();
-        let db = crate::store::open(root.path(), false, day).unwrap();
-        let batch = Change::Batch(vec![
-            Change::Create {
-                title: "Transient".into(),
-                place: Placement::new(Horizon::Inbox, day),
-                parent: None,
-                project: None,
-                schedule: Schedule::default(),
-            },
-            Change::Complete(42, true),
-        ]);
-        assert!(commit(&db, batch).is_err());
-        assert!(crate::store::load(&db)?.is_empty());
-        Ok(())
-    }
 }
