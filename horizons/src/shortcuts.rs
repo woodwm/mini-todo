@@ -169,8 +169,8 @@ impl Board {
 fn shortcuts_preserve_layout_selection_and_draft() {
     let root = tempfile::tempdir().unwrap();
     let day = today_date();
-    let db = Arc::new(store::open(root.path(), true, day).unwrap());
-    let items = store::load(&db).unwrap();
+    let db = Workspace::open(root.path(), true, day).unwrap();
+    let items = db.load().unwrap();
     let id = items[0].id;
     let mut app = TestAppContext::single();
     app.update(gpui_kit::init);

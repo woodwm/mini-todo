@@ -1,7 +1,7 @@
 use crate::application::{Commands, PreparedCommand};
 use crate::domain::{Change, Horizon, Item, Placement, Project, Repeat, Schedule};
-use crate::store;
 use chrono::{Datelike, Duration, Local, Months, NaiveDate};
+use horizons_core::Workspace;
 #[path = "actions.rs"]
 mod actions;
 #[path = "agenda.rs"]
@@ -157,7 +157,6 @@ use gpui_kit::{
     prelude::FluentBuilder,
     *,
 };
-use mini_todo_core::Database;
 use std::sync::Arc;
 
 #[derive(Clone, Copy)]
@@ -279,7 +278,7 @@ pub struct Board {
     ipc_listener: Option<horizons_ipc::Listener>,
     recovery: Option<settings::Recovery>,
     refresh_epoch: u64,
-    db: Arc<Database>,
+    db: Workspace,
     items: Vec<Item>,
     projects: Vec<Project>,
     lists: std::collections::HashSet<i64>,
@@ -341,7 +340,7 @@ impl Board {
 
     #[cfg(all(test, any(windows_menu, all(target_os = "macos", feature = "preview"))))]
     pub(crate) fn new(
-        db: Arc<Database>,
+        db: Workspace,
         items: Vec<Item>,
         projects: Vec<Project>,
         demo: bool,
@@ -353,7 +352,7 @@ impl Board {
     }
 
     pub(crate) fn from_launch(
-        db: Arc<Database>,
+        db: Workspace,
         items: Vec<Item>,
         projects: Vec<Project>,
         launch: launch::Launch,
@@ -413,7 +412,7 @@ impl Board {
             })
             .detach();
         }
-        let startup = store::recovery::preference(&db, "startup");
+        let startup = db.preference("startup");
         let page = launch.initial_page(&projects, startup.as_deref());
         let mut board = Self {
             window: window.window_handle(),
@@ -633,8 +632,8 @@ fn compact_board_shows_whole_columns() {
 #[::core::prelude::v1::test]
 fn compact_shortcuts_scroll_without_changing_periods() {
     let root = tempfile::tempdir().unwrap();
-    let db = Arc::new(store::open(root.path(), true, today_date()).unwrap());
-    let items = store::load(&db).unwrap();
+    let db = Workspace::open(root.path(), true, today_date()).unwrap();
+    let items = db.load().unwrap();
     let mut app = TestAppContext::single();
     app.update(gpui_kit::init);
     let (board, cx) = app.add_window_view(|w, cx| Board::new(db, items, vec![], true, w, cx));
@@ -672,7 +671,7 @@ fn compact_shortcuts_scroll_without_changing_periods() {
 #[::core::prelude::v1::test]
 fn resize_keeps_the_selected_lane_across_sidebar_transitions() {
     let root = tempfile::tempdir().unwrap();
-    let db = Arc::new(store::open(root.path(), false, today_date()).unwrap());
+    let db = Workspace::open(root.path(), false, today_date()).unwrap();
     let mut app = TestAppContext::single();
     app.update(gpui_kit::init);
     let (board, cx) = app.add_window_view(|w, cx| Board::new(db, vec![], vec![], false, w, cx));

@@ -6,7 +6,7 @@ fn history_tracks_successful_saves_and_generated_ids() {
     let root = tempfile::tempdir().unwrap();
     let mut app = TestAppContext::single();
     let day = today_date();
-    let db = Arc::new(store::open(root.path(), false, day).unwrap());
+    let db = Workspace::open(root.path(), false, day).unwrap();
     app.update(gpui_kit::init);
     let window = app.add_window(|w, cx| Board::new(db, vec![], vec![], false, w, cx));
     let mut step = |action: &dyn Fn(&mut Board, &mut Context<Board>)| {
@@ -96,30 +96,16 @@ fn history_tracks_successful_saves_and_generated_ids() {
 fn undo_reopen_preserves_history_without_firing_a_repeat() {
     let dir = tempfile::tempdir().unwrap();
     let day = today_date();
-    let db = Arc::new(store::open(dir.path(), true, day).unwrap());
+    let db = Workspace::open(dir.path(), true, day).unwrap();
     let mut app = TestAppContext::single();
     app.update(gpui_kit::init);
-    let win = app
-        .add_window(|w, cx| Board::new(db.clone(), store::load(&db).unwrap(), vec![], true, w, cx));
-    let id = store::load(&db).unwrap()[0].id;
-    store::commit(&db, Change::Complete(id, true)).unwrap();
+    let win =
+        app.add_window(|w, cx| Board::new(db.clone(), db.load().unwrap(), vec![], true, w, cx));
+    let id = db.load().unwrap()[0].id;
+    db.commit(Change::Complete(id, true)).unwrap();
     for previous in [Some(day - Duration::days(1)), None] {
-        db.with_connection(|c| {
-            c.execute("DELETE FROM completion_days WHERE task=?1", [id])?;
-            if let Some(date) = previous {
-                c.execute(
-                    "INSERT INTO completion_days VALUES(?1,?2)",
-                    (id, date.to_string()),
-                )?;
-            }
-            c.execute(
-                "UPDATE placements SET lane=0,period=?1,cadence=1 WHERE item=?2",
-                (day.to_string(), id),
-            )?;
-            Ok(())
-        })
-        .unwrap();
-        let before = store::load(&db).unwrap();
+        db.seed_completed_repeat(id, day, previous).unwrap();
+        let before = db.load().unwrap();
         let count = before.len();
         win.update(&mut app, |b, _, cx| {
             b.items = before;
@@ -133,7 +119,7 @@ fn undo_reopen_preserves_history_without_firing_a_repeat() {
         })
         .unwrap();
         app.run_until_parked();
-        let after = store::load(&db).unwrap();
+        let after = db.load().unwrap();
         assert_eq!(after.len(), count);
         assert!(after[0].done);
         assert_eq!(after[0].completed_on, previous);
@@ -144,8 +130,8 @@ fn undo_reopen_preserves_history_without_firing_a_repeat() {
 fn picker_previews_cancels_and_confirms_a_range() {
     let dir = tempfile::tempdir().unwrap();
     let day = today_date();
-    let db = Arc::new(store::open(dir.path(), true, day).unwrap());
-    let items = store::load(&db).unwrap();
+    let db = Workspace::open(dir.path(), true, day).unwrap();
+    let items = db.load().unwrap();
     let id = items[0].id;
     let mut app = TestAppContext::single();
     app.update(gpui_kit::init);
@@ -163,7 +149,7 @@ fn picker_previews_cancels_and_confirms_a_range() {
                 b.period_notes.insert(*key, text.clone());
             }
             b.commands
-                .apply(op.execute(&b.db).unwrap(), &mut b.items, &mut b.projects);
+                .apply(b.db.execute(op).unwrap(), &mut b.items, &mut b.projects);
         }
     });
     let draw = |cx: &mut VisualTestContext| cx.update(|w, cx| w.draw(cx).clear(cx));
@@ -191,6 +177,6 @@ fn picker_previews_cancels_and_confirms_a_range() {
         assert!(b.panel.is_none() && b.item(id).priority && !b.item(id).done);
         assert_eq!(b.commands.labels().len(), 1);
         assert!(!b.period_notes.contains_key(&place));
-        assert!(store::load_period_notes(&b.db).unwrap().is_empty());
+        assert!(b.db.load_period_notes().unwrap().is_empty());
     });
 }

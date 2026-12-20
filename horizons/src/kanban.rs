@@ -73,7 +73,7 @@ impl Board {
             cols.iter_mut().find(|c| c.id == col).unwrap().name = name;
         } else {
             cols.push(Column {
-                id: mini_todo_core::ids::new_id(),
+                id: Workspace::new_id(),
                 name,
                 color: cols.len() % COLORS.len(),
                 collapsed: false,

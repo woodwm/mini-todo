@@ -435,7 +435,7 @@ impl Board {
 
     fn toggle_calendar(&mut self, cx: &mut Context<Self>) {
         let value = if self.calendar_expanded { "off" } else { "on" };
-        match store::recovery::set(&self.db, "calendar_expanded", value) {
+        match self.db.set("calendar_expanded", value) {
             Ok(()) => self.calendar_expanded = !self.calendar_expanded,
             Err(e) => self.error = Some(e.to_string()),
         }
@@ -569,7 +569,7 @@ impl Board {
 #[core::prelude::v1::test]
 fn calendar_disclosure_survives_reopening_the_board() {
     let dir = tempfile::tempdir().unwrap();
-    let db = Arc::new(store::open(dir.path(), false, today_date()).unwrap());
+    let db = Workspace::open(dir.path(), false, today_date()).unwrap();
     let mut app = TestAppContext::single();
     app.update(gpui_kit::init);
     for expanded in [true, false, true] {
@@ -611,7 +611,7 @@ fn go_to_today_preserves_scale_and_only_moves_the_active_view() {
     let dir = tempfile::tempdir().unwrap();
     let today = today_date();
     let other = today - Duration::days(400);
-    let db = Arc::new(store::open(dir.path(), false, today).unwrap());
+    let db = Workspace::open(dir.path(), false, today).unwrap();
     let mut app = TestAppContext::single();
     app.update(gpui_kit::init);
     let win = app.add_window(|w, cx| Board::new(db, vec![], vec![], false, w, cx));

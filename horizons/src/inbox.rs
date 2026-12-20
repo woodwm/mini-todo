@@ -261,7 +261,7 @@ impl Board {
 fn planning_from_inbox_keeps_one_task_and_protects_schedules() {
     let root = tempfile::tempdir().unwrap();
     let today = today_date();
-    let db = Arc::new(store::open(root.path(), false, today).unwrap());
+    let db = Workspace::open(root.path(), false, today).unwrap();
     let mut app = TestAppContext::single();
     app.update(gpui_kit::init);
     let win = app.add_window(|w, cx| Board::new(db.clone(), vec![], vec![], false, w, cx));
@@ -322,8 +322,8 @@ fn planning_from_inbox_keeps_one_task_and_protects_schedules() {
 #[::core::prelude::v1::test]
 fn clicking_away_dismisses_inline_add_and_preserves_the_draft() {
     let root = tempfile::tempdir().unwrap();
-    let db = Arc::new(store::open(root.path(), true, today_date()).unwrap());
-    let items = store::load(&db).unwrap();
+    let db = Workspace::open(root.path(), true, today_date()).unwrap();
+    let items = db.load().unwrap();
     let count = items.len();
     let mut app = TestAppContext::single();
     app.update(gpui_kit::init);

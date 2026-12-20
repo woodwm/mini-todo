@@ -1,5 +1,5 @@
 use super::{Page, Project};
-use crate::store;
+use horizons_core::Workspace;
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
@@ -14,7 +14,7 @@ impl Profile {
     pub(crate) fn directory(self, base: &Path) -> PathBuf {
         match self {
             Self::BoardDemo => base.join("Horizons").join("BoardDemo"),
-            Self::Demo | Self::Personal => store::profile(base, self == Self::Demo),
+            Self::Demo | Self::Personal => Workspace::profile(base, self == Self::Demo),
         }
     }
 }
@@ -159,10 +159,9 @@ mod tests {
     fn board_applies_saved_preference_then_explicit_demo_overrides() {
         use super::super::{Board, Panel, today_date};
         use gpui_kit::TestAppContext;
-        use std::sync::Arc;
         let dir = tempfile::tempdir().unwrap();
-        let db = Arc::new(store::open(dir.path(), false, today_date()).unwrap());
-        store::recovery::set(&db, "startup", "Inbox").unwrap();
+        let db = Workspace::open(dir.path(), false, today_date()).unwrap();
+        db.set("startup", "Inbox").unwrap();
         let mut app = TestAppContext::single();
         app.update(gpui_kit::init);
         for (args, expected, review) in [

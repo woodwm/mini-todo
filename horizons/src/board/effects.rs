@@ -63,7 +63,7 @@ impl Board {
         let db = self.db.clone();
         let job = cx
             .background_executor()
-            .spawn(async move { command.execute(&db) });
+            .spawn(async move { db.execute(command) });
         cx.spawn(async move |this, cx| {
             let result = job.await;
             let _ = this.update(cx, |this, cx| {

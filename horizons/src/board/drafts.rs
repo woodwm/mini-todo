@@ -425,8 +425,10 @@ mod tests {
     fn board_draft_survives_delete_undo_and_explicit_recovery() {
         let dir = tempfile::tempdir().unwrap();
         let today = today_date();
-        let db = Arc::new(store::open(dir.path(), false, today).unwrap());
-        let saved = store::commit(&db, Change::Project(42, Some("Writing".into()))).unwrap();
+        let db = Workspace::open(dir.path(), false, today).unwrap();
+        let saved = db
+            .commit(Change::Project(42, Some("Writing".into())))
+            .unwrap();
         let key = (Page::Project(42), Horizon::Inbox, None, None);
         let mut app = TestAppContext::single();
         app.update(gpui_kit::init);
@@ -486,7 +488,7 @@ mod tests {
 #[::core::prelude::v1::test]
 fn compact_review_resumes_and_discards_hidden_draft_by_keyboard() {
     let dir = tempfile::tempdir().unwrap();
-    let db = Arc::new(store::open(dir.path(), false, today_date()).unwrap());
+    let db = Workspace::open(dir.path(), false, today_date()).unwrap();
     let mut app = TestAppContext::single();
     app.update(gpui_kit::init);
     let (board, cx) = app.add_window_view(|w, cx| Board::new(db, vec![], vec![], false, w, cx));

@@ -777,25 +777,22 @@ fn short_events_do_not_extend_busy_intervals() {
 fn full_width_meeting_inspects_and_accepts_only_explicit_slot_drop() {
     let root = tempfile::tempdir().unwrap();
     let day = "2028-02-29".parse().unwrap();
-    let db = Arc::new(store::open(root.path(), false, day).unwrap());
-    store::commit(
-        &db,
-        Change::Create {
-            title: "Busy".into(),
-            place: Placement::new(Horizon::Today, day),
-            parent: None,
-            schedule: Schedule {
-                block: Some((60, 90)),
-                ..Default::default()
-            },
-            project: None,
+    let db = Workspace::open(root.path(), false, day).unwrap();
+    db.commit(Change::Create {
+        title: "Busy".into(),
+        place: Placement::new(Horizon::Today, day),
+        parent: None,
+        schedule: Schedule {
+            block: Some((60, 90)),
+            ..Default::default()
         },
-    )
+        project: None,
+    })
     .unwrap();
     let mut app = TestAppContext::single();
     app.update(gpui_kit::init);
     let (board, cx) = app.add_window_view(|w, cx| {
-        let mut b = Board::new(db.clone(), store::load(&db).unwrap(), vec![], true, w, cx);
+        let mut b = Board::new(db.clone(), db.load().unwrap(), vec![], true, w, cx);
         b.page = Page::Day;
         b.selected = day;
         let mut data = crate::external::demo(day);
@@ -876,19 +873,16 @@ fn full_width_meeting_inspects_and_accepts_only_explicit_slot_drop() {
     cx.simulate_mouse_move(target, MouseButton::Left, Modifiers::default());
     draw(cx);
     assert!(cx.debug_bounds("external-event").is_none());
-    assert_eq!(store::load(&db).unwrap()[0].schedule.block, Some((60, 90)));
+    assert_eq!(db.load().unwrap()[0].schedule.block, Some((60, 90)));
     cx.simulate_mouse_up(target, MouseButton::Left, Modifiers::default());
     draw(cx);
-    assert_eq!(
-        store::load(&db).unwrap()[0].schedule.block,
-        Some((150, 180))
-    );
+    assert_eq!(db.load().unwrap()[0].schedule.block, Some((150, 180)));
     let event = cx.debug_bounds("external-event").unwrap();
     let task = cx.debug_bounds("hour-task").unwrap();
     assert!(event.right() <= task.left() || task.right() <= event.left());
     cx.simulate_keystrokes("cmd-z");
     draw(cx);
-    assert_eq!(store::load(&db).unwrap()[0].schedule.block, Some((60, 90)));
+    assert_eq!(db.load().unwrap()[0].schedule.block, Some((60, 90)));
 }
 
 #[cfg(all(test, debug_assertions, target_os = "macos", feature = "preview"))]
@@ -896,11 +890,11 @@ fn full_width_meeting_inspects_and_accepts_only_explicit_slot_drop() {
 fn compact_day_can_expand_collapse_and_add_without_losing_the_timeline() {
     let root = tempfile::tempdir().unwrap();
     let day = today_date();
-    let db = Arc::new(store::open(root.path(), true, day).unwrap());
+    let db = Workspace::open(root.path(), true, day).unwrap();
     let mut app = TestAppContext::single();
     app.update(gpui_kit::init);
     let (board, cx) = app.add_window_view(|w, cx| {
-        let mut b = Board::new(db.clone(), store::load(&db).unwrap(), vec![], true, w, cx);
+        let mut b = Board::new(db.clone(), db.load().unwrap(), vec![], true, w, cx);
         b.page = Page::Day;
         b
     });
@@ -932,7 +926,7 @@ fn compact_day_can_expand_collapse_and_add_without_losing_the_timeline() {
 #[::core::prelude::v1::test]
 fn initial_calendar_events_reveal_once_and_respect_manual_scrolling() {
     let root = tempfile::tempdir().unwrap();
-    let db = Arc::new(store::open(root.path(), false, today_date()).unwrap());
+    let db = Workspace::open(root.path(), false, today_date()).unwrap();
     let mut app = TestAppContext::single();
     app.update(gpui_kit::init);
     let (board, cx) = app.add_window_view(|w, cx| Board::new(db, vec![], vec![], true, w, cx));

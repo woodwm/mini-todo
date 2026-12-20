@@ -176,7 +176,7 @@ impl Board {
         };
         let mut steps = draft.planned_steps();
         let board = Project {
-            id: mini_todo_core::ids::new_id(),
+            id: Workspace::new_id(),
             name: title,
             style: draft.style,
             columns: draft.layout(),
@@ -641,9 +641,12 @@ fn starters_have_local_parents_and_blank_has_no_tasks() {
     }
 }
 
-pub(crate) fn seed_board_demo(db: &Database, day: NaiveDate) -> rusqlite::Result<()> {
+pub(crate) fn seed_board_demo(
+    db: &Workspace,
+    day: NaiveDate,
+) -> Result<(), horizons_core::WorkspaceError> {
     let board = Project {
-        id: mini_todo_core::ids::new_id(),
+        id: Workspace::new_id(),
         name: "Manuscript".into(),
         style: 1,
         favourite: false,
@@ -651,7 +654,7 @@ pub(crate) fn seed_board_demo(db: &Database, day: NaiveDate) -> rusqlite::Result
         template: None,
         columns: workflow(1),
     };
-    let save = |change| store::commit(db, change);
+    let save = |change| db.commit(change);
     let result = save(Change::Start(board, starter(1), day))?;
     if let Some((_, ids)) = result.started {
         save(Change::Deadline(ids[0], Some(day + Duration::days(27))))?;
@@ -664,7 +667,7 @@ pub(crate) fn seed_board_demo(db: &Database, day: NaiveDate) -> rusqlite::Result
 fn preview_matches_created_boards() {
     let day: NaiveDate = "2027-01-03".parse().unwrap();
     let root = tempfile::tempdir().unwrap();
-    let db = store::open(root.path(), false, day).unwrap();
+    let db = Workspace::open(root.path(), false, day).unwrap();
     for style in 0..STYLES.len() {
         for dated in [false, true] {
             let draft = Draft {
@@ -675,7 +678,7 @@ fn preview_matches_created_boards() {
             };
             let expected = draft.preview(day);
             let board = Project {
-                id: mini_todo_core::ids::new_id(),
+                id: Workspace::new_id(),
                 name: format!("{style}-{dated}"),
                 style,
                 columns: draft.layout(),
@@ -684,8 +687,9 @@ fn preview_matches_created_boards() {
                 template: None,
             };
             let id = board.id;
-            let result =
-                store::commit(&db, Change::Start(board, draft.planned_steps(), day)).unwrap();
+            let result = db
+                .commit(Change::Start(board, draft.planned_steps(), day))
+                .unwrap();
             let cards: Vec<_> = result
                 .items
                 .iter()
@@ -711,7 +715,7 @@ fn preview_matches_created_boards() {
 #[::core::prelude::v1::test]
 fn switching_templates_keeps_chooser_and_actions_in_place() {
     let root = tempfile::tempdir().unwrap();
-    let db = Arc::new(store::open(root.path(), false, today_date()).unwrap());
+    let db = Workspace::open(root.path(), false, today_date()).unwrap();
     let mut app = TestAppContext::single();
     app.update(gpui_kit::init);
     let custom = Project {

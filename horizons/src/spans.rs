@@ -210,24 +210,22 @@ impl Board {
 fn schedule_and_resize_a_week_span() {
     let temp = tempfile::tempdir().unwrap();
     let day: NaiveDate = "2027-03-08".parse().unwrap();
-    let db = Arc::new(store::open(temp.path(), false, day).unwrap());
-    let id = store::commit(
-        &db,
-        Change::Create {
+    let db = Workspace::open(temp.path(), false, day).unwrap();
+    let id = db
+        .commit(Change::Create {
             title: "Conference".into(),
             place: Placement::new(Horizon::Today, day),
             parent: None,
             schedule: Schedule::default(),
             project: None,
-        },
-    )
-    .unwrap()
-    .created
-    .unwrap();
+        })
+        .unwrap()
+        .created
+        .unwrap();
     let mut app = TestAppContext::single();
     app.update(gpui_kit::init);
     let (board, cx) = app.add_window_view(|w, cx| {
-        let mut b = Board::new(db.clone(), store::load(&db).unwrap(), vec![], false, w, cx);
+        let mut b = Board::new(db.clone(), db.load().unwrap(), vec![], false, w, cx);
         b.selected = day;
         b.page = Page::Week;
         b
@@ -254,7 +252,7 @@ fn schedule_and_resize_a_week_span() {
     cx.update(|_, cx| board.update(cx, |b, cx| b.save(cx)));
     draw(cx);
     let check = |start: i64, end: i64| {
-        let tasks = store::load(&db).unwrap();
+        let tasks = db.load().unwrap();
         assert_eq!(tasks.len(), 1);
         assert_eq!(
             tasks[0].day_range(),
@@ -341,24 +339,21 @@ fn schedule_and_resize_a_week_span() {
     });
     // A continuation and a later disjoint task can share a row.
     for (offset, extra_days) in [(-2, 3), (2, 1)] {
-        store::commit(
-            &db,
-            Change::Create {
-                title: "Trip".into(),
-                place: Placement::new(Horizon::Today, day + Duration::days(offset)),
-                parent: None,
-                schedule: Schedule {
-                    extra_days,
-                    ..Default::default()
-                },
-                project: None,
+        db.commit(Change::Create {
+            title: "Trip".into(),
+            place: Placement::new(Horizon::Today, day + Duration::days(offset)),
+            parent: None,
+            schedule: Schedule {
+                extra_days,
+                ..Default::default()
             },
-        )
+            project: None,
+        })
         .unwrap();
     }
     cx.update(|_, cx| {
         board.update(cx, |b, cx| {
-            b.items = store::load(&db).unwrap();
+            b.items = db.load().unwrap();
             cx.notify()
         })
     });
