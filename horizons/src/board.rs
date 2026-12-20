@@ -202,6 +202,7 @@ enum Panel {
 
 type CaptureKey = (Page, Horizon, Option<NaiveDate>, Option<i64>);
 pub struct Board {
+    saved_searches: Vec<String>,
     selection: selection::Selection,
     guide: bool,
     tools: settings::Tools,
@@ -290,6 +291,7 @@ impl Board {
         };
         let startup = store::recovery::preference(&db, "startup");
         let mut board = Self {
+            saved_searches: vec![],
             selection: Default::default(),
             guide: items.is_empty()
                 && projects.is_empty()
@@ -361,6 +363,10 @@ impl Board {
             board.page = Page::Today;
             board.selection.page = Some(Page::Today);
             board.selection.review = true;
+        }
+        #[cfg(feature = "preview")]
+        if demo && std::env::args().any(|a| a == "--find") {
+            board.search(None, point(px(80.), px(80.)), window, cx);
         }
         if matches!(board.page, Page::Settings | Page::Trash) {
             board.refresh_tools();
@@ -874,6 +880,8 @@ impl Board {
         let max_width = (f32::from(window.viewport_size().width) - 28.).min(780.);
         let width = if details {
             self.details_width.min(max_width)
+        } else if matches!(panel, Panel::Search(..)) {
+            max_width.min(440.)
         } else {
             320.
         };

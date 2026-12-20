@@ -2,7 +2,7 @@ use super::*;
 
 // A deadline can bring an otherwise unscheduled task into view without
 // changing its placement. A task with both dates appears only once.
-fn next_date(item: &Item) -> Option<NaiveDate> {
+pub(super) fn next_date(item: &Item) -> Option<NaiveDate> {
     let scheduled = item.period.filter(|_| item.lane == Horizon::Today);
     scheduled.into_iter().chain(item.deadline).min()
 }

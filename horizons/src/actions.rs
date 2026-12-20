@@ -128,7 +128,9 @@ impl Board {
         p: Palette,
         cx: &mut Context<Self>,
     ) -> Div {
-        let filter = query.read(cx).value().trim().to_lowercase();
+        let raw = query.read(cx).value().trim().to_owned();
+        let filter = Filters::parse(&raw);
+        let today = today_date();
         let banned = child
             .map(|id| excluded(&self.items, id))
             .unwrap_or_default();
@@ -137,7 +139,9 @@ impl Board {
             .iter()
             .filter(|item| {
                 !banned.contains(&item.id)
-                    && matches_search(&item.title, &item.notes, &item.tags, &filter)
+                    && filter.accepts(item, today, || {
+                        item.project.map(|id| self.project_name(id)).unwrap_or("")
+                    })
             })
             .collect();
         results.sort_by_key(|i| i.done);
@@ -152,6 +156,9 @@ impl Board {
                 "Search all tasks"
             })
             .child(Input::new(query))
+            .when(child.is_none(), |s| {
+                s.child(self.filter_controls(&raw, query, p, cx))
+            })
             .child(div().text_xs().text_color(p.muted).child(if count > 100 {
                 format!("Showing 100 of {count} · refine your search")
             } else {
@@ -165,6 +172,16 @@ impl Board {
                     .children(results.into_iter().take(100).map(|item| {
                         let id = item.id;
                         let mut when = self.item_details(item);
+                        if item.priority {
+                            when.insert_str(0, "★ ");
+                        }
+                        if let Some(parent) = item
+                            .parent
+                            .and_then(|id| self.items.iter().find(|i| i.id == id))
+                        {
+                            when.push_str(" · Under ");
+                            when.push_str(&parent.title);
+                        }
                         if !item.tags.is_empty() {
                             when.push_str(" · ");
                             when.push_str(&details::display_tags(&item.tags));
@@ -504,5 +521,217 @@ impl Board {
             .child(list.flex_1().min_h_0().overflow_y_scroll()
                 .when(items.clone().next().is_none(),|s|s.child(div().py_3().text_color(p.muted).child("Add your first task above. It will appear here and in Inbox until you schedule it.")))
                 .children(groups))
+    }
+}
+
+#[derive(Default)]
+struct Filters {
+    text: String,
+    done: Option<bool>,
+    starred: bool,
+    date: String,
+    boards: Vec<String>,
+}
+impl Filters {
+    fn parse(raw: &str) -> Self {
+        let mut filters = Self::default();
+        let lower = raw.to_lowercase();
+        let mut words = Vec::new();
+        for term in lower.split_whitespace() {
+            match term {
+                "is:open" => filters.done = Some(false),
+                "is:done" => filters.done = Some(true),
+                "is:starred" => filters.starred = true,
+                _ if term.starts_with("board:") && term.len() > 6 => {
+                    filters.boards.push(term[6..].into())
+                }
+                _ if term.starts_with("when:") && term.len() > 5 => filters.date = term[5..].into(),
+                _ => words.push(term),
+            }
+        }
+        filters.text = words.join(" ");
+        filters
+    }
+    fn accepts<'a>(&self, i: &Item, today: NaiveDate, board: impl FnOnce() -> &'a str) -> bool {
+        if self.done.is_some_and(|done| done != i.done) || (self.starred && !i.priority) {
+            return false;
+        }
+        if !self.boards.is_empty() {
+            let name = board().to_lowercase();
+            if !self.boards.iter().all(|s| name.contains(s)) {
+                return false;
+            }
+        }
+        let next = agenda::next_date(i);
+        let date_ok = match self.date.as_str() {
+            "" => true,
+            "overdue" => !i.done && next.is_some_and(|d| d < today),
+            "upcoming" => next.is_some_and(|d| d > today),
+            "today" => agenda::counts_today(i, today),
+            date => date.parse::<NaiveDate>().is_ok_and(|d| {
+                i.deadline == Some(d) || (i.lane == Horizon::Today && i.period == Some(d))
+            }),
+        };
+        date_ok && matches_search(&i.title, &i.notes, &i.tags, &self.text)
+    }
+}
+
+impl Board {
+    fn filter_controls(
+        &self,
+        raw: &str,
+        query: &Entity<InputState>,
+        p: Palette,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let saved = self.saved_searches.iter().any(|s| s == raw);
+        let current = raw.to_owned();
+        div()
+            .flex()
+            .flex_col()
+            .gap_1()
+            .text_xs()
+            .child(
+                div().flex().flex_wrap().gap_1().children(
+                    [
+                        ("Open", "is:open"),
+                        ("Done", "is:done"),
+                        ("★", "is:starred"),
+                        ("Today", "when:today"),
+                        ("Overdue", "when:overdue"),
+                        ("Upcoming", "when:upcoming"),
+                    ]
+                    .into_iter()
+                    .map(|(label, token)| {
+                        let query = query.clone();
+                        let active = raw
+                            .split_whitespace()
+                            .any(|v| v.eq_ignore_ascii_case(token));
+                        div()
+                            .id(token)
+                            .cursor_pointer()
+                            .rounded_md()
+                            .px_2()
+                            .py_1()
+                            .child(label)
+                            .on_click(cx.listener(move |_, _, w, cx| {
+                                query.update(cx, |f, cx| {
+                                    let value = f.value();
+                                    let mut parts: Vec<_> = value
+                                        .split_whitespace()
+                                        .filter(|word| {
+                                            let term = word.to_lowercase();
+                                            !(term == token
+                                                || (token.starts_with("when:")
+                                                    && term.starts_with("when:"))
+                                                || (matches!(token, "is:open" | "is:done")
+                                                    && matches!(
+                                                        term.as_str(),
+                                                        "is:open" | "is:done"
+                                                    )))
+                                        })
+                                        .collect();
+                                    if !active {
+                                        parts.push(token);
+                                    }
+                                    f.set_value(parts.join(" "), w, cx);
+                                    f.focus(w, cx)
+                                });
+                                cx.notify();
+                            }))
+                            .bg(if active { p.accent } else { p.wash })
+                            .text_color(if active { p.paper } else { p.ink })
+                            .hover(move |s| s.text_color(p.accent).bg(p.line))
+                    }),
+                ),
+            )
+            .child(
+                div()
+                    .text_color(p.muted)
+                    .child("Try #work, board:design or when:2027-01-15"),
+            )
+            .when(!raw.is_empty(), |s| {
+                s.child(
+                    self.action(
+                        if saved {
+                            "Remove saved search"
+                        } else {
+                            "Save search"
+                        },
+                        p,
+                        cx,
+                        move |b, _, cx| {
+                            let mut list = b.saved_searches.clone();
+                            if saved {
+                                list.retain(|s| s != &current)
+                            } else {
+                                list.insert(0, current.clone())
+                            }
+                            match store::recovery::set(
+                                &b.db,
+                                "saved_searches",
+                                &serde_json::to_string(&list).unwrap(),
+                            ) {
+                                Ok(()) => b.saved_searches = list,
+                                Err(e) => b.error = Some(e.to_string()),
+                            }
+                            cx.notify()
+                        },
+                    )
+                    .text_color(p.accent),
+                )
+            })
+            .when(raw.is_empty() && !self.saved_searches.is_empty(), |s| {
+                s.child(div().text_color(p.muted).child("Saved searches"))
+                    .child(
+                        div()
+                            .id("saved-searches")
+                            .max_h(px(90.))
+                            .overflow_y_scroll()
+                            .children(self.saved_searches.iter().enumerate().map(|(idx, name)| {
+                                let query = query.clone();
+                                let name = name.clone();
+                                div()
+                                    .id(("saved-search", idx))
+                                    .cursor_pointer()
+                                    .rounded_md()
+                                    .p_1()
+                                    .hover(move |s| s.bg(p.wash))
+                                    .truncate()
+                                    .child(name.clone())
+                                    .on_click(cx.listener(move |_, _, w, cx| {
+                                        query.update(cx, |f, cx| {
+                                            f.set_value(name.clone(), w, cx);
+                                            f.focus(w, cx)
+                                        });
+                                        cx.notify()
+                                    }))
+                            })),
+                    )
+            })
+    }
+}
+
+#[cfg(all(test, target_os = "macos"))]
+#[::core::prelude::v1::test]
+fn combined_filters_use_the_earlier_date_and_whole_tags() {
+    let dir = tempfile::tempdir().unwrap();
+    let day = "2027-01-15".parse().unwrap();
+    let db = store::open(dir.path(), true, day).unwrap();
+    let mut item = store::load(&db).unwrap().remove(0);
+    item.lane = Horizon::Today;
+    item.period = Some(day + Duration::days(1));
+    item.deadline = Some(day - Duration::days(1));
+    item.done = false;
+    item.priority = true;
+    item.tags = "work".into();
+    item.notes = "Follow up".into();
+    let found = |q: &str| Filters::parse(q).accepts(&item, day, || "Design sprint");
+    assert!(found(
+        "is:open is:starred when:overdue board:design #work follow"
+    ));
+    assert!(found("when:2027-01-16"));
+    for q in ["is:done", "when:upcoming", "board:finance", "#wor"] {
+        assert!(!found(q));
     }
 }

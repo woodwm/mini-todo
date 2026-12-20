@@ -55,6 +55,9 @@ impl Board {
         if self.busy {
             return;
         }
+        self.saved_searches = store::recovery::preference(&self.db, "saved_searches")
+            .and_then(|s| serde_json::from_str(&s).ok())
+            .unwrap_or_default();
         let query =
             cx.new(|cx| InputState::new(w, cx).placeholder("Search titles, notes and #tags…"));
         cx.subscribe_in(&query, w, |_, _, _: &InputEvent, _, cx| cx.notify())
