@@ -18,7 +18,7 @@ impl Board {
         cx.notify();
     }
 
-    fn view_today(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn view_today(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         if self.busy {
             return;
         }
@@ -193,12 +193,9 @@ impl Board {
             .overflow_y_scroll()
             .pb_4()
             .when(count == 0, |s| {
-                s.child(
-                    div()
-                        .py_5()
-                        .text_color(p.muted)
-                        .child("Type a task above or drop an email here to save it for later."),
-                )
+                s.child(div().py_5().text_color(p.muted).child(
+                    "Inbox is clear. Type above or drop an email here to capture your next task.",
+                ))
             })
             .children(
                 items

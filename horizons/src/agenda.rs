@@ -147,7 +147,9 @@ impl Board {
                             Page::Today => {
                                 "Nothing outstanding today. Add a task or plan from Inbox."
                             }
-                            Page::Upcoming => "No future day tasks or deadlines.",
+                            Page::Upcoming => {
+                                "Nothing scheduled yet. Choose New item and set a future date."
+                            }
                             _ => {
                                 "Completed tasks will appear here. Click a checkmark to reopen one."
                             }

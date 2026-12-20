@@ -197,6 +197,7 @@ enum Panel {
 
 type CaptureKey = (Page, Horizon, Option<NaiveDate>, Option<i64>);
 pub struct Board {
+    guide: bool,
     tools: settings::Tools,
     db: Arc<Database>,
     items: Vec<Item>,
@@ -283,6 +284,9 @@ impl Board {
         };
         let startup = store::recovery::preference(&db, "startup");
         let mut board = Self {
+            guide: items.is_empty()
+                && projects.is_empty()
+                && store::recovery::preference(&db, "guide").is_none(),
             tools: Default::default(),
             db,
             projects,
@@ -337,7 +341,7 @@ impl Board {
             sky: landscape(),
             panel: None,
             picker: None,
-            details_width: 440.,
+            details_width: 600.,
             full: None,
             position: point(px(0.), px(0.)),
             #[cfg(target_os = "macos")]
@@ -1314,6 +1318,9 @@ impl Render for Board {
                             })),
                     ),
             )
+            .when(self.guide && self.panel.is_none() && !self.busy, |s| {
+                s.child(self.start_guide(p, cx))
+            })
             .child(
                 div()
                     .flex()

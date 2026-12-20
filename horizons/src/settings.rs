@@ -28,6 +28,68 @@ fn backup_label(path: &std::path::Path) -> String {
 }
 
 impl Board {
+    pub(super) fn start_guide(&self, p: Palette, cx: &mut Context<Self>) -> Div {
+        let tip = match self.page {
+            Page::Inbox => {
+                "Type a task and press Return. Choose Today when you’re ready to work on it."
+            }
+            Page::Today => "Star a task to focus on it. Click the circle when you finish.",
+            Page::Horizons => {
+                "Add goals by day, week or month. Use Inbox for ideas without a date."
+            }
+            _ => "Capture ideas in Inbox, plan your day in Today and set longer goals in Horizons.",
+        };
+        div()
+            .bg(p.today)
+            .border_y_1()
+            .border_color(p.line)
+            .px_4()
+            .py_2()
+            .text_sm()
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .child(
+                        div()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child("Getting started"),
+                    )
+                    .child(
+                        self.action("Dismiss", p, cx, |b, _, cx| {
+                            match data::set(&b.db, "guide", "seen") {
+                                Ok(()) => b.guide = false,
+                                Err(e) => b.error = Some(e.to_string()),
+                            }
+                            cx.notify()
+                        })
+                        .text_color(p.muted),
+                    ),
+            )
+            .child(tip)
+            .child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .items_center()
+                    .text_color(p.accent)
+                    .child(self.action("Add to Inbox", p, cx, Self::open_inbox))
+                    .child(self.action("Open Today", p, cx, Self::view_today))
+                    .child(self.action("Explore Horizons", p, cx, |b, w, cx| {
+                        b.page = Page::Horizons;
+                        b.inline = None;
+                        b.focus.focus(w, cx);
+                        cx.notify()
+                    })),
+            )
+            .child(
+                div().text_xs().text_color(p.muted).child(
+                    "⌘N  New task    ·    ⌘F  Search    ·    Quick Capture  ⌥Space by default",
+                ),
+            )
+    }
+
     pub(super) fn daily_backup(&mut self, cx: &mut Context<Self>) {
         let day = today_date();
         if self.tools.backing_up || self.tools.backup_day == Some(day) || self.busy {
@@ -199,7 +261,8 @@ impl Board {
                 }))
         } else {
             let daily = self.tools.daily;
-            body.child(heading("Open Horizons to"))
+            body.child(self.action("Show getting started",p,cx,|b,_,cx|{b.guide=true;cx.notify()}).text_color(p.accent))
+            .child(heading("Open Horizons to"))
             .child(div().flex().gap_2().children(["Horizons","Today","Inbox"].into_iter().map(|name|{
                 self.action(name,p,cx,move|b,_,cx|b.preference("startup",name,cx)).when(self.tools.startup==name,|s|s.bg(p.wash).text_color(p.accent))
             })))
