@@ -87,7 +87,7 @@ jobs:
       - name: Desktop and calendar interaction tests
         if: runner.os == 'macOS'
         run: |
-          cargo test --locked --features preview -- ipc external hours:: board::calendars calendar_settings details:: capture undo templates
+          cargo test --locked -p horizons --features preview
 
       - name: Release build
         if: runner.os != 'macOS'
