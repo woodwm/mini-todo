@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/horizons-core"]
+members = ["crates/horizons-core", "crates/horizons-cli"]
 resolver = "3"
 
 [package]
