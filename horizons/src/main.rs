@@ -1,3 +1,4 @@
+mod application;
 mod board;
 mod email;
 #[cfg(target_os = "macos")]

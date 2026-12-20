@@ -1,3 +1,4 @@
+use crate::application::{Commands, PreparedCommand};
 use crate::store::{self, Change, Horizon, Item};
 use chrono::{Datelike, Duration, Local, Months, NaiveDate};
 use store::{Placement, Project, Repeat, Schedule};
@@ -36,6 +37,7 @@ mod navigation;
 #[path = "templates.rs"]
 mod templates;
 pub(crate) use templates::seed_board_demo;
+#[cfg(all(test, target_os = "macos", feature = "preview"))]
 #[path = "undo.rs"]
 mod undo;
 #[path = "weeks.rs"]
@@ -240,7 +242,7 @@ pub struct Board {
     periods: [NaiveDate; 5],
     last_day: NaiveDate,
     focus: FocusHandle,
-    undo: Vec<Change>,
+    commands: Commands,
     #[cfg(target_os = "macos")]
     pub(crate) promised_email: Option<crate::promises::Delivery>,
     busy: bool,
@@ -350,7 +352,7 @@ impl Board {
             periods: [now; 5],
             last_day: now,
             focus,
-            undo: Vec::new(),
+            commands: Commands::default(),
             items,
             demo,
             sky: landscape(),
@@ -468,24 +470,39 @@ impl Board {
 
     fn write(&mut self, change: Change, cx: &mut Context<Self>) {
         if !self.busy && self.flush_document(cx) {
-            let pending = self.prepare_undo(&change);
-            self.commit(change, pending, cx)
+            self.submit(change, None, cx);
         }
     }
-    fn commit(&mut self, change: Change, pending: undo::Pending, cx: &mut Context<Self>) {
-        self.commit_with_capture(change, pending, None, cx)
-    }
 
-    fn commit_with_capture(
+    fn submit(
         &mut self,
         change: Change,
-        pending: undo::Pending,
         on_capture: Option<fn(Option<&str>)>,
         cx: &mut Context<Self>,
     ) {
-        let moved = match &change {
+        let command = PreparedCommand::new(change, &self.items, &self.projects, today_date());
+        self.dispatch(command, on_capture, cx);
+    }
+
+    fn undo_last(&mut self, cx: &mut Context<Self>) {
+        if !self.busy
+            && self.panel.is_none()
+            && let Some(command) = self.commands.undo()
+        {
+            self.dispatch(command, None, cx);
+        }
+    }
+
+    fn dispatch(
+        &mut self,
+        command: PreparedCommand,
+        on_capture: Option<fn(Option<&str>)>,
+        cx: &mut Context<Self>,
+    ) {
+        let change = command.change();
+        let moved = match change {
             Change::Edit(id, _, place, _)
-                if matches!(pending, undo::Pending::Push(_))
+                if !command.is_undo()
                     && self.page == Page::Horizons
                     && !place.matches(self.item(*id))
                     && (place.lane == Horizon::Inbox
@@ -496,7 +513,7 @@ impl Board {
             }
             _ => None,
         };
-        let capture = match &change {
+        let capture = match change {
             Change::Create {
                 title,
                 parent: None,
@@ -515,28 +532,28 @@ impl Board {
             Change::Create {
                 parent: Some(parent),
                 ..
-            } => Some(Panel::Inspect(parent, None)),
+            } => Some(Panel::Inspect(*parent, None)),
             Change::Link(id, _) | Change::Assign(id, _) if self.panel.is_some() => {
-                Some(Panel::Inspect(id, None))
+                Some(Panel::Inspect(*id, None))
             }
             _ => None,
         };
-        let new_board = match &change {
+        let new_board = match change {
             Change::Project(id, Some(_)) => Some(*id),
             Change::Start(b, ..) if b.template.is_none() => Some(b.id),
             _ => None,
         };
         let job = cx
             .background_executor()
-            .spawn(async move { store::commit_for_board(&db, change) });
+            .spawn(async move { command.execute(&db) });
         cx.spawn(async move |this, cx| {
             let result = job.await;
             let _ = this.update(cx, |this, cx| {
                 this.busy = false;
                 match result {
-                    Ok(mut saved) => {
-                        pending.apply(&mut this.undo, &mut saved);
-                        saved.update(&mut this.items, &mut this.projects);
+                    Ok(committed) => {
+                        this.commands
+                            .apply(committed, &mut this.items, &mut this.projects);
                         if let Some(id) = new_board {
                             this.page = Page::Project(id)
                         }
@@ -1454,10 +1471,10 @@ impl Render for Board {
                             .tooltip(planning::hint("Undo last change · ⌘Z"))
                             .py_1()
                             .rounded_md()
-                            .when(!self.undo.is_empty(), |s| s.hover(move |s| s.bg(p.wash)))
+                            .when(self.commands.can_undo(), |s| s.hover(move |s| s.bg(p.wash)))
                             .cursor_pointer()
                             .text_color(p.muted)
-                            .when(self.undo.is_empty(), |s| s.opacity(0.45))
+                            .when(!self.commands.can_undo(), |s| s.opacity(0.45))
                             .px_2()
                             .child("Undo")
                             .on_click(cx.listener(|this, _, _, cx| this.undo_last(cx))),

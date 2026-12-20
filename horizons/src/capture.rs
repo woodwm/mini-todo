@@ -148,7 +148,7 @@ impl Board {
             schedule: Schedule::default(),
             project: project.map(|id| (id, None)),
         };
-        self.commit_with_capture(change, undo::Pending::Generated, Some(finish), cx);
+        self.submit(change, Some(finish), cx);
         Ok(())
     }
 }

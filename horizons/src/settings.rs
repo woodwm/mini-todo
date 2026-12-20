@@ -204,7 +204,7 @@ impl Board {
                             b.load_profile_preferences();
                             b.tools.backup_day = None;
                             b.move_notice = None;
-                            b.undo.clear();
+                            b.commands.clear_history();
                             b.lists.clear();
                             b.adding_card = None;
                             b.inline = None;

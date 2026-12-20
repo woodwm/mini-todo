@@ -393,24 +393,13 @@ impl Board {
             self.error = Some(err.clone());
             return false;
         }
-        let history_len = self.undo.len();
-        let d = self.active_editor().unwrap();
-        let push = d.undo_slot != Some(history_len);
-        if push {
-            d.undo_slot = Some(history_len + 1);
-        }
+        let slot = self.active_editor().unwrap().undo_slot;
         let item = self.items.iter_mut().find(|i| i.id == save.id).unwrap();
-        if push {
-            self.undo.push(Change::Details(
-                save.id,
-                item.title.clone(),
-                item.notes.clone(),
-                item.tags.clone(),
-            ));
-        }
+        let slot = self.commands.record_document(item, slot);
         item.title.clone_from(&save.title);
         item.notes.clone_from(&save.notes);
         item.tags.clone_from(&save.tags);
+        self.active_editor().unwrap().undo_slot = Some(slot);
         self.error = None;
         true
     }
@@ -1237,7 +1226,7 @@ fn full_editor_autosaves_and_returns_to_original_view() {
         b.leave_document(true, w, cx);
         assert!(matches!(b.panel, Some(Panel::Inspect(_, Some(_)))));
         assert_eq!(b.item(id).notes, "Final draft");
-        assert_eq!(b.undo.len(), 1);
+        assert_eq!(b.commands.history_len(), 1);
         b.expand_document(w, cx);
         b.leave_document(false, w, cx);
         assert!(b.full.is_none() && b.page == Page::Calendar);
@@ -1585,7 +1574,7 @@ fn closing_during_autosave_keeps_latest_text_and_one_undo() {
     app.run_until_parked();
     assert_eq!(store::load(&db).unwrap()[0].title, "Latest");
     win.update(&mut app, |b, _, cx| {
-        assert_eq!(b.undo.len(), 1);
+        assert_eq!(b.commands.history_len(), 1);
         b.undo_last(cx);
     })
     .unwrap();

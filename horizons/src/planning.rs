@@ -509,7 +509,7 @@ fn schedule_draft_applies_and_undoes_as_one_change() {
         assert!(b.panel.is_none());
         assert_eq!(b.item(id).period, Some(today));
         assert_eq!(b.item(id).schedule, original);
-        assert!(b.undo.is_empty());
+        assert!(!b.commands.can_undo());
         b.open(Panel::Inspect(id, None), at, cx);
         b.prepare_details(w, cx);
         b.open_when(id, at, w, cx);
@@ -533,7 +533,7 @@ fn schedule_draft_applies_and_undoes_as_one_change() {
         assert_eq!(b.item(id).schedule.block, Some((555, 645)));
         assert_eq!(b.item(id).schedule.repeat, Repeat::Weekly);
         assert_eq!(b.item(id).deadline, deadline);
-        assert_eq!(b.undo.len(), 1);
+        assert_eq!(b.commands.history_len(), 1);
         b.prepare_details(w, cx);
         assert!(matches!(b.panel,Some(Panel::Inspect(task,Some(_))) if task==id));
         b.open_when(id, at, w, cx);
@@ -593,7 +593,7 @@ fn browse_and_reschedule_are_independent() {
             b.pick_date(next, w, cx);
             assert_eq!(b.periods, expected);
             assert!(original.matches(b.item(id)));
-            assert!(b.undo.is_empty());
+            assert!(!b.commands.can_undo());
             b.open_when(id, at, w, cx);
             b.plan_mut().unwrap().lane = Horizon::Month;
             b.pick_date(later, w, cx);
