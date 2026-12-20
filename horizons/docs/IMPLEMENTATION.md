@@ -1,6 +1,6 @@
 # Horizons implementation plan • Phases 1–5
 
-**Status** — Phases 1–3 and the Phase 3.5 test cleanup implemented. Phase 4 performance changes are under verification. See the verification records for platform coverage.
+**Status** — Phases 1–3 and the Phase 3.5 test cleanup implemented. Phase 4 native CI passed on the pre-rename branch (run 50630464532). Performance verification remains open. The Phase 5 Bearing candidate is implemented locally. See [the journey audit](ux-review.md) for verification scope and outstanding checks. See the verification records for platform coverage.
 **Reviewed baseline** — `codex/horizons` at `4b1758591c899fdbea9367ad0f71aa59a11e7332`. Paths below are relative to `horizons/` unless prefixed with `../`.
 
 **Goal** — Make profile changes safe, remove proven duplication, then separate the desktop from storage while preserving planning semantics. Measure and improve performance, then refine everyday workflows and accessibility.
