@@ -94,7 +94,7 @@ impl Board {
                     )
                     .when(page == Page::Today, |s| {
                         s.child(
-                            self.action("Day schedule →", p, cx, move |b, w, cx| {
+                            self.action("Timeline →", p, cx, move |b, w, cx| {
                                 b.open_planner(Page::Hours, today, w, cx)
                             })
                             .text_sm()
@@ -248,7 +248,8 @@ impl Board {
                         .p_2()
                         .text_color(p.accent)
                         .text_sm()
-                        .child("Plan…")
+                        .tooltip(planning::hint("Choose a day for this task"))
+                        .child("Schedule…")
                         .on_click(cx.listener(move |b, e: &ClickEvent, _, cx| {
                             b.open(Panel::Schedule(id), e.position(), cx)
                         })),

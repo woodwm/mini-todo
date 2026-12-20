@@ -35,7 +35,7 @@ The subject becomes the title. The sender, sent date and message become one edit
 
 ## Task details
 
-Click a task for quick edits. Choose **Edit Markdown** to change the source and **Preview** to read the formatted note. The right-hand details panel autosaves while you type. Drag its left edge to resize it. Done, Escape and Return in the title or tags field save and close. Undo on the board reverses the last group of edits.
+Click a task for quick edits. Choose **Edit Markdown** to change the source and **Preview** to read the formatted note. The right-hand details panel autosaves while you type. Drag its left edge to resize it. Done, Escape and Return in the title or tags field save and close. Undo on the board reverses the last group of edits. If saving fails, **Discard unsaved changes** closes the panel and keeps the last saved version.
 
 Choose **Expand ↗** to work in the full Horizons window. The editor autosaves after a short pause and before leaving. Click in the notes to type at that position. **Edit** or Return in the title resumes writing in the visible part of the note. Reading and editing share the same scroll position. Inline Markdown markers appear around the caret. Use the toolbar or ⌘B and ⌘I to format text. Click outside the notes, choose **Done**, or press Escape to finish editing. Press Escape again or choose **Back** to return to your previous view. **Compact** returns to the details panel. Undo while typing works in the focused field. Back on the board, Undo restores the state before the last group of consecutive autosaves.
 
@@ -92,7 +92,9 @@ Select **Day** in the editor to enter a local time range such as `09:15-10:45`. 
 
 ## Plan and prioritise
 
-Choose **Plan…** in Inbox, Today or Upcoming to schedule a day immediately. Use **More options…** for other periods and repeat rules. Date fields also accept today, tomorrow, weekend, next week and weekday names. Setting a deadline does not move the task.
+Choose **Plan…** in Inbox or **Schedule…** in Today or Upcoming to schedule a day immediately. Use **More options…** for other periods and repeat rules. Date fields also accept today, tomorrow, weekend, next week and weekday names. Setting a deadline does not move the task.
+
+Today counts open overdue tasks and keeps them in progress when you finish them that day.
 
 Star a task to give it priority. Today groups starred tasks under **Focus**, keeping overdue items first. Drag the dotted handle (the star in Horizons columns) onto a task title to reorder within a list or period. Scheduled times still determine chronological order. Drag the title itself to reschedule.
 

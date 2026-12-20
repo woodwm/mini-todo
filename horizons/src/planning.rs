@@ -40,7 +40,37 @@ impl Render for Reorder {
     }
 }
 
+struct Hint(&'static str);
+impl Render for Hint {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .bg(rgb(0x292c36))
+            .text_color(rgb(0xffffff))
+            .text_xs()
+            .rounded_md()
+            .px_2()
+            .py_1()
+            .child(self.0)
+    }
+}
+pub(super) fn hint(text: &'static str) -> impl Fn(&mut Window, &mut App) -> AnyView {
+    move |_, cx| cx.new(|_| Hint(text)).into()
+}
+
 impl Board {
+    fn reorder_group(&self, i: &Item, target: &Item) -> bool {
+        if i.done || target.done {
+            return false;
+        }
+        match self.page {
+            Page::Project(id) => {
+                i.project == Some(id) && target.project == Some(id) && i.column == target.column
+            }
+            Page::Today | Page::Upcoming => agenda::same_group(i, target, self.page),
+            _ => i.lane == target.lane && i.period == target.period,
+        }
+    }
+
     fn reorder(&mut self, from: i64, to: i64, cx: &mut Context<Self>) {
         if from == to || self.busy {
             return;
@@ -49,22 +79,23 @@ impl Board {
         let mut ids: Vec<_> = self
             .items
             .iter()
-            .filter(|i| {
-                if i.done != target.done {
-                    return false;
-                }
-                match self.page {
-                    Page::Project(id) => i.project == Some(id),
-                    Page::Today | Page::Upcoming => agenda::same_group(i, target, self.page),
-                    _ => i.lane == target.lane && i.period == target.period,
-                }
-            })
+            .filter(|i| self.reorder_group(i, target))
             .map(|i| i.id)
             .collect();
         let (Some(a), Some(b)) = (
             ids.iter().position(|id| *id == from),
             ids.iter().position(|id| *id == to),
         ) else {
+            self.error = Some(
+                match self.page {
+                    Page::Today => "Reorder within the same section and start time.",
+                    Page::Upcoming => "Reorder within a date. Use Schedule to change dates.",
+                    Page::Project(_) => "Reorder within the same column.",
+                    _ => "Reorder open tasks within the same period.",
+                }
+                .into(),
+            );
+            cx.notify();
             return;
         };
         ids.remove(a);
@@ -77,9 +108,10 @@ impl Board {
         let flag = item.priority;
         // Keep narrow horizons aligned. Their star doubles as the drag handle.
         if self.page == Page::Horizons {
-            return div().ml(px(-10.)).child(
+            return div().flex_shrink_0().child(
                 div()
                     .id(("compact-priority", id as u64))
+                    .tooltip(hint("Click to toggle priority · Drag to reorder"))
                     .cursor(CursorStyle::OpenHand)
                     .py_1()
                     .text_color(if flag { p.accent } else { p.muted })
@@ -98,6 +130,7 @@ impl Board {
             .child(
                 div()
                     .id(("sort", id as u64))
+                    .tooltip(hint("Drag to reorder within this group"))
                     .cursor(CursorStyle::OpenHand)
                     .text_color(p.muted)
                     .px_1()
@@ -108,6 +141,11 @@ impl Board {
             .child(
                 div()
                     .id(("priority", id as u64))
+                    .tooltip(hint(if flag {
+                        "Remove priority"
+                    } else {
+                        "Mark as priority"
+                    }))
                     .cursor_pointer()
                     .px_1()
                     .py_1()
@@ -127,8 +165,34 @@ impl Board {
         p: Palette,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
-        el.drag_over::<Reorder>(move |s, _, _, _| s.bg(p.wash).border_b_1().border_color(p.accent))
-            .on_drop(cx.listener(move |b, d: &Reorder, _, cx| b.reorder(d.0, id, cx)))
+        let board = cx.weak_entity();
+        el.drag_over::<Reorder>(move |s, d, _, cx| {
+            let Some(entity) = board.upgrade() else {
+                return s;
+            };
+            let board = entity.read(cx);
+            if d.0 == id || board.busy {
+                return s;
+            }
+            let Some((from, source)) = board.items.iter().enumerate().find(|(_, i)| i.id == d.0)
+            else {
+                return s;
+            };
+            let Some((to, target)) = board.items.iter().enumerate().find(|(_, i)| i.id == id)
+            else {
+                return s;
+            };
+            if !board.reorder_group(source, target) {
+                return s;
+            }
+            let s = s.bg(p.wash).border_color(p.accent);
+            if (from < to) != (board.page == Page::Inbox) {
+                s.border_b_1()
+            } else {
+                s.border_t_1()
+            }
+        })
+        .on_drop(cx.listener(move |b, d: &Reorder, _, cx| b.reorder(d.0, id, cx)))
     }
 
     fn pick_date(&mut self, date: NaiveDate, w: &mut Window, cx: &mut Context<Self>) {
@@ -286,7 +350,18 @@ fn priority_and_order_persist_and_undo() {
     app.update(gpui_kit::init);
     let win = app.add_window(|w, cx| Board::new(db.clone(), items, vec![], true, w, cx));
     win.update(&mut app, |b, _, cx| {
+        let other = b
+            .items
+            .iter()
+            .find(|i| !i.done && i.lane != Horizon::Today)
+            .unwrap()
+            .id;
+        b.page = Page::Horizons;
+        b.reorder(ids[0], other, cx);
+        assert!(b.error.as_deref().unwrap().contains("period"));
+        assert!(!b.busy);
         b.reorder(ids[0], ids[1], cx);
+        assert!(b.error.is_none());
     })
     .unwrap();
     app.run_until_parked();

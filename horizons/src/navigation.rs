@@ -143,6 +143,11 @@ impl Board {
                 s.child(
                     div()
                         .id("toggle")
+                        .tooltip(planning::hint(if self.sidebar {
+                            "Hide sidebar"
+                        } else {
+                            "Show sidebar"
+                        }))
                         .cursor_pointer()
                         .text_size(px(20.))
                         .text_color(p.accent)
@@ -157,6 +162,7 @@ impl Board {
                 s.child(
                     div()
                         .id("pages")
+                        .tooltip(planning::hint("Switch views"))
                         .cursor_pointer()
                         .p_1()
                         .rounded_md()

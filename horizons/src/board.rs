@@ -639,7 +639,13 @@ impl Board {
                         )
                     })
                     .when(
-                        (!self.page.is_planner() && item.period != current)
+                        (!self.page.is_planner()
+                            && item.period != current
+                            && !(self.page == Page::Upcoming
+                                && item.lane == Horizon::Today
+                                && item
+                                    .deadline
+                                    .is_none_or(|deadline| item.period <= Some(deadline))))
                             || (matches!(self.page, Page::Project(_)) && item.period.is_some()),
                         |s| {
                             s.child(

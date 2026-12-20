@@ -719,7 +719,6 @@ impl Board {
                     .text_xs()
                     .text_color(p.muted)
                     .child("Task details")
-                    .child(self.action("Close", p, cx, |b, _, cx| b.save_details(cx)))
                     .child(
                         self.action("Expand ↗", p, cx, Self::expand_document)
                             .text_color(p.accent),
@@ -752,12 +751,16 @@ impl Board {
                                 if self.details_changed(cx) {
                                     "Saving…".into()
                                 } else {
-                                    "Saved locally".into()
+                                    if d.undo_slot.is_some() {
+                                        "Saved · Undo after closing".into()
+                                    } else {
+                                        "Saved locally".into()
+                                    }
                                 }
                             })),
                     )
-                    .when(self.details_changed(cx), |s| {
-                        s.child(self.action("Discard edits", p, cx, |b, w, cx| {
+                    .when(self.error.is_some() && self.details_changed(cx), |s| {
+                        s.child(self.action("Discard unsaved changes", p, cx, |b, w, cx| {
                             if !b.busy {
                                 b.panel = None;
                                 b.error = None;
