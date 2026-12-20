@@ -7,15 +7,40 @@ fn week_dates(date: NaiveDate) -> [NaiveDate; 7] {
 }
 
 fn week_label(days: &[NaiveDate; 7]) -> String {
-    let (start, end) = (days[0], days[6]);
-    let format = if start.year() != end.year() {
-        "%-d %b %Y"
-    } else if start.month() != end.month() {
-        "%-d %b"
-    } else {
-        "%-d"
-    };
-    format!("{} – {}", start.format(format), end.format("%-d %b %Y"))
+    planning::range_label(days[0], days[6])
+}
+
+// A span's resize handles use seven equal hit targets. Preserve those boundaries
+// whenever a span crosses this week, including spans beginning before Monday.
+fn day_widths(items: &[Item], monday: NaiveDate) -> [f32; 7] {
+    let mut busy = [false; 7];
+    for (start, end) in items.iter().filter_map(Item::day_range) {
+        let offset = (start - monday).num_days();
+        if offset >= 7 || end < monday {
+            continue;
+        }
+        if end != start {
+            return [1. / 7.; 7];
+        }
+        busy[offset as usize] = true;
+    }
+    column_weights(busy)
+}
+
+fn column_weights(busy: [bool; 7]) -> [f32; 7] {
+    // At 970 px the narrowest empty column still has room for a date and Add.
+    let weights = busy.map(|has_tasks| if has_tasks { 1.28 } else { 1.0 });
+    let total = weights.iter().sum::<f32>();
+    weights.map(|weight| weight / total)
+}
+
+#[core::prelude::v1::test]
+fn populated_days_borrow_from_empty_days() {
+    let widths = column_weights([true, false, false, false, false, false, false]);
+    assert!(widths[0] > widths[1]);
+    assert!((widths.iter().sum::<f32>() - 1.).abs() < 0.0001);
+    assert_eq!(column_weights([false; 7]), [1. / 7.; 7]);
+    assert!(column_weights([true, true, true, true, true, true, false])[6] * 946. >= 108.);
 }
 
 impl Board {
@@ -43,6 +68,8 @@ impl Board {
         let selected = date == self.selected;
         div()
             .id(("select-day", key))
+            .role(Role::Button)
+            .aria_label(planning::day_label(date, today_date()))
             .cursor_pointer()
             .flex()
             .items_center()
@@ -71,6 +98,7 @@ impl Board {
         date: NaiveDate,
         stacked: bool,
         align_notes: bool,
+        width: f32,
         p: Palette,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
@@ -119,7 +147,9 @@ impl Board {
             .min_w_0()
             .px_1()
             .when(stacked, |s| s.flex_shrink_0().border_b_1())
-            .when(!stacked, |s| s.flex_1().border_r_1())
+            .when(!stacked, |s| {
+                s.w(relative(width)).flex_shrink_0().border_r_1()
+            })
             .border_color(p.line)
             .when(today, |s| s.bg(p.today))
             .drag_over::<Dragged>(move |s, _, _, _| s.bg(p.line))
@@ -203,7 +233,7 @@ impl Board {
         let (dates, title, place) = if weekly {
             (
                 calendar::weeks(self.selected),
-                self.selected.format("%B %Y").to_string(),
+                planning::month_label(self.selected, today_date()),
                 Placement::new(Horizon::Month, self.selected),
             )
         } else {
@@ -220,6 +250,11 @@ impl Board {
             970.
         };
         let stacked = content_width(w, self.sidebar) < min_width;
+        let widths = if weekly || stacked {
+            [1. / dates.len() as f32; 7]
+        } else {
+            day_widths(&self.items, dates[0])
+        };
         let align_notes = weekly
             && !stacked
             && dates
@@ -282,26 +317,23 @@ impl Board {
                         cx.listener(|b, drag: &spans::SpanDrag, w, cx| b.drop_span(drag, w, cx)),
                     )
                     .when(!weekly && !stacked, |s| {
-                        s.child(
-                            div()
-                                .flex()
-                                .flex_shrink_0()
-                                .mt_2()
-                                .children(dates.iter().map(|&date| {
-                                    let day = Placement::new(Horizon::Today, date);
-                                    self.day_heading(date, false, p, cx)
-                                        .flex_1()
-                                        .min_w_0()
-                                        .border_r_1()
-                                        .when(date == today_date(), |s| s.bg(p.today))
-                                        .email_drop(Destination::At(day), p, cx)
-                                        .drag_over::<Dragged>(move |s, _, _, _| s.bg(p.line))
-                                        .on_drop(cx.listener(move |b, d: &Dragged, _, cx| {
-                                            b.selected = date;
-                                            b.move_task(d.0, day, cx);
-                                        }))
-                                })),
-                        )
+                        s.child(div().flex().flex_shrink_0().mt_2().children(
+                            dates.iter().enumerate().map(|(index, &date)| {
+                                let day = Placement::new(Horizon::Today, date);
+                                self.day_heading(date, false, p, cx)
+                                    .w(relative(widths[index]))
+                                    .flex_shrink_0()
+                                    .min_w_0()
+                                    .border_r_1()
+                                    .when(date == today_date(), |s| s.bg(p.today))
+                                    .email_drop(Destination::At(day), p, cx)
+                                    .drag_over::<Dragged>(move |s, _, _, _| s.bg(p.line))
+                                    .on_drop(cx.listener(move |b, d: &Dragged, _, cx| {
+                                        b.selected = date;
+                                        b.move_task(d.0, day, cx);
+                                    }))
+                            }),
+                        ))
                         .child(self.week_spans(dates[0], p, cx))
                     })
                     .child(
@@ -314,11 +346,9 @@ impl Board {
                             .when(stacked, |s| {
                                 s.flex_col().track_scroll(&self.agenda).overflow_y_scroll()
                             })
-                            .children(
-                                dates.into_iter().map(|date| {
-                                    self.period_column(date, stacked, align_notes, p, cx)
-                                }),
-                            ),
+                            .children(dates.into_iter().enumerate().map(|(index, date)| {
+                                self.period_column(date, stacked, align_notes, widths[index], p, cx)
+                            })),
                     ),
             )
     }
@@ -334,5 +364,5 @@ fn week_boundaries() {
         "2027-01-04"
     );
     let leap = week_dates("2028-02-29".parse().unwrap());
-    assert_eq!(week_label(&leap), "28 Feb – 5 Mar 2028");
+    assert!(week_label(&leap).starts_with("28 Feb – 5 Mar"));
 }

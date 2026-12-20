@@ -118,22 +118,16 @@ impl Board {
         }
         div()
             .id(("inline", key))
+            .role(Role::Button)
+            .map(|el| ui::keyboard_control(el, p))
+            .aria_label(format!("Add to {}", calendar::name(place.lane)))
             .debug_selector(move || format!("inline-add-{:?}-{key}", place.lane))
             .cursor_pointer()
             .rounded_md()
             .p_2()
             .text_color(p.muted)
             .hover(move |s| s.bg(p.wash).text_color(p.accent))
-            .child(
-                if self.page == Page::Horizons
-                    && place.lane == Horizon::Today
-                    && place.date == today_date()
-                {
-                    "＋ Add for today"
-                } else {
-                    "＋ Add"
-                },
-            )
+            .child("＋ Add")
             .on_click(cx.listener(move |this, _, w, cx| {
                 if this.busy() {
                     return;
@@ -174,22 +168,13 @@ impl Board {
         if self.show_completed {
             rows.extend(done.map(|(index, _)| Some(index)));
         }
-        let heading = div()
-            .flex()
-            .items_center()
-            .justify_between()
-            .mb_1()
-            .child(
-                div()
-                    .font_family("Georgia")
-                    .text_size(px(28.))
-                    .line_height(px(36.))
-                    .child("Unplanned tasks"),
-            )
-            .child(
-                self.action("Expand Today ↗", p, cx, Self::view_today)
-                    .text_color(p.accent),
-            );
+        let heading = div().flex().items_center().justify_between().mb_1().child(
+            div()
+                .font_family("Georgia")
+                .text_size(px(28.))
+                .line_height(px(36.))
+                .child("Inbox"),
+        );
         let capture = self.capture_bar(p, cx);
         let marker = if self.show_completed { "▾" } else { "▸" };
         let list = self

@@ -302,12 +302,15 @@ pub struct Board {
     items: Vec<Item>,
     projects: Vec<Project>,
     lists: std::collections::HashSet<i64>,
+    horizon_lists: std::collections::HashSet<i64>,
     drafts: drafts::CaptureDrafts,
     timeline: ScrollHandle,
     pending_timeline: Option<(NaiveDate, Pixels)>,
     any_time: hours::AnyTime,
     #[cfg(windows_menu)]
     profile: launch::Profile,
+    #[cfg(test)]
+    test_dark: Option<bool>,
     demo: bool,
     sky: Arc<RenderImage>,
     move_notice: Option<(i64, Task<()>)>,
@@ -449,6 +452,7 @@ impl Board {
             db,
             projects,
             lists: Default::default(),
+            horizon_lists: Default::default(),
             drafts: Default::default(),
             timeline: ScrollHandle::new(),
             pending_timeline: None,
@@ -475,6 +479,8 @@ impl Board {
             commands: Commands::default(),
             history_scroll: ScrollHandle::new(),
             items,
+            #[cfg(test)]
+            test_dark: None,
             demo,
             #[cfg(windows_menu)]
             profile: launch.profile,

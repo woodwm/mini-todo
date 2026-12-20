@@ -9,6 +9,18 @@ pub(super) fn week_anchor(selected: NaiveDate, monday: NaiveDate) -> NaiveDate {
     }
 }
 
+pub(super) fn week_progress(items: &[Item], monday: NaiveDate) -> String {
+    let place = Placement::new(Horizon::Week, monday);
+    let goals = items.iter().filter(|item| place.matches(item));
+    let total = goals.clone().count();
+    let done = goals.filter(|item| item.done).count();
+    match total {
+        0 => "No week goals".into(),
+        1 => format!("{done} of 1 week goal done"),
+        _ => format!("{done} of {total} week goals done"),
+    }
+}
+
 impl Board {
     pub(super) fn week_heading(
         &self,
@@ -21,17 +33,7 @@ impl Board {
         let place = Placement::new(Horizon::Week, monday);
         let selected = Horizon::Week.start(self.selected) == Some(monday);
         let current = Horizon::Week.start(today_date()) == Some(monday);
-        let daily = self.items.iter().filter(|item| {
-            item.day_range()
-                .is_some_and(|(start, end)| start < monday + Duration::weeks(1) && end >= monday)
-        });
-        let total = daily.clone().count();
-        let done = daily.filter(|item| item.done).count();
-        let label = if total == 0 {
-            "No daily tasks".into()
-        } else {
-            format!("{done} of {total} daily tasks done")
-        };
+        let label = week_progress(&self.items, monday);
         div()
             .id((
                 "week-heading",
@@ -66,7 +68,7 @@ impl Board {
                             .child("›"),
                     ),
             )
-            .child(Horizon::Week.subtitle(monday))
+            .child(planning::range_label(monday, monday + Duration::days(6)))
             .when(align_notes || self.has_note(place), |s| {
                 s.child(self.note_line(place, p, cx).h(px(20.)))
             })

@@ -25,35 +25,31 @@ pub(super) fn shift(date: NaiveDate, lane: Horizon, n: i32) -> NaiveDate {
 }
 
 fn period_label(lane: Horizon, date: NaiveDate, today: NaiveDate) -> String {
-    match lane {
-        Horizon::Today if date.year() != today.year() => date.format("%-d %b %Y").to_string(),
-        Horizon::Week => {
-            let start = lane.start(date).unwrap();
-            let end = start + Duration::days(6);
-            if start.year() != end.year() {
-                // Keep both years readable even in a 200 px column.
-                return format!(
-                    "{}–{}\n{}–{}",
-                    start.format("%-d %b"),
-                    end.format("%-d %b"),
-                    start.year(),
-                    end.year()
-                );
-            }
-            let left = if start.month() == end.month() {
-                "%-d"
-            } else {
-                "%-d %b"
-            };
-            let right = if start.year() == today.year() {
-                "%-d %b"
-            } else {
-                "%-d %b %Y"
-            };
-            format!("{}–{}", start.format(left), end.format(right))
-        }
-        _ => lane.subtitle(date),
+    planning::when_label(lane, Some(date), today)
+}
+
+const CELL_MIN: f32 = 76.;
+const ENTRY_HEIGHT: f32 = 25.;
+
+fn cell_limit(height: f32, count: usize) -> usize {
+    // 22 px date header, two borders and 4 px padding. Reserve the 'more'
+    // link only when the full list cannot fit.
+    let available = height.max(CELL_MIN) - 28.;
+    if count as f32 * ENTRY_HEIGHT <= available {
+        count
+    } else {
+        ((available - 20.) / ENTRY_HEIGHT) as usize
     }
+}
+
+#[core::prelude::v1::test]
+fn grid_reserves_overflow_only_when_needed() {
+    assert_eq!(cell_limit(40., 7), 1);
+    assert_eq!(cell_limit(77., 2), 1);
+    assert_eq!(cell_limit(78., 2), 2);
+    assert_eq!(cell_limit(78., 3), 1);
+    assert_eq!(cell_limit(248., 10), 8);
+    assert_eq!(cell_limit(248., 0), 0);
 }
 
 pub(super) fn relative_title(lane: Horizon, date: NaiveDate, today: NaiveDate) -> &'static str {
@@ -120,6 +116,13 @@ pub(super) fn drag_preview(window: &Window, label: String) -> impl IntoElement +
 fn period_arrow(id: impl Into<ElementId>, step: i32, p: Palette) -> Stateful<Div> {
     div()
         .id(id)
+        .role(Role::Button)
+        .map(|el| ui::keyboard_control(el, p))
+        .aria_label(if step < 0 {
+            "Previous period"
+        } else {
+            "Next period"
+        })
         .flex()
         .flex_shrink_0()
         .items_center()
@@ -296,7 +299,7 @@ impl Board {
     fn cell(
         &self,
         place: Placement,
-        limit: usize,
+        extent: f32,
         horizontal: bool,
         p: Palette,
         cx: &mut Context<Self>,
@@ -315,9 +318,22 @@ impl Board {
         };
         let items: Vec<_> = self.items.iter().filter(|i| place.shows(i)).collect();
         let count = items.len();
+        let limit = if horizontal {
+            (((extent - 300.) / 200.) as usize).max(1)
+        } else {
+            cell_limit(extent, count)
+        };
+        let name = period_label(lane, date, today_date());
         let key = date.num_days_from_ce().cast_unsigned() as usize * 5 + lane as usize;
         div()
             .id(("cell", key))
+            .group("calendar-cell")
+            .role(if horizontal {
+                Role::Group
+            } else {
+                Role::GridCell
+            })
+            .aria_label(name.clone())
             .debug_selector(|| format!("calendar-{lane:?}-{date}"))
             .email_drop(Destination::At(place), p, cx)
             .flex()
@@ -364,6 +380,9 @@ impl Board {
                     .child(
                         div()
                             .id(("date", key))
+                            .map(|el| ui::keyboard_control(el, p))
+                            .role(Role::Button)
+                            .aria_label(format!("Open {name}"))
                             .cursor_pointer()
                             .text_size(px(12.))
                             .font_weight(FontWeight::SEMIBOLD)
@@ -404,7 +423,27 @@ impl Board {
                                 }
                             })),
                     )
-                    .child(div().text_color(p.muted).cursor_pointer().child("+")),
+                    .child(
+                        div()
+                            .id(("calendar-add", key))
+                            .role(Role::Button)
+                            .aria_label(format!("Add task for {name}"))
+                            .tab_index(0)
+                            .text_xs()
+                            .text_color(p.accent)
+                            .cursor_pointer()
+                            .opacity(0.)
+                            .group_hover("calendar-cell", |s| s.opacity(1.))
+                            .focus_visible(move |s| s.opacity(1.).bg(p.wash))
+                            .child("+ Add")
+                            .on_click(cx.listener(move |this, e: &ClickEvent, w, cx| {
+                                cx.stop_propagation();
+                                if daily {
+                                    this.selected = date;
+                                }
+                                this.add_at(place, e.position(), w, cx);
+                            })),
+                    ),
             )
             .children(items.into_iter().take(limit).map(|item| {
                 let id = item.id;
@@ -412,12 +451,13 @@ impl Board {
                     .flex()
                     .items_center()
                     .when(horizontal, |s| s.flex_1().min_w_0())
-                    .h(px(25.))
+                    .h(px(ENTRY_HEIGHT))
                     .flex_shrink_0()
                     .child(self.tick(item, p, cx))
                     .child(
                         div()
                             .id(("entry", id as u64))
+                            .map(|el| self.task_control(el, item, p, cx))
                             .debug_selector(|| {
                                 if item.schedule.extra_days > 0 {
                                     format!("calendar-range-{date}")
@@ -469,6 +509,9 @@ impl Board {
                 s.child(
                     div()
                         .id(("more", key))
+                        .map(|el| ui::keyboard_control(el, p))
+                        .role(Role::Button)
+                        .aria_label(format!("Show {} more tasks for {name}", count - limit))
                         .px_1()
                         .cursor_pointer()
                         .text_xs()
@@ -503,7 +546,7 @@ impl Board {
                         div()
                             .font_family("Georgia")
                             .text_size(px(if compact { 22. } else { 26. }))
-                            .child(self.selected.format("%B %Y").to_string()),
+                            .child(planning::month_label(self.selected, today_date())),
                     )
                     .child(self.controls(5, p, cx)),
             );
@@ -536,13 +579,19 @@ impl Board {
                 );
         }
         let rows = weeks(self.selected);
-        let horizontal_limit = ((width - 300.) / 200.) as usize;
-        let height = (f32::from(workspace_size(w).height) - 212.) / rows.len() as f32;
-        let limit = (((height - 50.) / 25.) as usize).clamp(1, 6);
+        // App toolbar, month navigation, goal strip and weekday headings.
+        let mut reserved = 48. + 48. + 42. + 28.;
+        if !self.selection.ids.is_empty() && self.editors.panel.is_none() {
+            reserved += 40.;
+        }
+        if self.guide {
+            reserved += 56.;
+        }
+        let height = ((f32::from(workspace_size(w).height) - reserved) / rows.len() as f32).floor();
         calendar
             .child(div().flex().h(px(42.)).flex_shrink_0().child(self.cell(
                 Placement::new(Horizon::Month, self.selected),
-                horizontal_limit.max(1),
+                width,
                 true,
                 p,
                 cx,
@@ -566,6 +615,8 @@ impl Board {
             .child(
                 div()
                     .id("calendar-grid")
+                    .role(Role::Grid)
+                    .aria_label(planning::month_label(self.selected, today_date()))
                     .flex()
                     .flex_col()
                     .flex_1()
@@ -573,25 +624,35 @@ impl Board {
                     .overflow_y_scroll()
                     .children(rows.into_iter().map(|monday| {
                         let week = Placement::new(Horizon::Week, monday);
-                        div().flex().flex_col().flex_1().min_h(px(76.)).child(
-                            div()
-                                .flex()
-                                .flex_1()
-                                .min_h_0()
-                                .children((0..7).map(|day| {
-                                    self.cell(
-                                        Placement::new(
-                                            Horizon::Today,
-                                            monday + Duration::days(day),
-                                        ),
-                                        limit,
-                                        false,
-                                        p,
-                                        cx,
-                                    )
-                                }))
-                                .child(self.cell(week, limit, false, p, cx)),
-                        )
+                        div()
+                            .id((
+                                "calendar-week",
+                                monday.num_days_from_ce().cast_unsigned() as usize,
+                            ))
+                            .role(Role::Row)
+                            .flex()
+                            .flex_col()
+                            .flex_1()
+                            .min_h(px(CELL_MIN))
+                            .child(
+                                div()
+                                    .flex()
+                                    .flex_1()
+                                    .min_h_0()
+                                    .children((0..7).map(|day| {
+                                        self.cell(
+                                            Placement::new(
+                                                Horizon::Today,
+                                                monday + Duration::days(day),
+                                            ),
+                                            height,
+                                            false,
+                                            p,
+                                            cx,
+                                        )
+                                    }))
+                                    .child(self.cell(week, height, false, p, cx)),
+                            )
                     })),
             )
     }
@@ -621,11 +682,11 @@ fn calendar_boundaries() {
 fn period_labels_keep_years_unambiguous() {
     let today = "2026-12-31".parse().unwrap();
     let jan = "2027-01-01".parse().unwrap();
-    assert_eq!(period_label(Horizon::Today, today, today), "Thu, 31 Dec");
-    assert_eq!(period_label(Horizon::Today, jan, today), "1 Jan 2027");
+    assert_eq!(period_label(Horizon::Today, today, today), "Thu 31 Dec");
+    assert_eq!(period_label(Horizon::Today, jan, today), "Fri 1 Jan 2027");
     assert_eq!(
         period_label(Horizon::Week, jan, today),
-        "28 Dec–3 Jan\n2026–2027"
+        "28 Dec 2026 – 3 Jan 2027"
     );
     assert_eq!(
         period_label(Horizon::Week, "2027-01-04".parse().unwrap(), today),
@@ -633,7 +694,7 @@ fn period_labels_keep_years_unambiguous() {
     );
     assert_eq!(
         period_label(Horizon::Week, "2025-03-31".parse().unwrap(), today),
-        "31 Mar–6 Apr 2025"
+        "31 Mar – 6 Apr 2025"
     );
     assert_eq!(
         period_label(Horizon::Week, "2026-12-14".parse().unwrap(), today),

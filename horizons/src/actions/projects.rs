@@ -1,5 +1,49 @@
 use super::*;
 
+fn list_groups<'a>(
+    board: &Project,
+    tasks: impl Iterator<Item = &'a Item>,
+    by_horizon: bool,
+) -> Vec<(String, Vec<&'a Item>)> {
+    let mut groups: std::collections::HashMap<Option<i64>, Vec<&Item>> =
+        std::collections::HashMap::new();
+    for task in tasks {
+        let key = if by_horizon {
+            Some(task.lane as i64)
+        } else {
+            task.column
+        };
+        groups.entry(key).or_default().push(task);
+    }
+    if by_horizon {
+        return Horizon::ALL
+            .into_iter()
+            .filter_map(|lane| {
+                let mut group = groups.remove(&Some(lane as i64))?;
+                group.sort_by_key(|item| (item.done, item.period, item.schedule.block));
+                Some((calendar::name(lane).to_owned(), group))
+            })
+            .collect();
+    }
+    // Preserve the board's visual column order and the stored card order.
+    let mut ordered: Vec<_> = board
+        .columns
+        .iter()
+        .filter_map(|column| {
+            groups
+                .remove(&Some(column.id))
+                .map(|rows| (column.name.clone(), rows))
+        })
+        .collect();
+    if !groups.is_empty() {
+        ordered.push((
+            "No column".to_owned(),
+            groups.into_values().flatten().collect(),
+        ));
+    }
+    ordered
+}
+
 impl Board {
     pub(in crate::board) fn project_name(&self, id: i64) -> &str {
         self.projects
@@ -53,6 +97,9 @@ impl Board {
                     let fav = b.favourite;
                     div()
                         .id(("restore", id as u64))
+                        .role(Role::Button)
+                        .map(|el| ui::keyboard_control(el, p))
+                        .aria_label(format!("Restore {}", b.name))
                         .cursor_pointer()
                         .p_2()
                         .text_color(p.accent)
@@ -98,6 +145,10 @@ impl Board {
                         .unwrap_or(self.page == Page::Project(id));
                     div()
                         .id(("project", id as u64))
+                        .role(Role::Button)
+                        .map(|el| ui::keyboard_control(el, p))
+                        .aria_label(project.name.clone())
+                        .aria_selected(selected)
                         .email_drop(Destination::Board(id, None), p, cx)
                         .px_2()
                         .h(px(32.))
@@ -191,22 +242,27 @@ impl Board {
                 )
             })
             .child(self.view_switch(id, p, cx))
-            .child(self.action(
-                if w.viewport_size().width < px(670.) {
-                    "•••"
-                } else {
-                    "Board options ▾"
-                },
-                p,
-                cx,
-                move |this, w, cx| {
-                    this.open(
-                        Panel::BoardMenu(id),
-                        point(w.viewport_size().width - px(90.), px(95.)),
-                        cx,
-                    )
-                },
-            ));
+            .child(
+                self.action(
+                    if w.viewport_size().width < px(670.) {
+                        "•••"
+                    } else {
+                        "Board options ▾"
+                    },
+                    p,
+                    cx,
+                    move |this, w, cx| {
+                        this.open(
+                            Panel::BoardMenu(id),
+                            point(w.viewport_size().width - px(90.), px(95.)),
+                            cx,
+                        )
+                    },
+                )
+                .role(Role::Button)
+                .map(|el| ui::keyboard_control(el, p))
+                .aria_label("Board options"),
+            );
         let total = items.clone().count();
         let done = items.clone().filter(|i| i.done).count();
         let progress = div()
@@ -240,27 +296,72 @@ impl Board {
             return page.child(self.kanban(id, p, w, cx));
         }
         let capture = self.capture_bar(p, cx);
+        let groups = list_groups(self.project(id), items, self.horizon_lists.contains(&id));
         let list = div()
             .id("project-items")
-            .email_drop(Destination::Board(id, None), p, cx);
-        let groups = Horizon::ALL.into_iter().filter_map(|lane| {
-            let mut group: Vec<_> = items.clone().filter(|i| i.lane == lane).collect();
-            if group.is_empty() {
-                return None;
-            }
-            group.sort_by_key(|item| (item.done, item.period, item.schedule.block));
-            Some(
+            .role(Role::List)
+            .aria_label(self.project_name(id).to_owned())
+            .email_drop(Destination::Board(id, None), p, cx)
+            .flex_1()
+            .min_h_0()
+            .overflow_y_scroll()
+            .when(groups.is_empty(), |s| {
+                s.child(div().py_3().text_color(p.muted).child(
+                    "Add your first task above. It will appear here and in Inbox until you schedule it.",
+                ))
+            })
+            .children(groups.into_iter().enumerate().map(|(index, (label, rows))| {
                 div()
+                    .id(("board-group", index))
+                    .role(Role::List)
+                    .aria_label(label.clone())
                     .py_2()
                     .border_t_1()
                     .border_color(p.line)
-                    .child(div().text_color(p.accent).child(calendar::name(lane)))
-                    .children(group.into_iter().map(|i| self.row(i, p, cx))),
-            )
-        });
-        page.child(capture)
-            .child(list.flex_1().min_h_0().overflow_y_scroll()
-                .when(items.clone().next().is_none(),|s|s.child(div().py_3().text_color(p.muted).child("Add your first task above. It will appear here and in Inbox until you schedule it.")))
-                .children(groups))
+                    .child(
+                        div()
+                            .id(("board-group-name", index))
+                            .role(Role::Heading)
+                            .aria_label(label.clone())
+                            .text_color(p.accent)
+                            .child(label),
+                    )
+                    .children(rows.into_iter().map(|i| self.row(i, p, cx)))
+            }));
+        page.child(capture).child(list)
+    }
+}
+
+#[::core::prelude::v1::test]
+fn board_list_groups_match_board_order_or_planning_horizons() {
+    let root = tempfile::tempdir().unwrap();
+    let day = "2028-02-29".parse().unwrap();
+    let db = Workspace::open(root.path(), false, day).unwrap();
+    seed_board_demo(&db, day).unwrap();
+    let (items, projects) = db.read_snapshot(true).unwrap();
+    let board = &projects[0];
+    let groups = list_groups(board, items.iter(), false);
+    let expected: Vec<_> = board
+        .columns
+        .iter()
+        .flat_map(|column| {
+            items
+                .iter()
+                .filter(move |task| task.column == Some(column.id))
+        })
+        .collect();
+    assert!(
+        groups
+            .iter()
+            .flat_map(|(_, rows)| rows.iter().copied())
+            .eq(expected)
+    );
+    let horizons = list_groups(board, items.iter(), true);
+    assert_eq!(
+        horizons.iter().map(|(_, rows)| rows.len()).sum::<usize>(),
+        items.len()
+    );
+    for (label, rows) in horizons {
+        assert!(rows.iter().all(|task| calendar::name(task.lane) == label));
     }
 }

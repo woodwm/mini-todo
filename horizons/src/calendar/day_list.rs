@@ -30,7 +30,7 @@ impl Board {
                             .line_height(px(24.))
                             .min_w_0()
                             .truncate()
-                            .child(self.selected.format("%A, %-d %B").to_string()),
+                            .child(planning::day_label(self.selected, today_date())),
                     )
                     .when(!tasks.is_empty(), |s| {
                         s.child(
@@ -45,6 +45,8 @@ impl Board {
                     .child(
                         div()
                             .id("compact-day-add")
+                            .role(Role::Button)
+                            .aria_label("Add task for selected day")
                             .debug_selector(|| "compact-day-add".into())
                             .cursor_pointer()
                             .flex_shrink_0()

@@ -235,6 +235,28 @@ impl Board {
             .flex()
             .flex_col()
             .gap_1()
+            .child(self.action(
+                if self.horizon_lists.contains(&id) {
+                    "Group list by column"
+                } else {
+                    "Group list by horizon"
+                },
+                p,
+                cx,
+                move |this, w, cx| {
+                    if this.busy() {
+                        return;
+                    }
+                    if !this.horizon_lists.remove(&id) {
+                        this.horizon_lists.insert(id);
+                    }
+                    this.lists.insert(id);
+                    this.drafts.adding_card = None;
+                    this.editors.panel = None;
+                    this.focus.focus(w, cx);
+                    cx.notify();
+                },
+            ))
             .child(self.action("Rename board", p, cx, move |this, w, cx| {
                 this.edit_field(Field::BoardName(id), this.position, w, cx)
             }))
@@ -390,7 +412,7 @@ impl Board {
                         .flex_1()
                         .min_h_0()
                         .overflow_y_scroll()
-                        .children(cards.map(|item| self.preview_card(item, &items, p))),
+                        .children(cards.map(|item| self.preview_card(item, p))),
                 )
             }))
             .when(blank, |s| {
@@ -785,6 +807,8 @@ fn switching_templates_keeps_chooser_and_actions_in_place() {
                 assert_eq!(field.read(cx).value().as_ref(), "Draft name");
             });
             assert_eq!(bounds(cx), initial, "template {index} at {width}x{height}");
+            // A template has only on-board children. Their own cards are sufficient.
+            assert!(cx.debug_bounds("board-card-step").is_none());
         }
     }
 

@@ -1,6 +1,5 @@
 use super::*;
 use crate::domain::Column;
-use bearing_core::service::{TaskId, children};
 use calendar::Dragged;
 use std::collections::HashMap;
 
@@ -25,7 +24,10 @@ impl<'a> Cards<'a> {
             {
                 cards.columns.entry(col).or_default().push(item);
             }
-            if let Some(parent) = item.parent {
+            // Exclude board members before taking two, even when their column is hidden.
+            if item.project != Some(board)
+                && let Some(parent) = item.parent
+            {
                 let preview = cards
                     .previews
                     .entry(parent)
@@ -40,6 +42,14 @@ impl<'a> Cards<'a> {
     fn preview(&self, id: i64) -> impl Iterator<Item = &'a Item> + '_ {
         self.previews.get(&id).into_iter().flatten().copied()
     }
+}
+
+const MIN_WIDTH: f32 = 180.;
+
+fn column_width(viewport: f32, count: usize, populated: usize) -> f32 {
+    let available = viewport - 32. - 12. * count.saturating_sub(1) as f32;
+    ((available - MIN_WIDTH * (count - populated) as f32) / populated.max(1) as f32)
+        .clamp(MIN_WIDTH, 290.)
 }
 
 const COLORS: [u32; 6] = [0x8492a6, 0xb69a6b, 0x9c8dad, 0x7797a9, 0x769989, 0xb88376];
@@ -78,6 +88,10 @@ impl Board {
             .children(["Board", "List"].into_iter().enumerate().map(|(i, label)| {
                 let list = i == 1;
                 ui::segment(label, label, self.lists.contains(&id) == list, p)
+                    .role(Role::Button)
+                    .map(|el| ui::keyboard_control(el, p))
+                    .aria_label(label)
+                    .aria_selected(self.lists.contains(&id) == list)
                     .px_2()
                     .on_click(cx.listener(move |this, _, w, cx| {
                         if this.busy() {
@@ -229,6 +243,9 @@ impl Board {
                         let id = col.id;
                         div()
                             .id(("target", id as u64))
+                            .role(Role::Button)
+                            .map(|el| ui::keyboard_control(el, p))
+                            .aria_label(format!("Move to {}", col.name))
                             .p_2()
                             .cursor_pointer()
                             .rounded_md()
@@ -289,6 +306,10 @@ impl Board {
                         .children(COLORS.into_iter().enumerate().map(|(i, tint)| {
                             div()
                                 .id(("tint", i))
+                                .role(Role::Button)
+                                .map(|el| ui::keyboard_control(el, p))
+                                .aria_label(["Blue", "Green", "Gold", "Violet", "Teal", "Coral"][i])
+                                .aria_selected(i == columns[index].color)
                                 .size(px(26.))
                                 .rounded_full()
                                 .cursor_pointer()
@@ -352,10 +373,11 @@ impl Board {
             _ => unreachable!(),
         }
     }
-    pub(super) fn preview_card(&self, item: &Item, items: &[Item], p: Palette) -> Stateful<Div> {
+    pub(super) fn preview_card(&self, item: &Item, p: Palette) -> Stateful<Div> {
         self.card_face(
             item,
-            children(items, TaskId(item.id)).take(2),
+            // Every step in a template already has a card on this board.
+            std::iter::empty(),
             div().p_1().child(
                 div()
                     .size(px(17.))
@@ -378,15 +400,17 @@ impl Board {
         let (done, total) = item.progress;
         let mut info = vec![];
         if item.period.is_some() {
-            info.push(planning::item_when(item, today_date()));
+            info.push(format!("Plan: {}", planning::item_when(item, today_date())));
         } else if lane == Horizon::Lifetime {
-            info.push("Lifetime".into());
+            info.push("Plan: Lifetime".into());
         }
         if item.schedule.extra_days == 0 && item.schedule != Schedule::default() {
             info.push(hours::summary(item.schedule));
         }
         div()
             .id(("card", id as u64))
+            .role(Role::ListItem)
+            .aria_label(item.title.clone())
             .rounded_lg()
             .p_3()
             .mb_2()
@@ -422,7 +446,7 @@ impl Board {
                         } else {
                             p.muted
                         })
-                        .child(format!("Due {}", day.format("%-d %b %Y"))),
+                        .child(format!("Due: {}", planning::day_label(day, today_date()))),
                 )
             })
             .when(total > 0, |s| {
@@ -447,9 +471,18 @@ impl Board {
                 )
                 .children(preview.map(|child| {
                     div()
+                        .id(("step", child.id as u64))
+                        .debug_selector(|| "board-card-step".to_owned())
+                        .role(Role::Label)
+                        .aria_label(format!(
+                            "{}: {}",
+                            if child.done { "Completed" } else { "Open" },
+                            child.title
+                        ))
+                        .tooltip(planning::hint(child.title.clone()))
                         .mt_1()
                         .text_xs()
-                        .truncate()
+                        .line_clamp(2)
                         .text_color(p.muted)
                         .child(format!(
                             "{}  {}",
@@ -468,6 +501,11 @@ impl Board {
     ) -> Stateful<Div> {
         let id = item.id;
         self.card_face(item, cards.preview(id), self.tick(item, p, cx), p)
+            .tab_index(0)
+            .focus_visible(move |s| s.border_color(p.accent).bg(p.today))
+            .on_key_down(
+                cx.listener(move |b, e: &KeyDownEvent, w, cx| b.task_shortcut(id, e, w, cx)),
+            )
             .cursor_pointer()
             .hover(move |s| s.border_color(p.muted))
             .on_mouse_down(
@@ -481,8 +519,11 @@ impl Board {
             }))
             .map(|el| self.task_drag_source(el, item, cx))
     }
-    pub(super) fn column_label(column: &Column, count: usize, p: Palette) -> Div {
+    pub(super) fn column_label(column: &Column, count: usize, p: Palette) -> Stateful<Div> {
         div()
+            .id(("board-column-heading", column.id as u64))
+            .role(Role::Heading)
+            .aria_label(format!("{} ({count})", column.name))
             .flex()
             .min_w_0()
             .items_center()
@@ -538,6 +579,18 @@ impl Board {
             .child(
                 div()
                     .id(("fold", col as u64))
+                    .role(Role::Button)
+                    .map(|el| ui::keyboard_control(el, p))
+                    .aria_expanded(!column.collapsed)
+                    .aria_label(format!(
+                        "{} {}",
+                        if column.collapsed {
+                            "Expand"
+                        } else {
+                            "Collapse"
+                        },
+                        column.name
+                    ))
                     .cursor_pointer()
                     .text_color(p.muted)
                     .py_1()
@@ -553,6 +606,9 @@ impl Board {
             .child(
                 div()
                     .id(("options", col as u64))
+                    .role(Role::Button)
+                    .map(|el| ui::keyboard_control(el, p))
+                    .aria_label(format!("{} options", column.name))
                     .cursor_pointer()
                     .p_1()
                     .rounded_md()
@@ -564,6 +620,8 @@ impl Board {
             );
         let stack = div()
             .id(("stack", col as u64))
+            .role(Role::List)
+            .aria_label(column.name.clone())
             .email_drop(Destination::Board(board, Some(col)), p, cx)
             .flex()
             .flex_col()
@@ -581,7 +639,7 @@ impl Board {
                 }
             }));
         if column.collapsed {
-            return stack.w(px(180.)).h(px(54.));
+            return stack.h(px(54.));
         }
         let add = if self.active_column(board) == Some(ColumnId(col)) {
             div()
@@ -591,12 +649,15 @@ impl Board {
         } else {
             div()
                 .id(("add-card", col as u64))
+                .role(Role::Button)
+                .map(|el| ui::keyboard_control(el, p))
+                .aria_label(format!("Add card to {}", column.name))
                 .p_2()
                 .rounded_md()
                 .text_color(p.muted)
                 .cursor_pointer()
                 .hover(move |s| s.bg(p.line).text_color(p.ink))
-                .child("＋ Add card")
+                .child("+ Add card")
                 .on_click(cx.listener(move |this, _, w, cx| {
                     if this.busy() {
                         return;
@@ -610,17 +671,15 @@ impl Board {
                 }))
                 .into_any_element()
         };
-        stack
-            .h_full()
-            .child(
-                div()
-                    .id(("cards", col as u64))
-                    .flex_1()
-                    .min_h_0()
-                    .overflow_y_scroll()
-                    .children(items.iter().map(|item| self.card(item, cards, p, cx))),
-            )
-            .child(add)
+        stack.h_full().child(
+            div()
+                .id(("cards", col as u64))
+                .flex_1()
+                .min_h_0()
+                .overflow_y_scroll()
+                .children(items.iter().map(|item| self.card(item, cards, p, cx)))
+                .child(add),
+        )
     }
 
     pub(super) fn kanban(
@@ -630,19 +689,23 @@ impl Board {
         w: &Window,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
-        let viewport = px(content_width(w, self.sidebar));
-        let count = self.project(id).columns.len() as f32;
-        let width =
-            ((viewport - px(32.) - px(12.) * (count - 1.)) / count).clamp(px(180.), px(290.));
         let cards = Cards::new(id, &self.items);
-        let stacks = self
-            .project(id)
+        let project = self.project(id);
+        let populated = |col: &Column| !col.collapsed && cards.columns.contains_key(&col.id);
+        let count = project.columns.iter().filter(|col| populated(col)).count();
+        let width = column_width(content_width(w, self.sidebar), project.columns.len(), count);
+        let stacks = project
             .columns
             .iter()
-            .map(|col| self.stack(&cards, col, width, p, cx))
+            .map(|col| {
+                let size = if populated(col) { width } else { MIN_WIDTH };
+                self.stack(&cards, col, px(size), p, cx)
+            })
             .collect::<Vec<_>>();
         div()
             .id(("kanban", id as u64))
+            .role(Role::List)
+            .aria_label(project.name.clone())
             .flex_1()
             .min_h_0()
             .min_w_0()
@@ -677,12 +740,46 @@ fn cards_preserve_column_order_and_cross_board_previews() {
         }
         for item in &items {
             assert!(
-                cards
-                    .preview(item.id)
-                    .eq(children(&items, TaskId(item.id)).take(2))
+                cards.preview(item.id).eq(items
+                    .iter()
+                    .filter(|i| i.parent == Some(item.id) && i.project != Some(1))
+                    .take(2))
             );
         }
         items.reverse();
         items[0].parent = None;
     }
+}
+
+#[::core::prelude::v1::test]
+fn board_columns_distribute_remaining_space_to_populated_lists() {
+    assert_eq!(column_width(800., 3, 2), 282.);
+    assert_eq!(column_width(450., 3, 3), MIN_WIDTH);
+    assert_eq!(column_width(1280., 3, 1), 290.);
+    assert!(column_width(800., 3, 0).is_finite());
+}
+
+#[::core::prelude::v1::test]
+fn same_board_children_never_displace_external_steps() {
+    let root = tempfile::tempdir().unwrap();
+    let db = Workspace::open(root.path(), false, "2028-02-29".parse().unwrap()).unwrap();
+    db.seed_context_tasks(5).unwrap();
+    let mut items = db.load().unwrap();
+    let parent = items[0].id;
+    for (index, item) in items.iter_mut().enumerate() {
+        item.project = match index {
+            0..=2 => Some(7),
+            3 => Some(9),
+            _ => None,
+        };
+        item.parent = (index != 0).then_some(parent);
+        item.column = item.project.map(|_| i64::from(index == 2));
+        item.done = index == 1;
+    }
+    items[0].progress = (1, 4);
+    let cards = Cards::new(7, &items);
+    assert_eq!(cards.columns[&0][0].progress, (1, 4));
+    assert_eq!(cards.columns[&0][1].id, items[1].id);
+    assert_eq!(cards.columns[&1][0].id, items[2].id);
+    assert!(cards.preview(parent).eq(items[3..].iter()));
 }

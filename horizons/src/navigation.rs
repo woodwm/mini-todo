@@ -100,6 +100,34 @@ impl Board {
 
     pub(super) fn keys(&mut self, e: &KeyDownEvent, w: &mut Window, cx: &mut Context<Self>) {
         let key = e.keystroke.key.as_str();
+        // The scheduling editor has a dedicated tab order. Leave text editing
+        // and its keyboard shortcuts to the active input.
+        if key == "tab"
+            && !e.keystroke.modifiers.platform
+            && !e.keystroke.modifiers.control
+            && self.editors.full.is_none()
+            && self.editors.note_editor.is_none()
+            && !matches!(
+                self.editors.panel,
+                Some(Panel::When(..) | Panel::Task(_) | Panel::Field(..))
+            )
+        {
+            if e.keystroke.modifiers.shift {
+                w.focus_prev(cx)
+            } else {
+                w.focus_next(cx)
+            }
+            cx.stop_propagation();
+            w.prevent_default();
+            return;
+        }
+        // A focused button synthesizes its own click on key-up.
+        if matches!(key, "enter" | "space")
+            && !self.focus.is_focused(w)
+            && self.editors.panel.is_none()
+        {
+            return;
+        }
         if e.keystroke.modifiers.shift
             && (e.keystroke.modifiers.platform || e.keystroke.modifiers.control)
             && key == "d"
@@ -171,6 +199,10 @@ impl Board {
             return;
         }
         if key == "escape" {
+            if matches!(self.editors.panel, Some(Panel::Inspect(..))) {
+                self.close_details(w, cx);
+                return;
+            }
             if matches!(self.editors.panel, Some(Panel::When(..) | Panel::Task(_))) {
                 self.cancel_plan(w, cx);
                 return;
@@ -226,6 +258,12 @@ impl Board {
             }
         } else if typing {
             return;
+        } else if self.focus.is_focused(w)
+            && let [id] = self.selection.ids.as_slice()
+            && (key == "c" || (e.keystroke.modifiers.alt && matches!(key, "up" | "down")))
+            && self.list_ids().contains(id)
+        {
+            self.task_shortcut(*id, e, w, cx);
         } else if self.list_keys(key, w, cx) {
             cx.stop_propagation();
         } else if self.page == Page::Day {
@@ -285,6 +323,14 @@ impl Board {
         cx.notify()
     }
 
+    pub(super) fn page_label(&self) -> String {
+        if let Page::Project(id) = self.page {
+            self.project_name(id).to_string()
+        } else {
+            self.page.title().to_owned()
+        }
+    }
+
     pub(super) fn navigation(&self, p: Palette, w: &Window, cx: &mut Context<Self>) -> Div {
         let wide = w.viewport_size().width >= px(SIDEBAR_MIN);
         div()
@@ -298,6 +344,10 @@ impl Board {
                 s.child(
                     div()
                         .id("toggle")
+                        .role(Role::Button)
+                        .map(|el| ui::keyboard_control(el, p))
+                        .aria_label("Toggle sidebar")
+                        .aria_expanded(self.sidebar)
                         .tooltip(planning::hint(if self.sidebar {
                             "Hide sidebar"
                         } else {
@@ -328,12 +378,18 @@ impl Board {
                 s.child(
                     div()
                         .id("pages")
+                        .min_w_0()
+                        .max_w(px(160.))
+                        .truncate()
+                        .role(Role::Button)
+                        .map(|el| ui::keyboard_control(el, p))
+                        .aria_label(format!("Switch views, {}", self.page_label()))
                         .tooltip(planning::hint("Switch views"))
                         .cursor_pointer()
                         .p_1()
                         .rounded_md()
                         .bg(p.wash)
-                        .child(format!("{} ▾", self.page.title()))
+                        .child(format!("{} ▾", self.page_label()))
                         .on_click(cx.listener(|this, e: &ClickEvent, _, cx| {
                             this.open(Panel::Pages, e.position(), cx)
                         })),
@@ -349,6 +405,10 @@ impl Board {
     ) -> impl IntoElement + use<> {
         div()
             .id(page.title())
+            .role(Role::Button)
+            .map(|el| ui::keyboard_control(el, p))
+            .aria_label(page.title())
+            .aria_selected(self.page == page)
             .when(page == Page::Inbox, |s| {
                 s.email_drop(Destination::Inbox, p, cx)
             })
@@ -403,6 +463,8 @@ impl Board {
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
         ui::primary_button("new", p)
+            .debug_selector(|| "header-new-task".into())
+            .aria_label("New task")
             .tooltip(planning::hint(shortcuts::NEW_HINT))
             .when(compact, |s| s.px_2())
             .gap_1()
@@ -414,6 +476,9 @@ impl Board {
     pub(super) fn search_button(&self, p: Palette, cx: &mut Context<Self>) -> Stateful<Div> {
         div()
             .id("find")
+            .role(Role::Button)
+            .map(|el| ui::keyboard_control(el, p))
+            .aria_label("Search")
             .tooltip(planning::hint(shortcuts::SEARCH_HINT))
             .rounded_md()
             .hover(move |s| s.bg(p.line))
@@ -452,6 +517,10 @@ impl Board {
                         s.child(
                             div()
                                 .id("calendar-disclosure")
+                                .role(Role::Button)
+                                .map(|el| ui::keyboard_control(el, p))
+                                .aria_label("Calendar views")
+                                .aria_expanded(self.calendar_expanded)
                                 .cursor_pointer()
                                 .rounded_md()
                                 .p_2()
@@ -461,7 +530,17 @@ impl Board {
                                     "Expand calendar views"
                                 }))
                                 .hover(move |s| s.bg(p.line))
-                                .child(if self.calendar_expanded { "▾" } else { "▸" })
+                                .child(
+                                    icon(
+                                        if self.calendar_expanded {
+                                            "chevron-down"
+                                        } else {
+                                            "chevron-right"
+                                        },
+                                        p.ink,
+                                    )
+                                    .size(px(16.)),
+                                )
                                 .on_click(cx.listener(|b, _, _, cx| b.toggle_calendar(cx))),
                         )
                     })

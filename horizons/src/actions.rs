@@ -17,6 +17,9 @@ impl Board {
     ) -> Stateful<Div> {
         div()
             .id(label)
+            .role(Role::Button)
+            .map(|el| ui::keyboard_control(el, p))
+            .aria_label(label)
             .cursor_pointer()
             .rounded_md()
             .px_2()
@@ -24,7 +27,14 @@ impl Board {
             .hover(move |s| s.bg(p.wash))
             .when(label.starts_with("Delete"), |s| s.text_color(p.accent))
             .child(label)
-            .on_click(cx.listener(move |this, _, w, cx| run(this, w, cx)))
+            .on_click(cx.listener(move |this, _, w, cx| {
+                // Actions can disappear or change their label as soon as they run.
+                // Keep Escape routed to the board unless the action opens an input.
+                if this.editors.panel.is_some() {
+                    this.focus.focus(w, cx);
+                }
+                run(this, w, cx)
+            }))
     }
 
     pub(super) fn actions_panel(&self, panel: &Panel, p: Palette, cx: &mut Context<Self>) -> Div {

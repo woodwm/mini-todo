@@ -466,11 +466,9 @@ impl Board {
         let c = &self.external;
         let events = c.events(self.selected);
         let can_filter = c.visible && !c.selected.is_empty();
-        let manage = |cx: &mut Context<Self>| {
-            self.action("Manage calendars…", p, cx, Self::open_calendar_settings)
-                .debug_selector(|| "calendar-manage".into())
-                .text_color(p.muted)
-        };
+        if !c.visible && c.selected.is_empty() && c.error.is_none() {
+            return div();
+        }
         let missing = c.missing_count();
         let retry = c.error.is_some() || missing > 0;
         let status = if !c.visible {
@@ -494,7 +492,7 @@ impl Board {
                 n => format!("{n} events"),
             }
         };
-        let options = if can_filter {
+        let options = can_filter.then(|| {
             self.action(
                 if c.expanded {
                     "Calendars ▴"
@@ -512,15 +510,13 @@ impl Board {
             )
             .debug_selector(|| "calendar-options".into())
             .text_color(p.muted)
-        } else {
-            manage(cx)
-        };
+        });
         let header = div()
             .flex()
             .items_center()
             .gap_1()
             .text_xs()
-            .child(options)
+            .children(options)
             .child(
                 div()
                     .flex_1()
@@ -600,42 +596,37 @@ impl Board {
         if c.expanded && can_filter {
             let sources = c.sources().iter().filter(|s| c.selected.contains(&s.id));
             return controls.child(
-                div()
-                    .rounded_md()
-                    .bg(p.wash)
-                    .px_2()
-                    .child(
-                        div()
-                            .id("calendar-visibility")
-                            .max_h(px(96.))
-                            .overflow_y_scroll()
-                            .children(sources.enumerate().map(|(i, source)| {
-                                let id = source.id.clone();
-                                div()
-                                    .id(("visibility", i))
-                                    .debug_selector(move || format!("calendar-visibility-{i}"))
-                                    .flex()
-                                    .items_center()
-                                    .gap_2()
-                                    .py_1()
-                                    .cursor_pointer()
-                                    .hover(move |s| s.text_color(p.accent))
-                                    .child(if c.hidden.contains(&id) { "○" } else { "✓" })
-                                    .child(div().size(px(9.)).rounded_full().bg(rgb(source.color)))
-                                    .child(
-                                        div()
-                                            .flex_1()
-                                            .min_w_0()
-                                            .truncate()
-                                            .child(source.name.clone()),
-                                    )
-                                    .on_click(cx.listener(move |b, _, _, cx| {
-                                        b.external.toggle_hidden(&id);
-                                        cx.notify();
-                                    }))
-                            })),
-                    )
-                    .child(manage(cx)),
+                div().rounded_md().bg(p.wash).px_2().child(
+                    div()
+                        .id("calendar-visibility")
+                        .max_h(px(96.))
+                        .overflow_y_scroll()
+                        .children(sources.enumerate().map(|(i, source)| {
+                            let id = source.id.clone();
+                            div()
+                                .id(("visibility", i))
+                                .debug_selector(move || format!("calendar-visibility-{i}"))
+                                .flex()
+                                .items_center()
+                                .gap_2()
+                                .py_1()
+                                .cursor_pointer()
+                                .hover(move |s| s.text_color(p.accent))
+                                .child(if c.hidden.contains(&id) { "○" } else { "✓" })
+                                .child(div().size(px(9.)).rounded_full().bg(rgb(source.color)))
+                                .child(
+                                    div()
+                                        .flex_1()
+                                        .min_w_0()
+                                        .truncate()
+                                        .child(source.name.clone()),
+                                )
+                                .on_click(cx.listener(move |b, _, _, cx| {
+                                    b.external.toggle_hidden(&id);
+                                    cx.notify();
+                                }))
+                        })),
+                ),
             );
         }
         if let Some(event) = events.iter().find(|e| Some(&e.id) == c.detail.as_ref()) {

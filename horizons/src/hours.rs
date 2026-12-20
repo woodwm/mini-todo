@@ -262,6 +262,8 @@ impl Board {
     fn slot(&self, start: u16, p: Palette, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         div()
             .id(("slot", start as usize))
+            .role(Role::Button)
+            .aria_label(format!("Add task at {}", clock(start)))
             .debug_selector(|| format!("hour-slot-{start}"))
             .email_drop(Destination::Hour(self.selected, Some(start)), p, cx)
             .h(px(HOUR / 2.))
@@ -308,6 +310,8 @@ impl Board {
         position(&b).child(
             div()
                 .id(("block", id as u64))
+                .role(Role::Button)
+                .aria_label(format!("{} · {}", item.title, range((b.start, b.end))))
                 .debug_selector(|| "hour-task".into())
                 .size_full()
                 .overflow_hidden()
@@ -474,6 +478,7 @@ impl Board {
                 .chain(timed.iter().map(|e| (Key::Event(e), e.start, e.end)))
                 .collect(),
         );
+        let empty_timeline = blocks.is_empty();
         let show_conflicts = !timed.is_empty() && regular_day(self.selected);
         let dragging_task = cx.has_active_drag()
             && self
@@ -490,11 +495,31 @@ impl Board {
         let expanded = self.any_time == AnyTime::Expanded;
         let limit = if compact && !expanded { preview } else { count };
         let heading = format!("Any time · {count}");
+        let add = |cx: &mut Context<Self>| {
+            div()
+                .id("add-untimed")
+                .role(Role::Button)
+                .aria_label("Add an untimed task")
+                .debug_selector(|| "add-untimed".into())
+                .cursor_pointer()
+                .px_2()
+                .py_1()
+                .rounded_md()
+                .text_color(p.accent)
+                .hover(move |s| s.bg(p.line))
+                .child("+ Add")
+                .on_click(cx.listener(move |this, e: &ClickEvent, w, cx| {
+                    this.add_at(day, e.position(), w, cx)
+                }))
+        };
         let header = div()
             .flex()
             .items_center()
             .flex_shrink_0()
             .text_color(p.accent)
+            .when(!compact, |s| {
+                s.child(div().py_1().px_2().child(heading.clone()))
+            })
             .when(compact, |s| {
                 s.child(
                     div()
@@ -554,24 +579,7 @@ impl Board {
                         })),
                 )
             })
-            .child(
-                div()
-                    .id("add-untimed")
-                    .debug_selector(|| "add-untimed".into())
-                    .cursor_pointer()
-                    .px_2()
-                    .py_1()
-                    .rounded_md()
-                    .hover(move |s| s.bg(p.line))
-                    .child(if compact {
-                        "＋ Add".to_owned()
-                    } else {
-                        format!("{heading}  ＋")
-                    })
-                    .on_click(cx.listener(move |this, e: &ClickEvent, w, cx| {
-                        this.add_at(day, e.position(), w, cx)
-                    })),
-            );
+            .when(compact, |s| s.child(add(cx)));
         let list = div()
             .id("untimed")
             .email_drop(Destination::Hour(self.selected, None), p, cx)
@@ -608,7 +616,8 @@ impl Board {
                                     .child("Drop a task here to clear its time."),
                             )
                         })
-                        .children(untimed.take(limit).map(|i| self.row(i, p, cx))),
+                        .children(untimed.take(limit).map(|i| self.row(i, p, cx)))
+                        .when(!compact, |s| s.child(add(cx))),
                 )
             });
         let grid = div()
@@ -690,10 +699,42 @@ impl Board {
                         div()
                             .font_family("Georgia")
                             .text_size(px(if compact { 20. } else { 25. }))
-                            .child(self.selected.format("%a, %-d %B %Y").to_string()),
+                            .min_w_0()
+                            .truncate()
+                            .child(planning::day_label(self.selected, today_date())),
                     )
+                    .when(self.calendars_supported(), |s| {
+                        s.child(
+                            ui::secondary(
+                                "manage-calendars",
+                                if compact {
+                                    "Calendars…"
+                                } else {
+                                    "Manage calendars…"
+                                },
+                                p,
+                            )
+                            .role(Role::Button)
+                            .aria_label("Manage calendars")
+                            .debug_selector(|| "calendar-manage".into())
+                            .bg(p.wash)
+                            .text_xs()
+                            .on_click(cx.listener(|b, _, w, cx| b.open_calendar_settings(w, cx))),
+                        )
+                    })
                     .child(self.controls(5, p, cx)),
             )
+            .when(empty_timeline, |s| {
+                s.child(
+                    div()
+                        .debug_selector(|| "empty-timeline-hint".into())
+                        .flex_shrink_0()
+                        .text_xs()
+                        .text_color(p.muted)
+                        .pb_1()
+                        .child("Drag a task onto the timeline to give it a time."),
+                )
+            })
             .child(
                 div()
                     .id("day-calendars")
@@ -917,6 +958,7 @@ fn compact_day_can_expand_collapse_and_add_without_losing_the_timeline() {
     };
     cx.simulate_resize(size(px(480.), px(440.)));
     draw(cx);
+    assert!(cx.debug_bounds("calendar-manage").is_some());
     click(cx, "more-untimed");
     cx.update(|_, cx| assert!(board.read(cx).any_time == AnyTime::Expanded));
     let expanded = cx.debug_bounds("day-timeline").unwrap();

@@ -142,6 +142,9 @@ impl Board {
             .child(row("Toggle completion", &["Space"]))
             .child(row("Toggle priority", &["P"]))
             .child(row("Schedule", &["S"]))
+            .child(row("Task menu", &["M"]))
+            .child(row("Move to column", &["C"]))
+            .child(row("Reorder", &["Alt", "↑ / ↓"]))
             .child(row("Select multiple", &[cmd, "Click"]))
             .child(row("Select range", &["Shift", "Click"]));
         div()

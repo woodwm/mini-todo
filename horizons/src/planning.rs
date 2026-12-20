@@ -137,6 +137,23 @@ impl Board {
         }
     }
 
+    // Keyboard moves use the same validation and undo entry as a drop.
+    pub(super) fn move_in_group(&mut self, id: i64, down: bool, cx: &mut Context<Self>) {
+        let task = self.item(id);
+        let mut group = self
+            .items
+            .iter()
+            .filter(|item| self.reorder_group(item, task));
+        let next = if down != (self.page == Page::Inbox) {
+            group.find(|i| i.id == id).and_then(|_| group.next())
+        } else {
+            group.rev().skip_while(|i| i.id != id).nth(1)
+        };
+        if let Some(target) = next {
+            self.reorder(id, target.id, cx);
+        }
+    }
+
     fn reorder(&mut self, from: i64, to: i64, cx: &mut Context<Self>) {
         if from == to || self.busy() {
             return;

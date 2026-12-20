@@ -152,11 +152,54 @@ impl Board {
             _ => vec![],
         }
     }
+    pub(super) fn task_shortcut(
+        &mut self,
+        id: i64,
+        e: &KeyDownEvent,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.busy() || self.editors.panel.is_some() {
+            return;
+        }
+        let key = e.keystroke.key.as_str();
+        let mods = e.keystroke.modifiers;
+        if mods.alt
+            && !mods.control
+            && !mods.platform
+            && !mods.shift
+            && matches!(key, "up" | "down")
+        {
+            self.move_in_group(id, key == "down", cx);
+            cx.stop_propagation();
+            return;
+        }
+        if mods.modified() {
+            return;
+        }
+        let at = point(px(100.), px(90.));
+        match key {
+            "c" => {
+                let Some(project) = self.item(id).project else {
+                    return;
+                };
+                if self.projects.iter().any(|b| b.id == project) {
+                    self.open(Panel::MoveCard(project, id), at, cx);
+                }
+            }
+            "m" => self.open(Panel::Menu(id), at, cx),
+            "s" => self.open_when(id, at, w, cx),
+            "p" => self.write(Change::Priority(id, !self.item(id).priority), cx),
+            _ => return,
+        }
+        cx.stop_propagation();
+    }
+
     pub(super) fn list_keys(&mut self, key: &str, w: &mut Window, cx: &mut Context<Self>) -> bool {
         if self.busy() {
             return false;
         }
-        if !matches!(key, "down" | "up" | "enter" | "space" | "p" | "s") {
+        if !matches!(key, "down" | "up" | "enter" | "space" | "p" | "s" | "m") {
             return false;
         }
         let ids = self.list_ids();
@@ -192,6 +235,7 @@ impl Board {
             "space" => self.write(Change::Complete(id, !item.done), cx),
             "p" => self.write(Change::Priority(id, !item.priority), cx),
             "s" => self.open_when(id, at, w, cx),
+            "m" => self.open(Panel::Menu(id), at, cx),
             _ => return false,
         }
         true
@@ -426,5 +470,50 @@ fn virtual_lists_reveal_ranges_and_preserve_the_top_task() {
         let rows = board.read(cx).selection.rows.as_ref().unwrap();
         assert_eq!(rows.ids, [None, Some(250)]);
         assert!(rows.state.bounds_for_item(1).is_some());
+    });
+}
+
+#[cfg(all(test, target_os = "macos", feature = "preview"))]
+#[::core::prelude::v1::test]
+fn keyboard_task_menu_and_tab_focus_survive_render() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = Workspace::open(dir.path(), true, today_date()).unwrap();
+    let (items, projects) = db.read_snapshot(true).unwrap();
+    let mut app = TestAppContext::single();
+    app.update(gpui_kit::init);
+    let (board, cx) = app.add_window_view(|w, cx| {
+        let mut b = Board::new(db, items, projects, true, w, cx);
+        b.page = Page::Inbox;
+        b
+    });
+    let draw = |cx: &mut VisualTestContext| cx.update(|w, cx| w.draw(cx).clear(cx));
+    draw(cx);
+    cx.simulate_keystrokes("down");
+    draw(cx);
+    let before = cx.update(|_, cx| board.read(cx).list_ids());
+    cx.simulate_keystrokes("alt-down");
+    cx.run_until_parked();
+    draw(cx);
+    cx.update(|_, cx| assert_eq!(board.read(cx).list_ids()[1], before[0]));
+    cx.update(|_, cx| board.update(cx, |b, cx| b.undo_last(cx)));
+    cx.run_until_parked();
+    draw(cx);
+    cx.update(|_, cx| assert_eq!(board.read(cx).list_ids(), before));
+    cx.update(|_, cx| assert_eq!(board.read(cx).selection.ids, vec![before[0]]));
+    cx.simulate_keystrokes("m");
+    draw(cx);
+    cx.update(|_, cx| {
+        let b = board.read(cx);
+        assert!(matches!(b.editors.panel,Some(Panel::Menu(id)) if b.selection.ids==[id]));
+    });
+    cx.simulate_keystrokes("escape");
+    draw(cx);
+    cx.simulate_keystrokes("tab");
+    draw(cx);
+    cx.update(|w, cx| {
+        let b = board.read(cx);
+        assert!(b.editors.panel.is_none());
+        assert!(!b.focus.is_focused(w));
+        assert!(b.focus.contains_focused(w, cx));
     });
 }

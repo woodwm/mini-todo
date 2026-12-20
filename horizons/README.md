@@ -57,7 +57,7 @@ Press **⌘1–5** to open Inbox, Today focus, Horizons, Calendar or Completed, 
 
 ## Task lists and bulk actions
 
-In Inbox, Today focus, Agenda and Completed, press Escape to leave the input field. Use ↑ and ↓ to select a task, Return to open it, Space to toggle completion, P to toggle priority or S to open **When**.
+In Inbox, Today focus, Agenda and Completed, press Escape to leave the input field. Use ↑ and ↓ to select a task, Return to open it, Space to toggle completion, P to toggle priority or S to open **When**. M opens the task menu. Use C on a board task to move it to another column. Alt+↑ or Alt+↓ reorders open tasks within the same group.
 
 Cmd-click task titles to select several tasks. Shift-click to select a range in the displayed order. The toolbar lets you schedule tasks for a day, complete open tasks, add comma-separated tags or move tasks to Trash. Escape clears the selection. One Undo reverses the entire action, including follow-up tasks created by repeating schedules.
 
@@ -105,7 +105,7 @@ The subject becomes the title. The sender, sent date and message become one edit
 
 ## Task details
 
-Click a task to edit its title directly. **When** sets the planned period. **Deadline** sets an independent due date. Boards are optional. Tasks created on a board belong to it, and subtasks inherit their parent’s board. Select **Board → Remove from board** to keep a task without a board. If there are no available boards, unassigned tasks hide the Board field.
+Click a task to open its details. Title, notes and tags save automatically. Closing saves pending text and cancels unapplied picker changes. If a save fails, retry or discard only unsaved edits. Consecutive text saves share one Undo step. Applying a date or taking another action starts a separate step. **When** sets the planned period. **Deadline** sets an independent due date. Boards are optional. Tasks created on a board belong to it, and subtasks inherit their parent’s board. Select **Board → Remove from board** to keep a task without a board. If there are no available boards, unassigned tasks hide the Board field.
 
 Choose **Edit Markdown** to change the source and **Preview** to read the formatted note. The right-hand details panel autosaves while you type. Drag its left edge to resize it. Click outside or press Escape to save and close. Return in the title or tags field also saves and closes. Undo on the board reverses the last group of edits. If saving fails, **Discard unsaved changes** closes the panel and keeps the last saved version.
 
@@ -117,11 +117,11 @@ Use **Details** to show or hide scheduling, deadline, board, column, tags and su
 
 Open **Inbox** or launch with `--inbox`. Type a task and press Return to save it without a date. Cmd+Shift+I opens a new Inbox item from any page when no popover is open. Unscheduled items stay separate from Lifetime goals.
 
-**Inbox** holds tasks you haven’t planned yet. **Expand Today** shows day tasks, deadlines and unfinished work from earlier days. **Calendar → Agenda** groups future tasks by the earlier of their scheduled day and deadline. **Completed** lets you reopen tasks across boards. A deadline alone does not schedule a task.
+**Inbox** holds tasks you haven’t planned yet. **Today focus** shows day tasks, deadlines and unfinished work from earlier days. **Calendar → Agenda** groups future tasks by the earlier of their scheduled day and deadline. Links below the list open undated goals for the current week, month or year. **Completed** lets you reopen tasks across boards. A deadline alone does not schedule a task.
 
-Choose **Today** to move an item out of Inbox and onto today’s plan, or **When** to choose another date. **Expand Today ↗** opens the same focus view as the Today column in Horizons. Choose **← Horizons** to return to the five columns. Use **Plan from Inbox** below today’s tasks to review the remaining unplanned items. To move a day task back, right-click it and choose **When → Inbox → Apply**. A warning appears if the move will clear a time block or repeat rule. Completed Inbox tasks appear under **Completed**. The sidebar count includes only open Inbox items.
+Choose **Do today** to move an item out of Inbox and onto today’s plan, or **When** to choose another date. On Horizons, **Expand Today ↗** opens **Today focus**. Choose **Horizons** in the sidebar or compact switcher to return to the five columns. Use **Plan from Inbox** below today’s tasks to review the remaining unplanned items. To move a day task back, right-click it and choose **When → Inbox → Apply**. A warning appears if the move will clear a time block or repeat rule. Completed Inbox tasks appear under **Completed**. The sidebar count includes only open Inbox items.
 
-The first launch upgrades the local Horizons schema to version 9 in a transaction. Version 9 tracks revisions and request receipts. Restoring a version 8 or 9 snapshot upgrades a private copy and invalidates previous mutation requests. Version 7 email copies are converted to Markdown. When edited notes differ from the message, the original email is appended below them. Plain-text notes remain in place. Existing board tasks start in the first workflow column with their dates and completion states intact. Use this build for upgraded profiles. Older versions do not understand deleted items, boards or schedules.
+The first launch upgrades the local database schema to version 9 in a transaction. Version 9 tracks revisions and request receipts. Restoring a version 8 or 9 snapshot upgrades a private copy and invalidates previous mutation requests. Version 7 email copies are converted to Markdown. When edited notes differ from the message, the original email is appended below them. Plain-text notes remain in place. Existing board tasks start in the first workflow column with their dates and completion states intact. Use this build for upgraded profiles. Older versions do not understand deleted items, boards or schedules.
 
 ## Organising tasks
 
@@ -145,10 +145,10 @@ Try `cargo run --locked -- --board-demo` for a sample Manuscript board. Its data
 | Personal | Someday → Next → Doing → Done |
 | Travel | Wishlist → Planning → Booked → Ready |
 
-- Switch between **Board** for workflow and **List** for tasks grouped by planning period. The same tasks appear in both views.
+- Both **Board** and **List** group tasks by workflow column by default. Choose **Board options → Group list by horizon** to group the list by planning period.
 - Use **＋ Column** to add a stage. The column’s **•••** menu controls its name, colour, position and collapsed state. Choose **No colour** to hide the dot beside its title. Deleting a column moves its cards to the first remaining column. At least one column stays on the board.
 - Drag a card between columns or right-click and select **Move to column…**. Moving a card preserves its schedule, deadline and completion state, even in a column named Done. Click the circle to complete the task.
-- Open a card and select **Deadline** to set a date independently of its planned period. Select **Clear deadline → Apply** to remove it. Cards preview up to two direct steps and show progress across all direct steps.
+- Open a card and select **Deadline** to set a date independently of its planned period. Select **Clear deadline → Apply** to remove it. Cards preview up to two direct children outside this board. Progress counts every direct child, including cards hidden by filters or collapsed columns.
 - Press Return in **＋ Add card** to add an unscheduled task to that column. New children inherit their parent’s board and column. Adding from **New task** or List uses the first column, as does moving a task onto another sidebar board.
 - The progress bar counts completed tasks across all periods. **Board options** lets you rename, favourite, duplicate, archive or delete the board. Favourites appear first. Archiving hides the board from the sidebar and keeps all its tasks in place. Restore it from **Archived…** or the compact **Boards…** list. Deleting a board also leaves its tasks in place.
 - **Duplicate board** makes a fresh checklist. **Save as template…** on a populated board saves a snapshot for reuse from the new board picker. Both preserve columns, colours, card placement, titles and links within that board, including completed steps as open work. Deadlines, exact dates, times, repeat rules and links to other boards are omitted. Board and template names share one namespace.
@@ -192,7 +192,7 @@ Open **Calendar → Week** or launch with `--days`. Click the week heading on Ho
 
 Open **Calendar → Month** or launch with `--weeks`. Click the month heading on Horizons to open that month. The arrows beside the month browse adjacent months. **Today** returns to the current week.
 
-- Each column covers a complete Monday–Sunday week. Weeks shared by two months show the same items in both. The count below each date range covers tasks assigned to individual days.
+- Each column covers a complete Monday–Sunday week. Weeks shared by two months show the same items in both. The count below each date range tracks completed week goals out of all goals for that week.
 - Click a week heading to open it in **Week**. You can also select a week with the arrow keys and press Return.
 - Use **＋ Add** in a column to create a weekly goal. Drag titles between weeks or to and from **Month goals**. Moving a parent keeps its linked tasks on their own dates. Undo restores the previous placement.
 
@@ -222,9 +222,9 @@ Click the note to edit it. Clear the text and press Return to remove it. Undo re
 
 **Settings** lets you start on Horizons, Today focus or Inbox. Preferences and data stay separate for each profile. Open **Settings → Trash** to recover a deleted task after restarting. Restoring a parent reconnects children that are still available and unassigned.
 
-Daily backups are enabled by default. Horizons makes a local SQLite snapshot on the first launch each day and checks again at day rollover. It keeps seven daily snapshots plus all manual and pre-restore copies. Choose **Back up now** before a large change. **Restore…** checks the selected file and creates a safety copy before replacing the current profile, including preferences and Trash. Restoring clears session Undo. To reverse a restore, select the corresponding **before restore** copy.
+Daily backups are enabled by default. Bearing makes a local SQLite snapshot on the first launch each day and checks again at day rollover. It keeps seven daily snapshots plus all manual and pre-restore copies. Choose **Back up now** before a large change. **Restore…** checks the selected file and creates a safety copy before replacing the current profile, including preferences and Trash. Restoring clears session Undo. To reverse a restore, select the corresponding **before restore** copy.
 
-If Horizons rejects a backup, the current workspace and Undo history remain available. If the restore succeeds but the view fails to load, editing is paused. Choose **Retry reload** to read the restored profile again, or **Quit** and reopen it. Retry never replaces the database again. The same controls are available after a saved CLI change fails to refresh the desktop.
+If Bearing rejects a backup, the current workspace and Undo history remain available. If the restore succeeds but the view fails to load, editing is paused. Choose **Retry reload** to read the restored profile again, or **Quit** and reopen it. Retry never replaces the database again. The same controls are available after a saved CLI change fails to refresh the desktop.
 
 **Open folder** shows the profile directory. Copy its `Snapshots` folder to another device for protection against disk loss. **Export Markdown, CSV and JSON** writes readable copies of active and completed tasks to `Exports`. When period notes exist, the Markdown file includes them and separate CSV and JSON files contain them. Use the SQLite snapshots for full recovery. These files include private notes, so keep them in a trusted location.
 
@@ -249,7 +249,7 @@ Keep these rules when changing the planner.
 
 ## Rust workspace
 
-The root package builds the Horizons desktop app. The `bearing-core` library in
+The root package builds the Bearing desktop app. The `bearing-core` library in
 `crates/bearing-core` owns the task and project models, command and undo logic,
 document saves, Markdown conversion, SQLite migrations and recovery. The desktop
 retains the windows, calendar integration and native build steps.
@@ -487,3 +487,14 @@ For local timing and database growth run
 `cargo test --release --locked -p bearing-core --test performance -- --ignored --nocapture`.
 The benchmark uses temporary profiles with 100, 1,000 and 10,000 tasks
 and 4 KiB of notes per task. Preview copies the database into memory.
+
+## Reproduce the GUI previews
+
+On macOS, run these commands from the `horizons` directory.
+
+```sh
+cargo build --locked -p bearing --features preview --no-default-features
+scripts/capture-previews.sh /private/tmp/bearing-previews
+```
+
+The script uses temporary demo profiles, a fixed clock and disabled calendar access. Compare the 28 wide and narrow PNGs against [the reference images](docs/baselines). See [the journey audit](docs/ux-review.md) for the remaining manual checks.

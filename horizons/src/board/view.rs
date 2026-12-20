@@ -80,7 +80,7 @@ impl Board {
         if self.editors.full.is_none()
             && self.editors.note_editor.is_none()
             && self.editors.panel.is_none()
-            && !self.focus.is_focused(window)
+            && !self.focus.contains_focused(window, cx)
             && !self.capture.read(cx).focus_handle(cx).is_focused(window)
         {
             self.focus.focus(window, cx);
@@ -96,6 +96,8 @@ impl Render for Board {
             window.appearance(),
             WindowAppearance::Dark | WindowAppearance::VibrantDark
         );
+        #[cfg(test)]
+        let dark = self.test_dark.unwrap_or(dark);
         let p = Palette::new(dark);
         if let Some(reason) = self.operations.recovery() {
             return self.recovery_page(reason, p, cx);
@@ -112,7 +114,9 @@ impl Render for Board {
         }
         let lane_count = visible_lanes(width);
         let compact_board = lane_count < Horizon::BOARD.len();
-        let summary = if self.page == Page::Inbox {
+        let summary = if self.page == Page::Today {
+            String::new()
+        } else if self.page == Page::Inbox {
             match self.inbox_count() {
                 1 => "1 unplanned task".to_owned(),
                 n => format!("{n} unplanned tasks"),
@@ -198,9 +202,14 @@ impl Render for Board {
                     .when(sidebar_visible, |s| {
                         s.child(
                             div()
+                                .id("page-title")
+                                .role(Role::Heading)
+                                .aria_label(self.page_label())
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .text_size(px(18.))
-                                .child(self.page.title()),
+                                .min_w_0()
+                                .truncate()
+                                .child(self.page_label()),
                         )
                     })
                     .when(self.demo, |s| {
@@ -219,6 +228,9 @@ impl Render for Board {
                     .child(
                         div()
                             .id("undo")
+                            .role(Role::Button)
+                            .map(|el| ui::keyboard_control(el, p))
+                            .aria_label("Undo history")
                             .tooltip(planning::hint(shortcuts::UNDO_HINT))
                             .py_1()
                             .rounded_md()
@@ -233,8 +245,9 @@ impl Render for Board {
                             .gap_1()
                             .child(icon("undo-2", p.muted))
                             .when(window.viewport_size().width >= px(620.), |s| {
-                                s.child("Undo")
-                                    .child(icon("chevron-down", p.muted).size(px(12.)))
+                                s.child("Undo").when(self.commands.can_undo(), |s| {
+                                    s.child(icon("chevron-down", p.muted).size(px(12.)))
+                                })
                             })
                             .debug_selector(|| "undo-history".into())
                             .on_click(cx.listener(|this, _, w, cx| this.show_history(w, cx))),
@@ -337,6 +350,9 @@ impl Render for Board {
                         s.child(
                             div()
                                 .id("drafts")
+                                .role(Role::Button)
+                                .map(|el| ui::keyboard_control(el, p))
+                                .aria_label("Review drafts")
                                 .debug_selector(|| "drafts".into())
                                 .cursor_pointer()
                                 .text_color(p.accent)
@@ -455,4 +471,79 @@ fn lane_indicator_tracks_partial_horizontal_scroll() {
     let month = cx.debug_bounds("jump-Month").unwrap();
     assert!((line.left() - day.center().x).abs() <= px(1.));
     assert!((line.right() - month.center().x).abs() <= px(1.));
+}
+
+#[cfg(all(test, debug_assertions, target_os = "macos", feature = "preview"))]
+#[::core::prelude::v1::test]
+fn breakpoint_matrix_keeps_primary_controls_in_view() {
+    let root = tempfile::tempdir().unwrap();
+    // August 2026 occupies six Monday-first calendar rows.
+    let day = NaiveDate::from_ymd_opt(2026, 8, 15).unwrap();
+    let db = Workspace::open(root.path(), true, day).unwrap();
+    let (mut items, projects) = db.read_snapshot(true).unwrap();
+    let project = projects[0].id;
+    for task in &mut items {
+        task.title =
+            "研究計画の確認と修正 · Review the detailed plan for the next quarter ".repeat(2);
+    }
+    let mut app = TestAppContext::single();
+    app.update(gpui_kit::init);
+    let (board, cx) = app.add_window_view(|w, cx| Board::new(db, items, projects, true, w, cx));
+    for dark in [false, true] {
+        for width in [
+            480, 560, 719, 720, 721, 899, 900, 901, 1179, 1180, 1181, 1440,
+        ] {
+            let height = if width == 480 {
+                440
+            } else if width == 1440 {
+                900
+            } else {
+                680
+            };
+            let viewport = size(px(width as f32), px(height as f32));
+            cx.simulate_resize(viewport);
+            for page in [
+                Page::Horizons,
+                Page::Day,
+                Page::CalendarGrid,
+                Page::Project(project),
+            ] {
+                cx.update(|w, cx| {
+                    board.update(cx, |b, cx| {
+                        b.test_dark = Some(dark);
+                        b.page = page;
+                        b.selected = day;
+                        cx.notify();
+                    });
+                    w.draw(cx).clear(cx)
+                });
+                let button = cx.debug_bounds("header-new-task").unwrap();
+                assert!(
+                    button.left() >= px(0.)
+                        && button.right() <= viewport.width
+                        && button.size.width > px(0.),
+                    "{} at {width}",
+                    page.title()
+                );
+                if page == Page::Day {
+                    assert!(cx.debug_bounds("day-timeline").unwrap().size.height >= px(60.));
+                }
+            }
+        }
+    }
+    cx.simulate_resize(size(px(480.), px(440.)));
+    cx.update(|w, cx| {
+        board.update(cx, |b, cx| {
+            b.open(
+                Panel::Inspect(b.items[0].id, None),
+                point(px(12.), px(12.)),
+                cx,
+            )
+        });
+        w.draw(cx).clear(cx);
+        w.draw(cx).clear(cx)
+    });
+    let details = cx.debug_bounds("details-panel").unwrap();
+    assert!(details.top() >= cx.debug_bounds("header-new-task").unwrap().bottom());
+    assert!(details.bottom() <= cx.debug_bounds("shortcuts-button").unwrap().top());
 }

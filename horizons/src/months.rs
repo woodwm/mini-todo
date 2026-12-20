@@ -44,6 +44,8 @@ impl Board {
             .child(
                 div()
                     .id(("month-title", key))
+                    .role(Role::Button)
+                    .aria_label(planning::month_label(first, today_date()))
                     .cursor_pointer()
                     .font_family("Georgia")
                     .text_size(px(20.))

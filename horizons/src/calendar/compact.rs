@@ -29,7 +29,12 @@ fn dots(items: &[Item], mondays: &[NaiveDate]) -> Vec<Option<bool>> {
 }
 
 impl Board {
-    pub(super) fn compact_grid(&self, p: Palette, w: &Window, cx: &mut Context<Self>) -> Div {
+    pub(super) fn compact_grid(
+        &self,
+        p: Palette,
+        w: &Window,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
         let today = today_date();
         let mondays = weeks(self.selected);
         let dots = dots(&self.items, &mondays);
@@ -41,6 +46,9 @@ impl Board {
             .floor()
             .clamp(29., 46.);
         div()
+            .id("compact-calendar-grid")
+            .role(Role::Grid)
+            .aria_label(planning::month_label(self.selected, today))
             .debug_selector(|| "compact-calendar-grid".into())
             .flex()
             .flex_col()
@@ -61,6 +69,8 @@ impl Board {
             )
             .children(mondays.into_iter().enumerate().map(|(week, monday)| {
                 div()
+                    .id(("compact-week", week))
+                    .role(Role::Row)
                     .flex()
                     .h(px(row_height))
                     .border_t_1()
@@ -105,6 +115,8 @@ impl Board {
         let key = date.num_days_from_ce().cast_unsigned() as usize * 5 + lane as usize;
         div()
             .id(("compact-cell", key))
+            .role(Role::GridCell)
+            .aria_label(period_label(lane, date, today))
             .debug_selector(|| format!("calendar-{lane:?}-{date}"))
             .email_drop(Destination::At(place), p, cx)
             .flex()

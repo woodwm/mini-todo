@@ -1,10 +1,31 @@
 use super::*;
 
 impl Board {
+    // The grid and full rows use different layouts but the same task controls.
+    pub(super) fn task_control(
+        &self,
+        el: Stateful<Div>,
+        item: &Item,
+        p: Palette,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        let id = item.id;
+        ui::keyboard_control(el, p)
+            .role(Role::Button)
+            .aria_label(item.title.clone())
+            .on_key_down(
+                cx.listener(move |b, e: &KeyDownEvent, w, cx| b.task_shortcut(id, e, w, cx)),
+            )
+    }
+
     pub(super) fn tick(&self, item: &Item, p: Palette, cx: &mut Context<Self>) -> impl IntoElement {
         let (id, done) = (item.id, item.done);
         div()
             .id(("tick", id as u64))
+            .role(Role::CheckBox)
+            .map(|el| ui::keyboard_control(el, p))
+            .aria_label(item.title.clone())
+            .aria_toggled(if done { Toggled::True } else { Toggled::False })
             .cursor_pointer()
             .p_1()
             .rounded_md()
@@ -67,6 +88,7 @@ impl Board {
             .child(
                 div()
                     .id(("item", id as u64))
+                    .map(|el| self.task_control(el, item, p, cx))
                     .map(|el| self.sort_target(el, id, p, cx))
                     .flex_1()
                     .min_w_0()
@@ -90,7 +112,7 @@ impl Board {
                                 } else {
                                     p.muted
                                 })
-                                .child(day.format("Due %-d %b").to_string()),
+                                .child(format!("Due: {}", planning::day_label(day, today_date()))),
                         )
                     })
                     .when(item.schedule != Schedule::default(), |s| {
@@ -226,6 +248,8 @@ impl Board {
             .count();
         div()
             .id(("email-lane", lane as usize))
+            .role(Role::List)
+            .aria_label(calendar::name(lane))
             .email_drop(Destination::At(place), p, cx)
             .flex()
             .flex_col()
@@ -254,6 +278,8 @@ impl Board {
                             .child(
                                 div()
                                     .id(("lane-heading", lane as usize))
+                                    .role(Role::Heading)
+                                    .aria_label(calendar::relative_title(lane, date, today_date()))
                                     .flex_1()
                                     .when(
                                         matches!(
@@ -264,7 +290,8 @@ impl Board {
                                                 | Horizon::Year
                                         ),
                                         |s| {
-                                            s.cursor_pointer()
+                                            ui::keyboard_control(s, p)
+                                                .cursor_pointer()
                                                 .hover(move |s| s.text_color(p.accent))
                                                 .on_click(cx.listener(move |this, _, w, cx| {
                                                     let page = match lane {
