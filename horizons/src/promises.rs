@@ -1,6 +1,6 @@
 // AppKit supplies a promise before a path exists. Dispatch the drop immediately
 // so navigation during delivery cannot change the destination.
-use crate::{board::Board, email};
+use crate::{board::Board, domain::Email, email};
 use async_channel::{Receiver, Sender};
 use gpui_kit::*;
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
@@ -10,7 +10,7 @@ use std::{
     path::Path,
 };
 
-type Message = Result<email::Email, &'static str>;
+type Message = Result<Email, &'static str>;
 pub type Delivery = Receiver<Message>;
 type Events = Sender<(FileDropEvent, Option<Delivery>)>;
 struct Transfer {

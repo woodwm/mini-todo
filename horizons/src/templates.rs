@@ -1,5 +1,5 @@
 use super::*;
-use store::Step;
+use crate::domain::{Column, Step, workflow};
 
 const STYLES: [(&str, u32); 6] = [
     ("▢", 0x888888),
@@ -14,7 +14,7 @@ const STYLES: [(&str, u32); 6] = [
 pub(super) struct Draft {
     style: usize,
     steps: Vec<Step>,
-    columns: Vec<store::Column>,
+    columns: Vec<Column>,
     dated: bool,
     saving_template: bool,
     source: String,
@@ -94,9 +94,9 @@ fn starter(style: usize) -> Vec<Step> {
 }
 
 impl Draft {
-    fn layout(&self) -> Vec<store::Column> {
+    fn layout(&self) -> Vec<Column> {
         if self.columns.is_empty() {
-            store::workflow(self.style)
+            workflow(self.style)
         } else {
             self.columns.clone()
         }
@@ -302,7 +302,7 @@ impl Board {
                                     selected: Some(index),
                                     columns: saved
                                         .map(|b| b.columns.clone())
-                                        .unwrap_or_else(|| store::workflow(style)),
+                                        .unwrap_or_else(|| workflow(style)),
                                     steps: saved
                                         .and_then(|b| b.template.clone())
                                         .unwrap_or_else(|| starter(style)),
@@ -324,7 +324,7 @@ impl Board {
     fn board_preview(
         &self,
         draft: &Draft,
-        columns: &[store::Column],
+        columns: &[Column],
         width: Pixels,
         p: Palette,
     ) -> Stateful<Div> {
@@ -548,7 +548,7 @@ fn starters_have_local_parents_and_blank_has_no_tasks() {
     for style in 1..STYLES.len() {
         let items = starter(style);
         assert_eq!(items.len(), 6);
-        let columns = store::workflow(style);
+        let columns = workflow(style);
         assert!(
             items
                 .iter()
@@ -569,7 +569,7 @@ pub(crate) fn seed_board_demo(db: &Database, day: NaiveDate) -> rusqlite::Result
         favourite: false,
         archived: false,
         template: None,
-        columns: store::workflow(1),
+        columns: workflow(1),
     };
     let save = |change| store::commit(db, change);
     let result = save(Change::Start(board, starter(1), day))?;

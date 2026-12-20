@@ -9,7 +9,7 @@ pub(super) enum Destination {
 }
 
 impl Destination {
-    fn create(self, email: crate::email::Email) -> Change {
+    fn create(self, email: crate::domain::Email) -> Change {
         let inbox = Placement::new(Horizon::Inbox, today_date());
         let mut schedule = Schedule::default();
         let mut project = None;
@@ -158,7 +158,7 @@ fn destinations_are_atomic() {
     let save = |target: Destination| {
         store::commit(
             &db,
-            target.create(crate::email::Email {
+            target.create(crate::domain::Email {
                 title: "Review".into(),
                 notes: "Text".into(),
             }),

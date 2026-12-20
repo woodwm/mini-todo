@@ -1,9 +1,15 @@
-use super::*;
+use super::{
+    load, load_projects,
+    queries::{projects, read},
+};
 use chrono::Local;
+use mini_todo_core::Database;
+use rusqlite::{Connection, Result};
 use rusqlite::{
     DatabaseName, OpenFlags,
     backup::{Backup, StepResult},
 };
+use std::path::{Path, PathBuf};
 use std::{fs, io::Write};
 
 type Outcome<T> = std::result::Result<T, String>;
@@ -243,6 +249,11 @@ pub fn export(db: &Database) -> Outcome<PathBuf> {
 #[cfg(all(test, target_os = "macos"))]
 mod tests {
     use super::*;
+    use crate::{
+        domain::Change,
+        store::{commit, open},
+    };
+
     #[test]
     fn restore_preserves_safety_copy_and_rejects_bad_snapshot() {
         let dir = tempfile::tempdir().unwrap();

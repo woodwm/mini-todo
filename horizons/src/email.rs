@@ -1,11 +1,6 @@
+use crate::domain::Email;
 use mail_parser::MessageParser;
 use std::{fs, io::Read, path::Path};
-
-#[derive(Clone, Debug)]
-pub struct Email {
-    pub title: String,
-    pub notes: String,
-}
 
 const MAX_BYTES: u64 = 25 * 1024 * 1024;
 const INVALID: &str = "Could not read this email. Try saving it as an .eml file first.";

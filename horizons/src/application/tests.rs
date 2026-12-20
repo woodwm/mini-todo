@@ -1,5 +1,5 @@
 use super::*;
-use crate::store::{Horizon, Placement, Repeat, Schedule};
+use crate::domain::{Horizon, Placement, Repeat, Schedule};
 
 fn day() -> NaiveDate {
     NaiveDate::from_ymd_opt(2026, 1, 5).unwrap()

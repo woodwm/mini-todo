@@ -1,6 +1,6 @@
 use super::*;
+use crate::domain::Column;
 use calendar::Dragged;
-use store::Column;
 
 const COLORS: [u32; 6] = [0x8492a6, 0xb69a6b, 0x9c8dad, 0x7797a9, 0x769989, 0xb88376];
 // Stored alongside palette indices, independent of future palette additions.

@@ -2,7 +2,8 @@ mod history;
 #[cfg(test)]
 mod tests;
 
-use crate::store::{self, Change, Item, Project};
+use crate::domain::{Change, Item, Project};
+use crate::store;
 use chrono::NaiveDate;
 use history::{Pending, Snapshot};
 use mini_todo_core::Database;

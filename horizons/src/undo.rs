@@ -1,4 +1,5 @@
 use super::*;
+use crate::domain::{Step, workflow};
 
 #[::core::prelude::v1::test]
 fn history_tracks_successful_saves_and_generated_ids() {
@@ -66,12 +67,12 @@ fn history_tracks_successful_saves_and_generated_ids() {
             id: 10,
             name: "Work".into(),
             style: 0,
-            columns: store::workflow(0),
+            columns: workflow(0),
             favourite: false,
             archived: false,
             template: None,
         };
-        let card = store::Step {
+        let card = Step {
             title: "Card".into(),
             lane: Horizon::Inbox,
             column: board.columns[0].id,

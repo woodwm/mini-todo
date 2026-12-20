@@ -1,7 +1,7 @@
 use crate::application::{Commands, PreparedCommand};
-use crate::store::{self, Change, Horizon, Item};
+use crate::domain::{Change, Horizon, Item, Placement, Project, Repeat, Schedule};
+use crate::store;
 use chrono::{Datelike, Duration, Local, Months, NaiveDate};
-use store::{Placement, Project, Repeat, Schedule};
 #[path = "actions.rs"]
 mod actions;
 #[path = "agenda.rs"]

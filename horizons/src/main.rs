@@ -1,5 +1,6 @@
 mod application;
 mod board;
+mod domain;
 mod email;
 #[cfg(target_os = "macos")]
 mod promises;

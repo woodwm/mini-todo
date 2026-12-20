@@ -1,4 +1,5 @@
-use crate::store::{self, Change, Item, Project};
+use crate::domain::{Change, Item, Project};
+use crate::store;
 use chrono::NaiveDate;
 
 // Prepare from the current view, then change history only after SQLite commits.
