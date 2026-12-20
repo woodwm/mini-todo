@@ -4,12 +4,12 @@ mod common;
 
 use common::Profile;
 use horizons_core::store;
-use horizons_ipc::serve;
+use horizons_ipc::{Refusal, serve};
 use serde_json::json;
 use std::{
     fs,
     sync::{
-        Arc,
+        Arc, Mutex,
         atomic::{AtomicUsize, Ordering},
     },
 };
@@ -140,6 +140,72 @@ fn editing_blocks_writes_without_leaking_notes_or_crossing_profiles() {
     let demo_list = p.ok(&["--profile", "demo", "task", "list"]);
     assert_eq!(demo_list["total"], 1);
     assert_eq!(demo_list["items"][0]["title"], "Demo only");
+    assert_eq!(store::load(&db).unwrap().len(), 1);
+}
+
+#[test]
+fn saved_preview_and_refused_apply_can_resume_after_draft_resolution() {
+    let p = Profile::new();
+    let dir = store::profile(p.root.path(), false);
+    let status = p.ok(&["status", "--new-request-id"]);
+    let request = json!({
+        "api_version":1, "generation":status["generation"], "request_id":status["request_id"],
+        "operations":[{"op":"create_task","title":"Private request title"}]
+    });
+    fs::write(p.root.path().join("plan.json"), request.to_string()).unwrap();
+    let preview = ["preview", "--file", "plan.json"];
+    let standalone = p.ok(&preview);
+    let apply = [
+        "apply",
+        "--file",
+        "plan.json",
+        "--expect-preview",
+        standalone["preview_token"].as_str().unwrap(),
+    ];
+
+    // Control the desktop decision independently of the real socket and CLI.
+    let state = Arc::new(Mutex::new(Some(Refusal::Editing)));
+    let desktop = state.clone();
+    let db = Arc::new(store::open_profile(&dir, false, chrono::Local::now().date_naive()).unwrap());
+    let owner = Arc::downgrade(&db);
+    let _listener = serve(&dir, move |call| {
+        let reason = *desktop.lock().unwrap();
+        match reason {
+            Some(Refusal::Editing) if !call.is_write() => call
+                .execute(owner.upgrade().unwrap(), false)
+                .with_edits()
+                .send(),
+            Some(reason) => call.refuse(reason),
+            None => call.execute(owner.upgrade().unwrap(), false).send(),
+        }
+    })
+    .unwrap();
+
+    let saved = p.ok(&preview);
+    assert_eq!(saved["desktop_edits_excluded"], true);
+    assert_eq!(saved["preview_token"], standalone["preview_token"]);
+    let error = p.err(&apply, 3);
+    assert_eq!(error["code"], "desktop_editing");
+    assert!(error["message"].as_str().unwrap().contains("Drafts"));
+    assert!(!error.to_string().contains("Private request title"));
+
+    for reason in [Refusal::Busy, Refusal::Recovery] {
+        *state.lock().unwrap() = Some(reason);
+        for args in [&["status"][..], &preview, &apply] {
+            let error = p.err(args, 3);
+            assert_eq!(error["code"], "profile_busy");
+            assert_eq!(error["retryable"], true);
+            assert!(!error.to_string().contains("Private request title"));
+            if reason == Refusal::Recovery {
+                assert!(error["message"].as_str().unwrap().contains("Retry reload"));
+            }
+        }
+    }
+    assert!(store::load(&db).unwrap().is_empty());
+    *state.lock().unwrap() = None;
+    assert_eq!(p.ok(&preview), standalone);
+    assert_eq!(p.ok(&apply)["status"], "applied");
+    assert_eq!(p.ok(&apply)["replayed"], true);
     assert_eq!(store::load(&db).unwrap().len(), 1);
 }
 

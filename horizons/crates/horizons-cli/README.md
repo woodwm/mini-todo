@@ -24,8 +24,18 @@ work without opening any profile. No background process or network is needed.
 ## While the desktop is open
 
 The desktop owns its profile and serves CLI requests over a local socket.
-Reads and previews see saved data. During editing the response may include
-`desktop_edits_excluded: true`. Finish or close the editor before writing.
+Reads and previews use saved data. While an editor or draft is open,
+`desktop_edits_excluded: true` indicates that unsaved changes were excluded.
+Writes return `desktop_editing` (exit 3). Finish the edit or open **Drafts**
+in Horizons to resume and save or discard pending tasks. Drafts on other
+pages also block writes.
+
+During a save, backup, restore, drag or pending email drop, reads, previews
+and writes return `profile_busy` (exit 3). Wait for the operation to finish.
+If Horizons reports a failed reload, choose **Retry reload** or restart
+the desktop. After restoring a backup, read the new generation and review
+saved state before preparing another request.
+
 Each successful change refreshes the board and **clears the entire desktop
 Undo history**. Failed requests, unchanged operations and receipt replays
 preserve it. Review a preview before applying a batch.
