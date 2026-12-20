@@ -185,7 +185,7 @@ fn input(
             InputEvent::PressEnter { .. } => this.save(cx),
             InputEvent::Change
                 if matches!(
-                    this.panel,
+                    this.editors.panel,
                     Some(Panel::Task(_) | Panel::When(..) | Panel::Field(Field::Deadline(_), _))
                 ) =>
             {
@@ -206,7 +206,7 @@ impl Board {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.busy {
+        if self.busy() {
             return;
         }
         self.saved_searches = self
@@ -230,7 +230,7 @@ impl Board {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.busy {
+        if self.busy() {
             return;
         }
         let field = input(name, "Board name", w, cx);
@@ -245,7 +245,7 @@ impl Board {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.busy {
+        if self.busy() {
             return;
         }
         let (value, hint) = match target {
@@ -314,7 +314,7 @@ impl Board {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.busy {
+        if self.busy() {
             return;
         }
         let task = TaskEditor {
@@ -341,7 +341,7 @@ impl Board {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.busy {
+        if self.busy() {
             return;
         }
         let item = self.item(id);
@@ -353,21 +353,21 @@ impl Board {
     }
 
     pub(super) fn cancel_plan(&mut self, w: &mut Window, cx: &mut Context<Self>) {
-        if self.busy {
+        if self.busy() {
             return;
         }
-        self.panel = None;
+        self.editors.panel = None;
         self.error = None;
-        self.picker = None;
+        self.editors.picker = None;
         self.focus.focus(w, cx);
         cx.notify()
     }
 
     pub(super) fn plan_mut(&mut self) -> Option<&mut Plan> {
-        if self.busy {
+        if self.busy() {
             return None;
         }
-        match &mut self.panel {
+        match &mut self.editors.panel {
             Some(Panel::When(_, plan) | Panel::Task(TaskEditor { plan, .. })) => Some(plan),
             _ => None,
         }
@@ -414,7 +414,7 @@ impl Board {
                 }
             }
             plan.rows[section as usize].focus(w, cx);
-            self.picker = None;
+            self.editors.picker = None;
             cx.notify();
         }
     }
@@ -426,20 +426,23 @@ impl Board {
         cx: &mut Context<Self>,
     ) {
         let mods = e.keystroke.modifiers;
-        if self.busy || mods.platform || mods.control || mods.alt {
+        if self.busy() || mods.platform || mods.control || mods.alt {
             return;
         }
-        if matches!(self.panel, Some(Panel::Field(Field::Deadline(_), _))) {
+        if matches!(
+            self.editors.panel,
+            Some(Panel::Field(Field::Deadline(_), _))
+        ) {
             match e.keystroke.key.as_str() {
                 "tab" => self.toggle_deadline_input(w, cx),
-                "enter" if !self.typing_deadline => self.save(cx),
+                "enter" if !self.editors.typing_deadline => self.save(cx),
                 _ => return,
             }
             cx.stop_propagation();
             w.prevent_default();
             return;
         }
-        let (plan, title) = match &mut self.panel {
+        let (plan, title) = match &mut self.editors.panel {
             Some(Panel::Task(task)) => (&mut task.plan, Some(task.title.focus_handle(cx))),
             Some(Panel::When(_, plan)) => (plan, None),
             _ => return,
@@ -497,7 +500,7 @@ impl Board {
                 if (1..=9999).contains(&next.year()) {
                     plan.date
                         .update(cx, |f, cx| f.set_value(next.to_string(), w, cx));
-                    self.picker = None;
+                    self.editors.picker = None;
                 }
             }
             "left" | "right" if row.is_some() && row == plan.section => {
@@ -508,7 +511,7 @@ impl Board {
                         plan.lane = Horizon::ALL[i as usize];
                         plan.typing_date = false;
                         plan.picking_end = false;
-                        self.picker = None;
+                        self.editors.picker = None;
                     }
                     Some(Section::Repeat) => {
                         let i =
@@ -611,7 +614,7 @@ impl Board {
                     if lane.undated() {
                         plan.section = None;
                     }
-                    b.picker = None;
+                    b.editors.picker = None;
                     b.error = None;
                     b.focus.focus(w, cx);
                     cx.notify()
@@ -639,7 +642,7 @@ impl Board {
                 )
             })
             .when(plan.typing_date, |s| {
-                s.child(ui::field(&plan.date, self.busy, p))
+                s.child(ui::field(&plan.date, self.busy(), p))
             })
             .when(plan.lane == Horizon::Today, |s| {
                 let typing = plan.typing_date;
@@ -671,7 +674,7 @@ impl Board {
                                             );
                                         } else {
                                             plan.picking_end = !plan.picking_end;
-                                            b.picker = None;
+                                            b.editors.picker = None;
                                             b.error = None;
                                             b.focus.focus(w, cx);
                                         }
@@ -690,7 +693,7 @@ impl Board {
                                             if let Some(plan) = b.plan_mut() {
                                                 plan.extra_days = 0;
                                                 plan.picking_end = false;
-                                                b.picker = None;
+                                                b.editors.picker = None;
                                                 b.error = None;
                                                 cx.notify();
                                             }
@@ -719,7 +722,7 @@ impl Board {
                                             } else {
                                                 b.focus.focus(w, cx);
                                             }
-                                            b.picker = None;
+                                            b.editors.picker = None;
                                             cx.notify()
                                         }
                                     },
@@ -822,7 +825,7 @@ impl Board {
                 .flex_1()
                 .min_w_0()
                 .debug_selector(|| format!("time-{name}"))
-                .child(Input::new(input).disabled(self.busy).suffix(icon(
+                .child(Input::new(input).disabled(self.busy()).suffix(icon(
                     if open { "chevron-up" } else { "chevron-down" },
                     if open { p.accent } else { p.muted },
                 )))
@@ -907,7 +910,7 @@ impl Board {
     }
 
     fn apply_plan(&mut self, cx: &mut Context<Self>) {
-        let Some(Panel::When(id, plan)) = &self.panel else {
+        let Some(Panel::When(id, plan)) = &self.editors.panel else {
             return;
         };
         let (place, schedule) = match plan.read(cx) {
@@ -927,7 +930,7 @@ impl Board {
             && item.schedule.block == schedule.block
             && item.schedule.repeat == schedule.repeat
         {
-            self.panel = None;
+            self.editors.panel = None;
             self.error = None;
             cx.notify();
         } else {
@@ -936,10 +939,10 @@ impl Board {
     }
 
     pub(super) fn save(&mut self, cx: &mut Context<Self>) {
-        if self.busy {
+        if self.busy() {
             return;
         }
-        let value = match &self.panel {
+        let value = match &self.editors.panel {
             Some(Panel::Field(_, field) | Panel::NewBoard(field, _)) => field,
             Some(Panel::When(..)) => return self.apply_plan(cx),
             Some(Panel::Task(task)) => &task.title,
@@ -949,13 +952,13 @@ impl Board {
         .value()
         .trim()
         .to_owned();
-        if let Some(Panel::Field(Field::Deadline(id), _)) = self.panel {
+        if let Some(Panel::Field(Field::Deadline(id), _)) = self.editors.panel {
             let date = if value.is_empty() {
                 None
             } else if let Some(day) = planning::parse_date(&value, today_date()) {
                 Some(day)
             } else {
-                self.typing_deadline = true;
+                self.editors.typing_deadline = true;
                 self.error = Some("Enter a deadline as YYYY-MM-DD".into());
                 cx.notify();
                 return;
@@ -963,7 +966,7 @@ impl Board {
             self.write(Change::Deadline(id, date), cx);
             return;
         }
-        if matches!(self.panel, Some(Panel::Task(_))) {
+        if matches!(self.editors.panel, Some(Panel::Task(_))) {
             match crate::application::document::task_title(&value) {
                 Ok(title) => self.save_task(title.to_owned(), cx),
                 Err(message) => {
@@ -978,7 +981,7 @@ impl Board {
             cx.notify();
             return;
         }
-        match &self.panel {
+        match &self.editors.panel {
             Some(Panel::Field(Field::ColumnName(board, col), _)) => {
                 self.save_column(*board, *col, value, cx)
             }
@@ -1006,7 +1009,7 @@ impl Board {
     }
 
     fn save_task(&mut self, title: String, cx: &mut Context<Self>) {
-        let Some(Panel::Task(task)) = &mut self.panel else {
+        let Some(Panel::Task(task)) = &mut self.editors.panel else {
             return;
         };
         let (place, schedule) = match task.plan.read(cx) {
@@ -1040,7 +1043,7 @@ fn switching_panels_drops_unsaved_fields() {
             let at = point(px(10.), px(20.));
             let place = Placement::new(Horizon::Today, day);
             board.open_task(None, place, Some((540, 600)), at, w, cx);
-            let Some(Panel::Task(task)) = &mut board.panel else {
+            let Some(Panel::Task(task)) = &mut board.editors.panel else {
                 panic!()
             };
             assert_eq!(task.plan.read(cx).unwrap().1.block, Some((540, 600)));
@@ -1048,7 +1051,7 @@ fn switching_panels_drops_unsaved_fields() {
                 .update(cx, |field, cx| field.set_value("draft", w, cx));
             task.plan.repeat = Repeat::Weekly;
             board.open_when(id, at, w, cx);
-            let Some(Panel::When(_, plan)) = &board.panel else {
+            let Some(Panel::When(_, plan)) = &board.editors.panel else {
                 panic!()
             };
             assert_eq!(
@@ -1056,12 +1059,12 @@ fn switching_panels_drops_unsaved_fields() {
                 board.item(id).schedule.block
             );
             board.edit_field(Field::Deadline(id), at, w, cx);
-            let Some(Panel::Field(_, field)) = &board.panel else {
+            let Some(Panel::Field(_, field)) = &board.editors.panel else {
                 panic!()
             };
             assert!(field.read(cx).value().is_empty());
             board.add_at(place, at, w, cx);
-            let Some(Panel::Task(task)) = &board.panel else {
+            let Some(Panel::Task(task)) = &board.editors.panel else {
                 panic!()
             };
             assert!(task.title.read(cx).value().is_empty());
@@ -1075,7 +1078,7 @@ fn switching_panels_drops_unsaved_fields() {
                 .date
                 .update(cx, |field, cx| field.set_value("invalid", w, cx));
             board.save(cx);
-            let Some(Panel::Task(task)) = &board.panel else {
+            let Some(Panel::Task(task)) = &board.editors.panel else {
                 panic!()
             };
             assert_eq!(task.plan.section, Some(Section::Date));
@@ -1086,7 +1089,7 @@ fn switching_panels_drops_unsaved_fields() {
                 .start
                 .update(cx, |field, cx| field.set_value("invalid", w, cx));
             board.save(cx);
-            let Some(Panel::Task(task)) = &board.panel else {
+            let Some(Panel::Task(task)) = &board.editors.panel else {
                 panic!()
             };
             assert_eq!(task.plan.section, Some(Section::Time));
@@ -1114,7 +1117,7 @@ fn time_lists_preserve_duration_and_end_at_midnight() {
             w,
             cx,
         );
-        let Some(Panel::Task(t)) = &b.panel else {
+        let Some(Panel::Task(t)) = &b.editors.panel else {
             panic!()
         };
         t.title.update(cx, |f, cx| f.set_value("Late task", w, cx));
@@ -1186,7 +1189,7 @@ fn new_task_switches_one_picker_at_a_time() {
     };
     let state = |cx: &mut VisualTestContext| {
         cx.update(|_, cx| {
-            let Some(Panel::Task(task)) = &board.read(cx).panel else {
+            let Some(Panel::Task(task)) = &board.read(cx).editors.panel else {
                 panic!()
             };
             (task.plan.section, task.plan.dropdown)
@@ -1209,7 +1212,7 @@ fn new_task_switches_one_picker_at_a_time() {
     assert_eq!(state(cx), (Some(Section::Repeat), None));
     assert!(cx.debug_bounds("time-Start").is_none());
     cx.update(|_, cx| {
-        let Some(Panel::Task(task)) = &board.read(cx).panel else {
+        let Some(Panel::Task(task)) = &board.read(cx).editors.panel else {
             panic!()
         };
         assert_eq!(task.plan.read(cx).unwrap().1.block, Some((540, 630)));
@@ -1252,7 +1255,7 @@ fn new_task_keyboard_skips_hidden_schedule_controls() {
         assert!(cx.debug_bounds("schedule-Time").is_none());
         keys(cx, "tab");
         cx.update(|w, cx| {
-            let Some(Panel::Task(task)) = &board.read(cx).panel else {
+            let Some(Panel::Task(task)) = &board.read(cx).editors.panel else {
                 panic!()
             };
             assert_eq!(task.plan.lane, lane);
@@ -1262,7 +1265,7 @@ fn new_task_keyboard_skips_hidden_schedule_controls() {
     }
     keys(cx, "right right down tab");
     cx.update(|w, cx| {
-        let Some(Panel::Task(task)) = &board.read(cx).panel else {
+        let Some(Panel::Task(task)) = &board.read(cx).editors.panel else {
             panic!()
         };
         assert!(task.plan.date.focus_handle(cx).is_focused(w));

@@ -46,7 +46,7 @@ impl EmailDrop for Stateful<Div> {
 
 impl Board {
     fn import_email(&mut self, paths: &ExternalPaths, target: Destination, cx: &mut Context<Self>) {
-        if self.busy || self.panel.is_some() || self.full.is_some() {
+        if self.busy() || self.editors.panel.is_some() || self.editors.full.is_some() {
             self.error = Some("Finish editing or saving before dropping email.".into());
             cx.notify();
             return;
@@ -81,12 +81,12 @@ impl Board {
             }
         };
         self.error = None;
-        self.busy = true;
+        self.operations.start();
         cx.notify();
         cx.spawn(async move |this, cx| {
             let result = job.await;
             let _ = this.update(cx, |this, cx| {
-                this.busy = false;
+                this.operations.finish();
                 match result {
                     Ok(email) => this.write(target.create(email), cx),
                     Err(error) => {

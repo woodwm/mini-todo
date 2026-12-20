@@ -247,6 +247,7 @@ enum Panel {
 
 mod calendars;
 mod drafts;
+mod editors;
 mod effects;
 #[cfg(all(test, target_os = "macos", feature = "preview"))]
 #[path = "external_tests.rs"]
@@ -256,6 +257,7 @@ mod history;
 mod ipc;
 pub(crate) mod launch;
 mod notes;
+mod operations;
 #[cfg(test)]
 mod parity;
 mod popover;
@@ -265,40 +267,29 @@ mod view;
 
 pub struct Board {
     window: AnyWindowHandle,
-    continuation: Option<flush::Continuation>,
+    operations: operations::Operations,
+    editors: editors::Editors,
     external: crate::external::Calendar,
     #[cfg(all(target_os = "macos", feature = "eventkit"))]
     calendar_reader: calendars::Native,
     period_notes: std::collections::HashMap<Placement, String>,
-    note_editor: Option<(Placement, Entity<InputState>)>,
     saved_searches: Vec<String>,
     selection: selection::Selection,
     guide: bool,
     tools: settings::Tools,
     ipc_listener: Option<horizons_ipc::Listener>,
-    recovery: Option<settings::Recovery>,
-    refresh_epoch: u64,
     db: Workspace,
     items: Vec<Item>,
     projects: Vec<Project>,
     lists: std::collections::HashSet<i64>,
-    adding_card: Option<(i64, i64)>,
-    inline: Option<(Page, Placement)>,
     drafts: drafts::CaptureDrafts,
     timeline: ScrollHandle,
     pending_timeline: Option<(NaiveDate, Pixels)>,
     any_time: hours::AnyTime,
     demo: bool,
     sky: Arc<RenderImage>,
-    panel: Option<Panel>,
-    // Preserve the compact editor (including its inputs and scroll position)
-    // while a task property is being edited.
-    inspector: Option<Panel>,
-    picker: Option<NaiveDate>,
-    typing_deadline: bool,
     move_notice: Option<(i64, Task<()>)>,
     details_width: f32,
-    full: Option<(i64, details::Editor)>,
     position: Point<Pixels>,
     page: Page,
     capture: Entity<InputState>,
@@ -324,7 +315,6 @@ pub struct Board {
     history_scroll: ScrollHandle,
     #[cfg(target_os = "macos")]
     pub(crate) promised_email: Option<crate::promises::Delivery>,
-    busy: bool,
     pub(crate) error: Option<String>,
 }
 
@@ -416,7 +406,8 @@ impl Board {
         let page = launch.initial_page(&projects, startup.as_deref());
         let mut board = Self {
             window: window.window_handle(),
-            continuation: None,
+            operations: Default::default(),
+            editors: Default::default(),
             external: crate::external::Calendar::with_selection(crate::calendar_preferences::load(
                 demo,
             )),
@@ -424,7 +415,6 @@ impl Board {
             calendar_reader: Default::default(),
             calendar_expanded: true,
             period_notes: Default::default(),
-            note_editor: None,
             saved_searches: vec![],
             selection: Default::default(),
             guide: false,
@@ -432,8 +422,6 @@ impl Board {
             db,
             projects,
             lists: Default::default(),
-            adding_card: None,
-            inline: None,
             drafts: Default::default(),
             timeline: ScrollHandle::new(),
             pending_timeline: None,
@@ -462,20 +450,12 @@ impl Board {
             items,
             demo,
             sky: landscape(),
-            panel: None,
-            inspector: None,
-            picker: None,
-            typing_deadline: false,
             move_notice: None,
             details_width: 440.,
-            full: None,
             position: point(px(0.), px(0.)),
             #[cfg(target_os = "macos")]
             promised_email: None,
             ipc_listener: None,
-            recovery: None,
-            refresh_epoch: 0,
-            busy: false,
             error: None,
         };
         if launch.review {
@@ -526,22 +506,11 @@ impl Board {
         let Some(panel) = self.flush_with(cx, panel, move |b, _, cx, p| b.open(p, at, cx)) else {
             return;
         };
-        if let Some((_, d)) = &mut self.full {
-            d.refresh_title = true;
-        }
-        if let Some(Panel::Inspect(id, Some(_))) = &self.panel
-            && matches!(&panel, Panel::When(target,_) | Panel::Boards(Some(target))
-                | Panel::Field(Field::Deadline(target), _) if target == id)
-        {
-            self.inspector = self.panel.take();
-        }
+        self.editors.open(panel);
         self.position = at;
         self.error = None;
-        self.picker = None;
-        self.typing_deadline = false;
         self.selection.help = false;
-        self.panel = Some(panel);
-        self.inline = None;
+        self.drafts.inline = None;
         cx.notify()
     }
     fn create_task(
@@ -556,7 +525,7 @@ impl Board {
             let item = self.item(id);
             item.project.map(|board| (board, item.column))
         } else if let Page::Project(id) = self.page {
-            let column = if self.panel.is_none() {
+            let column = if self.editors.panel.is_none() {
                 self.active_column(id)
             } else {
                 None
@@ -607,7 +576,7 @@ impl Board {
                 self.lane_anchor = Horizon::BOARD[first.min(last_start)];
             }
         }
-        if let Some((Page::Horizons, place)) = self.inline {
+        if let Some((Page::Horizons, place)) = self.drafts.inline {
             self.lane_anchor = place.lane;
         }
         self.scroll_to_anchor(width);
@@ -662,7 +631,7 @@ fn compact_shortcuts_scroll_without_changing_periods() {
                 "{button}"
             );
             assert_eq!(b.periods, periods);
-            assert!(b.panel.is_none() && b.page == Page::Horizons);
+            assert!(b.editors.panel.is_none() && b.page == Page::Horizons);
         });
     }
 }

@@ -56,8 +56,8 @@ impl Board {
             };
         }
         self.prepare_details(window, cx);
-        if self.inspector.is_some()
-            && !matches!(self.panel, Some(Panel::Field(..) | Panel::When(..)))
+        if self.editors.inspector.is_some()
+            && !matches!(self.editors.panel, Some(Panel::Field(..) | Panel::When(..)))
         {
             self.focus.focus(window, cx);
         }
@@ -77,9 +77,9 @@ impl Board {
         self.sync_calendars(window, cx);
         self.finish_timeline_reveal();
         self.sync_capture(day, window, cx);
-        if self.full.is_none()
-            && self.note_editor.is_none()
-            && self.panel.is_none()
+        if self.editors.full.is_none()
+            && self.editors.note_editor.is_none()
+            && self.editors.panel.is_none()
             && !self.focus.is_focused(window)
             && !self.capture.read(cx).focus_handle(cx).is_focused(window)
         {
@@ -97,7 +97,7 @@ impl Render for Board {
             WindowAppearance::Dark | WindowAppearance::VibrantDark
         );
         let p = Palette::new(dark);
-        if let Some(reason) = self.recovery {
+        if let Some(reason) = self.operations.recovery() {
             return self.recovery_page(reason, p, cx);
         }
         if self.drafts.review.is_some() {
@@ -166,7 +166,7 @@ impl Render for Board {
             })
             .when(
                 matches!(
-                    self.panel,
+                    self.editors.panel,
                     Some(Panel::Task(_) | Panel::When(..) | Panel::Field(Field::Deadline(_), _))
                 ),
                 |s| s.capture_key_down(cx.listener(Self::schedule_keys)),
@@ -242,12 +242,13 @@ impl Render for Board {
                     .child(self.new_button(window.viewport_size().width < px(540.), p, cx)),
             )
             .when(
-                !self.selection.ids.is_empty() && self.panel.is_none(),
+                !self.selection.ids.is_empty() && self.editors.panel.is_none(),
                 |s| s.child(self.batch_bar(p, cx)),
             )
-            .when(self.guide && self.panel.is_none() && !self.busy, |s| {
-                s.child(self.start_guide(p, cx))
-            })
+            .when(
+                self.guide && self.editors.panel.is_none() && !self.busy(),
+                |s| s.child(self.start_guide(p, cx)),
+            )
             .child(
                 div()
                     .flex()
@@ -345,7 +346,7 @@ impl Render for Board {
                                 })),
                         )
                     })
-                    .when(self.busy, |s| s.child("Saving…"))
+                    .when(self.busy(), |s| s.child("Saving…"))
                     .child(
                         self.action("Shortcuts", p, cx, |b, _, cx| {
                             b.selection.help = !b.selection.help;
@@ -357,9 +358,9 @@ impl Render for Board {
             )
             .when(
                 self.page == Page::Horizons
-                    && self.panel.is_none()
-                    && self.full.is_none()
-                    && !self.busy,
+                    && self.editors.panel.is_none()
+                    && self.editors.full.is_none()
+                    && !self.busy(),
                 |s| {
                     s.when_some(self.move_notice.as_ref(), |s, (id, _)| {
                         let id = *id;
@@ -405,18 +406,19 @@ impl Render for Board {
             .when(self.selection.help, |s| {
                 s.child(self.shortcut_help(p, window, cx))
             })
-            .when_some(self.full.as_ref(), |s, (id, d)| {
+            .when_some(self.editors.full.as_ref(), |s, (id, d)| {
                 s.child(self.document(self.item(*id), d, p, window, cx))
             })
             .when(
-                self.details_changed(cx) || (self.full.is_some() && self.panel.is_some()),
+                self.details_changed(cx)
+                    || (self.editors.full.is_some() && self.editors.panel.is_some()),
                 |s| s.child(div().absolute().inset_0().occlude()),
             )
-            .when_some(self.inspector.as_ref(), |s, inspector| {
+            .when_some(self.editors.inspector.as_ref(), |s, inspector| {
                 s.child(self.popover(inspector, p, window, cx))
                     .child(deferred(div().absolute().inset_0().occlude()).with_priority(2))
             })
-            .when_some(self.panel.as_ref(), |s, panel| {
+            .when_some(self.editors.panel.as_ref(), |s, panel| {
                 if let Panel::NewBoard(name, draft) = panel {
                     s.child(self.chooser(name, draft, p, window, cx))
                 } else {

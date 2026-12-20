@@ -52,7 +52,7 @@ impl Board {
         } else {
             max_width.min(320.)
         };
-        let underneath = details && self.inspector.is_some();
+        let underneath = details && self.editors.inspector.is_some();
         let mut content = div()
             .id(if details { "task-inspector" } else { "popover" })
             .max_h(workspace_size(window).height - px(24.))
@@ -76,13 +76,13 @@ impl Board {
                     return;
                 }
                 if !underneath
-                    && !this.busy
+                    && !this.busy()
                     && this.flush_before(cx, |b, _, cx| {
-                        b.panel = None;
+                        b.editors.panel = None;
                         cx.notify()
                     })
                 {
-                    this.panel = None;
+                    this.editors.panel = None;
                     cx.notify()
                 }
             }));
@@ -129,7 +129,7 @@ impl Board {
                             .font_weight(FontWeight::SEMIBOLD)
                             .child("Add tags to selected tasks"),
                     )
-                    .child(ui::field(input, self.busy, p))
+                    .child(ui::field(input, self.busy(), p))
                     .child(
                         ui::footer(p).child(self.cancel_button(p, cx)).child(
                             ui::primary("apply-tags", "Apply tags", p)
@@ -332,7 +332,7 @@ impl Board {
                 };
                 content = content
                     .child(div().font_weight(FontWeight::SEMIBOLD).child(title))
-                    .child(ui::field(&task.title, self.busy, p))
+                    .child(ui::field(&task.title, self.busy(), p))
                     .child(self.task_plan(task, p, cx))
                     .when_some(self.error.clone(), |s, e| {
                         s.child(div().text_color(p.accent).text_xs().child(e))
@@ -348,7 +348,7 @@ impl Board {
         } else {
             self.position
         };
-        if !details && self.inspector.is_some() {
+        if !details && self.editors.inspector.is_some() {
             // Keep the task visible beside the picker. On compact windows
             // the anchored element clamps to the available viewport.
             at.x =

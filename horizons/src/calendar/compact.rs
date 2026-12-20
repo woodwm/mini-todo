@@ -104,7 +104,7 @@ impl Board {
             }))
             .on_click(cx.listener(move |b, _: &ClickEvent, w, cx| {
                 cx.stop_propagation();
-                if b.busy {
+                if b.busy() {
                     return;
                 }
                 if daily {

@@ -29,8 +29,8 @@ impl Board {
     }
 
     pub(super) fn undo_last(&mut self, cx: &mut Context<Self>) {
-        if !self.busy
-            && self.panel.is_none()
+        if !self.busy()
+            && self.editors.panel.is_none()
             && let Some(command) = self.commands.undo()
         {
             self.dispatch(command, None, cx);
@@ -56,7 +56,7 @@ impl Board {
                 _ => None,
             })
             .collect();
-        self.busy = true;
+        self.operations.start();
         if on_capture.is_none() {
             self.error = None;
         }
@@ -67,7 +67,7 @@ impl Board {
         cx.spawn(async move |this, cx| {
             let result = job.await;
             let _ = this.update(cx, |this, cx| {
-                this.busy = false;
+                this.operations.finish();
                 match result {
                     Ok(committed) => {
                         this.commands
@@ -80,8 +80,8 @@ impl Board {
                             }
                         }
                         // Quick Capture can append a change while the picker is open.
-                        if matches!(this.panel, Some(Panel::UndoHistory(_))) {
-                            this.panel = None;
+                        if matches!(this.editors.panel, Some(Panel::UndoHistory(_))) {
+                            this.editors.panel = None;
                         }
                         this.after_save(effects, on_capture, cx);
                     }
@@ -121,20 +121,20 @@ impl Board {
                 title,
                 parent: None,
                 ..
-            } if self.panel.is_none() => self
+            } if self.editors.panel.is_none() => self
                 .draft_submission(cx)
                 .filter(|(_, text)| text.trim() == title),
             _ => None,
         };
-        let keep_panel =
-            matches!(change, Change::Complete(..)) && !matches!(self.panel, Some(Panel::Menu(_)));
+        let keep_panel = matches!(change, Change::Complete(..))
+            && !matches!(self.editors.panel, Some(Panel::Menu(_)));
         let inspect = match change {
             Change::Create {
                 parent: Some(parent),
                 ..
             } => Some(*parent),
             Change::Link(id, _) | Change::Assign(id, _)
-                if !command.is_undo() && self.panel.is_some() =>
+                if !command.is_undo() && self.editors.panel.is_some() =>
             {
                 Some(*id)
             }
@@ -198,15 +198,15 @@ impl Board {
         if self.page == Page::Trash {
             self.refresh_tools(cx);
         }
-        if let Some((id, _)) = &self.full
+        if let Some((id, _)) = &self.editors.full
             && !self.items.iter().any(|i| i.id == *id)
         {
-            self.full = None;
+            self.editors.full = None;
         }
         if let Some(finish) = on_capture {
             finish(None);
         } else if !keep_panel {
-            self.panel = inspect.map(|id| Panel::Inspect(id, None));
+            self.editors.panel = inspect.map(|id| Panel::Inspect(id, None));
         }
     }
 

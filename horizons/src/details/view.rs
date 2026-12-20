@@ -85,7 +85,7 @@ impl Board {
                     if b.menu_click(event) {
                         return;
                     }
-                    if let Some((_, d)) = &mut b.full
+                    if let Some((_, d)) = &mut b.editors.full
                         && d.editing
                     {
                         d.read_document(w, cx);
@@ -103,7 +103,7 @@ impl Board {
                         .on_mouse_down(
                             MouseButton::Left,
                             cx.listener(|b, e: &MouseDownEvent, _, cx| {
-                                if let Some((_, d)) = &mut b.full
+                                if let Some((_, d)) = &mut b.editors.full
                                     && let Some(live) = &mut d.live
                                 {
                                     live.pending_link =
@@ -116,7 +116,7 @@ impl Board {
                             }),
                         )
                         .on_click(cx.listener(|b, _, w, cx| {
-                            if let Some((_, d)) = &mut b.full
+                            if let Some((_, d)) = &mut b.editors.full
                                 && let Some(live) = &mut d.live
                                 && let Some(url) = live.pending_link.take()
                                 && live.field.read(cx).selected_range().is_empty()
@@ -132,7 +132,7 @@ impl Board {
                         .pl(px(1.))
                         .child(
                             gpui_kit::component::input::Editor::new(&live.field)
-                                .disabled(self.busy)
+                                .disabled(self.busy())
                                 .bordered(false)
                                 .appearance(false)
                                 .font_family(".SystemUIFont")
@@ -143,10 +143,11 @@ impl Board {
                 );
         } else if d.editing {
             container = container.child(
-                div()
-                    .flex_1()
-                    .min_h_0()
-                    .child(Textarea::new(&d.notes).disabled(self.busy).h(relative(1.))),
+                div().flex_1().min_h_0().child(
+                    Textarea::new(&d.notes)
+                        .disabled(self.busy())
+                        .h(relative(1.)),
+                ),
             );
         } else {
             let view =
@@ -291,7 +292,7 @@ impl Board {
                             .text_color(p.accent),
                     ),
             )
-            .child(ui::field(&d.title, self.busy, p))
+            .child(ui::field(&d.title, self.busy(), p))
             .child(self.task_properties(item, p, cx))
             .child(self.notes_view(item.id, d, false, p, cx))
             .child(self.tag_controls(d, p, cx))
@@ -300,8 +301,8 @@ impl Board {
                     .when(self.details_changed(cx) && !d.session.is_saving(), |s| {
                         s.child(
                             self.action("Discard unsaved changes", p, cx, |b, w, cx| {
-                                if !b.busy {
-                                    b.panel = None;
+                                if !b.busy() {
+                                    b.editors.panel = None;
                                     b.error = None;
                                     b.focus.focus(w, cx);
                                     cx.notify()
@@ -495,7 +496,7 @@ impl Board {
                 p,
                 cx,
                 move |b, _, cx| {
-                    if let Some((_, d)) = &mut b.full {
+                    if let Some((_, d)) = &mut b.editors.full {
                         d.sidebar = Some(!show);
                         cx.notify()
                     }
@@ -536,7 +537,7 @@ impl Board {
                         .child(
                             div().flex_1().min_w_0().child(
                                 Input::new(&d.title)
-                                    .disabled(self.busy)
+                                    .disabled(self.busy())
                                     .bordered(false)
                                     .appearance(false)
                                     .text_size(px(if narrow { 20. } else { 26. }))

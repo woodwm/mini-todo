@@ -8,30 +8,30 @@ impl Board {
     }
 
     pub(super) fn open_inbox(&mut self, w: &mut Window, cx: &mut Context<Self>) {
-        if self.busy {
+        if self.busy() {
             return;
         }
         self.page = Page::Inbox;
         self.sync_capture(today_date(), w, cx);
-        self.panel = None;
-        self.inline = None;
+        self.editors.panel = None;
+        self.drafts.inline = None;
         self.capture.update(cx, |field, cx| field.focus(w, cx));
         cx.notify();
     }
 
     pub(super) fn view_today(&mut self, w: &mut Window, cx: &mut Context<Self>) {
-        if self.busy {
+        if self.busy() {
             return;
         }
         self.periods[Horizon::Today as usize] = today_date();
         self.page = Page::Today;
-        self.inline = None;
+        self.drafts.inline = None;
         self.focus.focus(w, cx);
         cx.notify();
     }
 
     pub(super) fn capture_item(&mut self, cx: &mut Context<Self>) {
-        if self.busy || self.panel.is_some() {
+        if self.busy() || self.editors.panel.is_some() {
             return;
         }
         let text = self.capture.read(cx).value();
@@ -46,7 +46,7 @@ impl Board {
         let place = match self.page {
             Page::Today => Placement::new(Horizon::Today, today_date()),
             Page::Project(_) | Page::Inbox => Placement::new(Horizon::Inbox, today_date()),
-            page => match self.inline {
+            page => match self.drafts.inline {
                 Some((active, place)) if active == page => place,
                 _ => return,
             },
@@ -82,7 +82,7 @@ impl Board {
         p: Palette,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        if let Some((page, active)) = self.inline
+        if let Some((page, active)) = self.drafts.inline
             && page == self.page
             && active.lane == place.lane
             && active.lane.start(active.date) == place.lane.start(place.date)
@@ -91,7 +91,7 @@ impl Board {
                 .debug_selector(|| "inline-input".into())
                 .on_mouse_down_out(cx.listener(|this, event: &MouseDownEvent, w, cx| {
                     if event.button != MouseButton::Left
-                        || this.busy
+                        || this.busy()
                         || this.selection.help
                         || this.menu_click(event)
                     {
@@ -107,7 +107,7 @@ impl Board {
                                 }
                                 b.focus.focus(w, cx);
                             }
-                            b.inline = None;
+                            b.drafts.inline = None;
                             cx.notify();
                         });
                     });
@@ -135,13 +135,13 @@ impl Board {
                 },
             )
             .on_click(cx.listener(move |this, _, w, cx| {
-                if this.busy {
+                if this.busy() {
                     return;
                 }
                 if this.page.is_planner() {
                     this.selected = place.date;
                 }
-                this.inline = Some((this.page, place));
+                this.drafts.inline = Some((this.page, place));
                 this.capture.update(cx, |field, cx| field.focus(w, cx));
                 cx.notify()
             }))
@@ -312,7 +312,7 @@ fn planning_from_inbox_keeps_one_task_and_protects_schedules() {
     app.run_until_parked();
     win.update(&mut app,|b,_,cx|{
         b.move_task(id,inbox,cx);
-        assert!(matches!(b.panel,Some(Panel::ConfirmMove(task,place)) if task==id && place.lane==Horizon::Inbox));
+        assert!(matches!(b.editors.panel,Some(Panel::ConfirmMove(task,place)) if task==id && place.lane==Horizon::Inbox));
         assert_eq!(b.item(id).schedule,schedule);
         assert!(day.matches(b.item(id)));
     }).unwrap();
@@ -355,7 +355,7 @@ fn clicking_away_dismisses_inline_add_and_preserves_the_draft() {
     open("inline-add-Week-1", cx);
     cx.update(|w, cx| {
         let b = board.read(cx);
-        assert_eq!(b.inline.unwrap().1.lane, Horizon::Week);
+        assert_eq!(b.drafts.inline.unwrap().1.lane, Horizon::Week);
         assert!(b.capture.read(cx).value().is_empty());
         assert!(b.capture.read(cx).focus_handle(cx).is_focused(w));
     });

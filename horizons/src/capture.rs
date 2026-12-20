@@ -81,7 +81,7 @@ pub(crate) fn install(cx: &mut App, board: WeakEntity<Board>) {
             }
             if board
                 .update(cx, |board, cx| match event {
-                    Event::Open if board.recovery.is_some() => {}
+                    Event::Open if board.operations.recovery().is_some() => {}
                     Event::Open => {
                         // AppKit copies each name before returning.
                         unsafe {
@@ -127,7 +127,7 @@ impl Board {
         cx: &mut Context<Self>,
     ) -> Result<(), &'static str> {
         let title = crate::application::document::task_title(&title)?.to_owned();
-        if self.busy {
+        if self.busy() {
             return Err("Horizons is saving. Try again in a moment.");
         }
         if let Some(id) = project
@@ -178,7 +178,7 @@ fn capture_preserves_drafts_and_can_be_undone() {
     .unwrap();
     app.run_until_parked();
     win.update(&mut app, |b, _, cx| {
-        assert!(matches!(b.panel, Some(Panel::Search(..))));
+        assert!(matches!(b.editors.panel, Some(Panel::Search(..))));
         assert_eq!(b.capture.read(cx).value().as_ref(), "Draft");
         assert_eq!(b.items.len(), 1);
         assert_eq!(b.items[0].title, "Report 日本語");
@@ -186,7 +186,7 @@ fn capture_preserves_drafts_and_can_be_undone() {
         assert_eq!(b.items[0].column, Some(b.projects[0].columns[0].id));
         assert_eq!(b.items[0].lane, Horizon::Inbox);
         assert_eq!(b.items[0].period, None);
-        b.panel = None;
+        b.editors.panel = None;
         b.undo_last(cx);
     })
     .unwrap();

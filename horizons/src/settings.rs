@@ -8,9 +8,7 @@ pub(super) struct Tools {
     startup: String,
     daily: bool,
     backup_day: Option<NaiveDate>,
-    pub(super) backing_up: bool,
     note: String,
-    retrying: bool,
     export_status: bool,
     #[cfg(test)]
     fail_reload: bool,
@@ -96,7 +94,7 @@ impl Board {
                     .child(self.action("Expand Today", p, cx, Self::view_today))
                     .child(self.action("Explore Horizons", p, cx, |b, w, cx| {
                         b.page = Page::Horizons;
-                        b.inline = None;
+                        b.drafts.inline = None;
                         b.focus.focus(w, cx);
                         cx.notify()
                     })),
@@ -106,16 +104,16 @@ impl Board {
 
     pub(super) fn daily_backup(&mut self, cx: &mut Context<Self>) {
         let day = today_date();
-        if self.tools.backing_up || self.tools.backup_day == Some(day) || self.busy {
+        if self.operations.backing_up || self.tools.backup_day == Some(day) || self.busy() {
             return;
         }
-        self.tools.backing_up = true;
+        self.operations.backing_up = true;
         let db = self.db.clone();
         let task = cx.background_executor().spawn(async move { db.daily() });
         cx.spawn(async move |this, cx| {
             let result = task.await;
             let _ = this.update(cx, |board, cx| {
-                board.tools.backing_up = false;
+                board.operations.backing_up = false;
                 if let Err(e) = result {
                     board.error = Some(format!("Backup failed: {e}"));
                 } else {
@@ -137,12 +135,12 @@ impl Board {
         .detach();
     }
     pub(crate) fn can_quit(&mut self, cx: &mut Context<Self>) -> bool {
-        if self.busy && self.recovery.is_none() {
+        if self.busy() && self.operations.recovery().is_none() {
             self.error = Some("Please wait for saving to finish, then quit again.".into());
             cx.notify();
             return false;
         }
-        if self.recovery.is_none()
+        if self.operations.recovery().is_none()
             && !self.flush_before(cx, |b, _, cx| {
                 if b.can_quit(cx) {
                     cx.quit();
@@ -151,7 +149,7 @@ impl Board {
         {
             return false;
         }
-        if self.recovery.is_none() && self.draft_count(cx) > 0 {
+        if self.operations.recovery().is_none() && self.draft_count(cx) > 0 {
             self.review_drafts(drafts::Review::Quit, cx);
             return false;
         }
@@ -160,7 +158,7 @@ impl Board {
         true
     }
     pub(super) fn load_profile_preferences(&mut self) {
-        self.note_editor = None;
+        self.editors.note_editor = None;
         self.period_notes.clear();
         match self.db.load_period_notes() {
             Ok(notes) => self.period_notes = notes,
@@ -173,8 +171,7 @@ impl Board {
     }
 
     pub(super) fn refresh_tools(&mut self, cx: &mut Context<Self>) {
-        self.refresh_epoch += 1;
-        let epoch = self.refresh_epoch;
+        let epoch = self.operations.start_refresh();
         let db = self.db.clone();
         let read = cx.background_executor().spawn(async move {
             let trash = db.trash();
@@ -188,7 +185,7 @@ impl Board {
         cx.spawn(async move |this, cx| {
             let (trash, files, startup, daily) = read.await;
             let _ = this.update(cx, |b, cx| {
-                if b.refresh_epoch != epoch {
+                if !b.operations.current_refresh(epoch) {
                     return;
                 }
                 let mut warnings = Vec::new();
@@ -214,7 +211,7 @@ impl Board {
         .detach();
     }
     fn preference(&mut self, key: &str, value: &str, cx: &mut Context<Self>) {
-        if self.busy {
+        if self.busy() {
             return;
         }
         self.error = self.db.set(key, value).err().map(|e| e.to_string());
@@ -240,9 +237,7 @@ impl Board {
     // Never apply a callback from a pre-replacement settings read to this profile.
     pub(super) fn require_reload(&mut self, reason: Recovery) {
         self.reset_calendar_reader();
-        self.recovery = Some(reason);
-        self.busy = true;
-        self.refresh_epoch += 1;
+        self.operations.require_reload(reason);
         self.commands.clear_history();
         self.items.clear();
         self.projects.clear();
@@ -250,18 +245,10 @@ impl Board {
         self.saved_searches.clear();
         self.selection = Default::default();
         self.lists.clear();
-        self.adding_card = None;
-        self.inline = None;
         self.drafts = Default::default();
         self.tools = Default::default();
-        self.panel = None;
-        self.inspector = None;
-        self.full = None;
-        self.note_editor = None;
-        self.picker = None;
-        self.typing_deadline = false;
+        self.editors = Default::default();
         self.task_drag = None;
-        self.continuation = None;
         self.pending_timeline = None;
         self.any_time = Default::default();
         self.move_notice = None;
@@ -285,7 +272,7 @@ impl Board {
             div()
                 .flex()
                 .gap_2()
-                .when(!self.tools.retrying, |row| {
+                .when(self.operations.can_retry(), |row| {
                     row.child(ui::primary("retry-reload", "Retry reload", p).on_click(
                         cx.listener(move |b, _, _, cx| b.run_job(Job::Retry(reason), cx)),
                     ))
@@ -313,15 +300,14 @@ impl Board {
 
     fn run_job(&mut self, job: Job, cx: &mut Context<Self>) {
         if matches!(job, Job::Retry(_)) {
-            if self.recovery.is_none() || self.tools.retrying {
+            if !self.operations.can_retry() {
                 return;
             }
-            self.tools.retrying = true;
-        } else if self.busy {
+        } else if self.busy() {
             return;
         }
         let job = if matches!(job, Job::Restore(_)) {
-            if self.tools.backing_up || cx.has_active_drag() {
+            if self.operations.backing_up || cx.has_active_drag() {
                 self.error =
                     Some("Wait for the current operation to finish, then restore again.".into());
                 cx.notify();
@@ -340,8 +326,8 @@ impl Board {
         } else {
             job
         };
-        self.busy = true;
-        self.panel = None;
+        self.operations.start();
+        self.editors.panel = None;
         self.error = None;
         self.tools.export_status = matches!(job, Job::Export);
         self.tools.note = "Working…".into();
@@ -388,7 +374,7 @@ impl Board {
         cx.spawn(async move |this, cx| {
             let result = task.await;
             let _ = this.update(cx, |b, cx| {
-                b.busy = false;
+                b.operations.finish();
                 match result {
                     Ok((message, reload)) => {
                         if let Some((reason, result)) = reload {
@@ -403,8 +389,7 @@ impl Board {
                                     b.tools.startup = profile.startup;
                                     b.tools.daily = profile.daily;
                                     b.ensure_valid_page();
-                                    b.recovery = None;
-                                    b.busy = false;
+                                    b.operations.reloaded();
                                 }
                                 Err(error) => {
                                     b.tools.note = error.to_string();
@@ -433,7 +418,7 @@ impl Board {
 
     fn request_restore(&mut self, path: PathBuf, cx: &mut Context<Self>) {
         if self.draft_count(cx) > 0 {
-            self.panel = None;
+            self.editors.panel = None;
             self.review_drafts(drafts::Review::Restore(path), cx);
         } else {
             self.run_job(Job::Restore(path), cx);
@@ -464,7 +449,7 @@ impl Board {
                     .child(
                         ui::secondary("cancel-restore", "Cancel", p).on_click(cx.listener(
                             |b, _, _, cx| {
-                                b.panel = None;
+                                b.editors.panel = None;
                                 cx.notify()
                             },
                         )),
@@ -475,7 +460,7 @@ impl Board {
             )
     }
     pub(super) fn open_calendar_settings(&mut self, w: &mut Window, cx: &mut Context<Self>) {
-        if self.busy || !self.calendars_supported() {
+        if self.busy() || !self.calendars_supported() {
             return;
         }
         self.tools.scroll.set_offset(Default::default());
@@ -883,7 +868,7 @@ fn failed_reload_after_restore_blocks_stale_edits() {
     .unwrap();
     app.run_until_parked();
     win.update(&mut app, |b, _, cx| {
-        assert!(b.commands.can_undo() && !b.busy);
+        assert!(b.commands.can_undo() && !b.busy());
         assert_eq!(b.items.len(), 1);
         assert_eq!(b.db.snapshots().unwrap(), [backup.clone()]);
         assert_eq!(b.draft_count(cx), 1);
@@ -900,7 +885,11 @@ fn failed_reload_after_restore_blocks_stale_edits() {
             assert_eq!(b.draft_count(cx), 0);
             let copies = b.db.snapshots().unwrap();
             assert_eq!(copies.len(), 2);
-            assert!(b.busy && b.recovery.is_some(), "{}", b.tools.note);
+            assert!(
+                b.busy() && b.operations.recovery().is_some(),
+                "{}",
+                b.tools.note
+            );
             assert!(b.items.is_empty() && !b.commands.can_undo());
             b.tools.fail_reload = true;
             b.run_job(Job::Retry(Recovery::Restore), cx);
@@ -909,14 +898,14 @@ fn failed_reload_after_restore_blocks_stale_edits() {
         .unwrap();
     app.run_until_parked();
     win.update(&mut app, |b, _, cx| {
-        assert!(b.busy && b.recovery.is_some());
+        assert!(b.busy() && b.operations.recovery().is_some());
         b.run_job(Job::Retry(Recovery::Restore), cx);
         b.run_job(Job::Retry(Recovery::Restore), cx);
     })
     .unwrap();
     app.run_until_parked();
     win.update(&mut app, |b, _, cx| {
-        assert!(!b.busy && b.recovery.is_none());
+        assert!(!b.busy() && b.operations.recovery().is_none());
         assert!(b.items.is_empty() && !b.commands.can_undo());
         assert_eq!(generation(b), token);
         assert_eq!(b.db.snapshots().unwrap(), copies);

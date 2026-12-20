@@ -2,7 +2,8 @@ use super::*;
 
 impl Board {
     fn editing_note(&self, place: Placement) -> Option<&Entity<InputState>> {
-        self.note_editor
+        self.editors
+            .note_editor
             .as_ref()
             .filter(|(key, _)| *key == place.period_start())
             .map(|(_, field)| field)
@@ -28,7 +29,8 @@ impl Board {
                 })
         });
         cx.subscribe_in(&field, w, |b, field, event: &InputEvent, w, cx| {
-            if b.note_editor
+            if b.editors
+                .note_editor
                 .as_ref()
                 .is_none_or(|(_, active)| active != field)
             {
@@ -40,7 +42,7 @@ impl Board {
                         b.focus.focus(w, cx);
                     }
                 }
-                InputEvent::Blur if !b.busy => {
+                InputEvent::Blur if !b.busy() => {
                     b.flush_before(cx, |_, _, _| {});
                 }
                 _ => {}
@@ -48,7 +50,7 @@ impl Board {
         })
         .detach();
         field.update(cx, |input, cx| input.focus(w, cx));
-        self.note_editor = Some((place, field));
+        self.editors.note_editor = Some((place, field));
         cx.notify();
     }
 
@@ -106,7 +108,7 @@ impl Board {
                         if b.menu_click(event) {
                             return;
                         }
-                        if b.editing_note(place).is_some() && !b.busy {
+                        if b.editing_note(place).is_some() && !b.busy() {
                             b.flush_before(cx, |_, _, _| {});
                         }
                     }))
@@ -177,7 +179,14 @@ fn inline_note_preserves_navigation_and_undo() {
     assert!(cx.debug_bounds("note-input-Week-2026-02-23").is_some());
     let type_text = |text: &'static str, cx: &mut VisualTestContext| {
         cx.update(|w, cx| {
-            let input = board.read(cx).note_editor.as_ref().unwrap().1.clone();
+            let input = board
+                .read(cx)
+                .editors
+                .note_editor
+                .as_ref()
+                .unwrap()
+                .1
+                .clone();
             assert!(input.read(cx).focus_handle(cx).is_focused(w));
             input.update(cx, |field, cx| field.set_value(text, w, cx));
         });
@@ -188,7 +197,7 @@ fn inline_note_preserves_navigation_and_undo() {
     draw(cx);
     cx.update(|_, cx| {
         assert!(
-            board.read(cx).note_editor.is_none(),
+            board.read(cx).editors.note_editor.is_none(),
             "editor still open {:?}",
             board.read(cx).error
         )

@@ -181,7 +181,7 @@ fn shortcuts_preserve_layout_selection_and_draft() {
     cx.update(|w, cx| {
         board.update(cx, |b, cx| {
             b.selection.ids = vec![id];
-            b.inline = Some((b.page, Placement::new(Horizon::Today, day)));
+            b.drafts.inline = Some((b.page, Placement::new(Horizon::Today, day)));
             b.sync_capture(day, w, cx);
             b.capture.update(cx, |f, cx| {
                 f.set_value("Draft", w, cx);
@@ -205,7 +205,7 @@ fn shortcuts_preserve_layout_selection_and_draft() {
     cx.update(|w, cx| {
         let b = board.read(cx);
         assert_eq!(b.selection.ids, vec![id]);
-        assert!(b.inline.is_some());
+        assert!(b.drafts.inline.is_some());
         assert_eq!(b.capture.read(cx).value().as_ref(), "Draft");
         assert!(b.capture.read(cx).focus_handle(cx).is_focused(w));
     });

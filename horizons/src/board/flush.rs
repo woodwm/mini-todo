@@ -26,24 +26,24 @@ impl Board {
         value: T,
         resume: impl FnOnce(&mut Self, &mut Window, &mut Context<Self>, T) + 'static,
     ) -> Option<T> {
-        if self.continuation.is_some() {
-            self.continuation = Some(Box::new(move |b, w, cx| resume(b, w, cx, value)));
+        if self.operations.continuation.is_some() {
+            self.operations.continuation = Some(Box::new(move |b, w, cx| resume(b, w, cx, value)));
             return None;
         }
-        if self.busy {
+        if self.busy() {
             return None;
         }
         let save = match self.take_document_save(cx) {
             Err(()) => return None,
             Ok(Some(save)) => Save::Document(save),
             Ok(None) => {
-                let Some((place, field)) = &self.note_editor else {
+                let Some((place, field)) = &self.editors.note_editor else {
                     return Some(value);
                 };
                 let old = self.period_notes.get(place).cloned().unwrap_or_default();
                 let new = field.read(cx).value().trim().replace(['\r', '\n'], " ");
                 if old == new {
-                    self.note_editor = None;
+                    self.editors.note_editor = None;
                     cx.notify();
                     return Some(value);
                 }
@@ -61,8 +61,8 @@ impl Board {
                 Save::Note(Box::new(command), *place, new)
             }
         };
-        self.continuation = Some(Box::new(move |b, w, cx| resume(b, w, cx, value)));
-        self.busy = true;
+        self.operations.continuation = Some(Box::new(move |b, w, cx| resume(b, w, cx, value)));
+        self.operations.start();
         cx.notify();
         let db = self.db.clone();
         let window = self.window;
@@ -81,8 +81,8 @@ impl Board {
             let result = job.await;
             let _ = window.update(cx, |_, w, cx| {
                 let _ = this.update(cx, |b, cx| {
-                    b.busy = false;
-                    let Some(resume) = b.continuation.take() else {
+                    b.operations.finish();
+                    let Some(resume) = b.operations.continuation.take() else {
                         return;
                     };
                     cx.notify();

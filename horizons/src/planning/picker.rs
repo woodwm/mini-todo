@@ -2,19 +2,19 @@ use super::*;
 
 impl Board {
     pub(super) fn pick_date(&mut self, date: NaiveDate, w: &mut Window, cx: &mut Context<Self>) {
-        if self.busy {
+        if self.busy() {
             return;
         }
-        self.picker = None;
+        self.editors.picker = None;
         self.error = None;
-        match &mut self.panel {
+        match &mut self.editors.panel {
             Some(Panel::BatchSchedule) => self.batch(
                 |i| Some(i.move_to(Placement::new(Horizon::Today, date))),
                 cx,
             ),
             Some(Panel::Browse(lane)) => {
                 self.periods[*lane as usize] = date;
-                self.panel = None;
+                self.editors.panel = None;
                 self.focus.focus(w, cx);
             }
             Some(Panel::When(_, plan) | Panel::Task(TaskEditor { plan, .. })) => {
@@ -48,13 +48,13 @@ impl Board {
         cx: &mut Context<Self>,
     ) -> Div {
         let today = today_date();
-        let month = self.picker.or(selected).unwrap_or(today);
-        let lane = match &self.panel {
+        let month = self.editors.picker.or(selected).unwrap_or(today);
+        let lane = match &self.editors.panel {
             Some(Panel::Browse(lane)) => *lane,
             Some(Panel::When(_, plan) | Panel::Task(TaskEditor { plan, .. })) => plan.lane,
             _ => Horizon::Today,
         };
-        let range = match &self.panel {
+        let range = match &self.editors.panel {
             Some(Panel::When(_, plan) | Panel::Task(TaskEditor { plan, .. }))
                 if lane == Horizon::Today =>
             {
@@ -102,7 +102,7 @@ impl Board {
                     let valid = (1..=9999).contains(&next.year());
                     self.action(label, p, cx, move |b, _, cx| {
                         if valid {
-                            b.picker = Some(next);
+                            b.editors.picker = Some(next);
                             cx.notify()
                         }
                     })

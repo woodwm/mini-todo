@@ -21,7 +21,7 @@ impl Board {
             .expect("visible column")
     }
     pub(super) fn active_column(&self, id: i64) -> Option<i64> {
-        let (board, col) = self.adding_card?;
+        let (board, col) = self.drafts.adding_card?;
         (board == id
             && !self.lists.contains(&id)
             && self
@@ -39,7 +39,7 @@ impl Board {
                 ui::segment(label, label, self.lists.contains(&id) == list, p)
                     .px_2()
                     .on_click(cx.listener(move |this, _, w, cx| {
-                        if this.busy {
+                        if this.busy() {
                             return;
                         }
                         if list {
@@ -47,7 +47,7 @@ impl Board {
                         } else {
                             this.lists.remove(&id);
                         }
-                        this.adding_card = None;
+                        this.drafts.adding_card = None;
                         this.focus.focus(w, cx);
                         cx.notify()
                     }))
@@ -94,16 +94,16 @@ impl Board {
         self.write(Change::Layout(id, columns, vec![]), cx)
     }
     pub(super) fn toggle_deadline_input(&mut self, w: &mut Window, cx: &mut Context<Self>) {
-        if !self.busy
-            && let Some(Panel::Field(Field::Deadline(_), field)) = &self.panel
+        if !self.busy()
+            && let Some(Panel::Field(Field::Deadline(_), field)) = &self.editors.panel
         {
-            self.typing_deadline = !self.typing_deadline;
-            if self.typing_deadline {
+            self.editors.typing_deadline = !self.editors.typing_deadline;
+            if self.editors.typing_deadline {
                 field.update(cx, |f, cx| f.focus(w, cx));
             } else {
                 self.focus.focus(w, cx);
             }
-            self.picker = None;
+            self.editors.picker = None;
             cx.notify();
         }
     }
@@ -116,8 +116,8 @@ impl Board {
     ) -> Div {
         let value = field.read(cx).value();
         let body = div().flex().flex_col().gap_1();
-        let body = if self.typing_deadline {
-            body.child(ui::field(field, self.busy, p))
+        let body = if self.editors.typing_deadline {
+            body.child(ui::field(field, self.busy(), p))
         } else {
             let date = planning::parse_date(&value, today_date());
             body.child(
@@ -125,7 +125,7 @@ impl Board {
                     .debug_selector(|| "deadline-calendar".to_string()),
             )
         };
-        let toggle = if self.typing_deadline {
+        let toggle = if self.editors.typing_deadline {
             "Show calendar"
         } else {
             "Type date…"
@@ -137,11 +137,11 @@ impl Board {
             .when(!value.is_empty(), |s| {
                 s.child(
                     self.action("Clear deadline", p, cx, |b, w, cx| {
-                        if !b.busy
-                            && let Some(Panel::Field(Field::Deadline(_), field)) = &b.panel
+                        if !b.busy()
+                            && let Some(Panel::Field(Field::Deadline(_), field)) = &b.editors.panel
                         {
                             field.update(cx, |f, cx| f.set_value("", w, cx));
-                            b.picker = None;
+                            b.editors.picker = None;
                             b.error = None;
                             cx.notify()
                         }
@@ -172,7 +172,7 @@ impl Board {
                 let body = if deadline {
                     body.child(self.deadline_editor(field, p, cx))
                 } else {
-                    body.child(ui::field(field, self.busy, p))
+                    body.child(ui::field(field, self.busy(), p))
                 };
                 let submit =
                     ui::primary("submit-field", if deadline { "Apply" } else { "Save" }, p)
@@ -200,7 +200,7 @@ impl Board {
                                 if this.item(item).column != Some(id) {
                                     this.write(Change::Assign(item, Some((board, Some(id)))), cx)
                                 } else {
-                                    this.panel = None;
+                                    this.editors.panel = None;
                                     cx.notify()
                                 }
                             }))
@@ -544,7 +544,7 @@ impl Board {
         let add = if self.active_column(board) == Some(col) {
             div()
                 .mb_2()
-                .child(ui::field(&self.capture, self.busy, p))
+                .child(ui::field(&self.capture, self.busy(), p))
                 .into_any_element()
         } else {
             div()
@@ -556,10 +556,10 @@ impl Board {
                 .hover(move |s| s.bg(p.line).text_color(p.ink))
                 .child("＋ Add card")
                 .on_click(cx.listener(move |this, _, w, cx| {
-                    if this.busy {
+                    if this.busy() {
                         return;
                     }
-                    this.adding_card = Some((board, col));
+                    this.drafts.adding_card = Some((board, col));
                     this.capture.update(cx, |field, cx| field.focus(w, cx));
                     cx.notify()
                 }))

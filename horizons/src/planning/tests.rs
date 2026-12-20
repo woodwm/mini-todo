@@ -86,7 +86,7 @@ fn schedule_draft_applies_and_undoes_as_one_change() {
         .unwrap();
     app.simulate_keystrokes(win.into(), "escape");
     win.update(&mut app, |b, w, cx| {
-        assert!(b.panel.is_none());
+        assert!(b.editors.panel.is_none());
         assert_eq!(b.item(id).period, Some(today));
         assert_eq!(b.item(id).schedule, original);
         assert!(!b.commands.can_undo());
@@ -98,7 +98,7 @@ fn schedule_draft_applies_and_undoes_as_one_change() {
         plan.start.update(cx, |f, cx| f.set_value("09:15", w, cx));
         plan.end.update(cx, |f, cx| f.set_value("08:00", w, cx));
         b.save(cx);
-        assert!(b.error.is_some() && !b.busy);
+        assert!(b.error.is_some() && !b.busy());
         let plan = b.plan_mut().unwrap();
         plan.end.update(cx, |f, cx| f.set_value("10:45", w, cx));
         plan.repeat = Repeat::Weekly;
@@ -115,7 +115,7 @@ fn schedule_draft_applies_and_undoes_as_one_change() {
         assert_eq!(b.item(id).deadline, deadline);
         assert_eq!(b.commands.labels().len(), 1);
         b.prepare_details(w, cx);
-        assert!(matches!(b.panel,Some(Panel::Inspect(task,Some(_))) if task==id));
+        assert!(matches!(b.editors.panel,Some(Panel::Inspect(task,Some(_))) if task==id));
         b.open_when(id, at, w, cx);
         b.pick_date(today, w, cx);
         assert_eq!(
@@ -124,7 +124,7 @@ fn schedule_draft_applies_and_undoes_as_one_change() {
         );
         b.cancel_plan(w, cx);
         b.prepare_details(w, cx);
-        b.panel = None;
+        b.editors.panel = None;
         b.undo_last(cx);
     })
     .unwrap();
@@ -188,8 +188,8 @@ fn browse_and_reschedule_are_independent() {
         assert_eq!(b.move_notice.as_ref().map(|n| n.0), Some(id));
         b.view_moved(id, cx);
         assert!(Placement::new(Horizon::Month, b.periods[idx]).matches(b.item(id)));
-        assert!(matches!(b.panel,Some(Panel::Inspect(task,_)) if task==id));
-        b.panel = None;
+        assert!(matches!(b.editors.panel,Some(Panel::Inspect(task,_)) if task==id));
+        b.editors.panel = None;
         b.undo_last(cx);
     })
     .unwrap();

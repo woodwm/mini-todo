@@ -171,7 +171,7 @@ impl Board {
     }
 
     pub(super) fn start_board(&mut self, title: String, cx: &mut Context<Self>) {
-        let Some(Panel::NewBoard(_, draft)) = &self.panel else {
+        let Some(Panel::NewBoard(_, draft)) = &self.editors.panel else {
             return;
         };
         let mut steps = draft.planned_steps();
@@ -309,7 +309,7 @@ impl Board {
                             .child(div().text_color(rgb(color)).child(icon))
                             .child(div().min_w_0().truncate().child(label.clone()))
                             .on_click(cx.listener(move |this, _, _, cx| {
-                                if this.busy {
+                                if this.busy() {
                                     return;
                                 }
                                 let saved = id.map(|id| this.project(id));
@@ -326,7 +326,7 @@ impl Board {
 
                                     ..Default::default()
                                 };
-                                if let Some(Panel::NewBoard(_, draft)) = &mut this.panel {
+                                if let Some(Panel::NewBoard(_, draft)) = &mut this.editors.panel {
                                     *draft = Draft {
                                         dated: draft.dated,
                                         ..chosen
@@ -499,7 +499,7 @@ impl Board {
                         let fraction = if saving && layout.short { 0.4 } else { 0.55 };
                         s.w((width * fraction).min(px(380.)))
                     })
-                    .child(ui::field(field, self.busy, p)),
+                    .child(ui::field(field, self.busy(), p)),
             );
         let footer = ui::footer(p)
             .flex_shrink_0()
@@ -517,8 +517,9 @@ impl Board {
                             p,
                             cx,
                             |this, _, cx| {
-                                if !this.busy {
-                                    if let Some(Panel::NewBoard(_, draft)) = &mut this.panel {
+                                if !this.busy() {
+                                    if let Some(Panel::NewBoard(_, draft)) = &mut this.editors.panel
+                                    {
                                         draft.dated = !draft.dated;
                                     }
                                     cx.notify()
@@ -777,7 +778,7 @@ fn switching_templates_keeps_chooser_and_actions_in_place() {
             cx.simulate_click(at, Modifiers::default());
             draw(cx);
             cx.update(|_, cx| {
-                let Some(Panel::NewBoard(field, draft)) = &board.read(cx).panel else {
+                let Some(Panel::NewBoard(field, draft)) = &board.read(cx).editors.panel else {
                     panic!()
                 };
                 assert_eq!(draft.selected, Some(index));

@@ -12,7 +12,7 @@ fn history_tracks_successful_saves_and_generated_ids() {
     let mut step = |action: &dyn Fn(&mut Board, &mut Context<Board>)| {
         window
             .update(&mut app, |board, _, cx| {
-                assert!(!board.busy);
+                assert!(!board.busy());
                 action(board, cx);
             })
             .unwrap();
@@ -159,10 +159,17 @@ fn picker_previews_cancels_and_confirms_a_range() {
     draw(cx);
     cx.simulate_keystrokes("down");
     draw(cx);
-    cx.update(|_, cx| assert!(matches!(board.read(cx).panel, Some(Panel::UndoHistory(2)))));
+    cx.update(|_, cx| {
+        assert!(matches!(
+            board.read(cx).editors.panel,
+            Some(Panel::UndoHistory(2))
+        ))
+    });
     cx.simulate_keystrokes("escape");
     draw(cx);
-    cx.update(|_, cx| assert!(board.read(cx).panel.is_none() && board.read(cx).item(id).done));
+    cx.update(|_, cx| {
+        assert!(board.read(cx).editors.panel.is_none() && board.read(cx).item(id).done)
+    });
     cx.simulate_click(button, Modifiers::default());
     draw(cx);
     let second = cx.debug_bounds("undo-row-1").unwrap().center();
@@ -174,7 +181,7 @@ fn picker_previews_cancels_and_confirms_a_range() {
     cx.run_until_parked();
     cx.update(|_, cx| {
         let b = board.read(cx);
-        assert!(b.panel.is_none() && b.item(id).priority && !b.item(id).done);
+        assert!(b.editors.panel.is_none() && b.item(id).priority && !b.item(id).done);
         assert_eq!(b.commands.labels().len(), 1);
         assert!(!b.period_notes.contains_key(&place));
         assert!(b.db.load_period_notes().unwrap().is_empty());
