@@ -240,3 +240,64 @@ Use temporary profiles for tests. This extraction does not coordinate concurrent
 writers, so avoid opening a live desktop profile from another process.
 
 On macOS, `cargo run --locked --features preview -- --demo --preview` renders the current demo board to `target/preview.png` and exits. Add `--calendar` for the calendar and `--narrow` for a compact preview. Only the preview build enables GPUI's renderer test support.
+
+## Read-only planning service
+
+Use [HorizonsService](crates/horizons-core/src/service/mod.rs) from a trusted
+Rust host with an already initialized profile. The module includes a runnable
+example using a temporary demo. No CLI or network endpoint is installed.
+
+Supply the local reference date and timezone in `QueryContext`. Refresh the
+date when the local day changes. The timezone labels local times and does not
+convert them. Each service call reads fresh data. Use `service.snapshot()?`
+to run several queries against the same committed state, even if the desktop
+saves again. Reads use one deferred SQLite transaction and release the connection
+before filtering. Discard snapshots when changing profiles or permissions.
+
+| Method | What it returns |
+| --- | --- |
+| `list_tasks` | Tasks matching all filters, in board order unless sorted. Date ranges are inclusive. Scheduled dates match any overlapping span. Period filters match the period start. |
+| `get_task` | One task, its direct child IDs, parent and board information, recurrence and optional notes. |
+| `search_tasks` | Desktop search syntax, including `board:research is:open when:today`. Open tasks come first. Invalid `when:` values match nothing. |
+| `list_projects`, `get_project` | Board and column progress across visible tasks. Column IDs are local to a board. |
+| `today` | Desktop Today groups and counts. Completed work follows the desktop's due-date and completion rules. |
+| `agenda` | One entry per task with an overlapping day placement or deadline in range. Completed tasks and overdue tasks outside the range are opt-in. |
+| `context` | A compact task map and groups of IDs. Use this for bounded model input. |
+
+### Privacy and response size
+
+The host sets `AccessPolicy`. Never accept it from tool arguments. Defaults
+exclude archived boards, their tasks and all task notes. Reading or searching
+notes requires both host permission and `include_notes: true`. A reusable
+snapshot loads notes if permitted, so keep it local. Summaries and planning
+context omit notes. Titles can still contain private information. Period
+notes and external calendar events are outside this API.
+
+With archive access enabled, task queries can include archived work.
+Project lists additionally require `include_archived: true`. Deleted boards
+leave their tasks unassigned. Hidden parents and children do not contribute
+links or progress. Templates are excluded.
+
+Serialize `Response::from(result)` for a versioned envelope with `api_version`
+set to 1 and either `data` or `error`. IDs are decimal strings. Dates use
+YYYY-MM-DD and blocks use HH:MM with 24:00 allowed at the end. List and
+search pages default to 25 items and accept 1–100. Page a single snapshot
+to avoid skipping tasks during concurrent edits.
+
+A weekly context request can be deserialized from this JSON.
+
+```json
+{"scope":"week","budget":{"max_tasks":25,"max_text_chars":2000}}
+```
+
+Scopes are `today`, `week` (Monday start), `month`, `year` and
+`{"project":"123"}`. Date scopes include overlapping goals, open Inbox and
+overdue work. Their completion count covers all recorded completions in the
+period, including unscheduled work. Project scope counts all completions
+on that board. Group totals precede truncation. Each open task appears once
+in the map and can belong to multiple groups. A title can be shortened when
+`truncated` is true. The budget caps tasks at 200 and combined title length
+at 20,000 Unicode scalar values. It does not limit JSON bytes or model tokens.
+
+Run `cargo test --locked -p horizons-core --lib measure_snapshot_read -- --ignored --nocapture`
+to compare snapshot reads with and without 4 KiB of notes per task.

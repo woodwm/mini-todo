@@ -7,6 +7,48 @@ use chrono::NaiveDate;
 use mini_todo_core::{Database, ids};
 use rusqlite::Result;
 
+fn populate_large_tasks(db: &Database, count: i64) {
+    db.with_transaction(|tx| -> Result<()> {
+        let mut insert =
+            tx.prepare("INSERT INTO todos(id,title,sort_order) VALUES(?1,'Test task',?1)")?;
+        let mut place = tx.prepare("INSERT INTO placements(item,lane,notes) VALUES(?1,5,?2)")?;
+        let notes = "x".repeat(4096);
+        let start = tx.query_row("SELECT count(*) FROM todos", [], |r| r.get::<_, i64>(0))?;
+        for id in start + 1..=count {
+            insert.execute([id])?;
+            place.execute((id, &notes))?;
+        }
+        Ok(())
+    })
+    .unwrap();
+}
+
+#[test]
+#[ignore = "local snapshot read benchmark with 4 KiB of notes per task"]
+fn measure_snapshot_read() -> Result<()> {
+    let dir = tempfile::tempdir().unwrap();
+    let db = open(dir.path(), false, "2026-12-20".parse().unwrap()).unwrap();
+    for count in [100, 1_000, 10_000] {
+        populate_large_tasks(&db, count);
+        for include_notes in [false, true] {
+            let mut times = [std::time::Duration::ZERO; 11];
+            for elapsed in &mut times {
+                let start = std::time::Instant::now();
+                let (items, _) = super::read_snapshot(&db, include_notes)?;
+                *elapsed = start.elapsed();
+                assert_eq!(items.len(), count as usize);
+                assert_eq!(items[0].notes.len(), if include_notes { 4096 } else { 0 });
+            }
+            times.sort_unstable();
+            eprintln!(
+                "{count} tasks, include_notes={include_notes}, median {:?}",
+                times[5]
+            );
+        }
+    }
+    Ok(())
+}
+
 // cargo test --locked measure_task_refresh -- --ignored --nocapture
 #[test]
 #[ignore = "local SQLite performance comparison"]
@@ -15,20 +57,7 @@ fn measure_task_refresh() {
     let day = "2026-12-20".parse().unwrap();
     let db = open(&dir, false, day).unwrap();
     for count in [1000, 10000] {
-        db.with_transaction(|tx| -> Result<()> {
-            let mut insert =
-                tx.prepare("INSERT INTO todos(id,title,sort_order) VALUES(?1,'Test task',?1)")?;
-            let mut place =
-                tx.prepare("INSERT INTO placements(item,lane,notes) VALUES(?1,5,?2)")?;
-            let notes = "x".repeat(4096);
-            let start = tx.query_row("SELECT count(*) FROM todos", [], |r| r.get::<_, i64>(0))?;
-            for id in start + 1..=count {
-                insert.execute([id])?;
-                place.execute((id, &notes))?;
-            }
-            Ok(())
-        })
-        .unwrap();
+        populate_large_tasks(&db, count);
         let mut items = load(&db).unwrap();
         let mut projects = load_projects(&db).unwrap();
         for incremental in [false, true] {
@@ -567,4 +596,48 @@ fn multi_day_task_round_trip_and_boundaries() {
     assert_eq!(load(&db).unwrap()[0].schedule, schedule);
     drop(db);
     std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn snapshot_reads_committed_data_while_another_writer_is_active() -> Result<()> {
+    let dir = tempfile::tempdir().unwrap();
+    let db = open(dir.path(), false, "2026-12-20".parse().unwrap()).unwrap();
+    commit(&db, Change::Project(7, Some("Original".into())))?;
+    let id = commit(
+        &db,
+        create(
+            "Task".into(),
+            Placement::new(Inbox, "2026-12-20".parse().unwrap()),
+            None,
+        ),
+    )?
+    .created
+    .unwrap();
+    super::autosave(&db, id, "Task", "private", "work")?;
+    db.with_connection(|c| c.execute_batch("PRAGMA query_only=ON; PRAGMA busy_timeout=0"))?;
+    let mut writer = rusqlite::Connection::open(dir.path().join("data.db"))?;
+    let tx = writer.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+    tx.execute("UPDATE projects SET name='New' WHERE id=7", [])?;
+    tx.execute("UPDATE todos SET title='Edited' WHERE id=?1", [id])?;
+    let (items, boards) = super::read_snapshot(&db, false)?;
+    assert_eq!(boards[0].name, "Original");
+    assert_eq!(items[0].title, "Task");
+    assert_eq!(items[0].tags, "work");
+    assert!(items[0].notes.is_empty());
+    tx.commit()?;
+    let (items, boards) = super::read_snapshot(&db, true)?;
+    assert_eq!(boards[0].name, "New");
+    assert_eq!(items[0].title, "Edited");
+    assert_eq!(items[0].notes, "private");
+    Ok(())
+}
+
+#[test]
+fn snapshot_skips_decoding_unrequested_notes() -> Result<()> {
+    let dir = tempfile::tempdir().unwrap();
+    let db = open(dir.path(), true, "2026-12-20".parse().unwrap()).unwrap();
+    db.with_connection(|c| c.execute("UPDATE placements SET notes=CAST(x'FF' AS TEXT)", []))?;
+    assert!(!super::read_snapshot(&db, false)?.0.is_empty());
+    assert!(super::read_snapshot(&db, true).is_err());
+    Ok(())
 }

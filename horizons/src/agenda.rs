@@ -1,36 +1,8 @@
 use super::*;
 
-// A deadline can bring an otherwise unscheduled task into view without
-// changing its placement. A task with both dates appears only once.
-pub(super) fn next_date(item: &Item) -> Option<NaiveDate> {
-    let scheduled = item.period.filter(|_| item.lane == Horizon::Today);
-    scheduled.into_iter().chain(item.deadline).min()
-}
-pub(super) fn due(item: &Item, day: NaiveDate) -> bool {
-    next_date(item).is_some_and(|date| date <= day)
-}
+pub(super) use horizons_core::service::agenda::{counts_today, next_date};
+use horizons_core::service::agenda::{due, section};
 
-pub(super) fn counts_today(item: &Item, day: NaiveDate) -> bool {
-    if !item.done {
-        return due(item, day);
-    }
-    match item.completed_on {
-        Some(date) => date == day && due(item, day),
-        None => next_date(item) == Some(day),
-    }
-}
-
-fn section(i: &Item, today: NaiveDate) -> usize {
-    if i.overdue(today) {
-        0
-    } else if i.priority {
-        1
-    } else if i.schedule.block.is_some() {
-        2
-    } else {
-        3
-    }
-}
 pub(super) fn same_group(a: &Item, b: &Item, page: Page) -> bool {
     if page == Page::Upcoming {
         next_date(a) == next_date(b)

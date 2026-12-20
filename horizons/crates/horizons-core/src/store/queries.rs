@@ -44,6 +44,27 @@ pub(super) fn read(c: &Connection) -> Result<Vec<Item>> {
 }
 
 pub(super) fn read_items(c: &Connection, only: Option<i64>) -> Result<Vec<Item>> {
+    query_items(c, only, true)
+}
+
+/// Load tasks and projects from the same SQLite snapshot without reserving
+/// the writer. Unrequested note bodies never enter the result set.
+pub fn read_snapshot(db: &Database, include_notes: bool) -> Result<(Vec<Item>, Vec<Project>)> {
+    db.with_connection(|c| {
+        let tx = c.unchecked_transaction()?;
+        let items = query_items(&tx, None, include_notes)?;
+        let boards = projects(&tx)?;
+        tx.commit()?;
+        Ok((items, boards))
+    })
+}
+
+fn query_items(c: &Connection, only: Option<i64>, include_notes: bool) -> Result<Vec<Item>> {
+    let notes = if include_notes {
+        "placements.notes"
+    } else {
+        "''"
+    };
     // Keep both sides of the progress join indexed for single-task edits.
     let (children, tasks) = if only.is_some() {
         ("parent=?1", "AND item=?1")
@@ -70,7 +91,7 @@ pub(super) fn read_items(c: &Connection, only: Option<i64>) -> Result<Vec<Item>>
             SELECT parent AS owner, sum(completed) AS done, count(*) AS total
             FROM placements JOIN todos ON item=id WHERE {children} AND removed=0 GROUP BY parent
         )
-        SELECT id,title,lane,completed,period,parent,coalesce(done,0),coalesce(total,0),project,cadence,anchor,starts,ends,board_column,deadline,placements.notes,placements.tags,EXISTS(SELECT 1 FROM priorities WHERE priorities.item=todos.id),{completion},{span}
+        SELECT id,title,lane,completed,period,parent,coalesce(done,0),coalesce(total,0),project,cadence,anchor,starts,ends,board_column,deadline,{notes},placements.tags,EXISTS(SELECT 1 FROM priorities WHERE priorities.item=todos.id),{completion},{span}
         FROM todos JOIN placements ON item=id LEFT JOIN progress ON owner=id WHERE removed=0 {tasks}
         ORDER BY sort_order,id",
     ))?;
@@ -86,7 +107,9 @@ pub(super) fn read_items(c: &Connection, only: Option<i64>) -> Result<Vec<Item>>
                 tags: r.get(16)?,
                 id: r.get(0)?,
                 title: r.get(1)?,
-                lane: Horizon::ALL[r.get::<_, usize>(2)?],
+                lane: *Horizon::ALL
+                    .get(r.get::<_, usize>(2)?)
+                    .ok_or(rusqlite::Error::InvalidQuery)?,
                 done: r.get(3)?,
                 period: r
                     .get::<_, Option<String>>(4)?
@@ -109,7 +132,9 @@ pub(super) fn read_items(c: &Connection, only: Option<i64>) -> Result<Vec<Item>>
                     .transpose()?,
                 schedule: Schedule {
                     extra_days: r.get(19)?,
-                    repeat: Repeat::ALL[r.get::<_, usize>(9)?],
+                    repeat: *Repeat::ALL
+                        .get(r.get::<_, usize>(9)?)
+                        .ok_or(rusqlite::Error::InvalidQuery)?,
                     anchor: r.get(10)?,
                     block: r.get::<_, Option<u16>>(11)?.zip(r.get(12)?),
                 },
@@ -153,12 +178,14 @@ pub(super) fn projects(c: &Connection) -> Result<Vec<Project>> {
     while let Some(row) = rows.next()? {
         templates.entry(row.get(0)?).or_default().push(Step {
             title: row.get(1)?,
-            lane: Horizon::ALL[row.get::<_, usize>(2)?],
+            lane: *Horizon::ALL
+                .get(row.get::<_, usize>(2)?)
+                .ok_or(rusqlite::Error::InvalidQuery)?,
             parent: row.get(3)?,
             column: row.get(4)?,
         });
     }
-    c.prepare("SELECT id,name,style,favourite,archived FROM projects WHERE name IS NOT NULL ORDER BY archived,favourite DESC,name")?
+    c.prepare("SELECT id,name,style,favourite,archived FROM projects WHERE name IS NOT NULL ORDER BY archived,favourite DESC,name,id")?
         .query_map([], |r| {
             let id=r.get(0)?;
             Ok(Project {

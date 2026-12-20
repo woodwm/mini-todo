@@ -5,7 +5,8 @@ edition = "2024"
 publish = false
 
 [dependencies]
-chrono = "0.4"
+chrono = { version = "0.4", features = ["serde"] }
+serde = { version = "1", features = ["derive"] }
 html5ever = "0.27"
 mail-parser = { version = "1.0.6", features = ["full_encoding"] }
 markup5ever_rcdom = "0.3"

@@ -2952,6 +2952,7 @@ dependencies = [
  "mini-todo-core",
  "mini-todo-markdown",
  "rusqlite",
+ "serde",
  "serde_json",
  "tempfile",
  "url",
