@@ -123,15 +123,9 @@ jobs:
           otool -L "$app/Contents/MacOS/Bearing" | grep -F '/EventKit.framework/'
           codesign --verify --strict "$app"
 
-      - name: Archive macOS app and CLI
+      - name: Build and verify macOS DMG and CLI archive
         if: runner.os == 'macOS'
-        run: |
-          cd target/release
-          mkdir -p ../dist
-          version=$(plutil -extract CFBundleShortVersionString raw Bearing.app/Contents/Info.plist)
-          test -n "$version"
-          test "$(uname -m)" = arm64
-          tar -czf ../dist/bearing-macos-arm64.tar.gz Bearing.app bearing
+        run: bash scripts/package-macos.sh target/release target/dist
 
       - name: Archive Windows desktop and CLI
         if: runner.os == 'Windows'

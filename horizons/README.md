@@ -242,12 +242,12 @@ git push origin refs/tags/v0.1.0
 ```
 
 The **Bearing release draft** workflow checks both package versions, finds
-the successful push run for that commit on `main`, and verifies all five
+the successful push run for that commit on `main`, and verifies all six
 packages against `SHA256SUMS.txt`. It creates an unpublished GitHub draft.
 Suffixes such as `-rc.1` mark a draft as a prerelease. Review the files
 and notes in GitHub Releases before publishing manually.
 
-The macOS app is ad hoc signed and unnotarized. Mini Todo desktop and cloud
+On Apple silicon, open the DMG and drag Bearing to Applications. Download the CLI separately if needed. The macOS app is ad hoc signed and unnotarized. Mini Todo desktop and cloud
 use `mini-todo-v*`. Mobile uses `mobile-v*`.
 
 ## Local macOS build

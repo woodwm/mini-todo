@@ -14,16 +14,17 @@ mkdir "$dest"
   unzip -tq bearing-windows-x86_64.zip
   unzip -Z1 bearing-windows-x86_64.zip | grep -Fx bearing-desktop.exe
   unzip -Z1 bearing-windows-x86_64.zip | grep -Fx bearing.exe
-  tar -tzf bearing-macos-arm64.tar.gz | grep -Fx Bearing.app/Contents/MacOS/Bearing
-  tar -tzf bearing-macos-arm64.tar.gz | grep -Fx bearing
+  test -s Bearing.dmg
+  test "$(tar -tzf bearing-cli-macos-arm64.tar.gz)" = bearing
 )
 cp "$src/bearing-windows-x86_64.zip" "$dest/bearing-$version-windows-x86_64.zip"
-cp "$src/bearing-macos-arm64.tar.gz" "$dest/bearing-$version-macos-arm64.tar.gz"
+cp "$src/Bearing.dmg" "$dest/Bearing-$version.dmg"
+cp "$src/bearing-cli-macos-arm64.tar.gz" "$dest/bearing-cli-$version-macos-arm64.tar.gz"
 for ext in deb rpm tar.gz; do
   cp "$src/bearing-$version-ubuntu-24.04-x86_64.$ext" "$dest/bearing-$version-linux-x86_64.$ext"
 done
 (
   cd "$dest"
-  sha256sum bearing-* > SHA256SUMS.txt
+  sha256sum Bearing-*.dmg bearing-* > SHA256SUMS.txt
   sha256sum --check SHA256SUMS.txt
 )

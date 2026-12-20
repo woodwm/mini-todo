@@ -46,11 +46,13 @@ jobs:
           gh run download "$run" --name bearing-release --dir packages
           cd packages
           sha256sum --check --strict SHA256SUMS.txt
-          for suffix in windows-x86_64.zip macos-arm64.tar.gz linux-x86_64.{deb,rpm,tar.gz}; do
+          test -s "Bearing-$version.dmg"
+          test -s "bearing-cli-$version-macos-arm64.tar.gz"
+          for suffix in windows-x86_64.zip linux-x86_64.{deb,rpm,tar.gz}; do
             test -s "bearing-$version-$suffix"
           done
-          sha256sum bearing-* | diff - SHA256SUMS.txt
-          test "$(wc -l < SHA256SUMS.txt)" -eq 5
+          sha256sum Bearing-*.dmg bearing-* | diff - SHA256SUMS.txt
+          test "$(wc -l < SHA256SUMS.txt)" -eq 6
 
       - name: Create an unpublished draft
         env:
@@ -58,4 +60,4 @@ jobs:
         run: |
           flags=(--draft --verify-tag --title "Bearing $GITHUB_REF_NAME" --notes-file ".github/release-notes/$GITHUB_REF_NAME.md")
           if [[ "${GITHUB_REF_NAME%%+*}" == *-* ]]; then flags+=(--prerelease); fi
-          gh release create "$GITHUB_REF_NAME" "${flags[@]}" packages/bearing-* packages/SHA256SUMS.txt
+          gh release create "$GITHUB_REF_NAME" "${flags[@]}" packages/Bearing-*.dmg packages/bearing-* packages/SHA256SUMS.txt
