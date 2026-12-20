@@ -179,9 +179,12 @@ fn interrupted_batch_can_be_retried_without_partial_or_duplicate_tasks() {
 }
 
 #[test]
-fn legacy_profile_path_and_transition_guard() {
+fn bearing_profile_path_and_transition_guard() {
     let p = Profile::uninitialized();
-    let dir = p.root.path().join("Horizons").join("Demo");
+    let old = p.root.path().join("Horizons/Demo");
+    fs::create_dir_all(&old).unwrap();
+    fs::write(old.join("marker"), "untouched").unwrap();
+    let dir = p.root.path().join("Bearing/Demo");
     let day = chrono::NaiveDate::from_ymd_opt(2026, 12, 20).unwrap();
     let db = Workspace::open(&dir, true, day).unwrap();
     let original = db.load().unwrap();
@@ -199,8 +202,8 @@ fn legacy_profile_path_and_transition_guard() {
             .contains("BEARING_CLI_TEST_ROOT")
     );
     p.ok(&["--profile", "demo", "task", "create", "After rename"]);
-    assert!(!dir.exists());
-    let reopened = Workspace::open(&Workspace::profile(p.root.path(), true), false, day).unwrap();
+    assert_eq!(fs::read_to_string(old.join("marker")).unwrap(), "untouched");
+    let reopened = Workspace::open(&dir, false, day).unwrap();
     let tasks = reopened.load().unwrap();
     assert_eq!(tasks.len(), original.len() + 1);
     assert!(tasks.iter().any(|item| item.title == "After rename"));

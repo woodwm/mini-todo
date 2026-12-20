@@ -17,9 +17,6 @@ rusqlite = { version = "0.32", features = ["backup"] }
 serde_json = "1"
 url = "2"
 
-[target.'cfg(any(target_vendor = "apple", target_os = "linux"))'.dependencies]
-rustix = { version = "1", features = ["fs"] }
-
 [dev-dependencies]
 rusqlite = { version = "0.32", features = ["trace"] }
 tempfile = "3"

@@ -32,7 +32,7 @@ fn data_root() -> Result<PathBuf> {
 
 fn run(cli: Cli) -> Result {
     let demo = matches!(cli.profile, Profile::Demo);
-    let base = data_root()?;
+    let dir = Workspace::profile(&data_root()?, demo);
     // Finish parsing input (including stdin) before acquiring ownership.
     let auto_generation =
         matches!(&cli.command, Command::Task(Task::Create(c)) if c.generation.is_none());
@@ -52,11 +52,6 @@ fn run(cli: Cli) -> Result {
         Command::Preview(cmd) => cmd.prepare()?,
         Command::Apply(cmd) => cmd.prepare()?,
     };
-    Workspace::migrate_profiles(&base).map_err(|e| {
-        let exit = if e.kind() == ErrorKind::Busy { 3 } else { 1 };
-        failure(e.code(), &e.to_string(), exit)
-    })?;
-    let dir = Workspace::profile(&base, demo);
     let owner = Workspace::open_existing(&dir, Local::now().date_naive());
     let run = |request: Request| match &owner {
         Ok(Some(workspace)) => request.execute(workspace, demo),

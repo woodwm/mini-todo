@@ -7,7 +7,7 @@ cargo run --locked -- --demo
 cargo run --locked
 ```
 
-The first command opens a separate sample board. Quit it before running the second command to open your own board. Both save locally. On macOS the databases live under `~/Library/Application Support/Bearing/` in `Demo/data.db` and `Personal/data.db`. The first launch or CLI command moves the previous `Horizons` data folder to `Bearing`, including snapshots and all three profiles. Quit older versions first and use the new binaries afterward. If both folders exist, migration stops without merging them. A demo is populated only on initial creation. Neither profile opens Mini Todo's database or starts its sync services.
+The first command opens a separate sample board. Quit it before running the second command to open your own board. Both save locally. On macOS the databases live under `~/Library/Application Support/Bearing/` in `Demo/data.db` and `Personal/data.db`. A demo is populated only on initial creation. Neither profile opens Mini Todo's database or starts its sync services.
 
 ## Command line
 
