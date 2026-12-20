@@ -26,6 +26,7 @@ image = { version = "0.25", default-features = false }
 mail-parser = { version = "1.0.6", features = ["full_encoding"] }
 
 [dev-dependencies]
+horizons-core = { path = "crates/horizons-core", features = ["test-support"] }
 tempfile = "3"
 
 [profile.dev]

@@ -287,12 +287,16 @@ After an unexpected exit you can reopen the profile normally.
 Leave the empty `.horizons.lock` file in place. Deleting it while Horizons
 is open can let two processes claim the same profile.
 
-Use `store::open_profile(dir, demo, day)` in new hosts. It acquires a
-nonblocking OS lock before inspecting or migrating the database. Match
-`ProfileError::Busy` or use `error.code()` for `profile_busy`. Other opening
-errors return `storage_error`. The existing `store::open` uses the same lock
-and returns string errors for compatibility. Share one `Arc<Database>` among
-services and background jobs. Closing the last handle releases ownership.
+Use [`Workspace`](crates/horizons-core/src/workspace/mod.rs) to open a profile in a Rust host.
+`Workspace::open(dir, demo, day)` acquires the profile lock before initialization or migration.
+`Workspace::open_existing(dir, day)` returns `Ok(None)` for an uninitialized profile.
+On contention, `error.kind()` returns `ErrorKind::Busy` and `error.code()` returns
+`profile_busy`. The CLI then routes the request to the desktop owner.
+
+Clone the workspace for background jobs. Services created with `workspace.queries(...)`
+and `workspace.mutations(...)` share the same connection and lock. Closing the last
+handle releases ownership. The older `store::open` entry point still returns string
+errors for compatibility.
 
 This coordinates cooperating builds on a local filesystem. Older releases
 and raw SQLite connections can bypass it. Keep the database and its lock
@@ -363,8 +367,8 @@ to compare snapshot reads with and without 4 KiB of notes per task.
 ## Task mutations for trusted hosts
 
 The [mutation module](crates/horizons-core/src/mutation/mod.rs) includes a runnable
-Rust example of preview, apply, retry and undo. It shares an initialized
-`Arc<Database>` with `HorizonsService`. The library is in-process. It starts
+Rust example of preview, apply, retry and undo. It shares the same
+`Workspace` as the read service. The library is in-process. It starts
 no server and exposes no model tools itself. Hosts handle authentication,
 profile selection, confirmation and refresh of open views. When the desktop
 owns a profile, use the [CLI](crates/horizons-cli/README.md) to submit changes

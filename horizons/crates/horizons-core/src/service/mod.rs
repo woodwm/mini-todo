@@ -2,15 +2,14 @@
 //! Reuse a snapshot for multiple queries that must observe the same state.
 //!
 //! ```
-//! use horizons_core::{service::*, store};
-//! use std::sync::Arc;
+//! use horizons_core::{Workspace, service::*};
 //!
 //! # fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
 //! let dir = tempfile::tempdir()?;
 //! let reference_date = "2026-12-20".parse()?;
-//! let db = Arc::new(store::open(dir.path(), true, reference_date)?);
+//! let workspace = Workspace::open(dir.path(), true, reference_date)?;
 //! let query = QueryContext { reference_date, timezone: "Australia/Brisbane".into() };
-//! let service = HorizonsService::new(db, query, AccessPolicy::default());
+//! let service = workspace.queries(query, AccessPolicy::default());
 //! let snapshot = service.snapshot()?;
 //! let plan = snapshot.context(ContextRequest {
 //!     scope: ContextScope::Week,

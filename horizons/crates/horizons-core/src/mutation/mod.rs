@@ -2,23 +2,23 @@
 //! identity, policy and local clock. This module does not open profiles or expose IPC.
 //!
 //! ```
-//! use horizons_core::{mutation::*, service::{HorizonsService, QueryContext}, store};
+//! use horizons_core::{Workspace, mutation::*, service::QueryContext};
 //! use std::sync::Arc;
 //! # fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
 //! let dir = tempfile::tempdir()?;
 //! let now = LocalClock.now();
 //! let day = now.date_naive();
-//! let db = Arc::new(store::open(dir.path(), false, day)?);
+//! let workspace = Workspace::open(dir.path(), false, day)?;
 //! let ctx = ExecutionContext {
 //!     workspace_id: "demo".into(),
 //!     actor: Actor { id: "sample".into(), kind: ActorKind::DesktopUser },
 //!     policy: MutationPolicy::full(),
 //!     timezone: "Local".into(),
 //! };
-//! let reads = HorizonsService::new(db.clone(), QueryContext {
+//! let reads = workspace.queries(QueryContext {
 //!     reference_date: day, timezone: ctx.timezone.clone(),
 //! }, ctx.policy.read);
-//! let writes = MutationService::new(db, ctx, Arc::new(LocalClock));
+//! let writes = workspace.mutations(ctx, Arc::new(LocalClock));
 //! let request = MutationRequest::from_json(&serde_json::to_vec(&serde_json::json!({
 //!     "api_version": 1, "generation": reads.generation()?,
 //!     "request_id": format!("{}-demo1", now.timestamp()),
