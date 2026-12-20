@@ -10,20 +10,21 @@ mod external;
 mod promises;
 
 use bearing_core::{Workspace, application, domain, reader};
-use board::launch::{Launch, Profile};
-use chrono::Local;
+use board::launch::Profile;
 use gpui_kit::*;
 
 actions!(horizons, [Quit]);
 
 fn main() -> Result<(), String> {
-    let launch = Launch::parse(std::env::args().skip(1));
+    #[cfg(all(target_os = "macos", feature = "preview"))]
+    let (launch, output) = board::launch::capture_args(std::env::args().skip(1))?;
+    #[cfg(not(all(target_os = "macos", feature = "preview")))]
+    let launch = board::launch::Launch::parse(std::env::args().skip(1));
     let board_demo = launch.profile == Profile::BoardDemo;
-    let demo = launch.profile != Profile::Personal;
     let base = dirs::data_local_dir().ok_or("Cannot find application data directory")?;
     let dir = launch.profile.directory(&base);
     Workspace::set_app_data_dir(dir.clone()).map_err(|e| e.to_string())?;
-    let day = Local::now().date_naive();
+    let day = board::today_date();
     let db =
         Workspace::open(&dir, launch.profile == Profile::Demo, day).map_err(|e| e.to_string())?;
     // Check the pre-migration version observed under the profile lock.
@@ -65,16 +66,7 @@ fn main() -> Result<(), String> {
                 ))),
                 window_min_size: Some(size(px(480.), px(440.))),
                 titlebar: Some(TitlebarOptions {
-                    title: Some(
-                        if board_demo {
-                            "Bearing — Board demo"
-                        } else if demo {
-                            "Bearing — Demo"
-                        } else {
-                            "Bearing"
-                        }
-                        .into(),
-                    ),
+                    title: Some(launch.profile.window_title().into()),
                     ..base.titlebar.unwrap_or_default()
                 }),
                 ..base
@@ -85,7 +77,13 @@ fn main() -> Result<(), String> {
                 let board = cx.new(|cx| {
                     let mut board =
                         board::Board::from_launch(db, items, projects, launch, window, cx);
-                    if !board_demo {
+                    // Fixed-clock renders have no clients and use deeply nested
+                    // temporary homes that can exceed the Unix socket path limit.
+                    #[cfg(all(target_os = "macos", feature = "preview"))]
+                    let capture = board::is_capture();
+                    #[cfg(not(all(target_os = "macos", feature = "preview")))]
+                    let capture = false;
+                    if !board_demo && !capture {
                         board.start_ipc(&dir, cx);
                     }
                     if let Some(error) = backup_error {
@@ -114,10 +112,10 @@ fn main() -> Result<(), String> {
                 if launch.render && std::env::var_os("BEARING_TRACE").is_some() {
                     board::performance::start(board.clone(), window);
                 } else if launch.render {
-                    window.on_next_frame(|window, _| {
-                        window.on_next_frame(|window, cx| {
+                    window.on_next_frame(move |window, _| {
+                        window.on_next_frame(move |window, cx| {
                             let image = window.render_to_image().expect("render board");
-                            image.save("target/preview.png").expect("save preview");
+                            image.save(output).expect("save preview");
                             cx.quit();
                         });
                     });

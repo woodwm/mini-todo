@@ -11,6 +11,14 @@ pub(crate) enum Profile {
 }
 
 impl Profile {
+    pub(crate) fn window_title(self) -> &'static str {
+        match self {
+            Self::Personal => "Bearing",
+            Self::Demo => "Bearing — Demo",
+            Self::BoardDemo => "Bearing — Board demo",
+        }
+    }
+
     pub(crate) fn directory(self, base: &Path) -> PathBuf {
         match self {
             Self::BoardDemo => base.join("Horizons").join("BoardDemo"),
@@ -26,6 +34,8 @@ pub(crate) struct Launch {
     pub(crate) narrow: bool,
     #[cfg(all(target_os = "macos", feature = "preview"))]
     pub(crate) render: bool,
+    #[cfg(all(target_os = "macos", feature = "preview"))]
+    pub(super) board_list: bool,
     pub(super) review: bool,
     pub(super) find: bool,
 }
@@ -56,12 +66,26 @@ impl Launch {
         .into_iter()
         .find_map(|(flag, page)| flags.contains(flag).then_some(page));
         let demo_preview = cfg!(feature = "preview") && profile != Profile::Personal;
+        #[cfg(all(target_os = "macos", feature = "preview"))]
+        let render = demo_preview && flags.contains("--preview");
+        #[cfg(all(target_os = "macos", feature = "preview"))]
+        let page = page.or_else(|| {
+            if render && flags.contains("--completed") {
+                Some(Page::Completed)
+            } else if render && flags.contains("--horizons") {
+                Some(Page::Horizons)
+            } else {
+                None
+            }
+        });
         Self {
             profile,
             page,
             narrow: cfg!(feature = "preview") && flags.contains("--narrow"),
             #[cfg(all(target_os = "macos", feature = "preview"))]
-            render: demo_preview && flags.contains("--preview"),
+            render,
+            #[cfg(all(target_os = "macos", feature = "preview"))]
+            board_list: render && profile == Profile::BoardDemo && flags.contains("--board-list"),
             review: demo_preview && flags.contains("--review"),
             find: demo_preview && flags.contains("--find"),
         }
@@ -86,9 +110,78 @@ impl Launch {
     }
 }
 
+#[cfg(all(target_os = "macos", feature = "preview"))]
+pub(super) static CLOCK: std::sync::OnceLock<chrono::NaiveDateTime> = std::sync::OnceLock::new();
+
+#[cfg(all(target_os = "macos", feature = "preview"))]
+pub(crate) fn capture_args(
+    args: impl Iterator<Item = String>,
+) -> Result<(Launch, PathBuf), String> {
+    let mut args = args.peekable();
+    let mut flags = Vec::new();
+    let mut output = None;
+    let mut now = None;
+    while let Some(arg) = args.next() {
+        match arg.as_str() {
+            "--preview-now" | "--preview-out" => {
+                let value = args
+                    .next_if(|s| !s.starts_with("--") && !s.is_empty())
+                    .ok_or_else(|| format!("Missing value for {arg}"))?;
+                if arg == "--preview-out" {
+                    output = Some(PathBuf::from(value));
+                } else {
+                    now = Some(
+                        chrono::NaiveDateTime::parse_from_str(&value, "%Y-%m-%dT%H:%M")
+                            .map_err(|_| "Expected --preview-now YYYY-MM-DDTHH:MM")?,
+                    );
+                }
+            }
+            _ => flags.push(arg),
+        }
+    }
+    let launch = Launch::parse(flags);
+    if !launch.render && (now.is_some() || output.is_some()) {
+        return Err("Capture options require --preview and a demo profile".into());
+    }
+    if let Some(now) = now {
+        CLOCK.set(now).map_err(|_| "Preview clock already set")?;
+    }
+    Ok((
+        launch,
+        output.unwrap_or_else(|| "target/preview.png".into()),
+    ))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(all(target_os = "macos", feature = "preview"))]
+    #[test]
+    fn capture_flags_are_demo_only_and_preserve_existing_precedence() {
+        assert!(parse(&["--completed", "--preview"]).page.is_none());
+        assert!(parse(&["--demo", "--completed"]).page.is_none());
+        assert!(parse(&["--demo", "--preview", "--completed"]).page == Some(Page::Completed));
+        assert!(parse(&["--demo", "--preview", "--horizons", "--trash"]).page == Some(Page::Trash));
+        assert!(parse(&["--board-demo", "--preview", "--board-list"]).board_list);
+        assert!(!parse(&["--demo", "--preview", "--board-list"]).board_list);
+        assert!(
+            capture_args(
+                ["--preview-out", "result.png"]
+                    .into_iter()
+                    .map(String::from)
+            )
+            .is_err()
+        );
+        assert!(
+            capture_args(
+                ["--demo", "--preview", "--preview-now", "bad"]
+                    .into_iter()
+                    .map(String::from)
+            )
+            .is_err()
+        );
+    }
 
     fn parse(args: &[&str]) -> Launch {
         Launch::parse(args.iter().map(|arg| arg.to_string()))

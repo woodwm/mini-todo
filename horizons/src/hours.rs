@@ -219,10 +219,10 @@ impl Board {
                     .map(|event| event.start as usize / 60),
             )
             .min();
-        let now = Local::now();
+        let now = local_time();
         let start = match first {
             Some(hour) => hour.saturating_sub(1) as f32,
-            None if self.selected == now.date_naive() => {
+            None if self.selected == now.date() => {
                 (now.time().num_seconds_from_midnight() as f32 / 3600. - 0.5).max(0.)
             }
             None => 7.,
@@ -483,7 +483,7 @@ impl Board {
                 .is_some();
         let untimed = items.filter(|i| i.schedule.block.is_none());
         let compact = content_width(w, self.sidebar) < 720.;
-        let now = Local::now();
+        let now = local_time();
         let count = untimed.clone().count();
         let preview = preview_rows(f32::from(workspace_size(w).height));
         let collapsed = compact && self.any_time == AnyTime::Collapsed;
@@ -660,7 +660,7 @@ impl Board {
                     }
                 }),
             ))
-            .when(self.selected == now.date_naive(), |s| {
+            .when(self.selected == now.date(), |s| {
                 s.child(
                     div()
                         .absolute()

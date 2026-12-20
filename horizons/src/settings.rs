@@ -171,6 +171,20 @@ impl Board {
     }
 
     pub(super) fn refresh_tools(&mut self, cx: &mut Context<Self>) {
+        // Fixed captures cannot race the second frame or display a real backup timestamp.
+        #[cfg(all(target_os = "macos", feature = "preview"))]
+        if let Some(now) = launch::CLOCK.get() {
+            self.tools.trash = self.db.trash().expect("read preview trash");
+            self.tools.files = vec![PathBuf::from(
+                now.format("%Y-%m-%d %H-%M-%S%.6f daily.db").to_string(),
+            )];
+            self.tools.startup = self
+                .db
+                .preference("startup")
+                .unwrap_or_else(|| "Horizons".into());
+            self.tools.daily = self.db.preference("daily").as_deref() != Some("off");
+            return;
+        }
         let epoch = self.operations.start_refresh();
         let db = self.db.clone();
         let read = cx.background_executor().spawn(async move {

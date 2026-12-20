@@ -151,8 +151,21 @@ impl Page {
     }
 }
 
-fn today_date() -> NaiveDate {
-    Local::now().date_naive()
+#[cfg(all(target_os = "macos", feature = "preview"))]
+pub(crate) fn is_capture() -> bool {
+    launch::CLOCK.get().is_some()
+}
+
+fn local_time() -> chrono::NaiveDateTime {
+    #[cfg(all(target_os = "macos", feature = "preview"))]
+    if let Some(now) = launch::CLOCK.get() {
+        return *now;
+    }
+    Local::now().naive_local()
+}
+
+pub(crate) fn today_date() -> NaiveDate {
+    local_time().date()
 }
 
 use gpui_kit::{
@@ -178,6 +191,8 @@ struct Palette {
 
 impl Palette {
     fn new(dark: bool) -> Self {
+        #[cfg(all(target_os = "macos", feature = "preview"))]
+        let dark = dark && launch::CLOCK.get().is_none();
         let color = |light, night| rgb(if dark { night } else { light });
         Self {
             paper: color(0xfffefa, 0x1e2024),
@@ -291,6 +306,8 @@ pub struct Board {
     timeline: ScrollHandle,
     pending_timeline: Option<(NaiveDate, Pixels)>,
     any_time: hours::AnyTime,
+    #[cfg(windows_menu)]
+    profile: launch::Profile,
     demo: bool,
     sky: Arc<RenderImage>,
     move_notice: Option<(i64, Task<()>)>,
@@ -360,6 +377,11 @@ impl Board {
         menu::install(cx);
         #[cfg(windows_menu)]
         windows::install(window, cx);
+        #[cfg(all(target_os = "macos", feature = "preview"))]
+        if launch::CLOCK.get().is_some() {
+            use gpui_kit::component::theme::{Theme, ThemeMode};
+            Theme::change(ThemeMode::Light, Some(window), cx);
+        }
         gpui_kit::component::theme::Theme::update(cx, |theme| {
             theme.colors.caret = Palette::new(theme.mode.is_dark()).accent.into();
         });
@@ -454,6 +476,8 @@ impl Board {
             history_scroll: ScrollHandle::new(),
             items,
             demo,
+            #[cfg(windows_menu)]
+            profile: launch.profile,
             sky: landscape(),
             move_notice: None,
             details_width: 440.,
@@ -463,6 +487,12 @@ impl Board {
             ipc_listener: None,
             error: None,
         };
+        #[cfg(all(target_os = "macos", feature = "preview"))]
+        if launch.board_list
+            && let Page::Project(id) = board.page
+        {
+            board.lists.insert(id);
+        }
         if launch.review {
             board.selection.page = Some(Page::Today);
             board.selection.review = true;

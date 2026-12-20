@@ -344,15 +344,11 @@ impl Board {
                 bar.child(
                     div()
                         .absolute()
-                        .left(width * 0.5 - px(55.) - padding)
-                        .w(px(110.))
+                        .left(width * 0.5 - px(85.) - padding)
+                        .w(px(170.))
                         .text_center()
                         .text_color(p.muted)
-                        .child(if self.demo {
-                            "Bearing — Demo"
-                        } else {
-                            "Bearing"
-                        }),
+                        .child(self.profile.window_title()),
                 )
             });
         let root = root
