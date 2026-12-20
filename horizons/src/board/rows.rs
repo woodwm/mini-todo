@@ -1,0 +1,332 @@
+use super::*;
+
+impl Board {
+    pub(super) fn tick(&self, item: &Item, p: Palette, cx: &mut Context<Self>) -> impl IntoElement {
+        let (id, done) = (item.id, item.done);
+        div()
+            .id(("tick", id as u64))
+            .cursor_pointer()
+            .p_1()
+            .rounded_md()
+            .hover(move |s| s.bg(p.line))
+            .child(
+                div()
+                    .size(px(17.))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .rounded_full()
+                    .border_1()
+                    .border_color(if done { p.accent } else { p.muted })
+                    .when(done, |s| {
+                        s.bg(p.accent)
+                            .text_color(p.paper)
+                            .text_size(px(12.))
+                            .child("✓")
+                    }),
+            )
+            .on_click(cx.listener(move |this, _, _, cx| {
+                cx.stop_propagation();
+                this.write(Change::Complete(id, !done), cx)
+            }))
+    }
+    pub(super) fn row(&self, item: &Item, p: Palette, cx: &mut Context<Self>) -> Div {
+        let (id, lane) = (item.id, item.lane);
+        let (done, total) = item.progress;
+        let current = lane.start(today_date());
+        let selected = matches!(self.panel, Some(Panel::Inspect(i, _)) if i == id);
+        div()
+            .flex()
+            .items_start()
+            .gap_1()
+            .py_1()
+            .px_1()
+            .rounded_md()
+            .when(selected, |s| s.bg(p.wash))
+            .when(
+                !item.done
+                    && matches!(
+                        self.page,
+                        Page::Today
+                            | Page::Upcoming
+                            | Page::Inbox
+                            | Page::Project(_)
+                            | Page::Horizons
+                    ),
+                |el| el.child(self.row_tools(item, p, cx)),
+            )
+            .child(self.tick(item, p, cx))
+            .child(
+                div()
+                    .id(("item", id as u64))
+                    .map(|el| self.sort_target(el, id, p, cx))
+                    .flex_1()
+                    .min_w_0()
+                    .cursor_pointer()
+                    .py(px(3.))
+                    .rounded_md()
+                    .hover(move |s| s.text_color(p.accent))
+                    .child(
+                        div()
+                            .when(item.done, |s| s.line_through().text_color(p.muted))
+                            .child(item.title.clone()),
+                    )
+                    .on_mouse_down(
+                        MouseButton::Right,
+                        cx.listener(move |this, e: &MouseDownEvent, _, cx| {
+                            this.open(Panel::Menu(id), e.position, cx)
+                        }),
+                    )
+                    .when_some(item.deadline, |s, day| {
+                        s.child(
+                            div()
+                                .text_xs()
+                                .text_color(if day <= today_date() {
+                                    p.accent
+                                } else {
+                                    p.muted
+                                })
+                                .child(day.format("Due %-d %b").to_string()),
+                        )
+                    })
+                    .when(item.schedule != Schedule::default(), |s| {
+                        s.child(
+                            div()
+                                .text_xs()
+                                .text_color(p.accent)
+                                .child(hours::summary(item.schedule)),
+                        )
+                    })
+                    .when(self.panel.is_none() && self.page != Page::Calendar, |s| {
+                        s.on_drag(
+                            calendar::Dragged(id, item.title.clone()),
+                            |drag, _, _, cx| cx.new(|_| drag.clone()),
+                        )
+                    })
+                    .when(
+                        (!self.page.is_planner()
+                            && item.period != current
+                            && !(self.page == Page::Upcoming
+                                && item.lane == Horizon::Today
+                                && item
+                                    .deadline
+                                    .is_none_or(|deadline| item.period <= Some(deadline))))
+                            || (matches!(self.page, Page::Project(_)) && item.period.is_some()),
+                        |s| {
+                            s.child(
+                                div()
+                                    .text_xs()
+                                    .text_color(p.muted)
+                                    .child(item.period.unwrap_or_else(today_date).to_string()),
+                            )
+                        },
+                    )
+                    .when_some(
+                        item.project.filter(|id| {
+                            !matches!(self.page, Page::Project(_))
+                                && !self.project_name(*id).is_empty()
+                        }),
+                        |s, id| {
+                            s.child(
+                                div()
+                                    .text_xs()
+                                    .text_color(p.muted)
+                                    .truncate()
+                                    .child(self.project_name(id).to_string()),
+                            )
+                        },
+                    )
+                    .when_some(
+                        item.parent.filter(|_| self.selection.review),
+                        |s, parent| {
+                            s.child(
+                                div()
+                                    .id(("goal", id as u64))
+                                    .text_xs()
+                                    .text_color(p.accent)
+                                    .truncate()
+                                    .child(format!("↗ {}", self.item(parent).title))
+                                    .on_click(cx.listener(move |b, e: &ClickEvent, _, cx| {
+                                        cx.stop_propagation();
+                                        b.open(Panel::Inspect(parent, None), e.position(), cx)
+                                    })),
+                            )
+                        },
+                    )
+                    .when(total > 0, |s| {
+                        s.child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap_2()
+                                .mt_1()
+                                .text_size(px(11.))
+                                .text_color(p.muted)
+                                .child(
+                                    div().w(px(40.)).h(px(4.)).rounded_full().bg(p.line).child(
+                                        div()
+                                            .h_full()
+                                            .rounded_full()
+                                            .bg(p.accent)
+                                            .w(relative(done as f32 / total as f32)),
+                                    ),
+                                )
+                                .child(format!("{done} of {total}")),
+                        )
+                    })
+                    .on_click(cx.listener(move |this, e: &ClickEvent, w, cx| {
+                        let mods = e.modifiers();
+                        if (mods.platform || mods.control || mods.shift)
+                            && this.select_row(id, mods.shift, w, cx)
+                        {
+                            return;
+                        }
+                        this.selection.ids.clear();
+                        this.open(Panel::Inspect(id, None), e.position(), cx)
+                    })),
+            )
+    }
+    pub(super) fn lane(&self, lane: Horizon, p: Palette, cx: &mut Context<Self>) -> Stateful<Div> {
+        let today = lane == Horizon::Today;
+        let date = self.periods[lane as usize];
+        let place = Placement::new(lane, date);
+        let current_day = today && date == today_date();
+        let inbox_count = if current_day { self.inbox_count() } else { 0 };
+        let earlier = self
+            .items
+            .iter()
+            .filter(|i| i.lane == lane && !i.done && i.period < lane.start(today_date()))
+            .count();
+        div()
+            .id(("email-lane", lane as usize))
+            .email_drop(Destination::At(place), p, cx)
+            .flex()
+            .flex_col()
+            .flex_1()
+            .min_w(px(200.))
+            .h_full()
+            .px_3()
+            .pt_5()
+            .border_r_1()
+            .border_color(p.line)
+            .when(today, |s| s.bg(p.today))
+            .child(
+                div()
+                    .mx_2()
+                    .pb_3()
+                    .mb_2()
+                    .border_b_1()
+                    .border_color(p.line)
+                    .child(
+                        div()
+                            .id(("lane-heading", lane as usize))
+                            .when(
+                                matches!(
+                                    lane,
+                                    Horizon::Today | Horizon::Week | Horizon::Month | Horizon::Year
+                                ),
+                                |s| {
+                                    s.cursor_pointer()
+                                        .hover(move |s| s.text_color(p.accent))
+                                        .on_click(cx.listener(move |this, _, w, cx| {
+                                            let page = match lane {
+                                                Horizon::Today => Page::Hours,
+                                                Horizon::Year => Page::Months,
+                                                Horizon::Month => Page::Weeks,
+                                                _ => Page::Days,
+                                            };
+                                            this.open_planner(page, date, w, cx)
+                                        }))
+                                },
+                            )
+                            .font_family("Georgia")
+                            .text_size(px(26.))
+                            .line_height(px(34.))
+                            .when(today, |s| s.text_color(p.accent))
+                            .child(calendar::relative_title(lane, date, today_date())),
+                    )
+                    .when(lane != Horizon::Lifetime, |s| {
+                        s.child(self.period_controls(lane, p, cx))
+                    })
+                    .when(lane == Horizon::Lifetime, |s| {
+                        s.child(div().text_xs().text_color(p.muted).mt_1().child("Anytime"))
+                    }),
+            )
+            .child(
+                div()
+                    .id(("items", lane as usize))
+                    .drag_over::<calendar::Dragged>(move |s, _, _, _| s.bg(p.wash))
+                    .on_drop(cx.listener(move |this, d: &calendar::Dragged, _, cx| {
+                        this.move_task(d.0, place, cx)
+                    }))
+                    .when(current_day, |s| {
+                        let overdue = self
+                            .items
+                            .iter()
+                            .filter(|i| !i.done && agenda::next_date(i).is_some_and(|d| d < date))
+                            .count();
+                        s.child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .flex_wrap()
+                                .justify_between()
+                                .text_xs()
+                                .mb_1()
+                                .child(
+                                    self.action("Expand Today ↗", p, cx, Self::view_today)
+                                        .text_color(p.accent),
+                                )
+                                .when(overdue > 0, |s| {
+                                    s.child(
+                                        div()
+                                            .text_color(p.muted)
+                                            .child(format!("{overdue} overdue")),
+                                    )
+                                }),
+                        )
+                    })
+                    .when(
+                        !today && earlier > 0 && lane.start(date) == lane.start(today_date()),
+                        |s| {
+                            s.child(
+                                div()
+                                    .id(("earlier", lane as usize))
+                                    .text_xs()
+                                    .text_color(p.accent)
+                                    .cursor_pointer()
+                                    .p_2()
+                                    .child(format!("Review earlier ({earlier})"))
+                                    .on_click(cx.listener(move |this, e: &ClickEvent, _, cx| {
+                                        this.open(Panel::Earlier(lane), e.position(), cx)
+                                    })),
+                            )
+                        },
+                    )
+                    .flex_1()
+                    .overflow_y_scroll()
+                    .pb_4()
+                    .children(
+                        self.items
+                            .iter()
+                            .filter(|i| place.matches(i))
+                            .map(|i| self.row(i, p, cx)),
+                    )
+                    .child(self.inline_add(place, lane as usize, p, cx))
+                    .when(inbox_count > 0, |s| {
+                        s.child(
+                            div()
+                                .id("review-inbox")
+                                .cursor_pointer()
+                                .p_2()
+                                .text_xs()
+                                .text_color(p.accent)
+                                .rounded_md()
+                                .hover(move |s| s.bg(p.wash))
+                                .child(format!("Plan from Inbox ({inbox_count})"))
+                                .on_click(cx.listener(|this, _, w, cx| this.open_inbox(w, cx))),
+                        )
+                    }),
+            )
+    }
+}

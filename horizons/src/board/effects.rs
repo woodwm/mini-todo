@@ -1,0 +1,197 @@
+use super::*;
+
+// Compute these against the pre-save view. Apply them only after SQLite commits.
+struct SaveEffects {
+    moved: Option<i64>,
+    capture: Option<String>,
+    keep_panel: bool,
+    inspect: Option<i64>,
+    new_board: Option<i64>,
+}
+
+impl Board {
+    pub(super) fn write(&mut self, change: Change, cx: &mut Context<Self>) {
+        if !self.busy && self.flush_document(cx) {
+            self.submit(change, None, cx);
+        }
+    }
+
+    pub(super) fn submit(
+        &mut self,
+        change: Change,
+        on_capture: Option<fn(Option<&str>)>,
+        cx: &mut Context<Self>,
+    ) {
+        let command = PreparedCommand::new(change, &self.items, &self.projects, today_date());
+        self.dispatch(command, on_capture, cx);
+    }
+
+    pub(super) fn undo_last(&mut self, cx: &mut Context<Self>) {
+        if !self.busy
+            && self.panel.is_none()
+            && let Some(command) = self.commands.undo()
+        {
+            self.dispatch(command, None, cx);
+        }
+    }
+
+    fn dispatch(
+        &mut self,
+        command: PreparedCommand,
+        on_capture: Option<fn(Option<&str>)>,
+        cx: &mut Context<Self>,
+    ) {
+        let effects = self.save_effects(&command);
+        self.busy = true;
+        if on_capture.is_none() {
+            self.error = None;
+        }
+        let db = self.db.clone();
+        let job = cx
+            .background_executor()
+            .spawn(async move { command.execute(&db) });
+        cx.spawn(async move |this, cx| {
+            let result = job.await;
+            let _ = this.update(cx, |this, cx| {
+                this.busy = false;
+                match result {
+                    Ok(committed) => {
+                        this.commands
+                            .apply(committed, &mut this.items, &mut this.projects);
+                        this.after_save(effects, on_capture, cx);
+                    }
+                    Err(err) => {
+                        let message = format!("Save failed: {err}");
+                        if let Some(finish) = on_capture {
+                            finish(Some(&message));
+                        } else {
+                            this.error = Some(message);
+                        }
+                    }
+                }
+                cx.notify()
+            });
+        })
+        .detach();
+        cx.notify()
+    }
+
+    fn save_effects(&self, command: &PreparedCommand) -> SaveEffects {
+        let change = command.change();
+        let moved = match change {
+            Change::Edit(id, _, place, _)
+                if !command.is_undo()
+                    && self.page == Page::Horizons
+                    && !place.matches(self.item(*id))
+                    && (place.lane == Horizon::Inbox
+                        || place.lane.start(place.date)
+                            != place.lane.start(self.periods[place.lane as usize])) =>
+            {
+                Some(*id)
+            }
+            _ => None,
+        };
+        let capture = match change {
+            Change::Create {
+                title,
+                parent: None,
+                ..
+            } if self.panel.is_none() => Some(title.clone()),
+            _ => None,
+        };
+        let keep_panel =
+            matches!(change, Change::Complete(..)) && !matches!(self.panel, Some(Panel::Menu(_)));
+        let inspect = match change {
+            Change::Create {
+                parent: Some(parent),
+                ..
+            } => Some(*parent),
+            Change::Link(id, _) | Change::Assign(id, _) if self.panel.is_some() => Some(*id),
+            _ => None,
+        };
+        let new_board = match change {
+            Change::Project(id, Some(_)) => Some(*id),
+            Change::Start(b, ..) if b.template.is_none() => Some(b.id),
+            _ => None,
+        };
+        SaveEffects {
+            moved,
+            capture,
+            keep_panel,
+            inspect,
+            new_board,
+        }
+    }
+
+    fn after_save(
+        &mut self,
+        effects: SaveEffects,
+        on_capture: Option<fn(Option<&str>)>,
+        cx: &mut Context<Self>,
+    ) {
+        let SaveEffects {
+            moved,
+            capture,
+            keep_panel,
+            inspect,
+            new_board,
+        } = effects;
+        if let Some(id) = new_board {
+            self.page = Page::Project(id)
+        }
+        if let Page::Project(id) = self.page
+            && !self
+                .projects
+                .iter()
+                .any(|p| p.id == id && !p.archived && p.template.is_none())
+        {
+            self.page = Page::Horizons
+        }
+
+        if on_capture.is_none() {
+            self.drafts.saved = capture;
+        }
+        self.move_notice = moved.map(|id| {
+            let timer = cx
+                .background_executor()
+                .timer(std::time::Duration::from_secs(6));
+            (
+                id,
+                cx.spawn(async move |this, cx| {
+                    timer.await;
+                    let _ = this.update(cx, |b, cx| {
+                        b.move_notice = None;
+                        cx.notify()
+                    });
+                }),
+            )
+        });
+        if on_capture.is_none() {
+            self.selection.ids.clear();
+        }
+        if self.page == Page::Trash {
+            self.refresh_tools();
+        }
+        if let Some((id, _)) = &self.full
+            && !self.items.iter().any(|i| i.id == *id)
+        {
+            self.full = None;
+        }
+        if let Some(finish) = on_capture {
+            finish(None);
+        } else if !keep_panel {
+            self.panel = inspect.map(|id| Panel::Inspect(id, None));
+        }
+    }
+
+    pub(super) fn view_moved(&mut self, id: i64, cx: &mut Context<Self>) {
+        let item = self.item(id);
+        if item.lane == Horizon::Inbox {
+            self.page = Page::Inbox;
+        } else if let Some(date) = item.period {
+            self.periods[item.lane as usize] = date;
+        }
+        self.move_notice = None;
+        self.open(Panel::Inspect(id, None), self.position, cx)
+    }
+}

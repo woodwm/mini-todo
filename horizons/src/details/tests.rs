@@ -1,0 +1,434 @@
+use super::*;
+
+#[::core::prelude::v1::test]
+fn tags_keep_first_spelling_and_order() {
+    assert_eq!(normalize_tags(" , , "), "");
+    assert_eq!(
+        normalize_tags(" Home, ,work, home,WORK, next week, "),
+        "Home, work, next week"
+    );
+}
+
+#[core::prelude::v1::test]
+fn hashtags_round_trip_with_one_prefix() {
+    let tags = "work, #Work, ##home, #, C#, next week";
+    let shown = display_tags(tags);
+    assert_eq!(shown, "#work, #home, #C#, #next week");
+    assert_eq!(normalize_tags(&shown), "work, home, C#, next week");
+    assert_eq!(display_tags(" #, , ##"), "");
+}
+
+#[cfg(all(test, target_os = "macos", feature = "preview"))]
+#[core::prelude::v1::test]
+fn full_editor_autosaves_and_returns_to_original_view() {
+    let root = tempfile::tempdir().unwrap();
+    let day = today_date();
+    let db = Arc::new(store::open(root.path(), true, day).unwrap());
+    let items = store::load(&db).unwrap();
+    let id = items[0].id;
+    let title = items[0].title.clone();
+    let mut app = TestAppContext::single();
+    app.update(gpui_kit::init);
+    let win = app.add_window(|w, cx| Board::new(db.clone(), items, vec![], false, w, cx));
+    win.update(&mut app, |b, w, cx| {
+        b.page = Page::Calendar;
+        b.open(Panel::Inspect(id, None), point(px(60.), px(90.)), cx);
+        b.prepare_details(w, cx);
+        b.expand_document(w, cx);
+        let d = &b.full.as_ref().unwrap().1;
+        d.title.update(cx, |v, cx| v.set_value("New draft", w, cx));
+        d.notes.update(cx, |v, cx| {
+            v.set_value("Draft", w, cx);
+            v.select_all(w, cx);
+        });
+        b.format_notes("**", "**", "bold", w, cx);
+    })
+    .unwrap();
+    app.update_window(win.into(), |_, w, cx| w.draw(cx).clear(cx))
+        .unwrap();
+    app.run_until_parked();
+    app.executor()
+        .advance_clock(std::time::Duration::from_millis(650));
+    app.run_until_parked();
+    assert_eq!(store::load(&db).unwrap()[0].notes, "**Draft**");
+    win.update(&mut app, |b, w, cx| {
+        b.toggle_source(w, cx);
+        assert!(!b.full.as_ref().unwrap().1.editing);
+    })
+    .unwrap();
+    app.update_window(win.into(), |_, w, cx| w.draw(cx).clear(cx))
+        .unwrap();
+    win.update(&mut app, |b, w, cx| {
+        b.toggle_source(w, cx);
+        b.full
+            .as_ref()
+            .unwrap()
+            .1
+            .notes
+            .update(cx, |v, cx| v.set_value("Final draft", w, cx));
+        b.full.as_ref().unwrap().1.title.update(cx, |field, cx| {
+            field.set_value("Title before schedule", w, cx)
+        });
+        b.open_when(id, point(px(20.), px(20.)), w, cx);
+        assert!(matches!(b.panel, Some(Panel::When(..))));
+        assert_eq!(b.item(id).title, "Title before schedule");
+        b.panel = None;
+        b.prepare_details(w, cx);
+        b.leave_document(true, w, cx);
+        assert!(matches!(b.panel, Some(Panel::Inspect(_, Some(_)))));
+        assert_eq!(b.item(id).notes, "Final draft");
+        assert_eq!(b.commands.history_len(), 1);
+        b.expand_document(w, cx);
+        b.leave_document(false, w, cx);
+        assert!(b.full.is_none() && b.page == Page::Calendar);
+        b.undo_last(cx);
+    })
+    .unwrap();
+    app.run_until_parked();
+    let saved = store::load(&db).unwrap();
+    assert_eq!(saved[0].title, title);
+    assert_eq!(saved[0].notes, "");
+}
+
+#[cfg(all(test, target_os = "macos", feature = "preview"))]
+#[core::prelude::v1::test]
+fn live_shortcuts_preserve_markdown() {
+    let root = tempfile::tempdir().unwrap();
+    let db = Arc::new(store::open(root.path(), true, today_date()).unwrap());
+    let items = store::load(&db).unwrap();
+    let id = items[0].id;
+    let mut app = TestAppContext::single();
+    app.update(gpui_kit::init);
+    let win = app.add_window(|w, cx| Board::new(db.clone(), items, vec![], false, w, cx));
+    win.update(&mut app, |b, w, cx| {
+        b.open(Panel::Inspect(id, None), point(px(55.), px(90.)), cx);
+        b.prepare_details(w, cx);
+        b.expand_document(w, cx);
+        let d = &b.full.as_ref().unwrap().1;
+        d.notes.update(cx, |v, cx| {
+            v.set_value("Go **bold** [here](https://example.org)", w, cx);
+            v.set_selected_range(0..2, cx);
+        });
+        d.title.update(cx, |v, cx| v.focus(w, cx));
+    })
+    .unwrap();
+    let keys = |app: &mut TestAppContext, keys: &str| {
+        app.update_window(win.into(), |_, w, cx| w.draw(cx).clear(cx))
+            .unwrap();
+        app.simulate_keystrokes(win.into(), keys);
+        app.run_until_parked();
+    };
+    keys(&mut app, "enter");
+    win.update(&mut app, |b, _, cx| {
+        let d = &b.full.as_ref().unwrap().1;
+        assert!(d.editing);
+        let f = &d.live.as_ref().unwrap().field;
+        assert_eq!(f.read(cx).value().as_ref(), "Go bold here");
+    })
+    .unwrap();
+    keys(&mut app, "cmd-b");
+    win.update(&mut app, |b, _, cx| {
+        let d = &b.full.as_ref().unwrap().1;
+        assert_eq!(
+            d.notes.read(cx).value().as_ref(),
+            "**Go** **bold** [here](https://example.org)"
+        );
+    })
+    .unwrap();
+    keys(&mut app, "cmd-z");
+    keys(&mut app, "cmd-i");
+    let check = |app: &mut TestAppContext, prefix: &str| {
+        win.update(app, |b, _, cx| {
+            let d = &b.full.as_ref().unwrap().1;
+            assert_eq!(
+                d.notes.read(cx).value().as_ref(),
+                format!("{prefix} **bold** [here](https://example.org)")
+            );
+        })
+        .unwrap()
+    };
+    check(&mut app, "*Go*");
+    keys(&mut app, "cmd-z");
+    check(&mut app, "Go");
+    keys(&mut app, "cmd-shift-z");
+    check(&mut app, "*Go*");
+    win.update(&mut app, |b, _, cx| {
+        let f = &b.full.as_ref().unwrap().1.live.as_ref().unwrap().field;
+        f.update(cx, |v, cx| {
+            let at = v.value().find("bold").unwrap() + 2;
+            v.set_selected_range(at..at, cx);
+        });
+    })
+    .unwrap();
+    app.run_until_parked();
+    win.update(&mut app, |b, _, cx| {
+        let f = &b.full.as_ref().unwrap().1.live.as_ref().unwrap().field;
+        assert_eq!(f.read(cx).value().as_ref(), "Go **bold** here");
+    })
+    .unwrap();
+    keys(&mut app, "x");
+    win.update(&mut app, |b, _, cx| {
+        let d = &b.full.as_ref().unwrap().1;
+        assert_eq!(
+            d.notes.read(cx).value().as_ref(),
+            "*Go* **boxld** [here](https://example.org)"
+        );
+    })
+    .unwrap();
+    keys(&mut app, "cmd-z");
+    check(&mut app, "*Go*");
+    keys(&mut app, "escape");
+    win.update(&mut app, |b, _, _| {
+        assert!(!b.full.as_ref().unwrap().1.editing)
+    })
+    .unwrap();
+    keys(&mut app, "escape");
+    win.update(&mut app, |b, _, _| assert!(b.full.is_none()))
+        .unwrap();
+}
+
+#[cfg(all(test, target_os = "macos", feature = "preview"))]
+#[core::prelude::v1::test]
+fn long_email_click_and_scroll_survive_editing() {
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("long.eml");
+    let mut message="Subject: Review\r\nContent-Type: text/html; charset=utf-8\r\n\r\n<p>See <a href='https://example.org/'>manuscript</a> here.</p>".to_owned();
+    for i in 0..700 {
+        message.push_str(&format!(
+            "<p>Section {i} — <strong>review</strong> the latest changes in this paragraph.</p>\r\n"
+        ));
+    }
+    std::fs::write(&path, message).unwrap();
+    let email = crate::email::read(&path).unwrap();
+    let db = Arc::new(store::open(root.path(), true, today_date()).unwrap());
+    let mut items = store::load(&db).unwrap();
+    let id = items[0].id;
+    items[0].notes = email.notes.clone();
+    let mut app = TestAppContext::single();
+    app.update(gpui_kit::init);
+    let (board, cx) =
+        app.add_window_view(|w, cx| Board::new(db.clone(), items, vec![], false, w, cx));
+    let field = cx.update(|w, cx| {
+        board.update(cx, |b, cx| {
+            b.open(Panel::Inspect(id, None), point(px(55.), px(90.)), cx);
+            b.prepare_details(w, cx);
+            b.expand_document(w, cx);
+            b.full
+                .as_ref()
+                .unwrap()
+                .1
+                .live
+                .as_ref()
+                .unwrap()
+                .field
+                .clone()
+        })
+    });
+    let draw = |cx: &mut VisualTestContext| {
+        cx.update(|w, cx| w.draw(cx).clear(cx));
+        cx.run_until_parked();
+    };
+    draw(cx);
+    let location = |needle: &str, cx: &mut VisualTestContext| {
+        cx.update(|_, cx| {
+            let f = field.read(cx);
+            let at = f.value().find(needle).unwrap() + 3;
+            let bounds = f.range_to_bounds(&(at..at)).expect("target on screen");
+            bounds.center()
+        })
+    };
+    let link = location("manuscript", cx);
+    cx.simulate_click(link, Modifiers::default());
+    assert!(cx.has_pending_prompt(), "link at {link:?}");
+    cx.simulate_prompt_answer("Cancel");
+    cx.update(|_, cx| {
+        field.update(cx, |v, cx| {
+            v.set_scroll_offset(point(px(0.), px(-16000.)), cx)
+        })
+    });
+    draw(cx);
+    draw(cx);
+    let before = cx.update(|_, cx| field.read(cx).scroll_offset());
+    assert!(before.y < px(-10000.));
+    cx.update(|w, cx| board.update(cx, |b, cx| b.toggle_source(w, cx)));
+    draw(cx);
+    cx.update(|_, cx| {
+        let f = field.read(cx);
+        assert!(
+            f.visible_row_range()
+                .unwrap()
+                .contains(&(f.cursor_position().line as usize))
+        );
+        assert_eq!(f.scroll_offset(), before);
+    });
+    cx.simulate_keystrokes("escape");
+    draw(cx);
+    let section = "Section 310";
+    let here = location(section, cx);
+    cx.simulate_click(here, Modifiers::default());
+    draw(cx);
+    cx.update(|_, cx| {
+        let d = &board.read(cx).full.as_ref().unwrap().1;
+        assert!(d.editing);
+        assert_eq!(
+            d.notes.read(cx).cursor(),
+            email.notes.find(section).unwrap() + 3
+        );
+    });
+    assert_eq!(location(section, cx), here);
+    cx.simulate_keystrokes("x");
+    draw(cx);
+    cx.simulate_keystrokes("escape");
+    draw(cx);
+    cx.update(|_, cx| {
+        let d = &board.read(cx).full.as_ref().unwrap().1;
+        assert!(!d.editing);
+        assert_eq!(field.read(cx).scroll_offset(), before);
+        assert!(d.notes.read(cx).value().as_ref() == email.notes.replace(section, "Secxtion 310"));
+    });
+}
+
+#[cfg(all(test, target_os = "macos", feature = "preview"))]
+#[core::prelude::v1::test]
+fn compact_editor_autosaves_and_guards_empty_titles() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = Arc::new(store::open(dir.path(), true, today_date()).unwrap());
+    let items = store::load(&db).unwrap();
+    let id = items[0].id;
+    let original = items[0].title.clone();
+    let mut app = TestAppContext::single();
+    app.update(gpui_kit::init);
+    let win = app.add_window(|w, cx| Board::new(db.clone(), items, vec![], true, w, cx));
+    win.update(&mut app, |b, w, cx| {
+        b.open(Panel::Inspect(id, None), point(px(20.), px(80.)), cx);
+        b.prepare_details(w, cx);
+        b.active_editor()
+            .unwrap()
+            .title
+            .update(cx, |field, cx| field.replace_all("Updated", w, cx));
+    })
+    .unwrap();
+    app.run_until_parked();
+    app.executor()
+        .advance_clock(std::time::Duration::from_millis(650));
+    app.run_until_parked();
+    assert_eq!(store::load(&db).unwrap()[0].title, "Updated");
+    win.update(&mut app, |b, w, cx| {
+        b.active_editor()
+            .unwrap()
+            .title
+            .update(cx, |field, cx| field.set_value("", w, cx));
+        b.save_details(cx);
+        assert!(b.panel.is_some());
+        assert!(b.error.is_some());
+        b.active_editor()
+            .unwrap()
+            .title
+            .update(cx, |field, cx| field.set_value("Finished", w, cx));
+        b.save_details(cx);
+        assert!(b.panel.is_none());
+    })
+    .unwrap();
+    assert_eq!(store::load(&db).unwrap()[0].title, "Finished");
+    win.update(&mut app, |b, _, cx| b.undo_last(cx)).unwrap();
+    app.run_until_parked();
+    assert_eq!(store::load(&db).unwrap()[0].title, original);
+}
+
+#[cfg(all(test, target_os = "macos", feature = "preview"))]
+#[core::prelude::v1::test]
+fn task_without_board_keeps_edits_and_independent_deadline() {
+    let root = tempfile::tempdir().unwrap();
+    let today = today_date();
+    let db = Arc::new(store::open(root.path(), false, today).unwrap());
+    let mut app = TestAppContext::single();
+    app.update(gpui_kit::init);
+    let win = app.add_window(|w, cx| Board::new(db.clone(), vec![], vec![], false, w, cx));
+    let at = point(px(20.), px(40.));
+    let inbox = Placement::new(Horizon::Inbox, today);
+    win.update(&mut app, |b, w, cx| {
+        b.add_at(inbox, at, w, cx);
+        let Some(Panel::Task(task)) = &b.panel else {
+            panic!()
+        };
+        task.title.update(cx, |f, cx| f.set_value("Draft", w, cx));
+        b.save(cx);
+    })
+    .unwrap();
+    app.run_until_parked();
+    win.update(&mut app, |b, w, cx| {
+        let id = b.items[0].id;
+        assert_eq!(b.item(id).project, None);
+        b.open(Panel::Inspect(id, None), at, cx);
+        b.prepare_details(w, cx);
+        b.active_editor()
+            .unwrap()
+            .title
+            .update(cx, |f, cx| f.set_value("Final title", w, cx));
+        b.edit_field(Field::Deadline(id), at, w, cx);
+        let Some(Panel::Field(_, input)) = &b.panel else {
+            panic!()
+        };
+        input.update(cx, |f, cx| f.set_value(today.to_string(), w, cx));
+        b.save(cx);
+    })
+    .unwrap();
+    app.run_until_parked();
+    win.update(&mut app, |b, w, cx| {
+        b.prepare_details(w, cx);
+        let id = b.items[0].id;
+        let title = b.active_editor().unwrap().title.clone();
+        b.open_when(id, at, w, cx);
+        assert!(b.inspector.is_some());
+        assert_eq!(title.read(cx).value().as_ref(), "Final title");
+    })
+    .unwrap();
+    app.update_window(win.into(), |_, w, cx| w.draw(cx).clear(cx))
+        .unwrap();
+    win.update(&mut app, |b, w, cx| {
+        b.panel = None;
+        b.prepare_details(w, cx);
+        assert!(matches!(b.panel, Some(Panel::Inspect(_, Some(_)))));
+        assert!(b.inspector.is_none());
+    })
+    .unwrap();
+    let saved = store::load(&db).unwrap();
+    assert_eq!(saved.len(), 1);
+    assert_eq!(saved[0].title, "Final title");
+    assert_eq!(saved[0].deadline, Some(today));
+    assert_eq!(saved[0].project, None);
+    assert!(inbox.matches(&saved[0]));
+}
+
+#[cfg(all(test, target_os = "macos", feature = "preview"))]
+#[core::prelude::v1::test]
+fn closing_during_autosave_keeps_latest_text_and_one_undo() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = Arc::new(store::open(dir.path(), true, today_date()).unwrap());
+    let items = store::load(&db).unwrap();
+    let id = items[0].id;
+    let original = items[0].title.clone();
+    let mut app = TestAppContext::single();
+    app.update(gpui_kit::init);
+    let win = app.add_window(|w, cx| Board::new(db.clone(), items, vec![], true, w, cx));
+    win.update(&mut app, |b, w, cx| {
+        b.open(Panel::Inspect(id, None), point(px(10.), px(10.)), cx);
+        b.prepare_details(w, cx);
+        let title = b.active_editor().unwrap().title.clone();
+        title.update(cx, |f, cx| f.set_value("In flight", w, cx));
+        b.start_autosave(cx);
+        title.update(cx, |f, cx| f.set_value("Latest", w, cx));
+        b.save_details(cx);
+        assert!(b.panel.is_none());
+    })
+    .unwrap();
+    app.run_until_parked();
+    assert_eq!(store::load(&db).unwrap()[0].title, "Latest");
+    win.update(&mut app, |b, _, cx| {
+        assert_eq!(b.commands.history_len(), 1);
+        b.undo_last(cx);
+    })
+    .unwrap();
+    app.run_until_parked();
+    assert_eq!(store::load(&db).unwrap()[0].title, original);
+}

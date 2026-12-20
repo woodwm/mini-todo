@@ -1,0 +1,184 @@
+use super::*;
+
+impl Board {
+    pub(super) fn pick_date(&mut self, date: NaiveDate, w: &mut Window, cx: &mut Context<Self>) {
+        if self.busy {
+            return;
+        }
+        self.picker = None;
+        self.error = None;
+        match &self.panel {
+            Some(Panel::BatchSchedule) => self.batch(
+                |i| Some(i.move_to(Placement::new(Horizon::Today, date))),
+                cx,
+            ),
+            Some(Panel::Browse(lane)) => {
+                self.periods[*lane as usize] = date;
+                self.panel = None;
+                self.focus.focus(w, cx);
+            }
+            Some(Panel::When(_, plan) | Panel::Task(TaskEditor { plan, .. })) => plan
+                .date
+                .update(cx, |input, cx| input.set_value(date.to_string(), w, cx)),
+            Some(Panel::Field(Field::Deadline(_), f)) => {
+                f.update(cx, |input, cx| input.set_value(date.to_string(), w, cx))
+            }
+            _ => {}
+        }
+        cx.notify()
+    }
+
+    pub(in crate::board) fn picker(
+        &self,
+        selected: Option<NaiveDate>,
+        p: Palette,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let today = today_date();
+        let month = self.picker.or(selected).unwrap_or(today);
+        let lane = match &self.panel {
+            Some(Panel::Browse(lane)) => *lane,
+            Some(Panel::When(_, plan) | Panel::Task(TaskEditor { plan, .. })) => plan.lane,
+            _ => Horizon::Today,
+        };
+        let shortcuts: &[&str] = match lane {
+            Horizon::Week => &["This week", "Next week"],
+            Horizon::Month => &["This month", "Next month"],
+            Horizon::Year => &["This year", "Next year"],
+            _ => &["Today", "Tomorrow", "Weekend", "Next week"],
+        };
+        div()
+            .flex()
+            .flex_col()
+            .gap_1()
+            .text_xs()
+            .child(div().flex().justify_between().children(
+                shortcuts.iter().copied().enumerate().map(|(i, label)| {
+                    let date = if lane == Horizon::Today {
+                        parse_date(label, today).unwrap()
+                    } else {
+                        calendar::shift(today, lane, i as i32)
+                    };
+                    self.action(label, p, cx, move |b, w, cx| b.pick_date(date, w, cx))
+                        .px_1()
+                        .text_color(p.accent)
+                }),
+            ))
+            .map(|s| {
+                let (heading, step) = match lane {
+                    Horizon::Month => (month.year().to_string(), 12),
+                    Horizon::Year => {
+                        let start = month.year() / 10 * 10;
+                        (format!("{} – {}", start.max(1), start + 9), 120)
+                    }
+                    _ => (month.format("%B %Y").to_string(), 1),
+                };
+                let mut arrow = |label, delta| {
+                    let next = calendar::shift(month, Horizon::Month, delta);
+                    let valid = (1..=9999).contains(&next.year());
+                    self.action(label, p, cx, move |b, _, cx| {
+                        if valid {
+                            b.picker = Some(next);
+                            cx.notify()
+                        }
+                    })
+                    .text_lg()
+                    .when(!valid, |s| s.opacity(0.3))
+                };
+                let s = s.child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .justify_between()
+                        .child(arrow("‹", -step))
+                        .child(heading)
+                        .child(arrow("›", step)),
+                );
+                let cell = |date: NaiveDate| {
+                    let valid = (1..=9999).contains(&date.year());
+                    div()
+                        .id(("date-pick", date.num_days_from_ce() as u64))
+                        .flex_1()
+                        .py_1()
+                        .text_center()
+                        .rounded_md()
+                        .when(lane.start(date) == lane.start(today), |s| {
+                            s.text_color(p.accent).font_weight(FontWeight::BOLD)
+                        })
+                        .when(
+                            lane.start(date) == selected.and_then(|d| lane.start(d)),
+                            |s| s.bg(p.accent).text_color(p.paper),
+                        )
+                        .when(!valid, |s| s.opacity(0.3))
+                        .when(valid, |s| {
+                            s.cursor_pointer()
+                                .hover(move |s| s.bg(p.ink).text_color(p.paper))
+                        })
+                };
+                if matches!(lane, Horizon::Month | Horizon::Year) {
+                    let years = lane == Horizon::Year;
+                    let columns = if years { 5 } else { 3 };
+                    return s.children((0..if years { 2 } else { 4 }).map(|row| {
+                        div().flex().gap_1().children((0..columns).map(|col| {
+                            let index = row * columns + col;
+                            let date = if years {
+                                NaiveDate::from_ymd_opt(month.year() / 10 * 10 + index, 1, 1)
+                            } else {
+                                month.with_day(1).unwrap().with_month(index as u32 + 1)
+                            }
+                            .unwrap();
+                            cell(date)
+                                .py_2()
+                                .child(date.format(if years { "%Y" } else { "%b" }).to_string())
+                                .on_click(cx.listener(move |b, _, w, cx| {
+                                    if date.year() > 0 {
+                                        b.pick_date(date, w, cx)
+                                    }
+                                }))
+                        }))
+                    }));
+                }
+                s.child(
+                    div().flex().children(
+                        ["M", "T", "W", "T", "F", "S", "S"].map(|name| {
+                            div().flex_1().text_center().text_color(p.muted).child(name)
+                        }),
+                    ),
+                )
+                .children(calendar::weeks(month).into_iter().map(|week| {
+                    let days = (0..7).map(|i| week + Duration::days(i));
+                    if lane == Horizon::Week {
+                        return cell(week)
+                            .flex_none()
+                            .flex()
+                            .w_full()
+                            .children(days.map(|day| {
+                                div()
+                                    .flex_1()
+                                    .text_center()
+                                    .when(day == today, |s| s.underline())
+                                    .when(day.month() != month.month(), |s| s.opacity(0.6))
+                                    .child(day.day().to_string())
+                            }))
+                            .on_click(cx.listener(move |b, _, w, cx| b.pick_date(week, w, cx)))
+                            .into_any_element();
+                    }
+                    div()
+                        .flex()
+                        .children(days.map(|day| {
+                            cell(day)
+                                .when(day.month() != month.month() && Some(day) != selected, |s| {
+                                    s.opacity(0.55)
+                                })
+                                .child(day.day().to_string())
+                                .on_click(cx.listener(move |b, _, w, cx| {
+                                    if (1..=9999).contains(&day.year()) {
+                                        b.pick_date(day, w, cx)
+                                    }
+                                }))
+                        }))
+                        .into_any_element()
+                }))
+            })
+    }
+}

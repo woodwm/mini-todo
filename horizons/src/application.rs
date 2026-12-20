@@ -1,4 +1,6 @@
+pub(crate) mod document;
 mod history;
+pub(crate) mod planning;
 #[cfg(test)]
 mod tests;
 
