@@ -124,9 +124,41 @@ fn connect(dir: &Path) -> io::Result<Socket> {
     Ok(stream)
 }
 
+// Sleep until the socket is ready instead of delaying every small buffer
+// transfer on macOS. Keep the same deadline even when a peer trickles data.
+#[cfg(unix)]
+fn wait(stream: &Socket, writing: bool, deadline: Instant) -> io::Result<()> {
+    use std::os::fd::AsRawFd;
+    let mut fd = libc::pollfd {
+        fd: stream.as_raw_fd(),
+        events: if writing { libc::POLLOUT } else { libc::POLLIN },
+        revents: 0,
+    };
+    let millis = deadline
+        .saturating_duration_since(Instant::now())
+        .as_millis();
+    // SAFETY: fd is one initialized pollfd and the borrowed socket stays open.
+    let ready = unsafe { libc::poll(&mut fd, 1, millis.min(i32::MAX as u128) as i32) };
+    if ready < 0 {
+        let error = io::Error::last_os_error();
+        if error.kind() != ErrorKind::Interrupted {
+            return Err(error);
+        }
+    }
+    Ok(())
+}
+
+#[cfg(windows)]
+fn wait(_: &Socket, _: bool, _: Instant) -> io::Result<()> {
+    thread::sleep(Duration::from_millis(2));
+    Ok(())
+}
+
 // Use one absolute deadline for both the prefix and the body. In particular,
 // trickling one byte per timeout cannot occupy the only handler indefinitely.
 fn transfer(
+    stream: &Socket,
+    writing: bool,
     deadline: Instant,
     mut attempt: impl FnMut() -> io::Result<usize>,
 ) -> io::Result<usize> {
@@ -134,18 +166,18 @@ fn transfer(
         match attempt() {
             Ok(0) => return Err(ErrorKind::UnexpectedEof.into()),
             Err(e) if e.kind() == ErrorKind::Interrupted => continue,
-            Err(e) if e.kind() == ErrorKind::WouldBlock => thread::sleep(Duration::from_millis(2)),
+            Err(e) if e.kind() == ErrorKind::WouldBlock => wait(stream, writing, deadline)?,
             result => return result,
         }
     }
     Err(ErrorKind::TimedOut.into())
 }
 
-fn receive(stream: &mut Socket, limit: usize, timeout: Duration) -> io::Result<Vec<u8>> {
+fn receive(mut stream: &Socket, limit: usize, timeout: Duration) -> io::Result<Vec<u8>> {
     let deadline = Instant::now() + timeout;
     let mut fill = |mut buf: &mut [u8]| -> io::Result<()> {
         while !buf.is_empty() {
-            let n = transfer(deadline, || stream.read(buf))?;
+            let n = transfer(stream, false, deadline, || stream.read(buf))?;
             buf = &mut buf[n..];
         }
         Ok(())
@@ -161,14 +193,14 @@ fn receive(stream: &mut Socket, limit: usize, timeout: Duration) -> io::Result<V
     Ok(body)
 }
 
-fn send(stream: &mut Socket, body: &[u8], limit: usize) -> io::Result<()> {
+fn send(mut stream: &Socket, body: &[u8], limit: usize) -> io::Result<()> {
     if body.len() > limit {
         return Err(ErrorKind::InvalidInput.into());
     }
     let deadline = Instant::now() + FRAME_TIME;
     for mut buf in [&(body.len() as u32).to_be_bytes()[..], body] {
         while !buf.is_empty() {
-            let n = transfer(deadline, || stream.write(buf))?;
+            let n = transfer(stream, true, deadline, || stream.write(buf))?;
             buf = &buf[n..];
         }
     }
@@ -179,9 +211,9 @@ pub fn exchange(dir: &Path, request: &[u8]) -> Result<Vec<u8>, ExchangeError> {
     if request.len() > MAX_REQUEST {
         return Err(ExchangeError::Unavailable);
     }
-    let mut stream = connect(dir).map_err(|_| ExchangeError::Unavailable)?;
-    send(&mut stream, request, MAX_REQUEST).map_err(|_| ExchangeError::Interrupted)?;
-    receive(&mut stream, MAX_RESPONSE, RESPONSE_TIME).map_err(|_| ExchangeError::Interrupted)
+    let stream = connect(dir).map_err(|_| ExchangeError::Unavailable)?;
+    send(&stream, request, MAX_REQUEST).map_err(|_| ExchangeError::Interrupted)?;
+    receive(&stream, MAX_RESPONSE, RESPONSE_TIME).map_err(|_| ExchangeError::Interrupted)
 }
 
 type Server = Arc<Mutex<Option<Socket>>>;
@@ -209,20 +241,20 @@ fn serve(server: Server, handler: impl Fn(Vec<u8>) -> Vec<u8>) {
             };
             listener.accept()
         };
-        let Ok((mut stream, _)) = accepted else {
+        let Ok((stream, _)) = accepted else {
             thread::sleep(Duration::from_millis(20));
             continue;
         };
         if stream.set_nonblocking(true).is_err() {
             continue;
         }
-        let Ok(request) = receive(&mut stream, MAX_REQUEST, FRAME_TIME) else {
+        let Ok(request) = receive(&stream, MAX_REQUEST, FRAME_TIME) else {
             continue;
         };
         if server.lock().unwrap_or_else(|e| e.into_inner()).is_none() {
             return;
         }
-        let _ = send(&mut stream, &handler(request), MAX_RESPONSE);
+        let _ = send(&stream, &handler(request), MAX_RESPONSE);
     }
 }
 
