@@ -1,5 +1,13 @@
 use super::*;
 
+#[path = "calendar/compact.rs"]
+mod compact;
+#[cfg(all(test, debug_assertions, target_os = "macos", feature = "preview"))]
+#[path = "calendar/compact_tests.rs"]
+mod compact_tests;
+#[path = "calendar/day_list.rs"]
+mod day_list;
+
 pub(super) fn name(lane: Horizon) -> &'static str {
     ["Day", "Week", "Month", "Year", "Lifetime", "Inbox"][lane as usize]
 }
@@ -247,7 +255,7 @@ impl Board {
         self.task_drag_at(el, item, Duration::zero(), cx)
     }
 
-    fn task_drag_at(
+    pub(super) fn task_drag_at(
         &self,
         el: Stateful<Div>,
         item: &Item,
@@ -476,32 +484,62 @@ impl Board {
 
     pub(super) fn calendar_page(&self, p: Palette, w: &Window, cx: &mut Context<Self>) -> Div {
         let width = content_width(w, self.sidebar);
-        let narrow = width < 900.;
-        let rows = weeks(self.selected);
-        let horizontal_limit = ((width - 300.) / 200.) as usize;
-        let height = (f32::from(workspace_size(w).height) - 212.) / rows.len() as f32;
-        let limit = (((height - 50.) / 25.) as usize).clamp(1, 6);
-        div()
+        let compact = width < 900.;
+        let calendar = div()
             .flex()
             .flex_col()
             .flex_1()
             .min_w_0()
+            .min_h_0()
             .px_3()
             .child(
                 div()
                     .flex()
                     .items_center()
                     .justify_between()
-                    .h(px(48.))
+                    .h(px(if compact { 40. } else { 48. }))
                     .flex_shrink_0()
                     .child(
                         div()
                             .font_family("Georgia")
-                            .text_size(px(26.))
+                            .text_size(px(if compact { 22. } else { 26. }))
                             .child(self.selected.format("%B %Y").to_string()),
                     )
                     .child(self.controls(5, p, cx)),
-            )
+            );
+        if compact {
+            // Share one summary row so even six-week months leave room for tasks.
+            return calendar
+                .child(div().flex().gap_2().flex_shrink_0().children(
+                    [Horizon::Month, Horizon::Week].map(|lane| {
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .child(self.compact_goals(lane, p, cx))
+                    }),
+                ))
+                .child(
+                    div()
+                        .id("compact-calendar-body")
+                        .flex()
+                        .flex_col()
+                        .flex_1()
+                        .min_h_0()
+                        .overflow_y_scroll()
+                        .child(self.compact_grid(p, w, cx))
+                        .child(
+                            self.compact_day_list(p, cx)
+                                .min_h(px(82.))
+                                .border_t_1()
+                                .border_color(p.line),
+                        ),
+                );
+        }
+        let rows = weeks(self.selected);
+        let horizontal_limit = ((width - 300.) / 200.) as usize;
+        let height = (f32::from(workspace_size(w).height) - 212.) / rows.len() as f32;
+        let limit = (((height - 50.) / 25.) as usize).clamp(1, 6);
+        calendar
             .child(div().flex().h(px(42.)).flex_shrink_0().child(self.cell(
                 Placement::new(Horizon::Month, self.selected),
                 horizontal_limit.max(1),
@@ -522,7 +560,6 @@ impl Board {
                         "Week goals",
                     ]
                     .into_iter()
-                    .take(if narrow { 7 } else { 8 })
                     .map(|label| div().flex_1().px_2().child(label)),
                 ),
             )
@@ -536,41 +573,25 @@ impl Board {
                     .overflow_y_scroll()
                     .children(rows.into_iter().map(|monday| {
                         let week = Placement::new(Horizon::Week, monday);
-                        div()
-                            .flex()
-                            .flex_col()
-                            .flex_1()
-                            .min_h(px(if narrow { 120. } else { 76. }))
-                            .when(narrow, |s| {
-                                s.child(div().flex().h(px(42.)).child(self.cell(
-                                    week,
-                                    horizontal_limit.max(1),
-                                    true,
-                                    p,
-                                    cx,
-                                )))
-                            })
-                            .child(
-                                div()
-                                    .flex()
-                                    .flex_1()
-                                    .min_h_0()
-                                    .children((0..7).map(|day| {
-                                        self.cell(
-                                            Placement::new(
-                                                Horizon::Today,
-                                                monday + Duration::days(day),
-                                            ),
-                                            if narrow { 1 } else { limit },
-                                            false,
-                                            p,
-                                            cx,
-                                        )
-                                    }))
-                                    .when(!narrow, |s| {
-                                        s.child(self.cell(week, limit, false, p, cx))
-                                    }),
-                            )
+                        div().flex().flex_col().flex_1().min_h(px(76.)).child(
+                            div()
+                                .flex()
+                                .flex_1()
+                                .min_h_0()
+                                .children((0..7).map(|day| {
+                                    self.cell(
+                                        Placement::new(
+                                            Horizon::Today,
+                                            monday + Duration::days(day),
+                                        ),
+                                        limit,
+                                        false,
+                                        p,
+                                        cx,
+                                    )
+                                }))
+                                .child(self.cell(week, limit, false, p, cx)),
+                        )
                     })),
             )
     }
@@ -648,8 +669,11 @@ fn calendar_drag_keeps_long_titles_compact() {
         board
     });
     let draw = |cx: &mut VisualTestContext| cx.update(|w, cx| w.draw(cx).clear(cx));
+    cx.simulate_resize(size(px(1180.), px(680.)));
     draw(cx);
-    let start = cx.debug_bounds("calendar-entry").unwrap().center();
+    // Start a whole number of pixels from the entry's fractional origin.
+    let entry = cx.debug_bounds("calendar-entry").unwrap();
+    let start = entry.origin + point(px(32.), px(10.));
     let pointer = start + point(px(12.), px(6.));
     cx.simulate_mouse_down(start, MouseButton::Left, Modifiers::default());
     cx.simulate_mouse_move(pointer, MouseButton::Left, Modifiers::default());

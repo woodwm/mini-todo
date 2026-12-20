@@ -102,11 +102,19 @@ impl Board {
                             },
                         ))
                     })
-                    .when(self.panel.is_none() && self.page != Page::Calendar, |s| {
-                        self.task_drag_source(s, item, cx)
+                    .when(self.panel.is_none(), |s| {
+                        if self.page == Page::Calendar {
+                            let offset = item
+                                .day_range()
+                                .map_or(Duration::zero(), |(start, _)| self.selected - start);
+                            self.task_drag_at(s, item, offset, cx)
+                        } else {
+                            self.task_drag_source(s, item, cx)
+                        }
                     })
                     .when(
                         item.schedule.extra_days == 0
+                            && !(self.page == Page::Calendar && self.panel.is_none())
                             && ((self.page != Page::Horizons
                                 && !self.page.is_planner()
                                 && item.period != current
