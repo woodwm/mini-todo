@@ -31,7 +31,11 @@ impl Board {
             && self.panel.is_none()
             && let Some(command) = self.commands.undo()
         {
-            self.dispatch(command, None, cx);
+            if matches!(command.change(), Change::PeriodNote(..)) {
+                self.commit_note(command, cx);
+            } else {
+                self.dispatch(command, None, cx);
+            }
         }
     }
 

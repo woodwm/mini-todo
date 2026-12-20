@@ -132,9 +132,15 @@ impl Board {
             cx.notify();
             return false;
         }
-        self.flush_document(cx)
+        self.finish_note(cx) && self.flush_document(cx)
     }
     pub(super) fn load_profile_preferences(&mut self) {
+        self.note_editor = None;
+        self.period_notes.clear();
+        match store::load_period_notes(&self.db) {
+            Ok(notes) => self.period_notes = notes,
+            Err(e) => self.error = Some(format!("Could not load period notes: {e}")),
+        }
         self.calendar_expanded =
             data::preference(&self.db, "calendar_expanded").as_deref() != Some("off");
         self.guide = self.items.is_empty()

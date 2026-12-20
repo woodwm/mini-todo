@@ -27,6 +27,14 @@ impl Board {
 
     pub(super) fn keys(&mut self, e: &KeyDownEvent, w: &mut Window, cx: &mut Context<Self>) {
         let key = e.keystroke.key.as_str();
+        if self.note_editor.is_some() {
+            if key == "escape" {
+                self.note_editor = None;
+                self.focus.focus(w, cx);
+                cx.notify();
+            }
+            return;
+        }
         if self.full.is_some() && self.panel.is_none() {
             if key == "escape" {
                 self.leave_document(false, w, cx);

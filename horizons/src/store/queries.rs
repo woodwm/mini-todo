@@ -1,6 +1,38 @@
-use crate::domain::{Column, Horizon, Item, Project, Repeat, Schedule, Step};
+use crate::domain::{Column, Horizon, Item, Placement, Project, Repeat, Schedule, Step};
 use mini_todo_core::Database;
 use rusqlite::{Connection, Result};
+use std::collections::HashMap;
+
+pub fn load_period_notes(db: &Database) -> Result<HashMap<Placement, String>> {
+    db.with_connection(period_notes)
+}
+
+pub(super) fn period_notes(c: &Connection) -> Result<HashMap<Placement, String>> {
+    if !c
+        .prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='period_notes'")?
+        .exists([])?
+    {
+        return Ok(HashMap::new());
+    }
+    let mut stmt = c.prepare("SELECT lane,start,note FROM period_notes")?;
+    stmt.query_map([], |row| {
+        let lane = match row.get::<_, usize>(0)? {
+            1 => Horizon::Week,
+            2 => Horizon::Month,
+            _ => return Err(rusqlite::Error::InvalidQuery),
+        };
+        let date = row
+            .get::<_, String>(1)?
+            .parse()
+            .map_err(|_| rusqlite::Error::InvalidQuery)?;
+        let place = Placement::new(lane, date);
+        if place != place.period_start() {
+            return Err(rusqlite::Error::InvalidQuery);
+        }
+        Ok((place, row.get(2)?))
+    })?
+    .collect()
+}
 
 pub(super) fn read(c: &Connection) -> Result<Vec<Item>> {
     read_items(c, None)

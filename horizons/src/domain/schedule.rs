@@ -128,7 +128,7 @@ pub struct Schedule {
     pub anchor: Option<u32>,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Placement {
     pub lane: Horizon,
     pub date: NaiveDate,
@@ -137,6 +137,9 @@ pub struct Placement {
 impl Placement {
     pub fn new(lane: Horizon, date: NaiveDate) -> Self {
         Self { lane, date }
+    }
+    pub fn period_start(self) -> Self {
+        Self::new(self.lane, self.lane.start(self.date).unwrap_or(self.date))
     }
     pub fn matches(self, item: &Item) -> bool {
         self.lane == item.lane && self.lane.start(self.date) == item.period

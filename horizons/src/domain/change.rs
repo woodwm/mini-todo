@@ -10,6 +10,8 @@ pub struct Email {
 #[derive(Clone)]
 pub enum Change {
     Batch(Vec<Change>),
+    /// Period, previous text, replacement text. Empty text removes a note.
+    PeriodNote(Placement, String, String),
     Priority(i64, bool),
     Order(Vec<i64>),
     Email(Email, Placement, Schedule, Option<(i64, Option<i64>)>),

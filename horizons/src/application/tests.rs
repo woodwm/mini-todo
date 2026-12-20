@@ -117,3 +117,39 @@ fn document_saves_share_the_original_inverse_until_another_command() {
     drop(db);
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn period_notes_share_boundary_weeks_and_undo_independently_of_tasks() {
+    let root = std::env::temp_dir().join(format!("period-notes-{}", mini_todo_core::ids::new_id()));
+    let db = store::open(&root, false, day()).unwrap();
+    let mut commands = Commands::default();
+    let (mut items, mut projects) = (vec![], vec![]);
+    let monday = Placement::new(Horizon::Week, "2026-02-23".parse().unwrap());
+    let sunday = Placement::new(Horizon::Week, "2026-03-01".parse().unwrap());
+    let month = Placement::new(Horizon::Month, sunday.date);
+    assert!(store::load_period_notes(&db).unwrap().is_empty());
+    for (place, old, new) in [
+        (monday, "", "Week 1"),
+        (sunday, "Week 1", "Teaching Week 1"),
+        (month, "", "Teaching"),
+        (monday, "Teaching Week 1", " "),
+    ] {
+        let change = Change::PeriodNote(place, old.into(), new.into());
+        let saved = PreparedCommand::new(change, &items, &projects, day())
+            .execute(&db)
+            .unwrap();
+        commands.apply(saved, &mut items, &mut projects);
+    }
+    assert_eq!(store::load_period_notes(&db).unwrap().len(), 1);
+    for expected in ["Teaching Week 1", "Teaching Week 1", "Week 1"] {
+        let saved = commands.undo().unwrap().execute(&db).unwrap();
+        commands.apply(saved, &mut items, &mut projects);
+        assert_eq!(store::load_period_notes(&db).unwrap()[&monday], expected);
+    }
+    assert!(store::load(&db).unwrap().is_empty());
+    drop(db);
+    let db = store::open(&root, false, day()).unwrap();
+    assert_eq!(store::load_period_notes(&db).unwrap()[&monday], "Week 1");
+    drop(db);
+    std::fs::remove_dir_all(root).unwrap();
+}

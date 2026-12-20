@@ -14,9 +14,11 @@ impl Board {
         &self,
         monday: NaiveDate,
         target: NaiveDate,
+        align_notes: bool,
         p: Palette,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
+        let place = Placement::new(Horizon::Week, monday);
         let selected = Horizon::Week.start(self.selected) == Some(monday);
         let current = Horizon::Week.start(today_date()) == Some(monday);
         let daily = self.items.iter().filter(|item| {
@@ -37,6 +39,7 @@ impl Board {
                 "week-heading",
                 monday.num_days_from_ce().cast_unsigned() as usize,
             ))
+            .group("period-header")
             .cursor_pointer()
             .px_2()
             .py_3()
@@ -56,9 +59,19 @@ impl Board {
                             .line_height(px(30.))
                             .child(format!("Week {}", monday.iso_week().week())),
                     )
-                    .child("›"),
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap_1()
+                            .child(self.note_pencil(place, p, cx))
+                            .child("›"),
+                    ),
             )
             .child(Horizon::Week.subtitle(monday))
+            .when(align_notes || self.has_note(place), |s| {
+                s.child(self.note_line(place, p, cx).h(px(20.)))
+            })
             .child(div().text_color(p.muted).text_xs().mt_1().child(label))
             .on_click(
                 cx.listener(move |this, _, w, cx| this.open_planner(Page::Days, target, w, cx)),

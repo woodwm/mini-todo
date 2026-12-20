@@ -83,6 +83,7 @@ fn validate(c: &Connection) -> Result<()> {
     c.prepare("SELECT owner,child FROM deleted_links")?;
     read(c)?;
     projects(c)?;
+    super::queries::period_notes(c)?;
     Ok(())
 }
 
@@ -177,6 +178,11 @@ fn csv(value: &str) -> String {
 pub fn export(db: &Database) -> Outcome<PathBuf> {
     let items = load(db).map_err(|e| e.to_string())?;
     let projects = load_projects(db).map_err(|e| e.to_string())?;
+    let mut notes: Vec<_> = super::load_period_notes(db)
+        .map_err(|e| e.to_string())?
+        .into_iter()
+        .collect();
+    notes.sort_by_key(|(place, _)| (place.date, place.lane as usize));
     let dir = directory(db)?
         .join("Exports")
         .join(Local::now().format("%Y-%m-%d %H-%M-%S%.6f").to_string());
@@ -240,6 +246,20 @@ pub fn export(db: &Database) -> Outcome<PathBuf> {
             data.push(serde_json::json!({"id":i.id.to_string(),"title":i.title,"completed":i.done,"horizon":lane,"period":period,"deadline":deadline,"priority":i.priority,"parent":parent,"board":board,"column":column,"tags":i.tags,"notes":i.notes,"time":time,"repeat":repeat}));
         }
         serde_json::to_writer_pretty(fs::File::create(dir.join("Tasks.json"))?, &data)?;
+        if !notes.is_empty() {
+            let mut table = fs::File::create(dir.join("Period notes.csv"))?;
+            let mut data = Vec::new();
+            writeln!(table, "Horizon,Start,Note")?;
+            writeln!(md, "## Period notes\n")?;
+            for (place, note) in notes {
+                let lane = format!("{:?}", place.lane);
+                let start = place.date.to_string();
+                writeln!(table, "{lane},{start},{}", csv(&note))?;
+                writeln!(md, "- {lane} starting {start}: {note}")?;
+                data.push(serde_json::json!({"horizon":lane,"start":start,"note":note}));
+            }
+            serde_json::to_writer_pretty(fs::File::create(dir.join("Period notes.json"))?, &data)?;
+        }
         Ok(())
     };
     write().map_err(|e| e.to_string())?;
@@ -284,6 +304,39 @@ mod tests {
         assert_eq!(load(&db).unwrap()[0].title, "Modified");
         assert_eq!(load(&db).unwrap()[0].notes, "Edited");
     }
+    #[test]
+    fn notes_export_and_restore_across_pre_note_snapshots() {
+        use crate::domain::{Horizon, Placement};
+        let dir = tempfile::tempdir().unwrap();
+        let today = Local::now().date_naive();
+        let db = open(dir.path(), false, today).unwrap();
+        let before = snapshot(&db, "manual").unwrap();
+        let place = Placement::new(Horizon::Month, today).period_start();
+        let change = Change::PeriodNote(place, String::new(), "=Test".into());
+        commit(&db, change.clone()).unwrap();
+        let after = snapshot(&db, "manual").unwrap();
+        let files = export(&db).unwrap();
+        for (file, expected) in [
+            ("Tasks.md", "=Test"),
+            ("Period notes.csv", "'=Test"),
+            ("Period notes.json", "=Test"),
+        ] {
+            assert!(
+                fs::read_to_string(files.join(file))
+                    .unwrap()
+                    .contains(expected)
+            );
+        }
+        restore(&db, &before).unwrap();
+        assert!(crate::store::load_period_notes(&db).unwrap().is_empty());
+        commit(&db, change).unwrap();
+        restore(&db, &after).unwrap();
+        assert_eq!(
+            crate::store::load_period_notes(&db).unwrap()[&place],
+            "=Test"
+        );
+    }
+
     #[test]
     fn daily_is_idempotent_and_rotates_only_automatic_copies() {
         let dir = tempfile::tempdir().unwrap();

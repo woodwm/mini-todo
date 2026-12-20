@@ -152,13 +152,19 @@ Open **Calendar → Year** or launch with `--months`. Click the year heading on 
 - Click a month name or press Return to open its weeks. The selected date is shared with Month, Week and Calendar.
 - Drag a goal between months or into **Year goals** to leave the month open. Moving a goal preserves its children and their dates. Use **When → Year** for a different year.
 
+## Week and month notes
+
+Hover over a week or month heading on Horizons or in Calendar and click the pencil. Type a short note such as “Teaching Week 1” or “Mid-semester break”. Press Return or click outside to save. Escape cancels the edit.
+
+Click the note to edit it. Clear the text and press Return to remove it. Undo restores the previous text. A week that spans two months has the same note in both. Notes stay with their dates and do not affect task counts or progress.
+
 ## Settings, Trash and recovery
 
 **Settings** lets you start on Horizons, Today focus or Inbox. Preferences and data stay separate for each profile. Open **Settings → Trash** to recover a deleted task after restarting. Restoring a parent reconnects children that are still available and unassigned.
 
 Daily backups are enabled by default. Horizons makes a local SQLite snapshot on the first launch each day and checks again at day rollover. It keeps seven daily snapshots plus all manual and pre-restore copies. Choose **Back up now** before a large change. **Restore…** checks the selected file and creates a safety copy before replacing the current profile, including preferences and Trash. Restoring clears session Undo. To reverse a restore, select the corresponding **before restore** copy.
 
-**Open folder** shows the profile directory. Copy its `Snapshots` folder to another device for protection against disk loss. **Export Markdown, CSV and JSON** writes readable copies of active and completed tasks to `Exports`. Use the SQLite snapshots for full recovery. These files include private notes, so keep them in a trusted location.
+**Open folder** shows the profile directory. Copy its `Snapshots` folder to another device for protection against disk loss. **Export Markdown, CSV and JSON** writes readable copies of active and completed tasks to `Exports`. When period notes exist, the Markdown file includes them and separate CSV and JSON files contain them. Use the SQLite snapshots for full recovery. These files include private notes, so keep them in a trusted location.
 
 ## Local macOS build
 

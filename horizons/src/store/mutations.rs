@@ -208,7 +208,7 @@ pub(super) fn commit_inner(db: &Database, change: Change, incremental: bool) -> 
         | Change::Assign(id, _) => Some(vec![*id]),
         Change::Complete(id, _) | Change::RestoreCompletion(id, _) => Some(vec![*id]),
         Change::Create { parent, .. } => Some(parent.iter().copied().collect()),
-        Change::Email(..) => Some(vec![]),
+        Change::Email(..) | Change::PeriodNote(..) => Some(vec![]),
         _ => None,
     }
     .filter(|_| incremental);
@@ -229,6 +229,23 @@ pub(super) fn commit_inner(db: &Database, change: Change, incremental: bool) -> 
         for change in changes {
         match change {
             Change::Batch(_)=>return Err(rusqlite::Error::InvalidQuery),
+            Change::PeriodNote(place, _, text) => {
+                if !matches!(place.lane, Horizon::Week | Horizon::Month) {
+                    return Err(rusqlite::Error::InvalidQuery);
+                }
+                // Like completion_days, old snapshots have no table until first use.
+                tx.execute_batch("CREATE TABLE IF NOT EXISTS period_notes(
+                    lane INTEGER NOT NULL CHECK(lane IN (1,2)),
+                    start TEXT NOT NULL, note TEXT NOT NULL, PRIMARY KEY(lane,start))")?;
+                let lane = place.lane as usize;
+                let start = place.period_start().date.to_string();
+                let text = text.trim();
+                if text.is_empty() {
+                    tx.execute("DELETE FROM period_notes WHERE lane=?1 AND start=?2", (lane,start))?;
+                } else {
+                    tx.execute("INSERT OR REPLACE INTO period_notes(lane,start,note) VALUES(?1,?2,?3)", (lane,start,text))?;
+                }
+            }
             Change::Priority(id,flag)=>{
                 if flag {tx.execute("INSERT OR IGNORE INTO priorities(item) VALUES (?1)",[id])?;}
                 else {tx.execute("DELETE FROM priorities WHERE item=?1",[id])?;}

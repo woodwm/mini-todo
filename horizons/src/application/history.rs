@@ -77,6 +77,9 @@ impl Snapshot<'_> {
                     })
                     .collect(),
             ),
+            Change::PeriodNote(place, old, new) => {
+                Change::PeriodNote(*place, new.clone(), old.clone())
+            }
             Change::Priority(id, _) => Change::Priority(*id, self.item(*id).priority),
             Change::Order(ids) => {
                 let set: std::collections::HashSet<_> = ids.iter().copied().collect();

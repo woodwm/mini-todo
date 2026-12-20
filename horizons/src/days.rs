@@ -35,6 +35,7 @@ impl Board {
         &self,
         date: NaiveDate,
         stacked: bool,
+        align_notes: bool,
         p: Palette,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
@@ -54,7 +55,8 @@ impl Board {
         let today = date == lane.start(today_date()).unwrap();
         let selected = date == lane.start(self.selected).unwrap();
         let heading = if weekly {
-            self.week_heading(date, target, p, cx).into_any_element()
+            self.week_heading(date, target, align_notes, p, cx)
+                .into_any_element()
         } else {
             div()
                 .id(("select-day", key))
@@ -197,6 +199,11 @@ impl Board {
             } else {
                 970.
             });
+        let align_notes = weekly
+            && !stacked
+            && dates
+                .iter()
+                .any(|&date| self.has_note(Placement::new(Horizon::Week, date)));
         div()
             .flex()
             .flex_col()
@@ -212,9 +219,33 @@ impl Board {
                     .flex_shrink_0()
                     .child(
                         div()
-                            .font_family("Georgia")
-                            .text_size(px(if stacked { 21. } else { 26. }))
-                            .child(title),
+                            .group("period-header")
+                            .flex()
+                            .flex_1()
+                            .min_w_0()
+                            .when(stacked, |s| s.flex_col())
+                            .when(!stacked, |s| s.items_center().gap_2())
+                            .child(
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .gap_1()
+                                    .flex_shrink_0()
+                                    .child(
+                                        div()
+                                            .font_family("Georgia")
+                                            .text_size(px(if stacked { 21. } else { 26. }))
+                                            .child(title),
+                                    )
+                                    .child(self.note_pencil(place, p, cx)),
+                            )
+                            .when(self.has_note(place), |s| {
+                                s.child(
+                                    self.note_line(place, p, cx)
+                                        .min_w_0()
+                                        .when(!stacked, |s| s.flex_1()),
+                                )
+                            }),
                     )
                     .child(self.controls(5, p, cx)),
             )
@@ -232,7 +263,7 @@ impl Board {
                     .children(
                         dates
                             .into_iter()
-                            .map(|date| self.period_column(date, stacked, p, cx)),
+                            .map(|date| self.period_column(date, stacked, align_notes, p, cx)),
                     ),
             )
     }

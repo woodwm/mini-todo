@@ -25,6 +25,7 @@ impl Board {
     fn month_cell(
         &self,
         first: NaiveDate,
+        align_notes: bool,
         p: Palette,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
@@ -37,6 +38,7 @@ impl Board {
         let count = items.clone().count();
         let done = items.clone().filter(|item| item.done).count();
         let heading = div()
+            .group("period-header")
             .flex()
             .items_center()
             .gap_2()
@@ -57,6 +59,7 @@ impl Board {
                     })),
             )
             .child(div().flex_1())
+            .child(self.note_pencil(place, p, cx))
             .when(count > 0, |s| {
                 s.child(
                     div()
@@ -85,6 +88,9 @@ impl Board {
                 this.move_task(drag.0, place, cx)
             }))
             .child(heading)
+            .when(align_notes, |s| {
+                s.child(self.note_line(place, p, cx).h(px(20.)).px_1())
+            })
             .child(self.inline_add(place, key, p, cx))
             .children(items.map(|i| self.row(i, p, cx)))
             .child(
@@ -138,12 +144,18 @@ impl Board {
                     .track_scroll(&self.month_scroll)
                     .overflow_y_scroll()
                     .children(months.chunks(cols).map(|row| {
+                        let align_notes = row
+                            .iter()
+                            .any(|&date| self.has_note(Placement::new(Horizon::Month, date)));
                         div()
                             .flex()
                             .flex_grow(1.)
                             .flex_shrink_0()
                             .min_h(px(92.))
-                            .children(row.iter().map(|date| self.month_cell(*date, p, cx)))
+                            .children(
+                                row.iter()
+                                    .map(|date| self.month_cell(*date, align_notes, p, cx)),
+                            )
                     })),
             )
     }

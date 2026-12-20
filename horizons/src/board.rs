@@ -217,11 +217,14 @@ enum Panel {
 
 mod drafts;
 mod effects;
+mod notes;
 mod popover;
 mod rows;
 mod view;
 
 pub struct Board {
+    period_notes: std::collections::HashMap<Placement, String>,
+    note_editor: Option<(Placement, Entity<InputState>)>,
     saved_searches: Vec<String>,
     selection: selection::Selection,
     guide: bool,
@@ -316,6 +319,8 @@ impl Board {
         let startup = store::recovery::preference(&db, "startup");
         let mut board = Self {
             calendar_expanded: true,
+            period_notes: Default::default(),
+            note_editor: None,
             saved_searches: vec![],
             selection: Default::default(),
             guide: false,

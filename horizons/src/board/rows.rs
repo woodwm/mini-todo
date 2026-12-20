@@ -205,6 +205,10 @@ impl Board {
         let today = lane == Horizon::Today;
         let date = self.periods[lane as usize];
         let place = Placement::new(lane, date);
+        let supports_note = matches!(lane, Horizon::Week | Horizon::Month);
+        let align_notes = [Horizon::Week, Horizon::Month]
+            .into_iter()
+            .any(|unit| self.has_note(Placement::new(unit, self.periods[unit as usize])));
         let current_day = today && date == today_date();
         let inbox_count = if current_day { self.inbox_count() } else { 0 };
         let earlier = self
@@ -227,6 +231,7 @@ impl Board {
             .when(current_day, |s| s.bg(p.today))
             .child(
                 div()
+                    .group("period-header")
                     .mx_2()
                     .pb_3()
                     .mb_2()
@@ -234,31 +239,42 @@ impl Board {
                     .border_color(p.line)
                     .child(
                         div()
-                            .id(("lane-heading", lane as usize))
-                            .when(
-                                matches!(
-                                    lane,
-                                    Horizon::Today | Horizon::Week | Horizon::Month | Horizon::Year
-                                ),
-                                |s| {
-                                    s.cursor_pointer()
-                                        .hover(move |s| s.text_color(p.accent))
-                                        .on_click(cx.listener(move |this, _, w, cx| {
-                                            let page = match lane {
-                                                Horizon::Today => Page::Hours,
-                                                Horizon::Year => Page::Months,
-                                                Horizon::Month => Page::Weeks,
-                                                _ => Page::Days,
-                                            };
-                                            this.open_planner(page, date, w, cx)
-                                        }))
-                                },
+                            .flex()
+                            .items_center()
+                            .justify_between()
+                            .child(
+                                div()
+                                    .id(("lane-heading", lane as usize))
+                                    .flex_1()
+                                    .when(
+                                        matches!(
+                                            lane,
+                                            Horizon::Today
+                                                | Horizon::Week
+                                                | Horizon::Month
+                                                | Horizon::Year
+                                        ),
+                                        |s| {
+                                            s.cursor_pointer()
+                                                .hover(move |s| s.text_color(p.accent))
+                                                .on_click(cx.listener(move |this, _, w, cx| {
+                                                    let page = match lane {
+                                                        Horizon::Today => Page::Hours,
+                                                        Horizon::Year => Page::Months,
+                                                        Horizon::Month => Page::Weeks,
+                                                        _ => Page::Days,
+                                                    };
+                                                    this.open_planner(page, date, w, cx)
+                                                }))
+                                        },
+                                    )
+                                    .font_family("Georgia")
+                                    .text_size(px(26.))
+                                    .line_height(px(34.))
+                                    .when(current_day, |s| s.text_color(p.accent))
+                                    .child(calendar::relative_title(lane, date, today_date())),
                             )
-                            .font_family("Georgia")
-                            .text_size(px(26.))
-                            .line_height(px(34.))
-                            .when(current_day, |s| s.text_color(p.accent))
-                            .child(calendar::relative_title(lane, date, today_date())),
+                            .when(supports_note, |s| s.child(self.note_pencil(place, p, cx))),
                     )
                     .when(lane != Horizon::Lifetime, |s| {
                         s.child(self.period_controls(lane, p, cx))
@@ -273,6 +289,13 @@ impl Board {
                                 .text_color(p.muted)
                                 .child("Anytime"),
                         )
+                    })
+                    .when(align_notes, |s| {
+                        s.child(if supports_note {
+                            self.note_line(place, p, cx).h(px(20.))
+                        } else {
+                            div().h(px(20.))
+                        })
                     }),
             )
             .child(
