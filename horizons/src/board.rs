@@ -261,6 +261,7 @@ mod external_tests;
 mod flush;
 mod history;
 mod ipc;
+pub(crate) mod launch;
 mod notes;
 mod popover;
 mod rows;
@@ -342,7 +343,8 @@ impl Board {
         event.position.y >= px(0.) && event.position.y < title_height()
     }
 
-    pub fn new(
+    #[cfg(all(test, any(windows_menu, all(target_os = "macos", feature = "preview"))))]
+    pub(crate) fn new(
         db: Arc<Database>,
         items: Vec<Item>,
         projects: Vec<Project>,
@@ -350,6 +352,19 @@ impl Board {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
+        let launch = launch::Launch::parse(demo.then(|| "--demo".to_owned()));
+        Self::from_launch(db, items, projects, launch, window, cx)
+    }
+
+    pub(crate) fn from_launch(
+        db: Arc<Database>,
+        items: Vec<Item>,
+        projects: Vec<Project>,
+        launch: launch::Launch,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let demo = launch.profile != launch::Profile::Personal;
         // Horizons owns one board per application, including in the test harness.
         #[cfg(any(target_os = "windows", target_os = "macos"))]
         menu::install(cx);
@@ -389,14 +404,6 @@ impl Board {
             }
         })
         .detach();
-        let demo_board = if demo && std::env::args().any(|a| a == "--board-demo") {
-            projects
-                .iter()
-                .find(|b| !b.archived && b.template.is_none())
-                .map(|b| b.id)
-        } else {
-            None
-        };
         #[cfg(all(target_os = "macos", feature = "eventkit"))]
         if !demo {
             cx.observe_window_activation(window, |b, w, cx| {
@@ -411,6 +418,7 @@ impl Board {
             .detach();
         }
         let startup = store::recovery::preference(&db, "startup");
+        let page = launch.initial_page(&projects, startup.as_deref());
         let mut board = Self {
             window: window.window_handle(),
             continuation: None,
@@ -435,35 +443,7 @@ impl Board {
             timeline: ScrollHandle::new(),
             pending_timeline: None,
             any_time: Default::default(),
-            page: if let Some(id) = demo_board {
-                Page::Project(id)
-            } else if std::env::args().any(|a| a == "--settings") {
-                Page::Settings
-            } else if std::env::args().any(|a| a == "--trash") {
-                Page::Trash
-            } else if std::env::args().any(|a| a == "--today") {
-                Page::Today
-            } else if std::env::args().any(|a| a == "--upcoming") {
-                Page::Upcoming
-            } else if std::env::args().any(|a| a == "--hours") {
-                Page::Hours
-            } else if std::env::args().any(|a| a == "--inbox") {
-                Page::Inbox
-            } else if std::env::args().any(|a| a == "--months") {
-                Page::Months
-            } else if std::env::args().any(|a| a == "--weeks") {
-                Page::Weeks
-            } else if std::env::args().any(|a| a == "--days") {
-                Page::Days
-            } else if std::env::args().any(|a| a == "--calendar") {
-                Page::Calendar
-            } else {
-                match startup.as_deref() {
-                    Some("Today") => Page::Today,
-                    Some("Inbox") => Page::Inbox,
-                    _ => Page::Horizons,
-                }
-            },
+            page,
             capture,
             show_completed: false,
             #[cfg(target_os = "macos")]
@@ -503,14 +483,11 @@ impl Board {
             busy: false,
             error: None,
         };
-        #[cfg(feature = "preview")]
-        if demo && std::env::args().any(|a| a == "--review") {
-            board.page = Page::Today;
+        if launch.review {
             board.selection.page = Some(Page::Today);
             board.selection.review = true;
         }
-        #[cfg(feature = "preview")]
-        if demo && std::env::args().any(|a| a == "--find") {
+        if launch.find {
             board.search(None, point(px(80.), px(80.)), window, cx);
         }
         board.load_profile_preferences();
