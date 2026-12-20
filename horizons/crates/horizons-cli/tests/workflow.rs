@@ -154,7 +154,7 @@ fn invalid_middle_operation_rolls_back_prior_edits_and_revisions() {
 #[ignore = "manual process timing, including profile open and JSON output"]
 fn measure_cli_context_and_batch_preview() {
     for count in [100, 1_000, 10_000] {
-        let p = Profile::new();
+        let p = Profile::uninitialized();
         let dir = store::profile(p.root.path(), false);
         let db = store::open(&dir, false, chrono::Local::now().date_naive()).unwrap();
         let operations = db.with_connection(|c| {

@@ -7,9 +7,7 @@ use std::{fs, process::Stdio};
 
 #[test]
 fn help_and_errors_do_not_create_profiles() {
-    let p = Profile {
-        root: tempfile::tempdir().unwrap(),
-    };
+    let p = Profile::uninitialized();
     for args in [
         &["--help"][..],
         &["--version"],
@@ -36,7 +34,7 @@ fn help_and_errors_do_not_create_profiles() {
 
 #[test]
 fn desktop_ownership_and_profile_isolation() {
-    let p = Profile::new();
+    let p = Profile::uninitialized();
     let day = chrono::Local::now().date_naive();
     let personal = store::profile(p.root.path(), false);
     let db = store::open(&personal, false, day).unwrap();

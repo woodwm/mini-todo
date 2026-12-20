@@ -48,7 +48,7 @@ fn seed(p: &Profile) -> (String, String) {
 
 #[test]
 fn list_search_and_versioned_details_share_task_ids_and_omit_notes() {
-    let p = Profile::new();
+    let p = Profile::uninitialized();
     let (parent, child) = seed(&p);
     let board = BOARD.to_string();
     let list = p.ok(&[
@@ -103,7 +103,7 @@ fn list_search_and_versioned_details_share_task_ids_and_omit_notes() {
 
 #[test]
 fn today_agenda_and_budgeted_context_include_the_right_work() {
-    let p = Profile::new();
+    let p = Profile::uninitialized();
     let (_, child) = seed(&p);
     assert_eq!(p.ok(&["today"])["overdue"][0]["id"], child);
     let agenda = p.ok(&["agenda", "--from", "2000-02-29", "--to", "2000-03-01"]);

@@ -11,15 +11,23 @@ pub struct Profile {
 }
 
 impl Profile {
+    // Fixtures that seed through store::open should acquire the lock just once.
+    // A parallel subprocess can briefly inherit an open lock across fork/exec.
+    pub fn uninitialized() -> Self {
+        Self {
+            root: tempfile::tempdir().unwrap(),
+        }
+    }
+
     pub fn new() -> Self {
-        let root = tempfile::tempdir().unwrap();
+        let profile = Self::uninitialized();
         store::open(
-            &store::profile(root.path(), false),
+            &store::profile(profile.root.path(), false),
             false,
             chrono::Local::now().date_naive(),
         )
         .unwrap();
-        Self { root }
+        profile
     }
 
     pub fn command(&self) -> Command {
