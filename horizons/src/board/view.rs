@@ -100,7 +100,11 @@ impl Render for Board {
         if let Some(reason) = self.recovery {
             return self.recovery_page(reason, p, cx);
         }
+        if self.drafts.review.is_some() {
+            return self.draft_page(window, p, cx);
+        }
         let day = self.prepare_view(window, cx);
+        let draft_count = self.draft_count(cx);
         let sidebar_visible = sidebar_visible(window, self.sidebar);
         let width = content_width(window, self.sidebar);
         if self.page == Page::Horizons {
@@ -327,6 +331,19 @@ impl Render for Board {
                     .when(self.error.is_none(), |s| s.child(summary))
                     .when_some(self.error.clone(), |s, error| {
                         s.child(div().flex_1().min_w_0().text_color(p.accent).child(error))
+                    })
+                    .when(draft_count > 0, |s| {
+                        s.child(
+                            div()
+                                .id("drafts")
+                                .debug_selector(|| "drafts".into())
+                                .cursor_pointer()
+                                .text_color(p.accent)
+                                .child(format!("Drafts ({draft_count})"))
+                                .on_click(cx.listener(|b, _, _, cx| {
+                                    b.review_drafts(drafts::Review::Browse, cx)
+                                })),
+                        )
                     })
                     .when(self.busy, |s| s.child("Saving…"))
                     .child(

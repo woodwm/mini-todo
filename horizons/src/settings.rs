@@ -148,6 +148,10 @@ impl Board {
         if self.recovery.is_none() && (!self.finish_note(cx) || !self.flush_document(cx)) {
             return false;
         }
+        if self.recovery.is_none() && self.draft_count(cx) > 0 {
+            self.review_drafts(drafts::Review::Quit, cx);
+            return false;
+        }
         // Do not start a queued write after the window has agreed to quit.
         self.ipc_listener = None;
         true
@@ -408,6 +412,19 @@ impl Board {
         .detach();
         cx.notify()
     }
+    pub(super) fn restore_after_review(&mut self, path: PathBuf, cx: &mut Context<Self>) {
+        self.run_job(Job::Restore(path), cx);
+    }
+
+    fn request_restore(&mut self, path: PathBuf, cx: &mut Context<Self>) {
+        if self.draft_count(cx) > 0 {
+            self.panel = None;
+            self.review_drafts(drafts::Review::Restore(path), cx);
+        } else {
+            self.run_job(Job::Restore(path), cx);
+        }
+    }
+
     pub(super) fn confirm_restore(
         &self,
         file: &std::path::Path,
@@ -438,7 +455,7 @@ impl Board {
                         )),
                     )
                     .child(ui::danger("restore-backup", "Restore backup", p).on_click(
-                        cx.listener(move |b, _, _, cx| b.run_job(Job::Restore(path.clone()), cx)),
+                        cx.listener(move |b, _, _, cx| b.request_restore(path.clone(), cx)),
                     )),
             )
     }
@@ -836,12 +853,17 @@ fn failed_reload_after_restore_blocks_stale_edits() {
     })
     .unwrap();
     app.run_until_parked();
-    win.update(&mut app, |b, _, cx| {
+    win.update(&mut app, |b, w, cx| {
         assert_eq!(b.items.len(), 1);
         assert!(b.commands.can_undo());
+        b.open_inbox(w, cx);
+        b.capture
+            .update(cx, |input, cx| input.set_value("Keep on failure", w, cx));
         b.page = Page::Settings;
-
-        b.run_job(Job::Restore(dir.path().join("missing.db")), cx);
+        b.sync_capture(today, w, cx);
+        b.request_restore(dir.path().join("missing.db"), cx);
+        assert!(matches!(b.drafts.review, Some(drafts::Review::Restore(_))));
+        b.confirm_discard(cx);
     })
     .unwrap();
     app.run_until_parked();
@@ -849,8 +871,10 @@ fn failed_reload_after_restore_blocks_stale_edits() {
         assert!(b.commands.can_undo() && !b.busy);
         assert_eq!(b.items.len(), 1);
         assert_eq!(data::snapshots(&b.db).unwrap(), [backup.clone()]);
+        assert_eq!(b.draft_count(cx), 1);
         b.tools.fail_reload = true;
-        b.run_job(Job::Restore(backup), cx);
+        b.request_restore(backup, cx);
+        b.confirm_discard(cx);
     })
     .unwrap();
     app.run_until_parked();
@@ -867,6 +891,7 @@ fn failed_reload_after_restore_blocks_stale_edits() {
     let (token, copies) = win
         .update(&mut app, |b, _, cx| {
             assert!(store::load(&b.db).unwrap().is_empty());
+            assert_eq!(b.draft_count(cx), 0);
             let copies = data::snapshots(&b.db).unwrap();
             assert_eq!(copies.len(), 2);
             assert!(b.busy && b.recovery.is_some(), "{}", b.tools.note);

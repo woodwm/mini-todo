@@ -113,6 +113,7 @@ impl Board {
             .child(row("New task", &[cmd, "N"]))
             .child(row("New Inbox task", &[cmd, "Shift", "I"]))
             .child(row("Search", &[cmd, "F"]))
+            .child(row("Review drafts", &[cmd, "Shift", "D"]))
             .child(row("Undo", &[cmd, "Z"]))
             .child(row("Toggle sidebar", &[cmd, "B"]))
             .child(row("Toggle shortcuts", &["?"]))

@@ -100,6 +100,17 @@ impl Board {
 
     pub(super) fn keys(&mut self, e: &KeyDownEvent, w: &mut Window, cx: &mut Context<Self>) {
         let key = e.keystroke.key.as_str();
+        if e.keystroke.modifiers.shift
+            && (e.keystroke.modifiers.platform || e.keystroke.modifiers.control)
+            && key == "d"
+            && self.panel.is_none()
+            && self.full.is_none()
+            && self.draft_count(cx) > 0
+        {
+            self.review_drafts(drafts::Review::Browse, cx);
+            cx.stop_propagation();
+            return;
+        }
         if let Some(Panel::UndoHistory(count)) = self.panel {
             if self.busy {
                 return;

@@ -275,6 +275,10 @@ impl Board {
         }))
     }
 
+    pub(super) fn document_saving(&mut self) -> bool {
+        self.active_editor().is_some_and(|d| d.session.is_saving())
+    }
+
     fn active_editor(&mut self) -> Option<&mut Editor> {
         Editor::active(&mut self.full, &mut self.panel)
     }
@@ -296,7 +300,7 @@ impl Board {
     }
 
     fn start_autosave(&mut self, cx: &mut Context<Self>) {
-        if self.active_editor().is_some_and(|d| d.session.is_saving()) {
+        if self.document_saving() {
             // A newer edit arrived during a slow write. Retry with the latest text.
             self.queue_save(cx);
             return;

@@ -3,11 +3,7 @@ use std::path::Path;
 
 type Snapshot = rusqlite::Result<(Vec<Item>, Vec<Project>)>;
 
-#[derive(Debug, PartialEq)]
-enum Refusal {
-    Busy,
-    Editing,
-}
+use horizons_ipc::Refusal;
 
 impl Board {
     pub(crate) fn start_ipc(&mut self, dir: &Path, cx: &mut Context<Self>) {
@@ -35,8 +31,8 @@ impl Board {
                 });
                 let (db, demo, editing) = match ready {
                     Ok(Ok(ready)) => ready,
-                    Ok(Err(Refusal::Editing)) => {
-                        call.editing();
+                    Ok(Err(reason)) => {
+                        call.refuse(reason);
                         continue;
                     }
                     _ => {
@@ -66,7 +62,10 @@ impl Board {
     }
 
     fn begin_ipc(&mut self, write: bool, cx: &mut Context<Self>) -> Result<bool, Refusal> {
-        if self.busy || self.tools.backing_up || cx.has_active_drag() {
+        if self.recovery.is_some() {
+            return Err(Refusal::Recovery);
+        }
+        if self.busy || self.tools.backing_up || cx.has_active_drag() || self.document_saving() {
             return Err(Refusal::Busy);
         }
         #[cfg(target_os = "macos")]
@@ -90,8 +89,8 @@ impl Board {
         ) || self.inspector.is_some()
             || self.full.is_some()
             || self.note_editor.is_some()
-            || self.drafts.has_pending()
-            || !self.capture.read(cx).value().is_empty();
+            || self.drafts.review.is_some()
+            || self.draft_count(cx) > 0;
         if write {
             if editing {
                 return Err(Refusal::Editing);
@@ -221,13 +220,16 @@ mod tests {
                 b.page = Page::Inbox;
                 b.sync_capture(today, w, cx);
                 assert_eq!(b.capture.read(cx).value().as_ref(), "Unsubmitted");
-                b.capture.update(cx, |input, cx| input.set_value("", w, cx));
+                b.capture
+                    .update(cx, |input, cx| input.set_value("  \t", w, cx));
+                assert_eq!(b.begin_ipc(false, cx), Ok(false));
                 assert_eq!(b.begin_ipc(true, cx), Ok(false));
                 b.open(Panel::Inspect(id, None), point(px(20.), px(80.)), cx);
                 assert!(b.panel.is_none());
                 b.finish_ipc(Some(Err(rusqlite::Error::InvalidQuery)), cx);
                 assert!(b.busy && b.recovery.is_some());
-                assert_eq!(b.begin_ipc(true, cx), Err(Refusal::Busy));
+                assert_eq!(b.begin_ipc(false, cx), Err(Refusal::Recovery));
+                assert_eq!(b.begin_ipc(true, cx), Err(Refusal::Recovery));
                 assert!(b.can_quit(cx));
             })
             .unwrap();
@@ -251,14 +253,29 @@ mod tests {
             assert!(board.ipc_listener.is_some());
             board
         });
+        window
+            .update(&mut app, |b, w, cx| {
+                b.page = Page::Inbox;
+                b.sync_capture(today_date(), w, cx);
+                b.capture
+                    .update(cx, |f, cx| f.set_value("Private draft", w, cx));
+                b.page = Page::Today;
+                b.sync_capture(today_date(), w, cx);
+                assert_eq!(b.draft_count(cx), 1);
+            })
+            .unwrap();
         let path = dir.path().to_owned();
         let client = thread::spawn(move || {
             let status = remote(&path, Request::Status(true)).unwrap();
+            assert_eq!(status["desktop_edits_excluded"], true);
             let request = serde_json::from_value(serde_json::json!({
                 "api_version": 1, "request_id":status["request_id"], "generation":status["generation"],
                 "operations":[{"op":"create_task", "title":"From CLI"}]
             })).unwrap();
-            remote(&path, Request::Mutation(Mode::Apply(None), request)).unwrap()
+            let error = remote(&path, Request::Mutation(Mode::Apply(None), request)).unwrap_err();
+            assert_eq!(error.value["code"], "desktop_editing");
+            assert!(!error.value.to_string().contains("Private draft"));
+            status
         });
         let start = Instant::now();
         while !client.is_finished() {
@@ -266,7 +283,50 @@ mod tests {
             app.run_until_parked();
             thread::sleep(Duration::from_millis(5));
         }
-        assert_eq!(client.join().unwrap()["status"], "applied");
+        let status = client.join().unwrap();
+        window
+            .update(&mut app, |b, w, cx| {
+                assert!(b.items.is_empty());
+                b.page = Page::Inbox;
+                b.sync_capture(today_date(), w, cx);
+                assert_eq!(b.capture.read(cx).value().as_ref(), "Private draft");
+                b.capture.update(cx, |f, cx| f.set_value("", w, cx));
+                assert_eq!(b.draft_count(cx), 0);
+            })
+            .unwrap();
+        let path = dir.path().to_owned();
+        let client = thread::spawn(move || {
+            let request = serde_json::json!({
+                "api_version": 1, "request_id":status["request_id"], "generation":status["generation"],
+                "operations":[{"op":"create_task", "title":"From CLI"}]
+            });
+            for expected in [false, true] {
+                let result = remote(
+                    &path,
+                    Request::Mutation(
+                        Mode::Apply(None),
+                        serde_json::from_value(request.clone()).unwrap(),
+                    ),
+                )
+                .unwrap();
+                assert_eq!(
+                    result["status"],
+                    if expected {
+                        "already_applied"
+                    } else {
+                        "applied"
+                    }
+                );
+                assert_eq!(result["replayed"], expected);
+            }
+        });
+        let start = Instant::now();
+        while !client.is_finished() {
+            assert!(start.elapsed() < Duration::from_secs(8), "IPC timed out");
+            app.run_until_parked();
+            thread::sleep(Duration::from_millis(5));
+        }
+        client.join().unwrap();
         window
             .update(&mut app, |b, _, cx| {
                 assert_eq!(b.items.len(), 1);
