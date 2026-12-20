@@ -90,7 +90,7 @@ impl Board {
             return;
         }
         // Settings needs only the list of sources. Never reuse its empty
-        // event snapshot in Hours, even when the date has not changed.
+        // event snapshot in Day, even when the date has not changed.
         let sources_only = self.page == Page::Settings;
         if sources_only != self.external.sources_only {
             self.external.expanded = false;
@@ -98,7 +98,7 @@ impl Board {
             self.external.sources_only = sources_only;
             self.external.invalidate();
         }
-        if !matches!(self.page, Page::Hours | Page::Settings) {
+        if !matches!(self.page, Page::Day | Page::Settings) {
             if self.external.day.is_some() {
                 self.external.invalidate();
             }
@@ -183,7 +183,7 @@ impl Board {
                             }
                             if state.authorized && !eventkit::authorized() {
                                 cx.notify();
-                            } else if matches!(b.page, Page::Hours | Page::Settings)
+                            } else if matches!(b.page, Page::Day | Page::Settings)
                                 && eventkit::revision() != state.revision
                             {
                                 state.refresh = true;
@@ -221,7 +221,7 @@ impl Board {
                 if result.is_ok() {
                     state.authorized = true;
                 }
-                if matches!(b.page, Page::Hours | Page::Settings)
+                if matches!(b.page, Page::Day | Page::Settings)
                     && b.selected == day
                     && revision == eventkit::revision()
                 {

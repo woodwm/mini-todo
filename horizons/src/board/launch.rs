@@ -45,13 +45,13 @@ impl Launch {
             ("--settings", Page::Settings),
             ("--trash", Page::Trash),
             ("--today", Page::Today),
-            ("--upcoming", Page::Upcoming),
-            ("--hours", Page::Hours),
+            ("--upcoming", Page::Agenda),
+            ("--hours", Page::Day),
             ("--inbox", Page::Inbox),
-            ("--months", Page::Months),
-            ("--weeks", Page::Weeks),
-            ("--days", Page::Days),
-            ("--calendar", Page::Calendar),
+            ("--months", Page::Year),
+            ("--weeks", Page::Month),
+            ("--days", Page::Week),
+            ("--calendar", Page::CalendarGrid),
         ]
         .into_iter()
         .find_map(|(flag, page)| flags.contains(flag).then_some(page));
@@ -167,7 +167,7 @@ mod tests {
         app.update(gpui_kit::init);
         for (args, expected, review) in [
             (&["--demo"][..], Page::Inbox, false),
-            (&["--demo", "--calendar"][..], Page::Calendar, false),
+            (&["--demo", "--calendar"][..], Page::CalendarGrid, false),
             (
                 &["--demo", "--calendar", "--review", "--find"][..],
                 Page::Today,

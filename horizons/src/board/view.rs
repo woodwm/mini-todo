@@ -130,7 +130,7 @@ impl Render for Board {
                 .filter(|i| i.project == Some(id) && !i.done)
                 .count();
             format!("{open} open on this board")
-        } else if self.page == Page::Upcoming {
+        } else if self.page == Page::Agenda {
             let count = self
                 .items
                 .iter()
@@ -256,21 +256,21 @@ impl Render for Board {
                     .when(sidebar_visible, |s| s.child(self.sidebar(p, cx)))
                     .child(div().flex().flex_col().flex_1().min_w_0().min_h_0().child(
                         div().flex().flex_1().min_h_0().min_w_0().map(|s| {
-                            if matches!(self.page, Page::Today | Page::Upcoming | Page::Completed) {
+                            if matches!(self.page, Page::Today | Page::Agenda | Page::Completed) {
                                 s.child(self.daily_page(p, cx))
                             } else if matches!(self.page, Page::Settings | Page::Trash) {
                                 s.child(self.tools_page(p, cx))
                             } else if let Page::Project(id) = self.page {
                                 s.child(self.project_page(id, p, window, cx))
-                            } else if self.page == Page::Hours {
+                            } else if self.page == Page::Day {
                                 s.child(self.hours_page(p, window, cx))
                             } else if self.page == Page::Inbox {
                                 s.child(self.inbox_page(p, window, cx))
-                            } else if self.page == Page::Months {
+                            } else if self.page == Page::Year {
                                 s.child(self.months_page(p, window, cx))
                             } else if self.page.is_planner() {
                                 s.child(self.planner_page(p, window, cx))
-                            } else if self.page == Page::Calendar {
+                            } else if self.page == Page::CalendarGrid {
                                 s.child(self.calendar_page(p, window, cx))
                             } else {
                                 s.child(

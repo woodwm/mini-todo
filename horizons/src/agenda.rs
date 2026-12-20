@@ -4,7 +4,7 @@ pub(super) use horizons_core::service::agenda::{counts_today, next_date};
 use horizons_core::service::agenda::{due, section};
 
 pub(super) fn same_group(a: &Item, b: &Item, page: Page) -> bool {
-    if page == Page::Upcoming {
+    if page == Page::Agenda {
         next_date(a) == next_date(b)
     } else {
         due(a, today_date())
@@ -38,7 +38,7 @@ impl Board {
             .iter()
             .filter(|i| match page {
                 Page::Today => !i.done && due(i, today),
-                Page::Upcoming => !i.done && next_date(i).is_some_and(|date| date > today),
+                Page::Agenda => !i.done && next_date(i).is_some_and(|date| date > today),
                 _ => i.done,
             })
             .collect();
@@ -49,7 +49,7 @@ impl Board {
         for item in rows {
             let group = match page {
                 Page::Completed => (0, None),
-                Page::Upcoming => (0, next_date(item)),
+                Page::Agenda => (0, next_date(item)),
                 _ => (section(item, today), None),
             };
             groups.entry(group).or_insert_with(Vec::new).push(item);
@@ -94,14 +94,14 @@ impl Board {
                             .child(match page {
                                 Page::Today if review=>"Plan & review".into(),
                                 Page::Today => today.format("%A, %-d %B").to_string(),
-                                Page::Upcoming => "Agenda".into(),
+                                Page::Agenda => "Agenda".into(),
                                 _ => "Completed tasks".into(),
                             }),
                     )
                     .when(page == Page::Today, |s| {
                         s.child(
                             self.action("Timeline →", p, cx, move |b, w, cx| {
-                                b.open_planner(Page::Hours, today, w, cx)
+                                b.open_planner(Page::Day, today, w, cx)
                             })
                             .text_sm()
                             .text_color(p.accent),
@@ -160,7 +160,7 @@ impl Board {
                 )
             })
             .when(!review && page == Page::Today, |s| s.child(self.capture_bar(p, cx)))
-            .when(page == Page::Upcoming, |s| {
+            .when(page == Page::Agenda, |s| {
                 s.child(
                     div()
                         .text_sm()
@@ -181,21 +181,21 @@ impl Board {
                             Page::Today => {
                                 "Nothing outstanding today. Add a task above to plan your day."
                             }
-                            Page::Upcoming => {
+                            Page::Agenda => {
                                 "No upcoming tasks. Schedule one for tomorrow or a later date."
                             }
                             _ => {
                                 "Completed tasks will appear here. Click a checkmark to reopen one."
                             }
                         })
-                        .when(page==Page::Upcoming,|s|s.child(div().mt_2().flex().child(self.action("Add for tomorrow",p,cx,move|b,w,cx| {
+                        .when(page==Page::Agenda,|s|s.child(div().mt_2().flex().child(self.action("Add for tomorrow",p,cx,move|b,w,cx| {
                             b.add_at(Placement::new(Horizon::Today,today+Duration::days(1)),point(px(240.),px(100.)),w,cx)
                         }).text_color(p.accent)))),
                 )
             });
         for ((section, date), items) in groups {
             let title = match page {
-                Page::Upcoming => date.unwrap().format("%a, %-d %b %Y").to_string(),
+                Page::Agenda => date.unwrap().format("%a, %-d %b %Y").to_string(),
                 Page::Today if review => {
                     ["Overdue", "Inbox", "Open goals through this week"][section].into()
                 }

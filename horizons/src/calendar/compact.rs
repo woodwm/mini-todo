@@ -112,7 +112,7 @@ impl Board {
                     b.focus.focus(w, cx);
                     cx.notify();
                 } else {
-                    b.open_planner(Page::Days, weeks::week_anchor(b.selected, date), w, cx);
+                    b.open_planner(Page::Week, weeks::week_anchor(b.selected, date), w, cx);
                 }
             }))
             .child(

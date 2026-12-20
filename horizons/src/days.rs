@@ -20,7 +20,7 @@ fn week_label(days: &[NaiveDate; 7]) -> String {
 
 impl Board {
     pub(super) fn reveal_period(&self) {
-        let index = if self.page == Page::Weeks {
+        let index = if self.page == Page::Month {
             let first = Horizon::Week
                 .start(self.selected.with_day(1).unwrap())
                 .unwrap();
@@ -74,7 +74,7 @@ impl Board {
         p: Palette,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
-        let weekly = self.page == Page::Weeks;
+        let weekly = self.page == Page::Month;
         let lane = if weekly {
             Horizon::Week
         } else {
@@ -199,7 +199,7 @@ impl Board {
     }
 
     pub(super) fn planner_page(&self, p: Palette, w: &Window, cx: &mut Context<Self>) -> Div {
-        let weekly = self.page == Page::Weeks;
+        let weekly = self.page == Page::Month;
         let (dates, title, place) = if weekly {
             (
                 calendar::weeks(self.selected),

@@ -52,7 +52,7 @@ impl Board {
                     .hover(move |s| s.text_color(p.accent))
                     .child(format!("{} ›", first.format("%B")))
                     .on_click(cx.listener(move |this, _, w, cx| {
-                        this.open_planner(Page::Weeks, target, w, cx)
+                        this.open_planner(Page::Month, target, w, cx)
                     })),
             )
             .child(div().flex_1())

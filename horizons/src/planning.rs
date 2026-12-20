@@ -88,7 +88,7 @@ impl Board {
             Page::Project(id) => {
                 i.project == Some(id) && target.project == Some(id) && i.column == target.column
             }
-            Page::Today | Page::Upcoming => agenda::same_group(i, target, self.page),
+            Page::Today | Page::Agenda => agenda::same_group(i, target, self.page),
             _ => i.lane == target.lane && i.period == target.period,
         }
     }
@@ -108,7 +108,7 @@ impl Board {
             self.error = Some(
                 match self.page {
                     Page::Today => "Reorder within the same section and start time.",
-                    Page::Upcoming => "Reorder within a date. Use When to change dates.",
+                    Page::Agenda => "Reorder within a date. Use When to change dates.",
                     Page::Project(_) => "Reorder within the same column.",
                     _ => "Reorder open tasks within the same period.",
                 }

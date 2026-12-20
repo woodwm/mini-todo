@@ -72,7 +72,7 @@ impl Board {
             })
             .child(div().text_color(p.muted).text_xs().mt_1().child(label))
             .on_click(
-                cx.listener(move |this, _, w, cx| this.open_planner(Page::Days, target, w, cx)),
+                cx.listener(move |this, _, w, cx| this.open_planner(Page::Week, target, w, cx)),
             )
     }
 }

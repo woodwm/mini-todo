@@ -158,18 +158,18 @@ impl Board {
                     let now = today_date();
                     let advance = |d, l| if step == 0 { now } else { shift(d, l, step) };
 
-                    if this.page == Page::Hours {
+                    if this.page == Page::Day {
                         this.selected = advance(this.selected, Horizon::Today);
                         this.reveal_hours();
-                    } else if this.page == Page::Months {
+                    } else if this.page == Page::Year {
                         this.selected = advance(this.selected, Horizon::Year);
                         this.reveal_month(w);
-                    } else if this.page == Page::Days {
+                    } else if this.page == Page::Week {
                         this.selected = advance(this.selected, Horizon::Week);
                         this.reveal_period();
                     } else {
                         this.selected = advance(this.selected, Horizon::Month);
-                        if this.page == Page::Weeks {
+                        if this.page == Page::Month {
                             this.reveal_period()
                         }
                     }
@@ -394,7 +394,7 @@ impl Board {
                                 }
                                 if lane == Horizon::Week {
                                     this.open_planner(
-                                        Page::Days,
+                                        Page::Week,
                                         super::weeks::week_anchor(this.selected, date),
                                         w,
                                         cx,
@@ -664,7 +664,7 @@ fn calendar_drag_keeps_long_titles_compact() {
     app.update(gpui_kit::init);
     let (board, cx) = app.add_window_view(|w, cx| {
         let mut board = Board::new(db.clone(), items, vec![], false, w, cx);
-        board.page = Page::Calendar;
+        board.page = Page::CalendarGrid;
         board.selected = day;
         board
     });
@@ -747,7 +747,7 @@ fn today_badge_stays_on_today_and_opens_the_day_list() {
     app.update(gpui_kit::init);
     let (board, cx) = app.add_window_view(|w, cx| {
         let mut board = Board::new(db, vec![], vec![], false, w, cx);
-        board.page = Page::Calendar;
+        board.page = Page::CalendarGrid;
         board.guide = false;
         board.selected = today
             .with_day(if today.day() == 1 { 2 } else { 1 })

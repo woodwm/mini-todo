@@ -827,7 +827,7 @@ fn calendar_settings_return_to_top_on_narrow_windows() {
         board.read(cx).tools.scroll.scroll_to_bottom();
         w.draw(cx).clear(cx);
         assert!(board.read(cx).tools.scroll.offset().y < px(0.));
-        board.update(cx, |b, cx| b.navigate_to(Page::Hours, w, cx));
+        board.update(cx, |b, cx| b.navigate_to(Page::Day, w, cx));
         w.draw(cx).clear(cx);
         board.update(cx, |b, cx| b.open_calendar_settings(w, cx));
         w.draw(cx).clear(cx);
