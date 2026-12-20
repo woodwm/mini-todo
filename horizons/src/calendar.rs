@@ -296,17 +296,17 @@ impl Board {
         let date = place.date;
         let lane = place.lane;
         let daily = lane == Horizon::Today;
+        let current = lane.start(date) == lane.start(today_date());
+        let selected = daily && date == self.selected;
+        let outside = daily && date.month() != self.selected.month();
         let label = match lane {
-            Horizon::Today if date.month() != self.selected.month() => {
-                date.format("%-d %b").to_string()
-            }
+            Horizon::Today if outside && !current => date.format("%-d %b").to_string(),
             Horizon::Today => date.day().to_string(),
             Horizon::Week => format!("W{}", date.iso_week().week()),
             _ => "Month goals".into(),
         };
         let items: Vec<_> = self.items.iter().filter(|i| place.shows(i)).collect();
         let count = items.len();
-        let current = lane.start(date) == lane.start(today_date());
         let key = date.num_days_from_ce().cast_unsigned() as usize * 5 + lane as usize;
         div()
             .id(("cell", key))
@@ -323,14 +323,11 @@ impl Board {
             .border_color(p.line)
             .px_1()
             .py(px(2.))
-            .when(!daily || date.month() != self.selected.month(), |s| {
-                s.bg(p.wash)
-            })
-            .when(current && daily, |s| s.bg(p.today))
-            .when(daily && date == self.selected, |s| s.border_color(p.accent))
-            .hover(move |s| s.border_color(p.accent))
+            .when(!daily || outside, |s| s.bg(p.wash))
+            .when(selected, |s| s.bg(p.today).border_color(p.accent))
+            .when(!selected, |s| s.hover(move |s| s.bg(p.field_hover)))
             .drag_over::<Dragged>(move |s, _, _, _| {
-                s.bg(p.accent.opacity(0.10)).border_color(p.accent)
+                s.bg(p.accent.opacity(0.16)).border_color(p.accent)
             })
             .on_drop(cx.listener(move |this, d: &Dragged, _, cx| {
                 // Each visible day of a range is a grip on the same task.
@@ -364,10 +361,22 @@ impl Board {
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_color(if current {
                                 p.accent
-                            } else if daily && date.month() == self.selected.month() {
+                            } else if daily && !outside {
                                 p.ink
                             } else {
                                 p.muted
+                            })
+                            .when(outside && !current, |s| s.min_w_0().truncate())
+                            .when(daily && current, |s| {
+                                s.debug_selector(|| "calendar-today-badge".into())
+                                    .size(px(22.))
+                                    .flex_shrink_0()
+                                    .flex()
+                                    .items_center()
+                                    .justify_center()
+                                    .rounded_full()
+                                    .bg(p.accent)
+                                    .text_color(p.paper)
                             })
                             .child(label)
                             .on_click(cx.listener(move |this, e: &ClickEvent, w, cx| {
@@ -466,9 +475,10 @@ impl Board {
     }
 
     pub(super) fn calendar_page(&self, p: Palette, w: &Window, cx: &mut Context<Self>) -> Div {
-        let narrow = w.viewport_size().width < px(900.);
+        let width = content_width(w, self.sidebar);
+        let narrow = width < 900.;
         let rows = weeks(self.selected);
-        let horizontal_limit = ((f32::from(w.viewport_size().width) - 300.) / 200.) as usize;
+        let horizontal_limit = ((width - 300.) / 200.) as usize;
         let height = (f32::from(workspace_size(w).height) - 212.) / rows.len() as f32;
         let limit = (((height - 50.) / 25.) as usize).clamp(1, 6);
         div()
@@ -701,4 +711,38 @@ fn calendar_drag_keeps_long_titles_compact() {
     assert!(!is_dragging(cx));
     assert!(cx.debug_bounds("task-drag-preview").is_none());
     assert_eq!(store::load(&db).unwrap()[0].period, day.succ_opt());
+}
+
+#[cfg(all(test, debug_assertions, target_os = "macos", feature = "preview"))]
+#[::core::prelude::v1::test]
+fn today_badge_stays_on_today_and_opens_the_day_list() {
+    let root = tempfile::tempdir().unwrap();
+    let today = today_date();
+    let db = Arc::new(store::open(root.path(), false, today).unwrap());
+    let mut app = TestAppContext::single();
+    app.update(gpui_kit::init);
+    let (board, cx) = app.add_window_view(|w, cx| {
+        let mut board = Board::new(db, vec![], vec![], false, w, cx);
+        board.page = Page::Calendar;
+        board.guide = false;
+        board.selected = today
+            .with_day(if today.day() == 1 { 2 } else { 1 })
+            .unwrap();
+        board
+    });
+    // Allow all six rows to be visible even at minimum window width.
+    for width in [480., 1180.] {
+        cx.simulate_resize(size(px(width), px(1000.)));
+        cx.update(|w, cx| w.draw(cx).clear(cx));
+        let badge = cx.debug_bounds("calendar-today-badge").unwrap();
+        assert!(badge.left() >= px(0.) && badge.right() <= px(width));
+        assert_eq!(badge.size, size(px(22.), px(22.)));
+    }
+    let at = cx.debug_bounds("calendar-today-badge").unwrap().center();
+    cx.simulate_click(at, Modifiers::default());
+    cx.update(|_, cx| {
+        let b = board.read(cx);
+        assert_eq!(b.selected, today);
+        assert!(matches!(b.panel, Some(Panel::List(place)) if place.date == today));
+    });
 }

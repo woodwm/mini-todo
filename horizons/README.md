@@ -135,7 +135,7 @@ Try `cargo run --locked -- --board-demo` for a sample Manuscript board. Its data
 
 ## Day and recurring tasks
 
-Open **Calendar → Day** or launch with `--hours`. Use the date arrows to change days. Select a half-hour slot or drag a task from **Any time** onto the timeline. Drag it back to remove its time. A drop onto another block uses that block’s start time. Overlapping blocks appear side by side.
+Open **Calendar → Day** or launch with `--hours`. In a compact window, **Any time** shows the total number of untimed tasks and previews up to four. Select **Show more** to browse the rest, or click the heading to collapse the list and give the timeline more space. Use the date arrows to change days. Select a half-hour slot or drag a task from **Any time** onto the timeline. Drag it back to remove its time. A drop onto another block uses that block’s start time. Overlapping blocks appear side by side.
 
 In **When**, select **Day** and type start and end times or use the arrows for 15-minute choices. Picking a start preserves the existing duration or suggests one hour, ending by 24:00. Choose **15m**, **30m**, **1h** or **2h** to set the end from the start. **Clear time** leaves the date and repetition intact. Moving off a day clears the time and repetition when applied.
 
@@ -151,12 +151,12 @@ Star a task to give it priority. Today groups starred tasks under **Focus**, kee
 
 ## Calendar and scheduling
 
-Select **Calendar** or launch with `--calendar`. Select the arrow beside Calendar to show or hide Day, Week, Month, Year and Agenda. Each profile remembers this choice. Select Calendar itself to open the grid. All pages share the same tasks. Use the sidebar or the compact view switch at the top of a smaller window. Cmd+B toggles the sidebar on wide windows.
+Select **Calendar** or launch with `--calendar`. A filled date marks today. An outline marks the selected day, even when you hover over another date. Select the arrow beside Calendar to show or hide Day, Week, Month, Year and Agenda. Each profile remembers this choice. Select Calendar itself to open the grid. All pages share the same tasks. Use the sidebar or the compact view switch at the top of a smaller window. Cmd+B toggles the sidebar on wide windows.
 
 - Click an empty day, week or month area to create an item there. Click a date or **+N more** to see its full list. Use the arrow keys and Return to browse days. Escape closes a popover or cancels a drag.
 - Drag a visible task title to a day, week or month to reschedule it. To keep a goal in place and schedule one step, use **Add subtask** or **Add subgoal** instead.
 - In **When**, choose Day, Week, Month or Year. Select a week row, a month or a year directly. Weeks start on Monday. Scheduling leaves deadlines unchanged.
-- On Horizons, browse each column independently. When the five columns do not fit, select Day, Week, Month, Year or Lifetime above the board to bring that column into view. You can also scroll horizontally. **Expand Today** includes overdue tasks. **Review earlier** lists unfinished goals for the longer periods. Reschedule them with **When**.
+- On Horizons, browse each column independently. When the five columns do not fit, select Day, Week, Month, Year or Lifetime above the board to bring that column into view. The underline tracks the visible columns as you scroll horizontally. Resizing keeps the chosen column in view. **Expand Today** includes overdue tasks. **Review earlier** lists unfinished goals for the longer periods. Reschedule them with **When**.
 - Use **Undo** or Cmd+Z outside a text field to reverse changes in the current session. The app saves locally after each change.
 
 ## Week

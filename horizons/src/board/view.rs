@@ -1,6 +1,53 @@
 use super::*;
 
 impl Board {
+    fn lane_shortcuts(&self, width: f32, count: usize, p: Palette, cx: &mut Context<Self>) -> Div {
+        // The underline represents the viewport, including partial columns during a swipe.
+        let total = Horizon::BOARD.len() as f32;
+        let lane_width = width.max(1.) / count as f32;
+        let first = (-f32::from(self.horizon_scroll.offset().x) / lane_width)
+            .clamp(0., total - count as f32);
+        div().px_2().bg(p.wash).child(
+            div()
+                .relative()
+                .flex()
+                .items_center()
+                .py_1()
+                .children(Horizon::BOARD.map(|lane| {
+                    let center = lane as usize as f32 + 0.5;
+                    div()
+                        .id(("jump-lane", lane as usize))
+                        .debug_selector(|| format!("jump-{}", calendar::name(lane)))
+                        .flex_1()
+                        .text_center()
+                        .text_sm()
+                        .rounded_md()
+                        .cursor_pointer()
+                        .py_1()
+                        .when((first..first + count as f32).contains(&center), |s| {
+                            s.text_color(p.accent).font_weight(FontWeight::SEMIBOLD)
+                        })
+                        .hover(move |s| s.bg(p.paper).text_color(p.accent))
+                        .child(calendar::name(lane))
+                        .on_click(cx.listener(move |b, _, _, cx| {
+                            b.reveal_lane(lane);
+                            cx.notify()
+                        }))
+                }))
+                .child(
+                    div()
+                        .debug_selector(|| "visible-lanes".into())
+                        .absolute()
+                        .bottom_0()
+                        .left(relative(first / total))
+                        .w(relative(count as f32 / total))
+                        .h(px(2.))
+                        .rounded_full()
+                        .bg(p.accent),
+                ),
+        )
+    }
+
     fn prepare_view(&mut self, window: &mut Window, cx: &mut Context<Self>) -> NaiveDate {
         if self.selection.page != Some(self.page) {
             self.selection = selection::Selection {
@@ -28,6 +75,7 @@ impl Board {
             self.last_day = day;
         }
         self.sync_calendars(window, cx);
+        self.finish_timeline_reveal();
         self.sync_capture(day, window, cx);
         if self.full.is_none()
             && self.note_editor.is_none()
@@ -50,11 +98,12 @@ impl Render for Board {
             WindowAppearance::Dark | WindowAppearance::VibrantDark
         );
         let p = Palette::new(dark);
-        let sidebar_visible = self.sidebar && window.viewport_size().width >= px(SIDEBAR_MIN);
-        let lane_count = visible_lanes(
-            f32::from(window.viewport_size().width)
-                - if sidebar_visible { SIDEBAR_WIDTH } else { 0. },
-        );
+        let sidebar_visible = sidebar_visible(window, self.sidebar);
+        let width = content_width(window, self.sidebar);
+        if self.page == Page::Horizons {
+            self.align_lanes(width);
+        }
+        let lane_count = visible_lanes(width);
         let compact_board = lane_count < Horizon::BOARD.len();
         let summary = if self.page == Page::Inbox {
             match self.inbox_count() {
@@ -240,41 +289,7 @@ impl Render for Board {
                                             )
                                         })
                                         .when(compact_board, |s| {
-                                            s.child(
-                                                div()
-                                                    .flex()
-                                                    .items_center()
-                                                    .gap_1()
-                                                    .px_2()
-                                                    .py_1()
-                                                    .bg(p.wash)
-                                                    .children(Horizon::BOARD.map(|lane| {
-                                                        div()
-                                                            .id(("jump-lane", lane as usize))
-                                                            .debug_selector(|| {
-                                                                format!(
-                                                                    "jump-{}",
-                                                                    calendar::name(lane)
-                                                                )
-                                                            })
-                                                            .flex_1()
-                                                            .text_center()
-                                                            .text_sm()
-                                                            .rounded_md()
-                                                            .cursor_pointer()
-                                                            .py_1()
-                                                            .hover(move |s| {
-                                                                s.bg(p.paper).text_color(p.accent)
-                                                            })
-                                                            .child(calendar::name(lane))
-                                                            .on_click(cx.listener(
-                                                                move |b, _, _, cx| {
-                                                                    b.reveal_lane(lane);
-                                                                    cx.notify()
-                                                                },
-                                                            ))
-                                                    })),
-                                            )
+                                            s.child(self.lane_shortcuts(width, lane_count, p, cx))
                                         })
                                         .child(
                                             div()
@@ -394,4 +409,28 @@ impl Render for Board {
             .child(workspace.flex_1().min_h_0());
         workspace
     }
+}
+
+#[cfg(all(test, debug_assertions, target_os = "macos", feature = "preview"))]
+#[::core::prelude::v1::test]
+fn lane_indicator_tracks_partial_horizontal_scroll() {
+    let root = tempfile::tempdir().unwrap();
+    let db = Arc::new(store::open(root.path(), false, today_date()).unwrap());
+    let mut app = TestAppContext::single();
+    app.update(gpui_kit::init);
+    let (board, cx) = app.add_window_view(|w, cx| Board::new(db, vec![], vec![], false, w, cx));
+    cx.simulate_resize(size(px(560.), px(680.)));
+    cx.update(|w, cx| w.draw(cx).clear(cx));
+
+    // Half a lane into a two-lane viewport: midpoint of Day to midpoint of Month.
+    board.update(cx, |b, cx| {
+        b.horizon_scroll.set_offset(point(px(-140.), px(0.)));
+        cx.notify();
+    });
+    cx.update(|w, cx| w.draw(cx).clear(cx));
+    let line = cx.debug_bounds("visible-lanes").unwrap();
+    let day = cx.debug_bounds("jump-Day").unwrap();
+    let month = cx.debug_bounds("jump-Month").unwrap();
+    assert!((line.left() - day.center().x).abs() <= px(1.));
+    assert!((line.right() - month.center().x).abs() <= px(1.));
 }

@@ -86,7 +86,21 @@ enum Page {
 
 const SIDEBAR_WIDTH: f32 = 180.;
 const LANE_WIDTH: f32 = 200.;
-const SIDEBAR_MIN: f32 = 1120.;
+// Opening the sidebar must not turn a five-lane board back into four lanes.
+const SIDEBAR_MIN: f32 = SIDEBAR_WIDTH + LANE_WIDTH * Horizon::BOARD.len() as f32;
+
+fn sidebar_visible(w: &Window, sidebar: bool) -> bool {
+    sidebar && w.viewport_size().width >= px(SIDEBAR_MIN)
+}
+
+fn content_width(w: &Window, sidebar: bool) -> f32 {
+    f32::from(w.viewport_size().width)
+        - if sidebar_visible(w, sidebar) {
+            SIDEBAR_WIDTH
+        } else {
+            0.
+        }
+}
 
 fn icon(name: &'static str, color: Rgba) -> Svg {
     svg()
@@ -269,6 +283,8 @@ pub struct Board {
     inline: Option<(Page, Placement)>,
     drafts: drafts::CaptureDrafts,
     timeline: ScrollHandle,
+    pending_timeline: Option<(NaiveDate, Pixels)>,
+    any_time: hours::AnyTime,
     demo: bool,
     sky: Arc<RenderImage>,
     panel: Option<Panel>,
@@ -296,6 +312,7 @@ pub struct Board {
     span_grab: std::rc::Rc<std::cell::Cell<NaiveDate>>,
     month_scroll: ScrollHandle,
     horizon_scroll: ScrollHandle,
+    lane_anchor: Horizon,
     task_drag: Option<WeakEntity<calendar::Dragged>>,
     periods: [NaiveDate; 5],
     last_day: NaiveDate,
@@ -400,6 +417,8 @@ impl Board {
             inline: None,
             drafts: Default::default(),
             timeline: ScrollHandle::new(),
+            pending_timeline: None,
+            any_time: Default::default(),
             page: if let Some(id) = demo_board {
                 Page::Project(id)
             } else if std::env::args().any(|a| a == "--settings") {
@@ -442,6 +461,7 @@ impl Board {
             span_grab: std::rc::Rc::new(std::cell::Cell::new(now)),
             month_scroll: ScrollHandle::new(),
             horizon_scroll: ScrollHandle::new(),
+            lane_anchor: Horizon::Today,
             task_drag: None,
             periods: [now; 5],
             last_day: now,
@@ -568,12 +588,38 @@ impl Board {
 }
 
 impl Board {
-    fn reveal_lane(&self, lane: Horizon) {
-        let width = f32::from(self.horizon_scroll.bounds().size.width);
+    fn reveal_lane(&mut self, lane: Horizon) {
+        self.lane_anchor = lane;
+        self.scroll_to_anchor(f32::from(self.horizon_scroll.bounds().size.width));
+    }
+
+    fn scroll_to_anchor(&self, width: f32) {
         let count = visible_lanes(width);
-        let first = (lane as usize).min(Horizon::BOARD.len() - count);
+        let first = (self.lane_anchor as usize).min(Horizon::BOARD.len() - count);
         self.horizon_scroll
             .set_offset(point(px(-width * first as f32 / count as f32), px(0.)));
+    }
+
+    fn align_lanes(&mut self, width: f32) {
+        let previous = f32::from(self.horizon_scroll.bounds().size.width);
+        if (previous - width).abs() < 0.5 {
+            return;
+        }
+        // A manual scroll can supersede a shortcut. Keep the new leading lane
+        // across resizes, including a trip through the full five-column layout.
+        if previous > 0. {
+            let count = visible_lanes(previous);
+            let first = (-f32::from(self.horizon_scroll.offset().x) * count as f32 / previous)
+                .round() as usize;
+            let last_start = Horizon::BOARD.len() - count;
+            if first != (self.lane_anchor as usize).min(last_start) {
+                self.lane_anchor = Horizon::BOARD[first.min(last_start)];
+            }
+        }
+        if let Some((Page::Horizons, place)) = self.inline {
+            self.lane_anchor = place.lane;
+        }
+        self.scroll_to_anchor(width);
     }
 }
 #[cfg(test)]
@@ -626,6 +672,45 @@ fn compact_shortcuts_scroll_without_changing_periods() {
             );
             assert_eq!(b.periods, periods);
             assert!(b.panel.is_none() && b.page == Page::Horizons);
+        });
+    }
+}
+
+#[cfg(all(test, debug_assertions, target_os = "macos", feature = "preview"))]
+#[::core::prelude::v1::test]
+fn resize_keeps_the_selected_lane_across_sidebar_transitions() {
+    let root = tempfile::tempdir().unwrap();
+    let db = Arc::new(store::open(root.path(), false, today_date()).unwrap());
+    let mut app = TestAppContext::single();
+    app.update(gpui_kit::init);
+    let (board, cx) = app.add_window_view(|w, cx| Board::new(db, vec![], vec![], false, w, cx));
+    cx.simulate_resize(size(px(560.), px(680.)));
+    cx.update(|w, cx| w.draw(cx).clear(cx));
+    let at = cx.debug_bounds("jump-Lifetime").unwrap().center();
+    cx.simulate_click(at, Modifiers::default());
+    cx.update(|w, cx| w.draw(cx).clear(cx));
+    for (width, lanes, sidebar) in [
+        (720., 3, false),
+        (900., 4, false),
+        (1000., 5, false),
+        (1120., 5, false),
+        (1180., 5, true),
+        (1440., 5, true),
+        (480., 2, false),
+    ] {
+        cx.simulate_resize(size(px(width), px(680.)));
+        cx.update(|w, cx| {
+            w.draw(cx).clear(cx);
+            let b = board.read(cx);
+            let actual = content_width(w, b.sidebar);
+            assert_eq!(sidebar_visible(w, b.sidebar), sidebar);
+            assert_eq!(visible_lanes(actual), lanes);
+            assert_eq!(b.horizon_scroll.bounds().size.width, px(actual));
+            let expected = -actual * (Horizon::BOARD.len() - lanes) as f32 / lanes as f32;
+            assert!(
+                (b.horizon_scroll.offset().x - px(expected)).abs() <= px(1.),
+                "width {width}"
+            );
         });
     }
 }

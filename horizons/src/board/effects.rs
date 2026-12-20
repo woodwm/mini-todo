@@ -220,8 +220,9 @@ impl Board {
         if item.lane == Horizon::Inbox {
             self.page = Page::Inbox;
         } else if let Some(date) = item.period {
-            self.reveal_lane(item.lane);
-            self.periods[item.lane as usize] = date;
+            let lane = item.lane;
+            self.periods[lane as usize] = date;
+            self.reveal_lane(lane);
         }
         self.move_notice = None;
         self.open(Panel::Inspect(id, None), self.position, cx)

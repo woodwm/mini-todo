@@ -4,6 +4,20 @@ use calendar::Dragged;
 use chrono::{TimeZone, Timelike};
 const HOUR: f32 = 84.;
 
+#[derive(Default, PartialEq, Eq, Clone, Copy)]
+pub(super) enum AnyTime {
+    Collapsed,
+    #[default]
+    Preview,
+    Expanded,
+}
+
+fn preview_rows(height: f32) -> usize {
+    // Reserve the toolbar, footer, date and calendar controls. Share the
+    // remaining space with the timeline, budgeting 34 px per simple task.
+    ((((height - 200.) * 0.48 - 44.) / 34.) as usize).clamp(1, 4)
+}
+
 pub(super) fn clock(minutes: u16) -> String {
     format!("{:02}:{:02}", minutes / 60, minutes % 60)
 }
@@ -158,17 +172,62 @@ impl Board {
             )
     }
 
-    pub(super) fn reveal_hours(&self) {
+    pub(super) fn reveal_hours(&mut self) {
+        self.position_timeline();
+        // Navigation happens before the first render loads this day's events.
+        self.pending_timeline = (self.external.visible
+            && !self.external.selected.is_empty()
+            && (self.external.day != Some(self.selected) || self.external.loading))
+            .then_some((self.selected, self.timeline.offset().y));
+    }
+
+    pub(super) fn finish_timeline_reveal(&mut self) {
+        let Some((day, initial)) = self.pending_timeline else {
+            return;
+        };
+        if self.page != Page::Hours || self.selected != day || !self.external.visible {
+            self.pending_timeline = None;
+            return;
+        }
+        // GPUI can clamp a late-evening offset to the bottom during layout.
+        // Any other movement belongs to the user, even while loading.
+        let current = self.timeline.offset().y;
+        if current != initial && current != initial.max(-self.timeline.max_offset().y) {
+            self.pending_timeline = None;
+            return;
+        }
+        if self.external.day == Some(day) && !self.external.loading {
+            self.pending_timeline = None;
+            if self.external.events(day).iter().any(|event| !event.all_day) {
+                self.position_timeline();
+            }
+        }
+    }
+
+    fn position_timeline(&self) {
         let place = Placement::new(Horizon::Today, self.selected);
-        let hour = self
+        let first = self
             .items
             .iter()
             .filter(|i| place.matches(i))
             .filter_map(|i| i.schedule.block.map(|b| b.0 as usize / 60))
-            .min()
-            .unwrap_or(8);
-        self.timeline
-            .set_offset(point(px(0.), px(-(hour.saturating_sub(1) as f32) * HOUR)));
+            .chain(
+                self.external
+                    .events(self.selected)
+                    .iter()
+                    .filter(|event| !event.all_day)
+                    .map(|event| event.start as usize / 60),
+            )
+            .min();
+        let now = Local::now();
+        let start = match first {
+            Some(hour) => hour.saturating_sub(1) as f32,
+            None if self.selected == now.date_naive() => {
+                (now.time().num_seconds_from_midnight() as f32 / 3600. - 0.5).max(0.)
+            }
+            None => 7.,
+        };
+        self.timeline.set_offset(point(px(0.), px(-start * HOUR)));
     }
     fn set_hour(&mut self, id: i64, start: Option<u16>, cx: &mut Context<Self>) {
         let item = self.item(id);
@@ -423,43 +482,138 @@ impl Board {
                 .and_then(WeakEntity::upgrade)
                 .is_some();
         let untimed = items.filter(|i| i.schedule.block.is_none());
-        let compact = w.viewport_size().width < px(720.);
+        let compact = content_width(w, self.sidebar) < 720.;
         let now = Local::now();
+        let count = untimed.clone().count();
+        let preview = preview_rows(f32::from(workspace_size(w).height));
+        let collapsed = compact && self.any_time == AnyTime::Collapsed;
+        let expanded = self.any_time == AnyTime::Expanded;
+        let limit = if compact && !expanded { preview } else { count };
+        let heading = format!("Any time · {count}");
+        let header = div()
+            .flex()
+            .items_center()
+            .flex_shrink_0()
+            .text_color(p.accent)
+            .when(compact, |s| {
+                s.child(
+                    div()
+                        .id("toggle-untimed")
+                        .debug_selector(|| "toggle-untimed".into())
+                        .flex()
+                        .items_center()
+                        .gap_1()
+                        .py_1()
+                        .px_1()
+                        .cursor_pointer()
+                        .rounded_md()
+                        .hover(move |s| s.bg(p.line))
+                        .child(icon(
+                            if collapsed {
+                                "chevron-right"
+                            } else {
+                                "chevron-down"
+                            },
+                            p.accent,
+                        ))
+                        .child(heading.clone())
+                        .on_click(cx.listener(move |b, _, _, cx| {
+                            b.any_time = if collapsed {
+                                AnyTime::Preview
+                            } else {
+                                AnyTime::Collapsed
+                            };
+                            cx.notify();
+                        })),
+                )
+                .child(div().flex_1())
+            })
+            .when(compact && !collapsed && count > preview, |s| {
+                s.child(
+                    div()
+                        .id("more-untimed")
+                        .debug_selector(|| "more-untimed".into())
+                        .text_sm()
+                        .cursor_pointer()
+                        .px_2()
+                        .py_1()
+                        .rounded_md()
+                        .hover(move |s| s.bg(p.line))
+                        .child(if expanded {
+                            "Show less".to_owned()
+                        } else {
+                            format!("Show {} more", count - preview)
+                        })
+                        .on_click(cx.listener(move |b, _, _, cx| {
+                            b.any_time = if expanded {
+                                AnyTime::Preview
+                            } else {
+                                AnyTime::Expanded
+                            };
+                            cx.notify();
+                        })),
+                )
+            })
+            .child(
+                div()
+                    .id("add-untimed")
+                    .debug_selector(|| "add-untimed".into())
+                    .cursor_pointer()
+                    .px_2()
+                    .py_1()
+                    .rounded_md()
+                    .hover(move |s| s.bg(p.line))
+                    .child(if compact {
+                        "＋ Add".to_owned()
+                    } else {
+                        format!("{heading}  ＋")
+                    })
+                    .on_click(cx.listener(move |this, e: &ClickEvent, w, cx| {
+                        this.add_at(day, e.position(), w, cx)
+                    })),
+            );
         let list = div()
             .id("untimed")
             .email_drop(Destination::Hour(self.selected, None), p, cx)
             .rounded_md()
             .bg(p.wash)
-            .p_2()
+            .px_2()
+            .py_1()
+            .flex()
+            .flex_col()
+            .min_h_0()
             .flex_shrink_0()
-            .overflow_y_scroll()
-            .when(compact, |s| s.max_h(px(104.)))
+            .when(compact, |s| {
+                s.max_h(relative(if expanded { 0.62 } else { 0.48 }))
+            })
             .when(!compact, |s| s.w(px(240.)))
             .drag_over::<Dragged>(move |s, _, _, _| s.bg(p.line))
             .on_drop(cx.listener(|this, d: &Dragged, _, cx| this.set_hour(d.0, None, cx)))
-            .child(
-                div()
-                    .id("add-untimed")
-                    .cursor_pointer()
-                    .p_2()
-                    .text_color(p.accent)
-                    .child("Any time  ＋")
-                    .on_click(cx.listener(move |this, e: &ClickEvent, w, cx| {
-                        this.add_at(day, e.position(), w, cx)
-                    })),
-            )
-            .when(untimed.clone().next().is_none(), |s| {
+            .child(header)
+            .when(!collapsed, |s| {
                 s.child(
                     div()
-                        .text_xs()
-                        .p_2()
-                        .text_color(p.muted)
-                        .child("Drop a task here to clear its time."),
+                        .id((
+                            "untimed-rows",
+                            self.selected.num_days_from_ce().cast_unsigned() as usize,
+                        ))
+                        .min_h_0()
+                        .overflow_y_scroll()
+                        .when(count == 0, |s| {
+                            s.child(
+                                div()
+                                    .text_xs()
+                                    .p_2()
+                                    .text_color(p.muted)
+                                    .child("Drop a task here to clear its time."),
+                            )
+                        })
+                        .children(untimed.take(limit).map(|i| self.row(i, p, cx))),
                 )
-            })
-            .children(untimed.map(|i| self.row(i, p, cx)));
+            });
         let grid = div()
             .id("hours")
+            .debug_selector(|| "day-timeline".into())
             .track_scroll(&self.timeline)
             .overflow_y_scroll()
             .flex_1()
@@ -540,10 +694,17 @@ impl Board {
                     )
                     .child(self.controls(5, p, cx)),
             )
-            .child(self.calendar_controls(p, cx))
-            .when(!all_day.is_empty(), |s| {
-                s.child(self.all_day_strip(&all_day, p, cx))
-            })
+            .child(
+                div()
+                    .id("day-calendars")
+                    .max_h(relative(0.4))
+                    .flex_shrink_0()
+                    .overflow_y_scroll()
+                    .child(self.calendar_controls(p, cx))
+                    .when(!all_day.is_empty(), |s| {
+                        s.child(self.all_day_strip(&all_day, p, cx))
+                    }),
+            )
             .child(
                 div()
                     .flex()
@@ -555,6 +716,14 @@ impl Board {
                     .child(grid),
             )
     }
+}
+
+#[core::prelude::v1::test]
+fn compact_day_budgets_rows_for_the_timeline() {
+    assert_eq!(preview_rows(400.), 1);
+    assert_eq!(preview_rows(440.), 2);
+    assert_eq!(preview_rows(680.), 4);
+    assert_eq!(preview_rows(1080.), 4);
 }
 
 #[core::prelude::v1::test]
@@ -720,4 +889,91 @@ fn full_width_meeting_inspects_and_accepts_only_explicit_slot_drop() {
     cx.simulate_keystrokes("cmd-z");
     draw(cx);
     assert_eq!(store::load(&db).unwrap()[0].schedule.block, Some((60, 90)));
+}
+
+#[cfg(all(test, debug_assertions, target_os = "macos", feature = "preview"))]
+#[::core::prelude::v1::test]
+fn compact_day_can_expand_collapse_and_add_without_losing_the_timeline() {
+    let root = tempfile::tempdir().unwrap();
+    let day = today_date();
+    let db = Arc::new(store::open(root.path(), true, day).unwrap());
+    let mut app = TestAppContext::single();
+    app.update(gpui_kit::init);
+    let (board, cx) = app.add_window_view(|w, cx| {
+        let mut b = Board::new(db.clone(), store::load(&db).unwrap(), vec![], true, w, cx);
+        b.page = Page::Hours;
+        b
+    });
+    let draw = |cx: &mut VisualTestContext| cx.update(|w, cx| w.draw(cx).clear(cx));
+    let click = |cx: &mut VisualTestContext, selector: &'static str| {
+        let at = cx.debug_bounds(selector).unwrap().center();
+        cx.simulate_click(at, Modifiers::default());
+        draw(cx);
+    };
+    cx.simulate_resize(size(px(480.), px(440.)));
+    draw(cx);
+    click(cx, "more-untimed");
+    cx.update(|_, cx| assert!(board.read(cx).any_time == AnyTime::Expanded));
+    let expanded = cx.debug_bounds("day-timeline").unwrap();
+    assert!(expanded.size.height >= px(60.));
+    click(cx, "toggle-untimed");
+    assert!(cx.debug_bounds("more-untimed").is_none());
+    assert!(cx.debug_bounds("day-timeline").unwrap().size.height > expanded.size.height);
+    click(cx, "toggle-untimed");
+    cx.update(|_, cx| assert!(board.read(cx).any_time == AnyTime::Preview));
+    cx.simulate_resize(size(px(560.), px(680.)));
+    draw(cx);
+    assert!(cx.debug_bounds("more-untimed").is_none());
+    click(cx, "add-untimed");
+    cx.update(|_, cx| assert!(matches!(board.read(cx).panel, Some(Panel::Task(_)))));
+}
+
+#[cfg(all(test, target_os = "macos", feature = "preview"))]
+#[::core::prelude::v1::test]
+fn initial_calendar_events_reveal_once_and_respect_manual_scrolling() {
+    let root = tempfile::tempdir().unwrap();
+    let db = Arc::new(store::open(root.path(), false, today_date()).unwrap());
+    let mut app = TestAppContext::single();
+    app.update(gpui_kit::init);
+    let (board, cx) = app.add_window_view(|w, cx| Board::new(db, vec![], vec![], true, w, cx));
+    let day = today_date().succ_opt().unwrap();
+    let draw = |cx: &mut VisualTestContext| cx.update(|w, cx| w.draw(cx).clear(cx));
+    cx.simulate_resize(size(px(560.), px(680.)));
+    board.update_in(cx, |b, w, cx| {
+        b.external.visible = true;
+        b.external.selected = vec!["sample-home".into()];
+        b.open_planner(Page::Hours, day, w, cx);
+        assert_eq!(b.timeline.offset().y, px(-7. * HOUR));
+    });
+    draw(cx);
+    // The Personal sample has a meeting continuing from midnight.
+    let manual = point(px(0.), px(-10. * HOUR));
+    board.update(cx, |b, _| {
+        assert_eq!(b.timeline.offset().y, px(0.));
+        b.timeline.set_offset(manual);
+        b.external.invalidate();
+    });
+    draw(cx);
+    board.update_in(cx, |b, w, cx| {
+        assert_eq!(
+            b.timeline.offset(),
+            manual,
+            "background refresh moved the timeline"
+        );
+        let next = day.succ_opt().unwrap();
+        b.open_planner(Page::Hours, next, w, cx);
+        let ticket = b.external.begin(next);
+        b.timeline.set_offset(manual);
+        b.external.apply(ticket, Ok(crate::external::demo(next)));
+    });
+    draw(cx);
+    cx.update(|_, cx| {
+        let b = board.read(cx);
+        assert_eq!(
+            b.timeline.offset(),
+            manual,
+            "late events overrode user scrolling"
+        );
+        assert!(b.pending_timeline.is_none());
+    });
 }

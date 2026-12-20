@@ -219,7 +219,7 @@ impl Board {
             }
             self.reveal_hours()
         } else if self.page == Page::Months {
-            let stride = months::columns(w) as i32;
+            let stride = months::columns(content_width(w, self.sidebar)) as i32;
             let step = match key {
                 "left" => -1,
                 "right" => 1,

@@ -244,7 +244,7 @@ impl Board {
     fn current_menu_state(&self, w: &Window) -> MenuState {
         MenuState {
             page: self.page,
-            sidebar: w.viewport_size().width >= px(SIDEBAR_MIN) && self.sidebar,
+            sidebar: sidebar_visible(w, self.sidebar),
             #[cfg(target_os = "macos")]
             shortcut: capture::shortcut_label(),
         }

@@ -585,15 +585,10 @@ impl Board {
         w: &Window,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
-        let viewport = w.viewport_size().width;
-        let sidebar = if self.sidebar && viewport >= px(SIDEBAR_MIN) {
-            px(SIDEBAR_WIDTH)
-        } else {
-            px(0.)
-        };
+        let viewport = px(content_width(w, self.sidebar));
         let count = self.project(id).columns.len() as f32;
-        let width = ((viewport - sidebar - px(32.) - px(12.) * (count - 1.)) / count)
-            .clamp(px(180.), px(290.));
+        let width =
+            ((viewport - px(32.) - px(12.) * (count - 1.)) / count).clamp(px(180.), px(290.));
         let stacks = self
             .project(id)
             .columns

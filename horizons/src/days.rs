@@ -214,12 +214,12 @@ impl Board {
                 Placement::new(Horizon::Week, days[0]),
             )
         };
-        let stacked = w.viewport_size().width
-            < px(if weekly {
-                (dates.len() as f32 * 158.).max(770.)
-            } else {
-                970.
-            });
+        let min_width = if weekly {
+            (dates.len() as f32 * 158.).max(770.)
+        } else {
+            970.
+        };
+        let stacked = content_width(w, self.sidebar) < min_width;
         let align_notes = weekly
             && !stacked
             && dates

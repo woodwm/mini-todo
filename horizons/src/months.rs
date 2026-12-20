@@ -1,12 +1,8 @@
 use super::*;
 use calendar::Dragged;
 
-pub(super) fn columns(w: &Window) -> usize {
-    if w.viewport_size().width < px(850.) {
-        2
-    } else {
-        4
-    }
+pub(super) fn columns(width: f32) -> usize {
+    if width < 850. { 2 } else { 4 }
 }
 
 fn year_months(date: NaiveDate) -> [NaiveDate; 12] {
@@ -18,8 +14,9 @@ impl Board {
     pub(super) fn reveal_month(&self, w: &Window) {
         // Keep January visible when the full grid fits. On short or two-column
         // layouts scroll only far enough to reveal the selected row.
-        self.month_scroll
-            .scroll_to_item(self.selected.month0() as usize / columns(w));
+        self.month_scroll.scroll_to_item(
+            self.selected.month0() as usize / columns(content_width(w, self.sidebar)),
+        );
     }
 
     fn month_cell(
@@ -109,7 +106,7 @@ impl Board {
 
     pub(super) fn months_page(&self, p: Palette, w: &Window, cx: &mut Context<Self>) -> Div {
         let months = year_months(self.selected);
-        let cols = columns(w);
+        let cols = columns(content_width(w, self.sidebar));
         let year = Placement::new(Horizon::Year, self.selected);
         div()
             .flex()
