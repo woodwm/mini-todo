@@ -40,9 +40,9 @@ pub(super) fn same_group(a: &Item, b: &Item, page: Page) -> bool {
             && a.schedule.block.map(|t| t.0) == b.schedule.block.map(|t| t.0)
     }
 }
+type Groups<'a> = std::collections::BTreeMap<(usize, Option<NaiveDate>), Vec<&'a Item>>;
 impl Board {
-    pub(super) fn daily_page(&self, p: Palette, cx: &mut Context<Self>) -> impl IntoElement {
-        let today = today_date();
+    pub(super) fn groups(&self, today: NaiveDate) -> Groups<'_> {
         let page = self.page;
         let mut rows: Vec<_> = self
             .items
@@ -65,6 +65,13 @@ impl Board {
             };
             groups.entry(group).or_insert_with(Vec::new).push(item);
         }
+        groups
+    }
+
+    pub(super) fn daily_page(&self, p: Palette, cx: &mut Context<Self>) -> impl IntoElement {
+        let today = today_date();
+        let page = self.page;
+        let groups = self.groups(today);
         let completed: Vec<_> = self
             .items
             .iter()
@@ -213,6 +220,7 @@ impl Board {
             .id(SharedString::from(format!("daily-{}", page.title())))
             .flex_1()
             .min_w_0()
+            .track_scroll(&self.selection.scroll)
             .overflow_y_scroll()
             .child(
                 div()
@@ -228,6 +236,13 @@ impl Board {
     pub(super) fn agenda_row(&self, item: &Item, p: Palette, cx: &mut Context<Self>) -> Div {
         let id = item.id;
         div()
+            .relative()
+            .when(self.selection.ids.contains(&id), |s| {
+                s.bg(p.wash).border_l_2().border_color(p.accent)
+            })
+            .when(self.selection.reveal.get() == Some(id), |s| {
+                s.child(self.selection.marker())
+            })
             .flex()
             .items_center()
             .gap_2()

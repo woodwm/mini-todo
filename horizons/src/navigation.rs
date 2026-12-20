@@ -34,6 +34,10 @@ impl Board {
             return;
         }
         if key == "escape" {
+            if self.panel.is_none() {
+                self.selection.ids.clear();
+                self.selection.help = false;
+            }
             cx.stop_active_drag(w);
             if !self.busy && self.flush_document(cx) {
                 self.panel = None;
@@ -73,6 +77,8 @@ impl Board {
             }
         } else if typing {
             return;
+        } else if self.list_keys(key, cx) {
+            cx.stop_propagation();
         } else if self.page == Page::Hours {
             match key {
                 "left" => self.selected -= Duration::days(1),

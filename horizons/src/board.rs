@@ -22,6 +22,8 @@ mod hours;
 mod inbox;
 #[path = "planning.rs"]
 mod planning;
+#[path = "selection.rs"]
+mod selection;
 #[path = "settings.rs"]
 mod settings;
 use email_drop::{Destination, EmailDrop};
@@ -197,6 +199,7 @@ enum Panel {
 
 type CaptureKey = (Page, Horizon, Option<NaiveDate>, Option<i64>);
 pub struct Board {
+    selection: selection::Selection,
     guide: bool,
     tools: settings::Tools,
     db: Arc<Database>,
@@ -284,6 +287,7 @@ impl Board {
         };
         let startup = store::recovery::preference(&db, "startup");
         let mut board = Self {
+            selection: Default::default(),
             guide: items.is_empty()
                 && projects.is_empty()
                 && store::recovery::preference(&db, "guide").is_none(),
@@ -506,6 +510,9 @@ impl Board {
                             this.captured = capture;
                         }
                         this.items = saved.items;
+                        if on_capture.is_none() {
+                            this.selection.ids.clear();
+                        }
                         if this.page == Page::Trash {
                             this.refresh_tools();
                         }
@@ -1166,6 +1173,12 @@ impl Board {
 
 impl Render for Board {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if self.selection.page != Some(self.page) {
+            self.selection = selection::Selection {
+                page: Some(self.page),
+                ..Default::default()
+            };
+        }
         self.prepare_details(window, cx);
         let dark = matches!(
             window.appearance(),
@@ -1322,6 +1335,7 @@ impl Render for Board {
                             })),
                     ),
             )
+            .when(self.selection.help, |s| s.child(self.shortcut_help(p, cx)))
             .when(self.guide && self.panel.is_none() && !self.busy, |s| {
                 s.child(self.start_guide(p, cx))
             })
@@ -1408,6 +1422,10 @@ impl Render for Board {
                     .border_t_1()
                     .border_color(p.line)
                     .child(summary)
+                    .child(self.action("Shortcuts", p, cx, |b, _, cx| {
+                        b.selection.help = !b.selection.help;
+                        cx.notify()
+                    }))
                     .child(self.error.clone().unwrap_or_else(|| {
                         if self.busy {
                             "Saving…".into()

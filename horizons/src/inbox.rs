@@ -149,6 +149,7 @@ impl Board {
             .id("inbox-items")
             .flex_1()
             .min_h_0()
+            .track_scroll(&self.selection.scroll)
             .overflow_y_scroll()
             .pb_4()
             .when(count == 0, |s| {
