@@ -83,12 +83,33 @@ impl Board {
             && active.lane.start(active.date) == place.lane.start(place.date)
         {
             return div()
+                .debug_selector(|| "inline-input".into())
+                .on_mouse_down_out(cx.listener(|this, event: &MouseDownEvent, w, cx| {
+                    if event.button != MouseButton::Left || this.busy || this.selection.help {
+                        return;
+                    }
+                    // Let controls such as Shortcuts request that focus stay in the input.
+                    let board = cx.weak_entity();
+                    w.defer(cx, move |w, cx| {
+                        let _ = board.update(cx, |b, cx| {
+                            if b.capture.read(cx).focus_handle(cx).is_focused(w) {
+                                if w.default_prevented() {
+                                    return;
+                                }
+                                b.focus.focus(w, cx);
+                            }
+                            b.inline = None;
+                            cx.notify();
+                        });
+                    });
+                }))
                 .py_1()
                 .child(Input::new(&self.capture))
                 .into_any_element();
         }
         div()
             .id(("inline", key))
+            .debug_selector(move || format!("inline-add-{:?}-{key}", place.lane))
             .cursor_pointer()
             .rounded_md()
             .p_2()
@@ -285,4 +306,53 @@ fn planning_from_inbox_keeps_one_task_and_protects_schedules() {
         assert_eq!(b.item(id).schedule,schedule);
         assert!(day.matches(b.item(id)));
     }).unwrap();
+}
+
+#[cfg(all(test, debug_assertions, target_os = "macos", feature = "preview"))]
+#[::core::prelude::v1::test]
+fn clicking_away_dismisses_inline_add_and_preserves_the_draft() {
+    let root = tempfile::tempdir().unwrap();
+    let db = Arc::new(store::open(root.path(), true, today_date()).unwrap());
+    let items = store::load(&db).unwrap();
+    let count = items.len();
+    let mut app = TestAppContext::single();
+    app.update(gpui_kit::init);
+    let (board, cx) = app.add_window_view(|w, cx| Board::new(db, items, vec![], true, w, cx));
+    let draw = |cx: &mut VisualTestContext| cx.update(|w, cx| w.draw(cx).clear(cx));
+    draw(cx);
+    let today = "inline-add-Today-0";
+    let open = |add: &'static str, cx: &mut VisualTestContext| {
+        let button = cx.debug_bounds(add).unwrap().center();
+        cx.simulate_click(button, Modifiers::default());
+        draw(cx);
+        assert!(cx.debug_bounds("inline-input").is_some());
+    };
+    let dismiss = |cx: &mut VisualTestContext| {
+        cx.simulate_click(point(px(2.), px(2.)), Modifiers::default());
+        draw(cx);
+        assert!(cx.debug_bounds("inline-input").is_none());
+    };
+    open(today, cx);
+    dismiss(cx);
+    open(today, cx);
+    let input = cx.debug_bounds("inline-input").unwrap().center();
+    cx.simulate_click(input, Modifiers::default());
+    cx.simulate_keystrokes("a b c");
+    draw(cx);
+    assert!(cx.debug_bounds("inline-input").is_some());
+    dismiss(cx);
+    open(today, cx);
+    open("inline-add-Week-1", cx);
+    cx.update(|w, cx| {
+        let b = board.read(cx);
+        assert_eq!(b.inline.unwrap().1.lane, Horizon::Week);
+        assert!(b.capture.read(cx).value().is_empty());
+        assert!(b.capture.read(cx).focus_handle(cx).is_focused(w));
+    });
+    open(today, cx);
+    cx.update(|_, cx| {
+        let b = board.read(cx);
+        assert_eq!(b.items.len(), count);
+        assert_eq!(b.capture.read(cx).value().as_ref(), "abc");
+    });
 }
