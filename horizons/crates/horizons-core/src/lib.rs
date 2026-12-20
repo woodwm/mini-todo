@@ -6,3 +6,5 @@ pub mod mutation;
 pub mod reader;
 pub mod service;
 pub mod store;
+pub mod workspace;
+pub use workspace::{ErrorKind, Workspace, WorkspaceError};
