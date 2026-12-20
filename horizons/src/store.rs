@@ -238,6 +238,7 @@ impl Item {
 
 #[derive(Clone)]
 pub enum Change {
+    Batch(Vec<Change>),
     Priority(i64, bool),
     Order(Vec<i64>),
     Email(
@@ -676,6 +677,7 @@ fn complete(tx: &Connection, id: i64, done: bool) -> Result<Option<i64>> {
 }
 
 pub struct Saved {
+    pub occurrences: std::collections::HashMap<i64, i64>,
     pub items: Vec<Item>,
     pub projects: Vec<Project>,
     pub created: Option<i64>,
@@ -687,7 +689,14 @@ pub fn commit(db: &Database, change: Change) -> Result<Saved> {
     db.with_transaction(|tx|{
         let mut created=None;
         let mut started=None;
+        let mut occurrences=std::collections::HashMap::new();
+        let (changes,batch)=match change {
+            Change::Batch(changes)=>(changes,true),
+            one=>(vec![one],false),
+        };
+        for change in changes {
         match change {
+            Change::Batch(_)=>return Err(rusqlite::Error::InvalidQuery),
             Change::Priority(id,flag)=>{
                 if flag {tx.execute("INSERT OR IGNORE INTO priorities(item) VALUES (?1)",[id])?;}
                 else {tx.execute("DELETE FROM priorities WHERE item=?1",[id])?;}
@@ -792,7 +801,12 @@ pub fn commit(db: &Database, change: Change) -> Result<Saved> {
                 if inserted==1{write_columns(tx,id,&workflow(0))?;}
                 else{tx.execute("UPDATE projects SET name=?2 WHERE id=?1",(id,name))?;}
             }
-            Change::Complete(id,done)=>{created=complete(tx,id,done)?;}
+            Change::Complete(id,done)=>{
+                let next=complete(tx,id,done)?;
+                if batch {
+                    if let Some(next)=next {occurrences.insert(id,next);}
+                } else {created=next;}
+            }
             Change::Details(id, title, notes, tags) => {
                 save_details(tx,id,&title,&notes,&tags)?;
             }
@@ -806,7 +820,8 @@ pub fn commit(db: &Database, change: Change) -> Result<Saved> {
                 set_schedule(tx, id, place.lane, schedule)?;
             }
         }
-        Ok(Saved{items:read(tx)?,projects:projects(tx)?,created,started})
+        }
+        Ok(Saved{occurrences,items:read(tx)?,projects:projects(tx)?,created,started})
     })
 }
 

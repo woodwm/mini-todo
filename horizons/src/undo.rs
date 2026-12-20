@@ -23,6 +23,16 @@ impl Pending {
             }
             Self::Push(change) => {
                 let inverse = match (change, saved.created) {
+                    (Change::Batch(mut changes), _) => {
+                        for change in &mut changes {
+                            if let Change::Complete(id, false) = *change
+                                && let Some(next) = saved.occurrences.get(&id)
+                            {
+                                *change = Change::UndoOccurrence(id, *next);
+                            }
+                        }
+                        Change::Batch(changes)
+                    }
                     (Change::Complete(id, false), Some(next)) => Change::UndoOccurrence(id, next),
                     (other, _) => other,
                 };
@@ -44,6 +54,16 @@ impl Board {
 
     pub(super) fn prepare_undo(&self, change: &Change) -> Pending {
         let inverse = match change {
+            Change::Batch(changes) => Change::Batch(
+                changes
+                    .iter()
+                    .rev()
+                    .map(|c| match self.prepare_undo(c) {
+                        Pending::Push(inverse) => inverse,
+                        _ => unreachable!("batch actions only edit existing tasks"),
+                    })
+                    .collect(),
+            ),
             Change::Priority(id, _) => Change::Priority(*id, self.item(*id).priority),
             Change::Order(ids) => {
                 let set: std::collections::HashSet<_> = ids.iter().copied().collect();

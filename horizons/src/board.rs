@@ -176,6 +176,9 @@ impl Render for ResizeDetails {
     }
 }
 enum Panel {
+    BatchSchedule,
+    BatchTag(Entity<InputState>),
+    BatchDelete,
     RestoreBackup(std::path::PathBuf),
     Schedule(i64),
     Menu(i64),
@@ -698,7 +701,14 @@ impl Board {
                                 .child(format!("{done} of {total}")),
                         )
                     })
-                    .on_click(cx.listener(move |this, e: &ClickEvent, _, cx| {
+                    .on_click(cx.listener(move |this, e: &ClickEvent, w, cx| {
+                        let mods = e.modifiers();
+                        if (mods.platform || mods.control || mods.shift)
+                            && this.select_row(id, mods.shift, w, cx)
+                        {
+                            return;
+                        }
+                        this.selection.ids.clear();
                         this.open(Panel::Inspect(id, None), e.position(), cx)
                     })),
             )
@@ -879,6 +889,31 @@ impl Board {
             | Panel::ConfirmMove(_, _)
             | Panel::Pages => {
                 content = content.child(self.actions_panel(panel, p, cx));
+            }
+            Panel::BatchSchedule => {
+                content = content
+                    .child("Schedule selected tasks")
+                    .child(self.picker(None, true, p, cx))
+            }
+            Panel::BatchDelete => {
+                content = content
+                    .child(format!("Move {} tasks to Trash?", self.selection.ids.len()))
+                    .child(
+                        self.action("Move to Trash", p, cx, |b, _, cx| {
+                            b.batch(|i| Some(Change::Delete(i.id)), cx)
+                        })
+                        .text_color(p.accent),
+                    )
+                    .child(self.action("Cancel", p, cx, |b, _, cx| {
+                        b.panel = None;
+                        cx.notify()
+                    }))
+            }
+            Panel::BatchTag(ref input) => {
+                content = content
+                    .child("Add tags to selected tasks")
+                    .child(Input::new(input))
+                    .child(self.action("Apply tags", p, cx, |b, _, cx| b.apply_tags(cx)))
             }
             Panel::RestoreBackup(ref file) => {
                 content = content.child(self.confirm_restore(file, p, cx))
@@ -1334,6 +1369,10 @@ impl Render for Board {
                                 this.new_item(e.position(), w, cx)
                             })),
                     ),
+            )
+            .when(
+                !self.selection.ids.is_empty() && self.panel.is_none(),
+                |s| s.child(self.batch_bar(p, cx)),
             )
             .when(self.selection.help, |s| s.child(self.shortcut_help(p, cx)))
             .when(self.guide && self.panel.is_none() && !self.busy, |s| {

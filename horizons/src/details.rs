@@ -71,7 +71,7 @@ fn confirm_link(url: &str, w: &mut Window, cx: &mut App) {
     .detach();
 }
 
-fn normalize_tags(value: &str) -> String {
+pub(super) fn normalize_tags(value: &str) -> String {
     let mut seen = std::collections::HashSet::new();
     value
         .split(',')

@@ -202,6 +202,10 @@ impl Board {
         self.picker = None;
         self.error = None;
         match &self.panel {
+            Some(Panel::BatchSchedule) => self.batch(
+                |i| Some(i.move_to(Placement::new(Horizon::Today, date))),
+                cx,
+            ),
             Some(Panel::Schedule(id)) => {
                 let id = *id;
                 self.panel = None;
