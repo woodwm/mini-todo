@@ -1,6 +1,6 @@
 # Horizons implementation plan • Phases 1–5
 
-**Status** — Phase 1 implemented and verified locally on macOS. Native Windows and Linux verification remains pending.
+**Status** — Phases 1 and 2 implemented. See the verification records for platform coverage.
 **Reviewed baseline** — `codex/horizons` at `4b1758591c899fdbea9367ad0f71aa59a11e7332`. Paths below are relative to `horizons/` unless prefixed with `../`.
 
 **Goal** — Make profile changes safe, remove proven duplication, then separate the desktop from storage while preserving planning semantics. Measure and improve performance, then refine everyday workflows and accessibility.
@@ -99,19 +99,19 @@ Before 1b, agree on the recovery outcome and IPC refusal types. Before 1d, integ
 
 ## Phase 2 • Remove duplication and clarify ownership
 
-### [ ] C1. Reduce the store API
+### [x] C1. Reduce the store API
 
 **A** — `crates/horizons-core/src/store/{mod,mutations,tests}.rs`. Search the entire repository and examples again after Phase 1. The baseline has only test callers of `commit_for_board` and only a test consumer of `Saved.occurrences`. Move incremental-refresh assertions to the production command path or a private test helper. Assert ordered outcomes for repeated operations on one task before removing the redundant map. Preserve parent progress, generated IDs and full versus incremental refresh semantics.
 
 Keep `Saved.created`, `commit_inner` and the compatibility `store::open` wrapper until their distinct semantics and callers are accounted for. Deprecate or retain public APIs with unresolved external consumers. Record each decision.
 
-### [ ] C2–C3. Centralize launch options and retire stale guidance
+### [x] C2–C3. Centralize launch options and retire stale guidance
 
 **B** — `src/main.rs`, `src/board.rs` and a small launch parser. Parse once. Characterize existing precedence, saved startup preferences and profile isolation first. Preserve `--demo`, `--board-demo`, navigation flags, demo-only `--review` and `--find`, and feature-gated rendering behavior. Test conflicting flags and default launch. Never let a demo option silently open Personal.
 
 **C** — `README.md`, `PLAN.md`, `INTERACTIONS.md`, `CALENDAR-INTEGRATION.md`, `prototype.html` and supporting docs. Separate current user instructions from historical proposals. Preserve the CLI README's operation-reference links. Move still-useful design decisions to current docs. Retire the prototype only after checking references, unique assets and packaged outputs. Keep this implementation plan as the execution checklist.
 
-### [ ] C4–C5. Simplify tests, naming and build maintenance
+### [x] C4–C5. Simplify tests, naming and build maintenance
 
 - **A and B** each own fixtures within their package. Replace repeated temporary-directory setup with fixtures that clean up on failure. Keep migration, process-lock and regression coverage. Avoid moving tests solely to reduce line counts.
 - **B** owns page naming across the desktop. Map Hours → Day, Days → Week, Weeks → Month, Months → Year, Upcoming → Agenda and Calendar → CalendarGrid. Use a separate mechanical commit. Check menu bindings, calendar parent navigation, shortcuts, compact mode, startup flags, drag destinations and displayed labels. Keep persisted and external names stable.
@@ -300,8 +300,8 @@ Check wide and compact layouts, keyboard navigation, inline creation, Markdown a
 
 | Milestone | Integrated SHA | Automated checks | Native checks | Remaining issues |
 |---|---|---|---|---|
-| Phase 1 | `1cdca7c` | Workspace 179 passed, 5 ignored. Preview 93 passed. Windows preview 97 passed. No failures. | macOS 27.3 arm64, debug demo, release signing | Native Windows and Linux CI pending. See below. |
-| Phase 2 | Pending | Pending | Pending | |
+| Phase 1 | `1cdca7c` | Workspace 179 passed, 5 ignored. Preview 93 passed. Windows preview 97 passed. No failures. | macOS 27.3 arm64, debug demo, release signing | [CI passed](https://github.com/woodwm/mini-todo/actions/runs/50620906165) on Windows, macOS and Ubuntu, including Ubuntu 26.04 package launches. |
+| Phase 2 | `a2d9f9b` | Workspace 183 passed, 5 ignored. Preview 98 passed. Windows preview 102 passed. No failures. | macOS 27.3 arm64, four demo render comparisons and release signing | Native Windows and Linux verification pending for Phase 2. |
 | Phase 3 | Pending | Pending | Pending | |
 | Phase 4 | Pending | Pending | Pending | |
 | Phase 5 | Pending | Pending | Pending | |
@@ -315,3 +315,11 @@ The workspace total excludes the nested run of the profile-lock helper. Four man
 - Exercised a hidden draft against a live desktop listener and repeated the same request after resolution. The write produced one task. CLI subprocess tests used isolated debug profiles.
 - Held a disposable database connection for 120 ms. Synchronous document, note, Trash and snapshot calls took 122–126 ms. With background work, dispatch returned in under 1 ms in the same local probe. This measures dispatch only. The regression test `flush_and_tools_return_while_the_profile_is_locked` uses a synchronization channel to verify the UI returns before unlocking.
 - Launched the native debug demo with an isolated home and checked its Demo database path before editing. Checked the wide layout, keyboard navigation, draft recovery, inline capture, undo, restart and Markdown autosave. Compact layout, calendar dragging and repeated-task completion were covered by automated tests only. Personal calendars stayed disconnected.
+
+### Phase 2 verification record
+
+- The full local gate above passed. The focused core, CLI and IPC suites passed 141 top-level tests. Counts exclude the nested lock helper. The five ignored workspace cases are unchanged from Phase 1. The CLI and core normal dependency trees remain free of GPUI. The release app passed strict signature verification and retained the EventKit framework and calendar usage description.
+- The unpublished core package had no repository consumers of `commit_for_board` or `Saved.occurrences` outside tests. Removed both after checking repeated operations against ordered outcomes. Kept `Saved.created` for generated IDs on creation and standalone recurring completion, `commit_inner` for the transactional path and incremental tests, and `store::open` for existing callers expecting string errors. The CLI and IPC formats, schema and migration history did not change.
+- Checked saved launch preferences, flag precedence, demo isolation, menu labels, parent navigation and feature gating. On macOS, rendered `--demo --calendar`, `--demo --calendar --days --narrow`, `--board-demo --demo --settings` and `--demo --find --review --inbox --narrow` with `--preview` in separate temporary homes. All four PNGs matched byte for byte before and after the page rename. Only the expected demo profiles were created. Compact interactions and drag destinations were tested in the GPUI harness.
+- Checked 19 local links including the CLI operation reference. The historical proposals and unique prototype logo live in `docs/history/`. The browser mock-up had no packaging or runtime consumers.
+- Scoped temporary directories replaced 22 manual core fixtures and three desktop fixtures. Kept macOS runtime `tempfile` for calendar preferences and promised email drops. Desktop tests now depend on it across platforms. Core owns the SQLite backup feature. The pinned GPUI versions, native source inputs, branch coverage and shared path triggers remain intact.
