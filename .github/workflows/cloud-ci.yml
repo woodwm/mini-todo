@@ -2,13 +2,13 @@ name: Cloud CI
 
 on:
   push:
-    branches: [main]
+    branches: [mini-todo]
     paths:
       - 'cloud/**'
       - 'shared/**'
       - '.github/workflows/cloud-ci.yml'
   pull_request:
-    branches: [main]
+    branches: [mini-todo]
     paths:
       - 'cloud/**'
       - 'shared/**'

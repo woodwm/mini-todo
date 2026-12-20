@@ -2,13 +2,13 @@ name: PC (GPUI) CI
 
 on:
   push:
-    branches: [main]
+    branches: [mini-todo]
     paths:
       - 'pc-gpui/**'
       - 'shared/**'
       - '.github/workflows/pc-gpui-ci.yml'
   pull_request:
-    branches: [main]
+    branches: [mini-todo]
     paths:
       - 'pc-gpui/**'
       - 'shared/**'

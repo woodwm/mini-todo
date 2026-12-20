@@ -3,7 +3,7 @@ name: Bearing CI
 on:
   push:
     tags: ['v*']
-    branches: [main, codex/horizons]
+    branches: [main]
     paths:
       - 'horizons/**'
       - 'pc-gpui/Cargo.toml'
@@ -13,7 +13,7 @@ on:
       - 'shared/mini-todo-protocol/**'
       - '.github/workflows/horizons-ci.yml'
   pull_request:
-    branches: [main, codex/horizons]
+    branches: [main]
     paths:
       - 'horizons/**'
       - 'pc-gpui/Cargo.toml'
