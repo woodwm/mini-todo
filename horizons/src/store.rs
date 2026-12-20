@@ -189,6 +189,7 @@ pub struct Item {
     pub title: String,
     pub lane: Horizon,
     pub done: bool,
+    pub completed_on: Option<NaiveDate>,
     pub period: Option<NaiveDate>,
     pub parent: Option<i64>,
     pub progress: (usize, usize),
@@ -427,19 +428,32 @@ fn seed(c: &Connection, day: NaiveDate) -> Result<()> {
 }
 
 fn read(c: &Connection) -> Result<Vec<Item>> {
-    let mut statement = c.prepare(
+    // Snapshots created before completion tracking have no dates to report.
+    let completion = if c
+        .prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='completion_days'")?
+        .exists([])?
+    {
+        "(SELECT day FROM completion_days WHERE task=todos.id)"
+    } else {
+        "NULL"
+    };
+    let mut statement = c.prepare(&format!(
         "WITH progress AS (
             SELECT parent AS owner, sum(completed) AS done, count(*) AS total
             FROM placements JOIN todos ON item=id WHERE parent IS NOT NULL AND removed=0 GROUP BY parent
         )
-        SELECT id,title,lane,completed,period,parent,coalesce(done,0),coalesce(total,0),project,cadence,anchor,starts,ends,board_column,deadline,placements.notes,placements.tags,EXISTS(SELECT 1 FROM priorities WHERE priorities.item=todos.id)
+        SELECT id,title,lane,completed,period,parent,coalesce(done,0),coalesce(total,0),project,cadence,anchor,starts,ends,board_column,deadline,placements.notes,placements.tags,EXISTS(SELECT 1 FROM priorities WHERE priorities.item=todos.id),{completion}
         FROM todos JOIN placements ON item=id LEFT JOIN progress ON owner=id WHERE removed=0
         ORDER BY sort_order,id",
-    )?;
+    ))?;
     statement
         .query_map([], |r| {
             Ok(Item {
                 priority: r.get(17)?,
+                completed_on: r
+                    .get::<_, Option<String>>(18)?
+                    .map(|d| d.parse().map_err(|_| rusqlite::Error::InvalidQuery))
+                    .transpose()?,
                 notes: r.get(15)?,
                 tags: r.get(16)?,
                 id: r.get(0)?,
@@ -634,9 +648,18 @@ fn link(tx: &Connection, id: i64, parent: Option<i64>) -> Result<()> {
 
 fn complete(tx: &Connection, id: i64, done: bool) -> Result<Option<i64>> {
     let changed=tx.execute("UPDATE todos SET completed=?1, updated_at=datetime('now','localtime') WHERE id=?2 AND completed<>?1",(done,id))?;
-    if !done || changed == 0 {
+    if changed == 0 {
         return Ok(None);
     }
+    tx.execute_batch("CREATE TABLE IF NOT EXISTS completion_days(task INTEGER PRIMARY KEY REFERENCES todos(id) ON DELETE CASCADE, day TEXT NOT NULL)")?;
+    if !done {
+        tx.execute("DELETE FROM completion_days WHERE task=?1", [id])?;
+        return Ok(None);
+    }
+    tx.execute(
+        "INSERT OR REPLACE INTO completion_days SELECT id,date(updated_at) FROM todos WHERE id=?1",
+        [id],
+    )?;
     let next=tx.query_row("SELECT title,period,cadence,anchor,parent FROM placements JOIN todos ON item=id
         WHERE item=?1 AND lane=0 AND cadence>0 AND removed=0 AND NOT EXISTS(SELECT 1 FROM placements WHERE previous=?1)",[id],|r|Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?,r.get::<_,usize>(2)?,r.get::<_,Option<u32>>(3)?,r.get::<_,Option<i64>>(4)?))).optional()?;
     let Some((title, date, frequency, anchor, parent)) = next else {

@@ -1223,11 +1223,7 @@ impl Render for Board {
                 n => format!("{n} unplanned tasks"),
             }
         } else {
-            let place = Placement::new(Horizon::Today, day);
-            let today = self
-                .items
-                .iter()
-                .filter(|i| place.matches(i) || i.deadline == Some(day));
+            let today = self.items.iter().filter(|i| agenda::counts_today(i, day));
             format!(
                 "{} of {} done today",
                 today.clone().filter(|i| i.done).count(),

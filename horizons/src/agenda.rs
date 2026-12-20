@@ -10,6 +10,16 @@ pub(super) fn due(item: &Item, day: NaiveDate) -> bool {
     next_date(item).is_some_and(|date| date <= day)
 }
 
+pub(super) fn counts_today(item: &Item, day: NaiveDate) -> bool {
+    if !item.done {
+        return due(item, day);
+    }
+    match item.completed_on {
+        Some(date) => date == day && due(item, day),
+        None => next_date(item) == Some(day),
+    }
+}
+
 fn section(i: &Item, today: NaiveDate) -> usize {
     if next_date(i).is_some_and(|date| date < today) {
         0
@@ -58,20 +68,10 @@ impl Board {
         let completed: Vec<_> = self
             .items
             .iter()
-            .filter(|i| {
-                i.done
-                    && (i.period == Some(today) && i.lane == Horizon::Today
-                        || i.deadline == Some(today))
-            })
+            .filter(|i| i.done && counts_today(i, today))
             .collect();
         let empty = groups.is_empty();
-        let planned = self
-            .items
-            .iter()
-            .filter(|i| {
-                i.period == Some(today) && i.lane == Horizon::Today || i.deadline == Some(today)
-            })
-            .count();
+        let planned = self.items.iter().filter(|i| counts_today(i, today)).count();
         let mut body = div()
             .w_full()
             .max_w(px(740.))
@@ -118,10 +118,12 @@ impl Board {
                                     .w(relative(completed.len() as f32 / planned as f32)),
                             ),
                         )
-                        .child(div().text_xs().text_color(p.muted).child(format!(
-                            "{} of {planned} planned tasks done",
-                            completed.len()
-                        ))),
+                        .child(
+                            div()
+                                .text_xs()
+                                .text_color(p.muted)
+                                .child(format!("{} of {planned} tasks done", completed.len())),
+                        ),
                 )
             })
             .when(page == Page::Today, |s| s.child(self.capture_bar(p, cx)))
@@ -253,4 +255,32 @@ impl Board {
                 )
             })
     }
+}
+
+#[cfg(all(test, target_os = "macos"))]
+#[::core::prelude::v1::test]
+fn overdue_progress_survives_edits_and_resets_tomorrow() {
+    let dir = tempfile::tempdir().unwrap();
+    let today = today_date();
+    let db = store::open(dir.path(), true, today - Duration::days(1)).unwrap();
+    let rows = store::load(&db).unwrap();
+    let item = rows
+        .iter()
+        .find(|i| i.lane == Horizon::Today && !i.done)
+        .unwrap();
+    let id = item.id;
+    assert!(counts_today(item, today));
+    store::commit(&db, Change::Complete(id, true)).unwrap();
+    store::autosave(&db, id, "Edited", "", "").unwrap();
+    let rows = store::load(&db).unwrap();
+    let item = rows.iter().find(|i| i.id == id).unwrap();
+    assert_eq!(item.completed_on, Some(today));
+    assert!(counts_today(item, today));
+    assert!(!counts_today(item, today + Duration::days(1)));
+    let rows = store::commit(&db, Change::Complete(id, false))
+        .unwrap()
+        .items;
+    let item = rows.iter().find(|i| i.id == id).unwrap();
+    assert_eq!(item.completed_on, None);
+    assert!(counts_today(item, today + Duration::days(1)));
 }

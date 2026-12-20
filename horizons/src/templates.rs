@@ -122,6 +122,7 @@ impl Draft {
             .enumerate()
             .map(|(index, step)| Item {
                 priority: false,
+                completed_on: None,
                 notes: String::new(),
                 tags: String::new(),
                 id: index as i64,
