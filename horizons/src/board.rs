@@ -22,6 +22,8 @@ mod navigation;
 #[path = "templates.rs"]
 mod templates;
 pub(crate) use templates::seed_board_demo;
+#[path = "undo.rs"]
+mod undo;
 #[path = "weeks.rs"]
 mod weeks;
 
@@ -345,89 +347,18 @@ impl Board {
     }
 
     fn write(&mut self, change: Change, cx: &mut Context<Self>) {
-        self.commit(change, false, cx)
-    }
-    fn undo_last(&mut self, cx: &mut Context<Self>) {
-        if self.panel.is_none()
-            && let Some(change) = self.undo.last().cloned()
-        {
-            self.commit(change, true, cx)
+        if !self.busy {
+            let pending = self.prepare_undo(&change);
+            self.commit(change, pending, cx)
         }
     }
-    fn commit(&mut self, change: Change, undoing: bool, cx: &mut Context<Self>) {
-        if self.busy {
-            return;
-        }
+    fn commit(&mut self, change: Change, pending: undo::Pending, cx: &mut Context<Self>) {
         let capture = match &change {
             Change::Create {
                 title,
                 parent: None,
                 ..
             } if self.panel.is_none() => Some(title.clone()),
-            _ => None,
-        };
-        let inverse = match &change {
-            Change::Details(id, ..) => {
-                let item = self.item(*id);
-                Some(Change::Details(
-                    *id,
-                    item.title.clone(),
-                    item.notes.clone(),
-                    item.tags.clone(),
-                ))
-            }
-            Change::Organise(id, ..) => self
-                .projects
-                .iter()
-                .find(|b| b.id == *id)
-                .map(|b| Change::Organise(*id, b.favourite, b.archived)),
-            Change::Delete(id) => Some(Change::Restore(
-                *id,
-                self.items
-                    .iter()
-                    .filter(|i| i.parent == Some(*id))
-                    .map(|i| i.id)
-                    .collect(),
-            )),
-            Change::Link(id, _) => Some(Change::Link(*id, self.item(*id).parent)),
-            Change::Assign(id, _) => Some(Change::Assign(
-                *id,
-                self.item(*id).project.map(|b| (b, self.item(*id).column)),
-            )),
-            Change::Deadline(id, _) => Some(Change::Deadline(*id, self.item(*id).deadline)),
-            Change::Layout(id, columns, _) => {
-                let restore = self
-                    .items
-                    .iter()
-                    .filter(|i| i.project == Some(*id))
-                    .filter_map(|item| {
-                        let old = item.column?;
-                        (!columns.iter().any(|c| c.id == old)).then_some((item.id, old))
-                    })
-                    .collect();
-                Some(Change::Layout(
-                    *id,
-                    self.project(*id).columns.clone(),
-                    restore,
-                ))
-            }
-            Change::Project(id, _) => Some(Change::Project(
-                *id,
-                self.projects
-                    .iter()
-                    .find(|p| p.id == *id)
-                    .map(|p| p.name.clone()),
-            )),
-            Change::Complete(id, _) => Some(Change::Complete(*id, self.item(*id).done)),
-            Change::Edit(id, ..) => {
-                let old = self.item(*id);
-                Some(Change::Edit(
-                    *id,
-                    old.title.clone(),
-                    old.placement(today_date()),
-                    old.schedule,
-                ))
-            }
             _ => None,
         };
         self.busy = true;
@@ -440,7 +371,7 @@ impl Board {
                 parent: Some(parent),
                 ..
             } => Some(Panel::Inspect(parent, None)),
-            Change::Link(id, _) | Change::Assign(id, _) if !undoing && self.panel.is_some() => {
+            Change::Link(id, _) | Change::Assign(id, _) if self.panel.is_some() => {
                 Some(Panel::Inspect(id, None))
             }
             _ => None,
@@ -458,13 +389,9 @@ impl Board {
             let _ = this.update(cx, |this, cx| {
                 this.busy = false;
                 match result {
-                    Ok(store::Saved {
-                        items,
-                        projects,
-                        created,
-                        started,
-                    }) => {
-                        this.projects = projects;
+                    Ok(mut saved) => {
+                        pending.apply(&mut this.undo, &mut saved);
+                        this.projects = saved.projects;
                         if let Some(id) = new_board {
                             this.page = Page::Project(id)
                         }
@@ -477,21 +404,8 @@ impl Board {
                             this.page = Page::Horizons
                         }
 
-                        if undoing {
-                            this.undo.pop();
-                        } else if let Some((id, ids)) = started {
-                            this.undo.push(Change::UndoStart(id, ids));
-                        } else if let Some(back) = inverse {
-                            if let (Change::Complete(id, false), Some(next)) = (&back, created) {
-                                this.undo.push(Change::UndoOccurrence(*id, next));
-                            } else {
-                                this.undo.push(back);
-                            }
-                        } else if let Some(id) = created {
-                            this.undo.push(Change::RemoveCreated(id));
-                        }
                         this.captured = capture;
-                        this.items = items;
+                        this.items = saved.items;
                         if !keep_panel {
                             this.panel = next;
                         }
