@@ -130,6 +130,14 @@ Open **Months** or launch with `--months`. Click the year heading on Horizons to
 - Click a month name or press Return to open its weeks. The selected date is shared with Weeks, Days and Calendar.
 - Drag a goal between months or into **Year goals** to leave the month open. Moving a goal preserves its children and their dates. Use **Edit** for a different year.
 
+## Settings, Trash and recovery
+
+**Settings** lets you start on Horizons, Today or Inbox. Preferences and data stay separate for each profile. Open **Trash** to recover a deleted task after restarting. Restoring a parent reconnects children that are still available and unassigned.
+
+Daily backups are enabled by default. Horizons makes a local SQLite snapshot on the first launch each day and checks again at day rollover. It keeps seven daily snapshots plus all manual and pre-restore copies. Choose **Back up now** before a large change. **Restore…** checks the selected file and creates a safety copy before replacing the current profile, including preferences and Trash. Restoring clears session Undo. To reverse a restore, select the corresponding **before restore** copy.
+
+**Open folder** shows the profile directory. Copy its `Snapshots` folder to another device for protection against disk loss. **Export Markdown, CSV and JSON** writes readable copies of active and completed tasks to `Exports`. Use the SQLite snapshots for full recovery. These files include private notes, so keep them in a trusted location.
+
 ## Local macOS build
 
 ```sh

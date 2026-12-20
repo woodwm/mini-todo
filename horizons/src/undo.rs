@@ -68,6 +68,7 @@ impl Board {
                 let board = self.project(*id);
                 Change::Organise(*id, board.favourite, board.archived)
             }
+            Change::Restore(id, _) => Change::Delete(*id),
             Change::Delete(id) => Change::Restore(
                 *id,
                 self.items
@@ -114,10 +115,9 @@ impl Board {
             Change::Email(..) | Change::Create { .. } | Change::Start(..) => {
                 return Pending::Generated;
             }
-            Change::RemoveCreated(_)
-            | Change::Restore(..)
-            | Change::UndoOccurrence(..)
-            | Change::UndoStart(..) => unreachable!("only undo can submit a saved inverse"),
+            Change::RemoveCreated(_) | Change::UndoOccurrence(..) | Change::UndoStart(..) => {
+                unreachable!("only undo can submit a saved inverse")
+            }
         };
         Pending::Push(inverse)
     }

@@ -1,3 +1,5 @@
+#[path = "recovery.rs"]
+pub mod recovery;
 use chrono::{Datelike, Days, NaiveDate};
 use mini_todo_core::{Database, ids};
 use rusqlite::{Connection, OptionalExtension, Result};
@@ -363,6 +365,8 @@ pub fn open(dir: &Path, demo: bool, date: NaiveDate) -> std::result::Result<Data
             tx.execute_batch("ALTER TABLE placements DROP COLUMN email_html;")?;
         }
         tx.execute_batch("CREATE TABLE IF NOT EXISTS priorities(item INTEGER PRIMARY KEY REFERENCES todos(id) ON DELETE CASCADE);")?;
+        tx.execute_batch("CREATE TABLE IF NOT EXISTS horizons_preferences(name TEXT PRIMARY KEY,value TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS deleted_links(owner INTEGER, child INTEGER, PRIMARY KEY(owner,child));")?;
         if version < 8 {
             tx.execute_batch("INSERT INTO horizons_migrations VALUES (8);")?;
         }
@@ -694,12 +698,20 @@ pub fn commit(db: &Database, change: Change) -> Result<Saved> {
                 complete(tx,id,false)?;
             }
             Change::Delete(id)=>{
+                tx.execute("INSERT OR REPLACE INTO deleted_links SELECT parent,item FROM placements WHERE parent=?1 AND removed=0",[id])?;
                 tx.execute("UPDATE placements SET parent=NULL WHERE parent=?1",[id])?;
                 tx.execute("UPDATE placements SET removed=1 WHERE item=?1",[id])?;
             }
             Change::Restore(id,children)=>{
                 tx.execute("UPDATE placements SET removed=0 WHERE item=?1",[id])?;
-                for child in children {link(tx,child,Some(id))?;}
+                if children.is_empty() {
+                    let links=tx.prepare("SELECT child FROM deleted_links JOIN placements ON item=child WHERE owner=?1 AND parent IS NULL AND removed=0")?.query_map([id],|r|r.get::<_,i64>(0))?.collect::<Result<Vec<_>>>()?;
+                    for child in links {link(tx,child,Some(id))?;}
+                } else {
+                    for child in children {link(tx,child,Some(id))?;}
+                }
+                tx.execute("DELETE FROM deleted_links WHERE owner=?1",[id])?;
+                tx.execute("UPDATE placements SET board_column=(SELECT col FROM board_columns WHERE project=placements.project ORDER BY position LIMIT 1) WHERE item=?1 AND project IS NOT NULL AND NOT EXISTS(SELECT 1 FROM board_columns WHERE project=placements.project AND col=placements.board_column)",[id])?;
             }
             Change::Link(id,parent)=>link(tx,id,parent)?,
             Change::Assign(id,target)=>assign(tx,id,target)?,

@@ -203,6 +203,8 @@ impl Board {
                     Page::Today => "☀",
                     Page::Upcoming => "→",
                     Page::Completed => "✓",
+                    Page::Settings => "⚙",
+                    Page::Trash => "♲",
                     Page::Horizons => "◒",
                     Page::Calendar => "▦",
                     Page::Days => "▥",
@@ -241,6 +243,9 @@ impl Board {
                 if page == Page::Inbox {
                     this.open_inbox(w, cx);
                     return;
+                }
+                if matches!(page, Page::Trash | Page::Settings) {
+                    this.refresh_tools();
                 }
                 this.page = page;
                 if page == Page::Hours {

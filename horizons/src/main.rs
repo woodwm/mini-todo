@@ -28,6 +28,7 @@ fn main() -> Result<(), String> {
     if seed_board {
         board::seed_board_demo(&db, day).map_err(|e| e.to_string())?;
     }
+    let backup_error = store::recovery::daily(&db).err();
     let projects = store::load_projects(&db).map_err(|e| e.to_string())?;
     let items = store::load(&db).map_err(|e| e.to_string())?;
     gpui_kit::application()
@@ -73,22 +74,22 @@ fn main() -> Result<(), String> {
             gpui_kit::open_window(options, cx, |window, cx| {
                 // This is a single-window app. Quit while the native view is still
                 // alive so AppKit can detach its nextResponder observers safely.
-                let board = cx.new(|cx| board::Board::new(db, items, projects, demo, window, cx));
+                let board = cx.new(|cx| {
+                    let mut board = board::Board::new(db, items, projects, demo, window, cx);
+                    if let Some(error) = backup_error {
+                        board.error = Some(format!("Backup failed: {error}"));
+                    }
+                    board
+                });
                 let close = board.downgrade();
                 cx.on_action(move |_: &Quit, cx| {
-                    if close
-                        .update(cx, |b, cx| b.flush_document(cx))
-                        .unwrap_or(true)
-                    {
+                    if close.update(cx, |b, cx| b.can_quit(cx)).unwrap_or(true) {
                         cx.quit()
                     }
                 });
                 let close = board.downgrade();
                 window.on_window_should_close(cx, move |_, cx| {
-                    if close
-                        .update(cx, |b, cx| b.flush_document(cx))
-                        .unwrap_or(true)
-                    {
+                    if close.update(cx, |b, cx| b.can_quit(cx)).unwrap_or(true) {
                         cx.quit()
                     }
                     false

@@ -22,6 +22,8 @@ mod hours;
 mod inbox;
 #[path = "planning.rs"]
 mod planning;
+#[path = "settings.rs"]
+mod settings;
 use email_drop::{Destination, EmailDrop};
 #[path = "kanban.rs"]
 mod kanban;
@@ -39,6 +41,8 @@ mod weeks;
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 enum Page {
+    Trash,
+    Settings,
     Today,
     Upcoming,
     Completed,
@@ -53,13 +57,15 @@ enum Page {
 }
 
 impl Page {
-    const ALL: [Self; 6] = [
+    const ALL: [Self; 8] = [
         Self::Inbox,
         Self::Today,
         Self::Upcoming,
         Self::Horizons,
         Self::Calendar,
         Self::Completed,
+        Self::Trash,
+        Self::Settings,
     ];
     const CALENDAR: [Self; 5] = [
         Self::Calendar,
@@ -77,6 +83,8 @@ impl Page {
             Self::Today => "Today",
             Self::Upcoming => "Upcoming",
             Self::Completed => "Completed",
+            Self::Trash => "Trash",
+            Self::Settings => "Settings",
             Self::Horizons => "Horizons",
             Self::Calendar => "Calendar",
             Self::Days => "Days",
@@ -166,6 +174,7 @@ impl Render for ResizeDetails {
     }
 }
 enum Panel {
+    RestoreBackup(std::path::PathBuf),
     Schedule(i64),
     Menu(i64),
     BoardMenu(i64),
@@ -188,6 +197,7 @@ enum Panel {
 
 type CaptureKey = (Page, Horizon, Option<NaiveDate>, Option<i64>);
 pub struct Board {
+    tools: settings::Tools,
     db: Arc<Database>,
     items: Vec<Item>,
     projects: Vec<Project>,
@@ -219,7 +229,7 @@ pub struct Board {
     #[cfg(target_os = "macos")]
     pub(crate) promised_email: Option<crate::promises::Delivery>,
     busy: bool,
-    error: Option<String>,
+    pub(crate) error: Option<String>,
 }
 
 impl Board {
@@ -251,6 +261,9 @@ impl Board {
                     .await;
                 if this
                     .update(cx, |board, cx| {
+                        if board.last_day != today_date() {
+                            board.daily_backup(cx);
+                        }
                         if board.page == Page::Hours || board.last_day != today_date() {
                             cx.notify()
                         }
@@ -270,7 +283,9 @@ impl Board {
         } else {
             None
         };
-        let board = Self {
+        let startup = store::recovery::preference(&db, "startup");
+        let mut board = Self {
+            tools: Default::default(),
             db,
             projects,
             lists: Default::default(),
@@ -281,6 +296,10 @@ impl Board {
             timeline: ScrollHandle::new(),
             page: if let Some(id) = demo_board {
                 Page::Project(id)
+            } else if std::env::args().any(|a| a == "--settings") {
+                Page::Settings
+            } else if std::env::args().any(|a| a == "--trash") {
+                Page::Trash
             } else if std::env::args().any(|a| a == "--today") {
                 Page::Today
             } else if std::env::args().any(|a| a == "--upcoming") {
@@ -298,7 +317,11 @@ impl Board {
             } else if std::env::args().any(|a| a == "--calendar") {
                 Page::Calendar
             } else {
-                Page::Horizons
+                match startup.as_deref() {
+                    Some("Today") => Page::Today,
+                    Some("Inbox") => Page::Inbox,
+                    _ => Page::Horizons,
+                }
             },
             capture,
             captured: None,
@@ -324,6 +347,9 @@ impl Board {
             busy: false,
             error: None,
         };
+        if matches!(board.page, Page::Settings | Page::Trash) {
+            board.refresh_tools();
+        }
         if board.page == Page::Hours {
             board.reveal_hours()
         } else if board.page == Page::Months {
@@ -341,7 +367,7 @@ impl Board {
     }
     fn new_item(&mut self, at: Point<Pixels>, w: &mut Window, cx: &mut Context<Self>) {
         let lane = match self.page {
-            Page::Inbox | Page::Project(_) => Horizon::Inbox,
+            Page::Inbox | Page::Project(_) | Page::Settings | Page::Trash => Horizon::Inbox,
             Page::Weeks => Horizon::Week,
             Page::Months => Horizon::Month,
             _ => Horizon::Today,
@@ -478,6 +504,9 @@ impl Board {
                             this.captured = capture;
                         }
                         this.items = saved.items;
+                        if this.page == Page::Trash {
+                            this.refresh_tools();
+                        }
                         if let Some((id, _)) = &this.full {
                             if !this.items.iter().any(|i| i.id == *id) {
                                 this.full = None;
@@ -841,6 +870,9 @@ impl Board {
             | Panel::ConfirmMove(_, _)
             | Panel::Pages => {
                 content = content.child(self.actions_panel(panel, p, cx));
+            }
+            Panel::RestoreBackup(ref file) => {
+                content = content.child(self.confirm_restore(file, p, cx))
             }
             Panel::Schedule(id) => {
                 content = content
@@ -1308,6 +1340,8 @@ impl Render for Board {
                                     Page::Today | Page::Upcoming | Page::Completed
                                 ) {
                                     s.child(self.daily_page(p, cx))
+                                } else if matches!(self.page, Page::Settings | Page::Trash) {
+                                    s.child(self.tools_page(p, cx))
                                 } else if let Page::Project(id) = self.page {
                                     s.child(self.project_page(id, p, window, cx))
                                 } else if self.page == Page::Hours {
