@@ -19,6 +19,11 @@ fn missing_and_trashed_targets_fail_even_when_values_look_unchanged() {
     let day = "2028-02-29".parse().unwrap();
     let db = open(dir.path(), false, day).unwrap();
     let place = Placement::new(Horizon::Inbox, day);
+    // A failed batch must roll back insertions as well as edits to existing rows.
+    let batch = Change::Batch(vec![create(place, None), Change::Complete(i64::MAX, true)]);
+    assert!(commit(&db, batch).is_err());
+    assert!(load(&db).unwrap().is_empty());
+
     let active = commit(&db, create(place, None)).unwrap().created.unwrap();
     let deleted = commit(&db, create(place, None)).unwrap().created.unwrap();
     commit(&db, Change::Delete(deleted)).unwrap();

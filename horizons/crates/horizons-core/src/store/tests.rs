@@ -295,42 +295,7 @@ fn migrate_legacy_email_and_personal_notes_once() {
 }
 
 #[test]
-fn details_survive_reopen_and_scheduling() {
-    let root = tempfile::tempdir().unwrap();
-    let date = NaiveDate::from_ymd_opt(2026, 12, 21).unwrap();
-    let db = open(root.path(), false, date).unwrap();
-    let id = apply(
-        &db,
-        create("Idea".into(), Placement::new(Inbox, date), None),
-    )
-    .unwrap()[0]
-        .id;
-    apply(
-        &db,
-        Change::Details(id, "Review".into(), "a\nb".into(), "work, home".into()),
-    )
-    .unwrap();
-    drop(db);
-    let db = open(root.path(), false, date).unwrap();
-    let saved = load(&db).unwrap();
-    assert_eq!(saved[0].title, "Review");
-    assert_eq!(saved[0].lane, Inbox);
-    let items = apply(
-        &db,
-        Change::Edit(
-            id,
-            "Review".into(),
-            Placement::new(Today, date),
-            Schedule::default(),
-        ),
-    )
-    .unwrap();
-    assert_eq!(items[0].notes, "a\nb");
-    assert_eq!(items[0].tags, "work, home");
-}
-
-#[test]
-fn inbox_round_trip_and_scheduling() {
+fn inbox_details_and_parent_survive_reopening_and_rescheduling() {
     let root = tempfile::tempdir().unwrap();
     let date = NaiveDate::from_ymd_opt(2026, 12, 21).unwrap();
     let db = open(root.path(), true, date).unwrap();
@@ -339,20 +304,27 @@ fn inbox_round_trip_and_scheduling() {
     let inbox = Placement::new(Inbox, date);
     let items = apply(&db, create("Idea".into(), inbox, Some(parent))).unwrap();
     let id = items.last().unwrap().id;
+    apply(
+        &db,
+        Change::Details(id, "Review".into(), "a\nb".into(), "work, home".into()),
+    )
+    .unwrap();
     drop(db);
     let db = open(root.path(), true, date).unwrap();
     let saved = load(&db).unwrap();
     assert_eq!(saved.len(), original.len() + 1);
     assert_eq!(saved.iter().filter(|i| inbox.matches(i)).count(), 1);
-    assert!(!Placement::new(Lifetime, date).matches(saved.last().unwrap()));
+    let saved_idea = saved.last().unwrap();
+    assert_eq!(saved_idea.title, "Review");
+    assert_eq!(saved_idea.lane, Inbox);
+    assert!(!Placement::new(Lifetime, date).matches(saved_idea));
     let day = Placement::new(Today, date);
-    let scheduled = apply(
-        &db,
-        Change::Edit(id, "Idea".into(), day, Schedule::default()),
-    )
-    .unwrap();
-    assert!(day.matches(scheduled.last().unwrap()));
-    assert_eq!(scheduled.last().unwrap().parent, Some(parent));
+    let scheduled = apply(&db, saved_idea.move_to(day)).unwrap();
+    let task = scheduled.last().unwrap();
+    assert!(day.matches(task));
+    assert_eq!(task.notes, "a\nb");
+    assert_eq!(task.tags, "work, home");
+    assert_eq!(task.parent, Some(parent));
     assert!(!scheduled.iter().any(|i| inbox.matches(i)));
     apply(&db, Change::Complete(id, true)).unwrap();
     let back = apply(

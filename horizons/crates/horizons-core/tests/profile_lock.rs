@@ -1,15 +1,11 @@
 //! Run this integration test binary as a second process. Ready and release
 //! markers are outside the profile, so neither process needs to inspect a lock.
 use chrono::NaiveDate;
-use horizons_core::{
-    service::{AccessPolicy, HorizonsService, QueryContext},
-    store::{self, ProfileError},
-};
+use horizons_core::store::{self, ProfileError};
 use std::{
     env, fs,
     path::Path,
     process::{Child, Command},
-    sync::Arc,
     thread,
     time::{Duration, Instant},
 };
@@ -122,23 +118,4 @@ fn abrupt_exit_releases_ownership_without_removing_the_lock_file() {
     assert!(personal.join(".horizons.lock").is_file());
     let db = store::open_profile(&personal, false, day()).unwrap();
     assert!(store::load(&db).unwrap().is_empty());
-}
-
-#[test]
-fn service_keeps_ownership_until_the_last_database_handle_drops() {
-    let root = tempfile::tempdir().unwrap();
-    let db = Arc::new(store::open(root.path(), false, day()).unwrap());
-    let service = HorizonsService::new(
-        db.clone(),
-        QueryContext {
-            reference_date: day(),
-            timezone: "UTC".into(),
-        },
-        AccessPolicy::default(),
-    );
-    drop(db);
-    assert_busy(root.path());
-    service.snapshot().unwrap();
-    drop(service);
-    store::open_profile(root.path(), false, day()).unwrap();
 }

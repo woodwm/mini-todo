@@ -1,73 +1,12 @@
+mod support;
+
 use horizons_core::{
     domain::{Change, Horizon, Placement, Schedule},
     mutation::*,
-    service::{ApiHorizon, GetTaskRequest, HorizonsService, QueryContext, TaskId},
+    service::ApiHorizon,
     store,
 };
-use mini_todo_core::Database;
-use std::sync::Arc;
-
-struct Fixture {
-    db: Arc<Database>,
-    reader: HorizonsService,
-    writer: MutationService,
-    _dir: tempfile::TempDir,
-}
-
-impl Fixture {
-    fn open(policy: MutationPolicy) -> Self {
-        let dir = tempfile::tempdir().unwrap();
-        let reference_date = "2028-02-29".parse().unwrap();
-        let db = Arc::new(store::open(dir.path(), false, reference_date).unwrap());
-        let reader = HorizonsService::new(
-            db.clone(),
-            QueryContext {
-                reference_date,
-                timezone: "UTC".into(),
-            },
-            policy.read,
-        );
-        let context = ExecutionContext {
-            workspace_id: "undo".into(),
-            actor: Actor {
-                id: "worker".into(),
-                kind: ActorKind::Cli,
-            },
-            policy,
-            timezone: "UTC".into(),
-        };
-        let writer = MutationService::new(db.clone(), context, Arc::new(LocalClock));
-        Self {
-            db,
-            reader,
-            writer,
-            _dir: dir,
-        }
-    }
-
-    fn request(&self, nonce: &str, operations: Vec<Operation>) -> MutationRequest {
-        MutationRequest {
-            api_version: 1,
-            request_id: format!("{}-{nonce}", chrono::Utc::now().timestamp()),
-            generation: self.reader.generation().unwrap(),
-            operations,
-        }
-    }
-
-    fn target(&self, id: TaskId) -> Target {
-        let version = self
-            .reader
-            .versioned_task(GetTaskRequest {
-                id,
-                include_notes: false,
-            })
-            .unwrap();
-        Target::Existing {
-            id,
-            expected_revision: version.revision,
-        }
-    }
-}
+use support::Fixture;
 
 fn create(title: &str, parent: Option<Target>) -> Operation {
     Operation::CreateTask {
@@ -81,7 +20,7 @@ fn create(title: &str, parent: Option<Target>) -> Operation {
 
 #[test]
 fn batch_parent_and_twenty_children_undo_together_and_retry_does_not_recreate() {
-    let f = Fixture::open(MutationPolicy::full());
+    let (_dir, f) = Fixture::open(MutationPolicy::full());
     let mut ops = vec![create("parent", None)];
     for n in 0..20 {
         ops.push(create(
@@ -107,7 +46,7 @@ fn batch_parent_and_twenty_children_undo_together_and_retry_does_not_recreate() 
 
 #[test]
 fn recurrence_successor_is_removed_before_reversing_creation() {
-    let f = Fixture::open(MutationPolicy::full());
+    let (_dir, f) = Fixture::open(MutationPolicy::full());
     let mut op = create("repeat", None);
     if let Operation::CreateTask { schedule, .. } = &mut op {
         *schedule = Some(When {
@@ -150,7 +89,7 @@ fn recurrence_successor_is_removed_before_reversing_creation() {
 
 #[test]
 fn external_edits_are_not_absorbed_by_a_later_undo() {
-    let f = Fixture::open(MutationPolicy::full());
+    let (_dir, f) = Fixture::open(MutationPolicy::full());
     let initial = f.request("create", vec![create("original", None)]);
     let first = f.writer.apply(initial.clone()).unwrap().change_set;
     let id = first.operations[0].task_id;
@@ -178,7 +117,7 @@ fn external_edits_are_not_absorbed_by_a_later_undo() {
 
 #[test]
 fn unrelated_creation_does_not_block_undo_and_failed_sql_can_be_retried() {
-    let f = Fixture::open(MutationPolicy::full());
+    let (_dir, f) = Fixture::open(MutationPolicy::full());
     let request = f.request("create", vec![create("new", None)]);
     let first = f.writer.apply(request.clone()).unwrap().change_set;
     store::commit(
@@ -208,7 +147,7 @@ fn unrelated_creation_does_not_block_undo_and_failed_sql_can_be_retried() {
 
 #[test]
 fn undo_requires_permission_and_matching_generation() {
-    let capture = Fixture::open(MutationPolicy::capture());
+    let (_capture_dir, capture) = Fixture::open(MutationPolicy::capture());
     let result = capture
         .writer
         .apply(capture.request("capture", vec![create("capture", None)]))
@@ -217,7 +156,7 @@ fn undo_requires_permission_and_matching_generation() {
         capture.writer.undo(&result.change_set.id).unwrap_err().code,
         Code::PermissionDenied
     );
-    let f = Fixture::open(MutationPolicy::full());
+    let (_dir, f) = Fixture::open(MutationPolicy::full());
     let change = f
         .writer
         .apply(f.request("test", vec![create("task", None)]))
