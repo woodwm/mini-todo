@@ -27,6 +27,7 @@ impl Board {
             }
             self.last_day = day;
         }
+        self.sync_calendars(window, cx);
         self.sync_capture(day, window, cx);
         if self.full.is_none()
             && self.note_editor.is_none()

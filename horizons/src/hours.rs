@@ -1,6 +1,7 @@
 use super::*;
+use crate::external::Event;
 use calendar::Dragged;
-use chrono::Timelike;
+use chrono::{TimeZone, Timelike};
 const HOUR: f32 = 84.;
 
 pub(super) fn clock(minutes: u16) -> String {
@@ -44,9 +45,15 @@ pub(super) fn parse_range(text: &str) -> Result<Option<(u16, u16)>, ()> {
     Ok(Some((a, b)))
 }
 
+#[derive(Debug, Clone, Copy)]
+enum Key<'a> {
+    Task(i64),
+    Event(&'a Event),
+}
+
 #[derive(Debug)]
-struct Block {
-    id: i64,
+struct Block<'a> {
+    key: Key<'a>,
     start: u16,
     end: u16,
     column: usize,
@@ -54,12 +61,12 @@ struct Block {
 }
 
 // Greedy interval partitioning. Each connected group shares the same column widths.
-fn layout(mut blocks: Vec<(i64, u16, u16)>) -> Vec<Block> {
+fn layout(mut blocks: Vec<(Key<'_>, u16, u16)>) -> Vec<Block<'_>> {
     blocks.sort_by_key(|&(_, a, b)| (a, b));
     let mut out: Vec<Block> = Vec::new();
     let mut ends = Vec::<u16>::new();
     let mut first = 0;
-    for (id, start, end) in blocks {
+    for (key, start, end) in blocks {
         if ends.iter().all(|t| *t <= start) {
             for b in &mut out[first..] {
                 b.width = ends.len();
@@ -73,7 +80,7 @@ fn layout(mut blocks: Vec<(i64, u16, u16)>) -> Vec<Block> {
         }
         ends[col] = end.max(start + 20);
         out.push(Block {
-            id,
+            key,
             start,
             end,
             column: col,
@@ -84,6 +91,35 @@ fn layout(mut blocks: Vec<(i64, u16, u16)>) -> Vec<Block> {
         b.width = ends.len()
     }
     out
+}
+
+// Layout reserves 20 minutes for readability. Conflict checks use actual half-open intervals.
+fn overlaps((a, b): (u16, u16), (c, d): (u16, u16)) -> bool {
+    a < d && c < b
+}
+
+fn regular_day(day: NaiveDate) -> bool {
+    let midnight = |date: NaiveDate| {
+        Local
+            .from_local_datetime(&date.and_hms_opt(0, 0, 0)?)
+            .single()
+    };
+    matches!(
+        (midnight(day), day.succ_opt().and_then(midnight)),
+        (Some(a), Some(b)) if b - a == Duration::days(1)
+    )
+}
+
+fn position(block: &Block<'_>) -> Div {
+    let size = 1. / block.width as f32;
+    let height = HOUR * f32::from((block.end - block.start).max(20)) / 60.;
+    div()
+        .absolute()
+        .left(relative(size * block.column as f32))
+        .w(relative(size))
+        .top(px(HOUR * f32::from(block.start) / 60.))
+        .h(px(height))
+        .px_1()
 }
 
 impl Board {
@@ -167,6 +203,7 @@ impl Board {
     fn slot(&self, start: u16, p: Palette, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         div()
             .id(("slot", start as usize))
+            .debug_selector(|| format!("hour-slot-{start}"))
             .email_drop(Destination::Hour(self.selected, Some(start)), p, cx)
             .h(px(HOUR / 2.))
             .cursor_pointer()
@@ -177,7 +214,15 @@ impl Board {
                 p.wash
             })
             .hover(move |s| s.bg(p.today))
-            .drag_over::<Dragged>(move |s, _, _, _| s.bg(p.line))
+            .drag_over::<Dragged>(move |s, _, _, _| {
+                s.bg(p.accent.opacity(0.15)).text_color(p.accent)
+            })
+            .when(cx.has_active_drag(), |s| {
+                s.text_color(p.ink.opacity(0.))
+                    .text_xs()
+                    .pl_2()
+                    .child(clock(start))
+            })
             .on_drop(
                 cx.listener(move |this, d: &Dragged, _, cx| this.set_hour(d.0, Some(start), cx)),
             )
@@ -192,80 +237,191 @@ impl Board {
                 )
             }))
     }
-    fn block(&self, b: Block, p: Palette, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        let id = b.id;
+    fn task_block(
+        &self,
+        id: i64,
+        b: Block<'_>,
+        conflict: bool,
+        p: Palette,
+        cx: &mut Context<Self>,
+    ) -> Div {
         let item = self.item(id);
-        let size = 1. / b.width as f32;
-        let height = HOUR * f32::from((b.end - b.start).max(20)) / 60.;
+        position(&b).child(
+            div()
+                .id(("block", id as u64))
+                .debug_selector(|| "hour-task".into())
+                .size_full()
+                .overflow_hidden()
+                .occlude()
+                .rounded_md()
+                .bg(p.today)
+                .border_l_2()
+                .border_color(p.accent)
+                .cursor_pointer()
+                .hover(move |s| s.bg(p.wash))
+                .drag_over::<Dragged>(move |s, _, _, _| s.bg(p.line))
+                .on_drop(cx.listener(move |this, d: &Dragged, _, cx| {
+                    if d.0 != id {
+                        this.set_hour(d.0, Some(b.start), cx)
+                    }
+                }))
+                .map(|el| self.task_drag_source(el, item, cx))
+                .on_mouse_down(
+                    MouseButton::Right,
+                    cx.listener(move |this, e: &MouseDownEvent, _, cx| {
+                        this.open(Panel::Menu(id), e.position, cx)
+                    }),
+                )
+                .on_click(cx.listener(move |this, e: &ClickEvent, _, cx| {
+                    this.open(Panel::Inspect(id, None), e.position(), cx)
+                }))
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_1()
+                        .child(self.tick(item, p, cx))
+                        .when(conflict, |s| {
+                            s.child(
+                                div()
+                                    .id(("busy-overlap", id as u64))
+                                    .text_xs()
+                                    .text_color(p.accent)
+                                    .tooltip(planning::hint("Overlaps busy calendar time"))
+                                    .child("⚠"),
+                            )
+                        })
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .truncate()
+                                .when(item.done, |s| s.line_through().text_color(p.muted))
+                                .child(item.title.clone()),
+                        ),
+                )
+                .child(
+                    div()
+                        .px_2()
+                        .text_xs()
+                        .text_color(p.accent)
+                        .child(summary(item.schedule)),
+                ),
+        )
+    }
+
+    fn event_card(&self, event: &Event, p: Palette, cx: &mut Context<Self>) -> Stateful<Div> {
+        let source = self.external.source(&event.source);
+        let color = source.map_or(p.muted, |s| rgb(s.color));
+        let name = source.map_or("Calendar", |s| s.name.as_str());
+        let id = event.id.clone();
+        let label = if event.busy { "Busy" } else { "Event" };
         div()
-            .absolute()
-            .left(relative(size * b.column as f32))
-            .w(relative(size))
-            .top(px(HOUR * f32::from(b.start) / 60.))
-            .h(px(height))
-            .px_1()
+            .id(SharedString::from(format!("event-{id}")))
+            .debug_selector(|| "external-event".into())
+            .block_mouse_except_scroll()
+            // Capture before the popover's outside-click listener can discard a draft.
+            .when(self.panel.is_some(), |s| {
+                s.capture_any_mouse_down(|_, _, cx| cx.stop_propagation())
+            })
+            .cursor_pointer()
+            .rounded_md()
+            .border_l_2()
+            .border_color(color)
+            .bg(color.opacity(0.12))
+            .hover(move |s| s.bg(color.opacity(0.22)))
+            .overflow_hidden()
+            .px_2()
+            .text_xs()
             .child(
                 div()
-                    .id(("block", id as u64))
-                    .size_full()
-                    .overflow_hidden()
-                    .occlude()
-                    .rounded_md()
-                    .bg(p.today)
-                    .border_l_2()
-                    .border_color(p.accent)
-                    .cursor_pointer()
-                    .hover(move |s| s.bg(p.wash))
-                    .drag_over::<Dragged>(move |s, _, _, _| s.bg(p.line))
-                    .on_drop(cx.listener(move |this, d: &Dragged, _, cx| {
-                        if d.0 != id {
-                            this.set_hour(d.0, Some(b.start), cx)
-                        }
-                    }))
-                    .map(|el| self.task_drag_source(el, item, cx))
-                    .on_mouse_down(
-                        MouseButton::Right,
-                        cx.listener(move |this, e: &MouseDownEvent, _, cx| {
-                            this.open(Panel::Menu(id), e.position, cx)
-                        }),
-                    )
-                    .on_click(cx.listener(move |this, e: &ClickEvent, _, cx| {
-                        this.open(Panel::Inspect(id, None), e.position(), cx)
-                    }))
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap_1()
-                            .child(self.tick(item, p, cx))
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .truncate()
-                                    .when(item.done, |s| s.line_through().text_color(p.muted))
-                                    .child(item.title.clone()),
-                            ),
-                    )
-                    .child(
-                        div()
-                            .px_2()
-                            .text_xs()
-                            .text_color(p.accent)
-                            .child(summary(item.schedule)),
-                    ),
+                    .flex()
+                    .items_center()
+                    .gap_1()
+                    .h(px(24.))
+                    .child(icon("calendar", p.muted).size(px(13.)))
+                    .child(div().flex_1().min_w_0().truncate().child(if event.all_day {
+                        format!("{label} · {name}")
+                    } else {
+                        format!("{label} · {}", event.time)
+                    })),
             )
+            .when(!event.all_day, |s| {
+                s.child(div().truncate().text_color(p.muted).child(name.to_owned()))
+            })
+            .on_drop::<ExternalPaths>(|_, _, cx| cx.stop_propagation())
+            .on_click(cx.listener(move |b, _, _, cx| {
+                cx.stop_propagation();
+                b.inspect_event(id.clone(), cx);
+            }))
+    }
+
+    fn all_day_strip(&self, events: &[&Event], p: Palette, cx: &mut Context<Self>) -> Div {
+        let open = self.external.all_day_open;
+        div()
+            .flex()
+            .flex_col()
+            .flex_shrink_0()
+            .mb_1()
+            .child(
+                div()
+                    .id("calendar-all-day")
+                    .when(self.panel.is_some(), |s| {
+                        s.capture_any_mouse_down(|_, _, cx| cx.stop_propagation())
+                    })
+                    .debug_selector(|| "calendar-all-day".into())
+                    .cursor_pointer()
+                    .py_1()
+                    .text_xs()
+                    .text_color(p.muted)
+                    .hover(move |s| s.text_color(p.accent))
+                    .child(format!(
+                        "{} All day ({})",
+                        if open { "▾" } else { "▸" },
+                        events.len()
+                    ))
+                    .on_click(cx.listener(move |b, _, _, cx| {
+                        b.external.all_day_open = !open;
+                        cx.notify()
+                    })),
+            )
+            .when(open, |s| {
+                s.child(
+                    div()
+                        .id("all-day-list")
+                        .max_h(px(82.))
+                        .overflow_y_scroll()
+                        .children(
+                            events
+                                .iter()
+                                .map(|event| self.event_card(event, p, cx).mb_1()),
+                        ),
+                )
+            })
     }
 
     pub(super) fn hours_page(&self, p: Palette, w: &Window, cx: &mut Context<Self>) -> Div {
         let day = Placement::new(Horizon::Today, self.selected);
         let items = self.items.iter().filter(|i| day.shows(i));
+        let (all_day, timed): (Vec<_>, Vec<_>) = self
+            .external
+            .events(self.selected)
+            .iter()
+            .partition(|e| e.all_day);
         let blocks = layout(
             items
                 .clone()
-                .filter_map(|i| i.schedule.block.map(|(a, b)| (i.id, a, b)))
+                .filter_map(|i| i.schedule.block.map(|(a, b)| (Key::Task(i.id), a, b)))
+                .chain(timed.iter().map(|e| (Key::Event(e), e.start, e.end)))
                 .collect(),
         );
+        let show_conflicts = !timed.is_empty() && regular_day(self.selected);
+        let dragging_task = cx.has_active_drag()
+            && self
+                .task_drag
+                .as_ref()
+                .and_then(WeakEntity::upgrade)
+                .is_some();
         let untimed = items.filter(|i| i.schedule.block.is_none());
         let compact = w.viewport_size().width < px(720.);
         let now = Local::now();
@@ -328,14 +484,28 @@ impl Board {
                             .child(self.slot(h * 60 + 30, p, cx)),
                     )
             }))
-            .child(
-                div()
-                    .absolute()
-                    .left(px(55.))
-                    .right_0()
-                    .top_0()
-                    .children(blocks.into_iter().map(|b| self.block(b, p, cx))),
-            )
+            .child(div().absolute().left(px(55.)).right_0().top_0().children(
+                blocks.into_iter().map(|b| {
+                    match b.key {
+                        Key::Task(id) => {
+                            let conflict = show_conflicts
+                                && timed.iter().any(|e| {
+                                    e.busy && overlaps((e.start, e.end), (b.start, b.end))
+                                });
+                            self.task_block(id, b, conflict, p, cx)
+                        }
+                        // Remove only event hitboxes during task drags. The half-hour slots
+                        // beneath them then receive the drop without changing any geometry.
+                        Key::Event(event) => position(&b)
+                            .when(dragging_task, |s| {
+                                s.child(div().size_full().border_l_2().border_color(p.line))
+                            })
+                            .when(!dragging_task, |s| {
+                                s.child(self.event_card(event, p, cx).size_full())
+                            }),
+                    }
+                }),
+            ))
             .when(self.selected == now.date_naive(), |s| {
                 s.child(
                     div()
@@ -370,6 +540,10 @@ impl Board {
                     )
                     .child(self.controls(5, p, cx)),
             )
+            .child(self.calendar_controls(p, cx))
+            .when(!all_day.is_empty(), |s| {
+                s.child(self.all_day_strip(&all_day, p, cx))
+            })
             .child(
                 div()
                     .flex()
@@ -390,10 +564,10 @@ fn time_and_overlap() {
         assert!(parse_range(bad).is_err())
     }
     let blocks = layout(vec![
-        (1, 60, 120),
-        (2, 90, 150),
-        (3, 120, 210),
-        (4, 210, 240),
+        (Key::Task(1), 60, 120),
+        (Key::Task(2), 90, 150),
+        (Key::Task(3), 120, 210),
+        (Key::Task(4), 210, 240),
     ]);
     assert_eq!(
         blocks
@@ -402,4 +576,148 @@ fn time_and_overlap() {
             .collect::<Vec<_>>(),
         [(0, 2), (1, 2), (0, 2), (0, 1)]
     );
+}
+
+#[core::prelude::v1::test]
+fn short_events_do_not_extend_busy_intervals() {
+    assert!(!overlaps((540, 545), (545, 570)));
+    assert!(!overlaps((540, 545), (550, 570)));
+    assert!(overlaps((540, 545), (544, 550)));
+    let event = Event {
+        id: "event".into(),
+        source: "source".into(),
+        start: 540,
+        end: 545,
+        busy: true,
+        all_day: false,
+        time: "09:00–09:05".into(),
+    };
+    let blocks = layout(vec![
+        (Key::Event(&event), 540, 545),
+        (Key::Task(1), 550, 570),
+        (Key::Task(2), 570, 630),
+    ]);
+    assert!(matches!(blocks[0].key, Key::Event(_)));
+    assert_eq!(blocks[0].width, 2);
+    assert_eq!(blocks[1].width, 2);
+    assert_eq!(blocks[2].width, 1);
+}
+
+#[cfg(all(test, debug_assertions, target_os = "macos", feature = "preview"))]
+#[::core::prelude::v1::test]
+fn full_width_meeting_inspects_and_accepts_only_explicit_slot_drop() {
+    let root = tempfile::tempdir().unwrap();
+    let day = "2028-02-29".parse().unwrap();
+    let db = Arc::new(store::open(root.path(), false, day).unwrap());
+    store::commit(
+        &db,
+        Change::Create {
+            title: "Busy".into(),
+            place: Placement::new(Horizon::Today, day),
+            parent: None,
+            schedule: Schedule {
+                block: Some((60, 90)),
+                ..Default::default()
+            },
+            project: None,
+        },
+    )
+    .unwrap();
+    let mut app = TestAppContext::single();
+    app.update(gpui_kit::init);
+    let (board, cx) = app.add_window_view(|w, cx| {
+        let mut b = Board::new(db.clone(), store::load(&db).unwrap(), vec![], true, w, cx);
+        b.page = Page::Hours;
+        b.selected = day;
+        let mut data = crate::external::demo(day);
+        data.events = vec![Event {
+            id: "only-meeting".into(),
+            source: "sample-work".into(),
+            start: 120,
+            end: 180,
+            busy: true,
+            all_day: false,
+            time: "02:00–03:00".into(),
+        }];
+        b.external.visible = true;
+        b.external.selected = vec!["sample-work".into()];
+        let ticket = b.external.begin(day);
+        b.external.apply(ticket, Ok(data));
+        b
+    });
+    let draw = |cx: &mut VisualTestContext| {
+        cx.run_until_parked();
+        cx.update(|w, cx| w.draw(cx).clear(cx));
+    };
+    cx.simulate_resize(size(px(1380.), px(850.)));
+    draw(cx);
+    cx.update(|w, cx| {
+        board.update(cx, |b, cx| {
+            b.open_task(
+                None,
+                Placement::new(Horizon::Today, day),
+                None,
+                point(px(20.), px(30.)),
+                w,
+                cx,
+            );
+            let Some(Panel::Task(t)) = &b.panel else {
+                panic!()
+            };
+            t.title
+                .update(cx, |f, cx| f.set_value("Unsaved draft", w, cx));
+        })
+    });
+    draw(cx);
+    let meeting = cx.debug_bounds("external-event").unwrap();
+    cx.simulate_click(meeting.center(), Modifiers::default());
+    draw(cx);
+    cx.update(|w, cx| {
+        board.update(cx, |b, cx| {
+            let Some(Panel::Task(t)) = &b.panel else {
+                panic!("Event click dismissed draft")
+            };
+            assert_eq!(t.title.read(cx).value().as_ref(), "Unsaved draft");
+            assert!(b.external.detail.is_none());
+            b.cancel_plan(w, cx);
+        })
+    });
+    draw(cx);
+    let event = cx.debug_bounds("external-event").unwrap();
+    let slot = cx.debug_bounds("hour-slot-150").unwrap();
+    assert!(event.contains(&slot.center()));
+    cx.simulate_click(event.center(), Modifiers::default());
+    draw(cx);
+    cx.update(|_, cx| {
+        let b = board.read(cx);
+        assert_eq!(b.external.detail.as_deref(), Some("only-meeting"));
+        assert!(b.panel.is_none() && !b.commands.can_undo());
+    });
+    cx.simulate_keystrokes("escape");
+    draw(cx);
+    let from = cx.debug_bounds("hour-task").unwrap().center();
+    let target = cx.debug_bounds("hour-slot-150").unwrap().center();
+    cx.simulate_mouse_down(from, MouseButton::Left, Modifiers::default());
+    cx.simulate_mouse_move(
+        from + point(px(12.), px(0.)),
+        MouseButton::Left,
+        Modifiers::default(),
+    );
+    draw(cx);
+    cx.simulate_mouse_move(target, MouseButton::Left, Modifiers::default());
+    draw(cx);
+    assert!(cx.debug_bounds("external-event").is_none());
+    assert_eq!(store::load(&db).unwrap()[0].schedule.block, Some((60, 90)));
+    cx.simulate_mouse_up(target, MouseButton::Left, Modifiers::default());
+    draw(cx);
+    assert_eq!(
+        store::load(&db).unwrap()[0].schedule.block,
+        Some((150, 180))
+    );
+    let event = cx.debug_bounds("external-event").unwrap();
+    let task = cx.debug_bounds("hour-task").unwrap();
+    assert!(event.right() <= task.left() || task.right() <= event.left());
+    cx.simulate_keystrokes("cmd-z");
+    draw(cx);
+    assert_eq!(store::load(&db).unwrap()[0].schedule.block, Some((60, 90)));
 }

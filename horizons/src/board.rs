@@ -219,8 +219,12 @@ enum Panel {
     Task(TaskEditor),
 }
 
+mod calendars;
 mod drafts;
 mod effects;
+#[cfg(all(test, target_os = "macos", feature = "preview"))]
+#[path = "external_tests.rs"]
+mod external_tests;
 mod notes;
 mod popover;
 mod rows;
@@ -228,6 +232,9 @@ mod ui;
 mod view;
 
 pub struct Board {
+    external: crate::external::Calendar,
+    #[cfg(all(target_os = "macos", feature = "eventkit"))]
+    calendar_reader: calendars::Native,
     period_notes: std::collections::HashMap<Placement, String>,
     note_editor: Option<(Placement, Entity<InputState>)>,
     saved_searches: Vec<String>,
@@ -330,8 +337,21 @@ impl Board {
         } else {
             None
         };
+        #[cfg(all(target_os = "macos", feature = "eventkit"))]
+        if !demo {
+            cx.observe_window_activation(window, |b, w, cx| {
+                if w.is_window_active() && b.external.visible && b.page == Page::Hours {
+                    b.calendar_reader.refresh = true;
+                    cx.notify();
+                }
+            })
+            .detach();
+        }
         let startup = store::recovery::preference(&db, "startup");
         let mut board = Self {
+            external: Default::default(),
+            #[cfg(all(target_os = "macos", feature = "eventkit"))]
+            calendar_reader: Default::default(),
             calendar_expanded: true,
             period_notes: Default::default(),
             note_editor: None,

@@ -15,6 +15,19 @@ Select **Draft proposal**, choose **When → Day → Today**, then **Apply**. Cl
 
 New profiles show a short guide. Dismiss it at any time and reopen it from **Settings → Show getting started**. Select **Shortcuts** in the footer for keyboard help.
 
+## Calendar availability in Day view
+
+On the demo board, open **Calendar → Day → Calendars → Use samples** and select University or Personal. Sample calendars never use your accounts. Select an event to see its time and calendar. Escape closes the details. **List** shows overlapping entries together. Busy indicators are advisory and leave task scheduling unchanged.
+
+For the optional macOS 14+ pilot, quit Horizons and build the personal app from this directory.
+
+```sh
+HORIZONS_EVENTKIT=1 ./bundle-macos.sh
+open target/debug/Horizons.app
+```
+
+In Day view, choose **Calendars → Connect**. macOS requires full calendar permission to read events. Horizons only reads and shows availability for the selected day, with event titles hidden. No calendars are selected initially. Calendar data and choices stay in memory for the session. **Hide** stops refreshing and keeps your selection. **Disconnect** also forgets the selection. To revoke system access, use **System Settings → Privacy & Security → Calendars**.
+
 ## macOS menus
 
 Press **⌘1–5** to open Inbox, Today focus, Horizons, Calendar or Completed, in that order. **View → Calendar View** opens Day, Week, Month, Year or Agenda. **Go to Today** (⌘T) returns a dated calendar to today at the same scale. In Horizons it resets the columns to the current periods. Use **⌘B** to hide or show the sidebar in a wide window.

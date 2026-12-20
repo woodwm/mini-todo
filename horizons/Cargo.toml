@@ -27,6 +27,7 @@ debug = "line-tables-only"
 debug = false
 
 [features]
+eventkit = []
 preview = ["dep:gpui-pre-macos"]
 
 [target.'cfg(target_os = "macos")'.dependencies]

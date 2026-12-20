@@ -2,6 +2,9 @@ mod application;
 mod board;
 mod domain;
 mod email;
+#[cfg(all(target_os = "macos", feature = "eventkit"))]
+mod eventkit;
+mod external;
 #[cfg(target_os = "macos")]
 mod promises;
 mod reader;

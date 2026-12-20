@@ -5,7 +5,14 @@ fn main() {
         println!("cargo:rerun-if-changed=src/capture.m");
         println!("cargo:rerun-if-changed=src/menu.m");
         println!("cargo:rustc-link-lib=framework=Carbon");
-        cc::Build::new()
+        let mut native = cc::Build::new();
+        #[cfg(feature = "eventkit")]
+        {
+            println!("cargo:rerun-if-changed=src/eventkit.m");
+            println!("cargo:rustc-link-lib=framework=EventKit");
+            native.file("src/eventkit.m");
+        }
+        native
             .file("src/promises.m")
             .file("src/capture.m")
             .file("src/menu.m")

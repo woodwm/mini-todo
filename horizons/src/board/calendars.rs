@@ -1,0 +1,573 @@
+use super::*;
+use crate::external;
+
+#[cfg(all(target_os = "macos", feature = "eventkit"))]
+use crate::eventkit;
+
+#[cfg(all(target_os = "macos", feature = "eventkit"))]
+#[derive(Default)]
+pub(super) struct Native {
+    pub(super) refresh: bool,
+    revision: u64,
+    zone_revision: u64,
+    monitor: Option<Task<()>>,
+    running: Option<(u64, std::time::Instant)>,
+    ready: Option<(u64, Result<external::Snapshot, String>)>,
+    authorized: bool,
+}
+
+#[cfg(all(target_os = "macos", feature = "eventkit"))]
+impl Native {
+    // A same-date refresh normally keeps the old snapshot visible. Its wall-clock
+    // positions are invalid after travel, including any result queued during a drag.
+    fn sync_zone(&mut self, calendar: &mut external::Calendar, zone_revision: u64) {
+        if self.zone_revision != zone_revision {
+            self.zone_revision = zone_revision;
+            self.ready = None;
+            calendar.invalidate();
+            calendar.loading = self.running.is_some();
+            self.refresh = true;
+        }
+    }
+}
+
+#[cfg(all(target_os = "macos", feature = "eventkit"))]
+impl Drop for Native {
+    fn drop(&mut self) {
+        if self.monitor.is_some() {
+            eventkit::stop();
+        }
+    }
+}
+
+impl Board {
+    fn hide_calendars(&mut self, forget: bool) {
+        if forget {
+            self.external.disconnect()
+        } else {
+            self.external.hide()
+        }
+        #[cfg(all(target_os = "macos", feature = "eventkit"))]
+        {
+            self.calendar_reader = Native::default();
+        }
+    }
+
+    fn connect_calendars(&mut self, prompt: bool, cx: &mut Context<Self>) {
+        self.external.visible = true;
+        self.external.expanded = self.external.selected.is_empty();
+        self.external.invalidate();
+        if !self.demo {
+            #[cfg(all(target_os = "macos", feature = "eventkit"))]
+            self.start_native(prompt, cx);
+            #[cfg(not(all(target_os = "macos", feature = "eventkit")))]
+            let _ = prompt;
+        }
+        cx.notify();
+    }
+
+    pub(super) fn sync_calendars(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
+        #[cfg(all(target_os = "macos", feature = "eventkit"))]
+        if self.calendar_reader.authorized && !eventkit::authorized() {
+            if cx.has_active_drag() {
+                cx.stop_active_drag(_window);
+            }
+            self.hide_calendars(true);
+            self.external.expanded = true;
+            self.external.error =
+                Some("Calendar access was revoked. Reconnect to try again.".into());
+            return;
+        }
+        if self.page != Page::Hours {
+            if self.external.day.is_some() {
+                self.external.invalidate();
+            }
+            self.external.expanded = false;
+            self.external.list_open = false;
+            return;
+        }
+        if !self.external.visible {
+            return;
+        }
+        let day = self.selected;
+        if self.external.day != Some(day) && self.external.day.is_some() {
+            self.external.invalidate();
+        }
+        if self.demo {
+            if self.external.day.is_none() && !cx.has_active_drag() {
+                let ticket = self.external.begin(day);
+                self.external.apply(ticket, Ok(external::demo(day)));
+            }
+        } else {
+            #[cfg(all(target_os = "macos", feature = "eventkit"))]
+            self.sync_native(cx);
+        }
+    }
+
+    #[cfg(all(target_os = "macos", feature = "eventkit"))]
+    fn sync_native(&mut self, cx: &mut Context<Self>) {
+        if cx.has_active_drag() {
+            return;
+        }
+        self.calendar_reader
+            .sync_zone(&mut self.external, eventkit::zone_revision());
+        if let Some((ticket, result)) = self.calendar_reader.ready.take() {
+            if self.calendar_reader.revision == eventkit::revision() {
+                self.external.apply(ticket, result);
+            } else {
+                self.calendar_reader.refresh = true;
+            }
+        }
+        if self.calendar_reader.running.is_none()
+            && (self.external.day.is_none() || self.calendar_reader.refresh)
+        {
+            self.start_native(false, cx);
+        }
+    }
+
+    #[cfg(all(target_os = "macos", feature = "eventkit"))]
+    fn start_native(&mut self, request: bool, cx: &mut Context<Self>) {
+        let day = self.selected;
+        let state = &mut self.calendar_reader;
+        if state.running.is_some() {
+            state.refresh = true;
+            return;
+        }
+        state.revision = eventkit::revision();
+        state.sync_zone(&mut self.external, eventkit::zone_revision());
+        state.refresh = false;
+        let revision = state.revision;
+        let ticket = self.external.begin(day);
+        state.running = Some((ticket, std::time::Instant::now()));
+        if state.monitor.is_none() {
+            state.monitor = Some(cx.spawn(async move |weak, cx| {
+                loop {
+                    cx.background_executor()
+                        .timer(std::time::Duration::from_secs(2))
+                        .await;
+                    if weak
+                        .update(cx, |b, cx| {
+                            let state = &mut b.calendar_reader;
+                            if !b.external.visible {
+                                return;
+                            }
+                            if let Some((ticket, at)) = state.running
+                                && at.elapsed().as_secs() >= 65
+                            {
+                                state.running = None;
+                                state.ready = Some((
+                                    ticket,
+                                    Err("Calendar read timed out. Retry when ready.".into()),
+                                ));
+                                cx.notify();
+                            }
+                            if state.authorized && !eventkit::authorized() {
+                                cx.notify();
+                            } else if b.page == Page::Hours
+                                && eventkit::revision() != state.revision
+                            {
+                                state.refresh = true;
+                                cx.notify();
+                            }
+                        })
+                        .is_err()
+                    {
+                        break;
+                    }
+                }
+            }));
+        }
+        let selected = self.external.selected.clone();
+        // A system permission dialog or slow provider must never hold up the UI or app exit.
+        let (tx, rx) = async_channel::bounded(1);
+        std::thread::spawn(move || {
+            let data = eventkit::read(day, &selected, request, revision);
+            let _ = tx.send_blocking(data);
+        });
+        cx.spawn(async move |weak, cx| {
+            let result = rx
+                .recv()
+                .await
+                .unwrap_or_else(|_| Err("Calendar unavailable.".into()));
+            let _ = weak.update(cx, |b, cx| {
+                let state = &mut b.calendar_reader;
+                if state.running.is_none_or(|(id, _)| id != ticket) {
+                    return;
+                }
+                state.running = None;
+                if !b.external.visible {
+                    return;
+                }
+                if result.is_ok() {
+                    state.authorized = true;
+                }
+                if b.page == Page::Hours && b.selected == day && revision == eventkit::revision() {
+                    state.ready = Some((ticket, result));
+                } else {
+                    state.refresh = true;
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    pub(super) fn inspect_event(&mut self, id: String, cx: &mut Context<Self>) {
+        if self.panel.is_none()
+            && self.full.is_none()
+            && self
+                .external
+                .events(self.selected)
+                .iter()
+                .any(|e| e.id == id)
+        {
+            self.external.detail = Some(id);
+            self.external.expanded = false;
+            self.external.list_open = false;
+            cx.notify();
+        }
+    }
+
+    fn toggle_calendar_source(&mut self, id: String, cx: &mut Context<Self>) {
+        let selected = &mut self.external.selected;
+        if selected.contains(&id) {
+            selected.retain(|v| v != &id);
+        } else {
+            selected.push(id);
+        }
+        self.external.invalidate();
+        cx.notify();
+    }
+
+    fn source_picker(&self, p: Palette, cx: &mut Context<Self>) -> Div {
+        let c = &self.external;
+        let mut body = div()
+            .flex()
+            .flex_col()
+            .gap_1()
+            .p_2()
+            .rounded_md()
+            .bg(p.wash)
+            .text_xs();
+        if !c.visible {
+            let text = if self.demo {
+                "Preview sample calendars for this session. No personal data is accessed."
+            } else {
+                "macOS requires full calendar access to read events. Horizons only reads availability. Event titles stay hidden. Disconnect clears this session. Revoke access in System Settings."
+            };
+            return body.child(text).child(
+                div().flex().child(
+                    ui::primary(
+                        "connect-calendar",
+                        if self.demo { "Use samples" } else { "Connect" },
+                        p,
+                    )
+                    .debug_selector(|| "calendar-connect".into())
+                    .on_click(cx.listener(|b, _, _, cx| b.connect_calendars(true, cx))),
+                ),
+            );
+        }
+        body =
+            body.child(
+                div()
+                    .id("calendar-sources")
+                    .max_h(px(112.))
+                    .overflow_y_scroll()
+                    .children(c.sources().iter().enumerate().map(|(i, s)| {
+                        let id = s.id.clone();
+                        div()
+                            .id(("source", i))
+                            .debug_selector(|| format!("calendar-source-{i}"))
+                            .flex()
+                            .items_center()
+                            .gap_2()
+                            .py_1()
+                            .cursor_pointer()
+                            .hover(move |s| s.text_color(p.accent))
+                            .child(if c.selected.contains(&id) {
+                                "✓"
+                            } else {
+                                "○"
+                            })
+                            .child(div().size(px(9.)).rounded_full().bg(rgb(s.color)))
+                            .child(div().flex_1().min_w_0().truncate().child(s.name.clone()))
+                            .on_click(cx.listener(move |b, _, _, cx| {
+                                b.toggle_calendar_source(id.clone(), cx)
+                            }))
+                    })),
+            );
+        if c.missing_count() > 0 {
+            body = body.child(
+                self.action("Forget unavailable calendars", p, cx, |b, _, cx| {
+                    b.external.forget_missing();
+                    cx.notify();
+                }),
+            );
+        }
+        body.child(
+            div()
+                .flex()
+                .gap_2()
+                .when(!c.selected.is_empty(), |s| {
+                    s.child(self.action("Clear selection", p, cx, |b, _, cx| {
+                        b.external.selected.clear();
+                        b.external.invalidate();
+                        cx.notify();
+                    }))
+                })
+                .child(self.action("Disconnect", p, cx, |b, _, cx| {
+                    b.hide_calendars(true);
+                    cx.notify();
+                })),
+        )
+    }
+
+    fn daily_entries(&self, p: Palette, cx: &mut Context<Self>) -> Stateful<Div> {
+        let mut rows = Vec::new();
+        for item in self
+            .items
+            .iter()
+            .filter(|item| item.scheduled_on(self.selected))
+        {
+            let Some((a, b)) = item.schedule.block else {
+                continue;
+            };
+            let id = item.id;
+            rows.push((
+                a,
+                div()
+                    .id(("calendar-list-task", id as u64))
+                    .py_1()
+                    .cursor_pointer()
+                    .hover(move |s| s.text_color(p.accent))
+                    .child(format!("{}   {}", hours::range((a, b)), item.title))
+                    .on_click(cx.listener(move |b, e: &ClickEvent, _, cx| {
+                        b.open(Panel::Inspect(id, None), e.position(), cx)
+                    })),
+            ));
+        }
+        for (n, event) in self.external.events(self.selected).iter().enumerate() {
+            let id = event.id.clone();
+            let name = self
+                .external
+                .source(&event.source)
+                .map_or("Calendar", |s| s.name.as_str());
+            rows.push((
+                event.start,
+                div()
+                    .id(("calendar-list-event", n))
+                    .py_1()
+                    .cursor_pointer()
+                    .text_color(p.muted)
+                    .hover(move |s| s.text_color(p.accent))
+                    .child(format!(
+                        "{}   {} · {}",
+                        event.time,
+                        name,
+                        if event.busy { "Busy" } else { "Event" }
+                    ))
+                    .on_click(cx.listener(move |b, _, _, cx| b.inspect_event(id.clone(), cx))),
+            ));
+        }
+        rows.sort_by_key(|r| r.0);
+        div()
+            .id("calendar-list")
+            .max_h(px(144.))
+            .overflow_y_scroll()
+            .bg(p.wash)
+            .px_2()
+            .children(rows.into_iter().map(|(_, row)| row))
+    }
+
+    pub(super) fn calendar_controls(&self, p: Palette, cx: &mut Context<Self>) -> Div {
+        if !self.demo && !cfg!(all(target_os = "macos", feature = "eventkit")) {
+            return div();
+        }
+        let c = &self.external;
+        let events = c.events(self.selected);
+        let missing = c.missing_count();
+        let retry = c.error.is_some() || missing > 0;
+        let status = if !c.visible {
+            String::new()
+        } else if c.loading {
+            "Loading…".into()
+        } else if c.error.is_some() || missing > 0 && missing == c.selected.len() {
+            "Unavailable".into()
+        } else if missing > 0 {
+            "Partial results".into()
+        } else if c.sources().is_empty() {
+            "No calendars".into()
+        } else if c.selected.is_empty() {
+            "Select calendars".into()
+        } else {
+            match events.len() {
+                0 => "No events".into(),
+                1 => "1 event".into(),
+                n => format!("{n} events"),
+            }
+        };
+        let header = div()
+            .flex()
+            .items_center()
+            .gap_1()
+            .text_xs()
+            .child(
+                self.action(
+                    if c.expanded {
+                        "Calendars ▴"
+                    } else {
+                        "Calendars ▾"
+                    },
+                    p,
+                    cx,
+                    |b, _, cx| {
+                        b.external.expanded = !b.external.expanded;
+                        b.external.detail = None;
+                        b.external.list_open = false;
+                        cx.notify();
+                    },
+                )
+                .debug_selector(|| "calendar-options".into())
+                .text_color(p.muted),
+            )
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .text_color(p.muted)
+                    .child(status),
+            )
+            .when(c.visible, |s| {
+                s.when(!events.is_empty(), |s| {
+                    s.child(
+                        self.action(
+                            if c.list_open { "Close list" } else { "List" },
+                            p,
+                            cx,
+                            |b, _, cx| {
+                                b.external.list_open = !b.external.list_open;
+                                b.external.expanded = false;
+                                b.external.detail = None;
+                                cx.notify();
+                            },
+                        )
+                        .debug_selector(|| "calendar-event-list".into()),
+                    )
+                })
+                .when(!c.loading && (retry || (c.expanded && !self.demo)), |s| {
+                    s.child(self.action(
+                        if retry { "Retry" } else { "Refresh" },
+                        p,
+                        cx,
+                        |b, _, cx| {
+                            #[cfg(all(target_os = "macos", feature = "eventkit"))]
+                            {
+                                b.calendar_reader.refresh = true;
+                            }
+                            #[cfg(not(all(target_os = "macos", feature = "eventkit")))]
+                            let _ = b;
+                            cx.notify();
+                        },
+                    ))
+                })
+                .child(
+                    self.action("Hide", p, cx, |b, _, cx| {
+                        b.hide_calendars(false);
+                        cx.notify();
+                    })
+                    .debug_selector(|| "calendar-hide".into()),
+                )
+            })
+            .when(!c.visible && !c.selected.is_empty(), |s| {
+                s.child(
+                    self.action("Show", p, cx, |b, _, cx| b.connect_calendars(false, cx))
+                        .debug_selector(|| "calendar-show".into()),
+                )
+                .child(
+                    self.action("Disconnect", p, cx, |b, _, cx| {
+                        b.hide_calendars(true);
+                        cx.notify();
+                    })
+                    .debug_selector(|| "calendar-disconnect".into()),
+                )
+            });
+        let mut controls = div()
+            .when(self.panel.is_some(), |s| {
+                s.capture_any_mouse_down(|_, _, cx| cx.stop_propagation())
+            })
+            .flex()
+            .flex_col()
+            .flex_shrink_0()
+            .mb_1()
+            .text_xs()
+            .child(header);
+        if let Some(error) = &c.error {
+            controls = controls.child(div().text_color(p.accent).child(error.clone()));
+        }
+        if missing > 0 {
+            let message = if missing == 1 {
+                "1 selected calendar is unavailable.".into()
+            } else {
+                format!("{missing} selected calendars are unavailable.")
+            };
+            controls = controls.child(div().text_color(p.accent).child(message));
+        }
+        if c.expanded {
+            return controls.child(self.source_picker(p, cx));
+        }
+        if let Some(event) = events.iter().find(|e| Some(&e.id) == c.detail.as_ref()) {
+            let name = c
+                .source(&event.source)
+                .map_or("Calendar", |s| s.name.as_str());
+            return controls.child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .bg(p.wash)
+                    .px_2()
+                    .rounded_md()
+                    .child(div().flex_1().min_w_0().child(format!(
+                        "{} · {} · {}",
+                        name,
+                        if event.busy { "Busy" } else { "Event" },
+                        event.time
+                    )))
+                    .child(self.action("Close", p, cx, |b, _, cx| {
+                        b.external.detail = None;
+                        cx.notify();
+                    })),
+            );
+        }
+        if c.list_open {
+            controls = controls.child(self.daily_entries(p, cx));
+        }
+        controls
+    }
+}
+
+#[cfg(all(test, target_os = "macos", feature = "eventkit"))]
+#[::core::prelude::v1::test]
+fn zone_change_evicts_same_day_events_and_pending_details() {
+    let day = "2028-02-29".parse().unwrap();
+    let mut calendar = external::Calendar::default();
+    calendar.visible = true;
+    calendar.selected.push("sample-work".into());
+    let initial = calendar.begin(day);
+    calendar.apply(initial, Ok(external::demo(day)));
+    calendar.detail = Some(calendar.events(day)[0].id.clone());
+    let pending = calendar.begin(day);
+    let mut reader = Native::default();
+    reader.sync_zone(&mut calendar, 0);
+    reader.ready = Some((pending, Ok(external::demo(day))));
+    assert!(!calendar.events(day).is_empty());
+    reader.sync_zone(&mut calendar, 1);
+    assert!(reader.ready.is_none() && reader.refresh);
+    assert!(calendar.detail.is_none() && calendar.events(day).is_empty());
+    calendar.apply(pending, Ok(external::demo(day)));
+    assert!(calendar.events(day).is_empty());
+    let next = calendar.begin(day);
+    calendar.apply(next, Ok(external::demo(day)));
+    assert_eq!(calendar.events(day).len(), 4);
+}

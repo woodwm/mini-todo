@@ -100,6 +100,29 @@ impl Board {
 
     pub(super) fn keys(&mut self, e: &KeyDownEvent, w: &mut Window, cx: &mut Context<Self>) {
         let key = e.keystroke.key.as_str();
+        if self.page == Page::Hours
+            && self.panel.is_none()
+            && self.full.is_none()
+            && !cx.has_active_drag()
+        {
+            if key == "escape"
+                && (self.external.detail.is_some()
+                    || self.external.expanded
+                    || self.external.list_open)
+            {
+                self.external.detail = None;
+                self.external.expanded = false;
+                self.external.list_open = false;
+                cx.notify();
+                return;
+            }
+            if self.external.detail.is_some()
+                && matches!(key, "enter" | "space" | "backspace" | "delete")
+            {
+                cx.stop_propagation();
+                return;
+            }
+        }
         if self.note_editor.is_some() {
             if key == "escape" {
                 self.note_editor = None;
