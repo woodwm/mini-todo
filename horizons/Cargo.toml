@@ -19,11 +19,14 @@ gpui-kit = "=0.7.3"
 mini-todo-core = { path = "../pc-gpui/crates/core", default-features = false }
 chrono = "0.4"
 dirs = "5"
-rusqlite = { version = "0.32", features = ["backup"] }
+rusqlite = "0.32"
 serde_json = "1"
 resvg = { version = "0.45", default-features = false }
 image = { version = "0.25", default-features = false }
 mail-parser = { version = "1.0.6", features = ["full_encoding"] }
+
+[dev-dependencies]
+tempfile = "3"
 
 [profile.dev]
 debug = "line-tables-only"
@@ -48,7 +51,6 @@ windows-sys = { version = "0.61", features = ["Win32_Graphics_Gdi", "Win32_UI_Ac
 
 [target.'cfg(target_os = "windows")'.dev-dependencies]
 gpui-pre-windows = { version = "=0.3.9", default-features = false, features = ["test-support"] }
-tempfile = "3"
 
 [target.'cfg(target_os = "macos")'.build-dependencies]
 cc = "1"
