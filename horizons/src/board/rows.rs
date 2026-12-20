@@ -36,6 +36,7 @@ impl Board {
         let current = lane.start(today_date());
         let selected = matches!(self.editors.inspector.as_ref().or(self.editors.panel.as_ref()), Some(Panel::Inspect(i, _)) if *i == id);
         div()
+            .group("task-row")
             .flex()
             .items_start()
             .gap_1()
@@ -45,7 +46,7 @@ impl Board {
             .rounded_md()
             .when(selected, |s| s.bg(p.wash))
             .when(
-                !item.done
+                !self.selection.review
                     && matches!(
                         self.page,
                         Page::Today
@@ -54,11 +55,14 @@ impl Board {
                             | Page::Project(_)
                             | Page::Horizons
                     ),
-                |el| el.child(self.row_tools(item, p, cx)),
+                |row| {
+                    if item.done {
+                        row.child(div().w(px(16.)).flex_shrink_0())
+                    } else {
+                        row.child(Self::reorder_handle(id, p))
+                    }
+                },
             )
-            .when(item.done && self.page == Page::Horizons, |s| {
-                s.child(div().w(px(16.)).flex_shrink_0())
-            })
             .child(self.tick(item, p, cx))
             .child(
                 div()
@@ -70,11 +74,7 @@ impl Board {
                     .py(px(3.))
                     .rounded_md()
                     .hover(move |s| s.text_color(p.accent))
-                    .child(
-                        div()
-                            .when(item.done, |s| s.line_through().text_color(p.muted))
-                            .child(item.title.clone()),
-                    )
+                    .child(ui::task_title(item, p))
                     .on_mouse_down(
                         MouseButton::Right,
                         cx.listener(move |this, e: &MouseDownEvent, _, cx| {

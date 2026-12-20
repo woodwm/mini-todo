@@ -13,35 +13,55 @@ fn priority_and_order_persist_and_undo() {
         .collect::<Vec<_>>();
     let mut app = TestAppContext::single();
     app.update(gpui_kit::init);
-    let win = app.add_window(|w, cx| Board::new(db.clone(), items, vec![], true, w, cx));
-    win.update(&mut app, |b, _, cx| {
-        let other = b
-            .items
-            .iter()
-            .find(|i| !i.done && i.lane != Horizon::Today)
-            .unwrap()
-            .id;
-        b.page = Page::Horizons;
-        b.reorder(ids[0], other, cx);
-        assert!(b.error.is_some());
-        b.reorder(ids[0], ids[1], cx);
-        assert!(b.error.is_none());
-    })
-    .unwrap();
-    app.run_until_parked();
-    win.update(&mut app, |b, _, cx| {
-        b.write(Change::Priority(ids[1], true), cx)
-    })
-    .unwrap();
-    app.run_until_parked();
+    let (board, cx) =
+        app.add_window_view(|w, cx| Board::new(db.clone(), items, vec![], true, w, cx));
+    let draw = |cx: &mut VisualTestContext| {
+        cx.run_until_parked();
+        cx.update(|w, cx| w.draw(cx).clear(cx));
+    };
+    cx.simulate_resize(size(px(1180.), px(680.)));
+    cx.update(|_, cx| {
+        board.update(cx, |b, cx| {
+            let other = b
+                .items
+                .iter()
+                .find(|i| !i.done && i.lane != Horizon::Today)
+                .unwrap()
+                .id;
+            b.page = Page::Horizons;
+            b.reorder(ids[0], other, cx);
+            assert!(b.error.is_some());
+            b.reorder(ids[0], ids[1], cx);
+            assert!(b.error.is_none());
+        })
+    });
+    draw(cx);
+    let id = ids[1];
+    assert!(cx.debug_bounds("task-priority").is_none());
+    assert!(cx.debug_bounds("reorder-task").is_some());
+    cx.update(|_, cx| {
+        board.update(cx, |b, cx| {
+            b.open(Panel::Inspect(id, None), point(px(20.), px(80.)), cx);
+        })
+    });
+    draw(cx);
+    let toggle = cx.debug_bounds("toggle-priority").unwrap().center();
+    cx.simulate_click(toggle, Modifiers::default());
+    draw(cx);
+    assert!(cx.debug_bounds("toggle-priority").is_some());
+    assert!(cx.debug_bounds("task-priority").is_some());
     let rows = db.load().unwrap();
     let first = rows.iter().find(|i| ids.contains(&i.id)).unwrap();
     assert_eq!(first.id, ids[1]);
     assert!(first.priority);
+    cx.simulate_keystrokes("escape");
+    draw(cx);
+    assert!(cx.debug_bounds("toggle-priority").is_none());
     for _ in 0..2 {
-        win.update(&mut app, |b, _, cx| b.undo_last(cx)).unwrap();
-        app.run_until_parked();
+        cx.update(|_, cx| board.update(cx, |b, cx| b.undo_last(cx)));
+        draw(cx);
     }
+    assert!(cx.debug_bounds("task-priority").is_none());
     let rows = db.load().unwrap();
     assert_eq!(
         rows.iter()

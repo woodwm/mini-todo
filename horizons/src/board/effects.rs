@@ -126,8 +126,13 @@ impl Board {
                 .filter(|(_, text)| text.trim() == title),
             _ => None,
         };
-        let keep_panel = matches!(change, Change::Complete(..))
-            && !matches!(self.editors.panel, Some(Panel::Menu(_)));
+        let keep_panel = match change {
+            Change::Complete(..) => !matches!(self.editors.panel, Some(Panel::Menu(_))),
+            Change::Priority(id, _) => {
+                matches!(&self.editors.panel, Some(Panel::Inspect(open, _)) if open == id)
+            }
+            _ => false,
+        };
         let inspect = match change {
             Change::Create {
                 parent: Some(parent),

@@ -361,8 +361,7 @@ impl Board {
                         .min_w_0()
                         .pt(px(2.))
                         .font_weight(FontWeight::MEDIUM)
-                        .when(item.done, |s| s.text_color(p.muted).line_through())
-                        .child(item.title.clone()),
+                        .child(ui::task_title(item, p)),
                 ),
             )
             .when(!info.is_empty(), |s| {

@@ -77,9 +77,6 @@ impl Board {
                     .children(results.into_iter().take(100).map(|item| {
                         let id = item.id;
                         let mut when = self.item_details(item);
-                        if item.priority {
-                            when.insert_str(0, "★ ");
-                        }
                         if let Some(parent) = item
                             .parent
                             .and_then(|id| self.items.iter().find(|i| i.id == id))
@@ -97,11 +94,7 @@ impl Board {
                             .rounded_md()
                             .p_2()
                             .hover(move |s| s.bg(p.wash))
-                            .child(
-                                div()
-                                    .when(item.done, |s| s.line_through().text_color(p.muted))
-                                    .child(item.title.clone()),
-                            )
+                            .child(ui::task_title(item, p))
                             .child(div().text_color(p.muted).text_xs().child(when))
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 if let Some(child) = child {

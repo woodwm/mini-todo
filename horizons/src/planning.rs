@@ -120,82 +120,25 @@ impl Board {
         self.write(Change::Order(ids), cx);
     }
 
-    pub(super) fn row_tools(&self, item: &Item, p: Palette, cx: &mut Context<Self>) -> Div {
-        let id = item.id;
-        let flag = item.priority;
-        // Keep narrow horizons aligned. Their star doubles as the drag handle.
-        if self.page == Page::Horizons {
-            return div().flex_shrink_0().child(
-                div()
-                    .id(("compact-priority", id as u64))
-                    .tooltip(hint("Click to toggle priority · Drag to reorder"))
-                    .cursor(CursorStyle::OpenHand)
-                    .w(px(16.))
-                    .h(px(25.))
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .text_color(if flag { p.accent } else { p.muted })
-                    .hover(move |s| s.text_color(p.accent))
-                    .child(
-                        icon(
-                            if flag { "star-fill" } else { "star" },
-                            if flag { p.accent } else { p.muted },
-                        )
-                        .size(px(14.)),
-                    )
-                    .on_drag(Reorder(id), |d, _, _, cx| cx.new(|_| d.clone()))
-                    .on_click(
-                        cx.listener(move |b, _, _, cx| b.write(Change::Priority(id, !flag), cx)),
-                    ),
-            );
-        }
+    pub(super) fn reorder_handle(id: i64, p: Palette) -> Stateful<Div> {
         div()
+            .id(("sort", id as u64))
+            .debug_selector(|| "reorder-task".into())
+            .tooltip(hint("Drag to reorder within this group"))
+            .cursor(CursorStyle::OpenHand)
+            .flex_shrink_0()
+            .w(px(16.))
+            .h(px(25.))
             .flex()
             .items_center()
-            .gap_1()
-            .when(!self.selection.review, |s| {
-                s.child(
-                    div()
-                        .id(("sort", id as u64))
-                        .tooltip(hint("Drag to reorder within this group"))
-                        .cursor(CursorStyle::OpenHand)
-                        .text_color(p.muted)
-                        .px_1()
-                        .py_1()
-                        .child("⠿")
-                        .on_drag(Reorder(id), |d, _, _, cx| cx.new(|_| d.clone())),
-                )
-            })
-            .child(
-                div()
-                    .id(("priority", id as u64))
-                    .tooltip(hint(if flag {
-                        "Remove priority"
-                    } else {
-                        "Mark as priority"
-                    }))
-                    .cursor_pointer()
-                    .px_1()
-                    .py_1()
-                    .rounded_sm()
-                    .text_color(if flag { p.accent } else { p.muted })
-                    .hover(move |s| s.bg(p.line))
-                    .flex()
-                    .items_center()
-                    .h(px(26.))
-                    .child(
-                        icon(
-                            if flag { "star-fill" } else { "star" },
-                            if flag { p.accent } else { p.muted },
-                        )
-                        .size(px(14.)),
-                    )
-                    .on_click(
-                        cx.listener(move |b, _, _, cx| b.write(Change::Priority(id, !flag), cx)),
-                    ),
-            )
+            .justify_center()
+            .text_color(p.muted)
+            .opacity(0.)
+            .group_hover("task-row", |s| s.opacity(1.))
+            .child("⠿")
+            .on_drag(Reorder(id), |d, _, _, cx| cx.new(|_| d.clone()))
     }
+
     pub(super) fn sort_target(
         &self,
         el: Stateful<Div>,

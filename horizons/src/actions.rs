@@ -128,6 +128,26 @@ impl Board {
             .child(self.dialog_actions(action, p, cx))
     }
 
+    pub(super) fn priority_action(
+        &self,
+        item: &Item,
+        p: Palette,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        let id = item.id;
+        self.action(
+            if item.priority {
+                "Remove priority"
+            } else {
+                "Mark priority"
+            },
+            p,
+            cx,
+            move |b, _, cx| b.write(Change::Priority(id, !b.item(id).priority), cx),
+        )
+        .debug_selector(|| "toggle-priority".into())
+    }
+
     fn task_menu(&self, id: i64, p: Palette, cx: &mut Context<Self>) -> Div {
         let body = div().flex().flex_col().gap_1();
         let item = self.item(id);
@@ -150,16 +170,7 @@ impl Board {
             cx,
             move |this, w, cx| this.add_child(id, w, cx),
         ))
-        .child(self.action(
-            if item.priority {
-                "Remove priority"
-            } else {
-                "Mark priority"
-            },
-            p,
-            cx,
-            move |this, _, cx| this.write(Change::Priority(id, !this.item(id).priority), cx),
-        ))
+        .child(self.priority_action(item, p, cx))
         .child(self.action("When…", p, cx, move |this, w, cx| {
             this.open_when(id, this.position, w, cx)
         }))

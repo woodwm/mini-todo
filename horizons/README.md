@@ -168,7 +168,7 @@ Open **When** in task details or the task menu. Choose Day, Week, Month, Year, L
 
 Today counts open overdue tasks and keeps them in progress when you finish them that day.
 
-Star a task to give it priority. Today groups starred tasks under **Focus**, keeping overdue items first. Drag the dotted handle (the star in Horizons columns) onto a task title to reorder within a list or period. Scheduled times still determine chronological order. Drag the title itself to reschedule.
+Choose **Mark priority** in task details or the task menu. Only priority tasks show a star after the title. Today groups them under **Focus**, keeping overdue items first. Hover over a row and drag its dotted handle onto a task title to reorder within a list or period. Scheduled times still determine chronological order. Drag the title itself to reschedule.
 
 ## Calendar and scheduling
 

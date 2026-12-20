@@ -88,6 +88,26 @@ pub(super) fn field(input: &Entity<InputState>, busy: bool, p: Palette) -> Div {
     div().min_w_0().child(FieldView(input.clone(), busy, p))
 }
 
+pub(super) fn task_title(item: &Item, p: Palette) -> Div {
+    let title = div()
+        .min_w_0()
+        .when(item.done, |s| s.line_through().text_color(p.muted))
+        .child(item.title.clone());
+    if !item.priority {
+        return title;
+    }
+    let id = item.id;
+    div().flex().items_start().gap_1().child(title).child(
+        div()
+            .id(("priority", id as u64))
+            .debug_selector(|| "task-priority".into())
+            .flex_shrink_0()
+            .pt(px(3.))
+            .tooltip(planning::hint("Priority"))
+            .child(icon("star-fill", p.accent).size(px(14.))),
+    )
+}
+
 pub(super) fn row(
     id: impl Into<ElementId>,
     label: &'static str,

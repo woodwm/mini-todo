@@ -286,6 +286,7 @@ impl Board {
                     .text_xs()
                     .text_color(p.muted)
                     .child("Task details")
+                    .child(self.priority_action(item, p, cx).text_color(p.ink))
                     .child(
                         ui::secondary("expand-document", "Expand ↗", p)
                             .text_xs()
@@ -361,6 +362,7 @@ impl Board {
             .gap_2()
             .text_sm()
             .child(self.task_properties(item, p, cx))
+            .child(self.priority_action(item, p, cx))
             .when_some(status, |s, (board, name)| {
                 s.child(
                     ui::row(
