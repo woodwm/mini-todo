@@ -320,7 +320,7 @@ impl Board {
                     s.child("Create a board from Boards first.")
                 }),
             Panel::Field(target,ref field) => body
-                .child(div().font_weight(FontWeight::SEMIBOLD).child(if matches!(target,Field::Rename(_)){"Rename item"}else{"Rename board"}))
+                .child(div().font_weight(FontWeight::SEMIBOLD).child(if matches!(target,Field::Time(_)){"Time · leave blank to remove"}else{"Rename board"}))
                 .child(Input::new(field).disabled(self.busy))
                 .when_some(self.error.clone(), |s, e|s.child(div().text_color(p.accent).child(e)))
                 .child(self.action("Save",p,cx,|this,_,cx|this.save(cx)).bg(p.wash).text_color(p.accent).font_weight(FontWeight::SEMIBOLD)),
@@ -354,7 +354,6 @@ impl Board {
                         .truncate()
                         .child(item.title.clone()),
                 )
-                .child(self.action("Rename", p, cx, move |this,w,cx| this.edit_field(Field::Rename(id),this.position,w,cx)))
                 .child(self.action(
                     if matches!(lane, Horizon::Today | Horizon::Week | Horizon::Inbox) {
                         "Add subtask"
@@ -367,15 +366,8 @@ impl Board {
                         this.add_child(id,w,cx)
                     },
                 ))
-                .when(!done && lane == Horizon::Today, |s| {
-                    s.child(self.action("Move to Inbox", p, cx, move |this, _, cx| {
-                        this.move_task(id, Placement::new(Horizon::Inbox, today_date()), cx)
-                    }))
-                })
                 .child(self.action(if item.priority {"Remove priority"}else{"Mark priority"},p,cx,move |this,_,cx|this.write(Change::Priority(id,!this.item(id).priority),cx)))
-                .child(self.action("Schedule day…",p,cx,move |this,_,cx|this.open(Panel::Schedule(id),this.position,cx)))
-                .child(self.action("Edit and schedule…", p, cx, move |this,w,cx| this.edit_task(id,this.position,w,cx)))
-                .child(self.action("Deadline…",p,cx,move |this,w,cx| this.edit_field(Field::Deadline(id),this.position,w,cx)))
+                .child(self.action("When…",p,cx,move |this,_,cx|this.open(Panel::When(id),this.position,cx)))
                 .child(self.action(
                     if done { "Reopen" } else { "Complete" },
                     p,

@@ -16,12 +16,12 @@ Draft for the first GPUI implementation. Use one board and one item type for dai
 | --- | --- | --- | --- |
 | Capture | Add in a lane | Focus Add and press Return | Anchor the creation popover to the Add button in that lane. Return saves, Escape discards. |
 | Create with context | New item | Cmd/Ctrl+N | Details open with Today selected. Create an independent item. |
-| Inspect | Click title | Return on title | Show the optional parent breadcrumb, child rows with completion circles, the add action and Edit. |
-| Rename | Double-click title | F2 | Replace the title in place. Commit with Return or blur. Escape restores the original. |
-| Quick actions | Right-click row | Shift+F10 | Offer Rename, Edit, Add subtask or Add subgoal, Complete or Reopen, and Delete. Offer Link when a valid parent exists and Unlink only for linked items. |
+| Inspect | Click title | Return on title | Show the optional parent breadcrumb, child rows with completion circles, the add action and scheduling controls. |
+| Rename | Click the title in task details | Return on title | Edit the title in task details. Changes autosave. |
+| Quick actions | Right-click row | Shift+F10 | Offer When, Add subtask or Add subgoal, Complete or Reopen, and Delete. Offer Link when a valid parent exists and Unlink only for linked items. |
 | Dismiss | Click outside | Escape | Close the popover. Escape returns focus to the trigger. An outside click can activate another row immediately. |
-| Edit | Select Edit in the popover | Activate Edit | Edit title and placement while preserving any parent link. Save once or cancel without changes. |
-| Move | Drop before a row or onto empty lane space | Choose Edit → Plan for | Insert before target or append. Preserve ID, deadline, children and parent link. |
+| When | Select When in task details or the task menu | S on a selected task | Pick a day, a longer period, Lifetime or Inbox. When also offers Time and Repeat for day tasks. |
+| Move | Drop before a row or onto empty lane space | Choose When | Insert before target or append. Preserve ID, deadline, children and parent link. |
 | Reorder | Drag within lane | Cmd/Ctrl+Up or Down on title | Move one position, preserving focus. |
 | Complete | Select circle | Space on circle | Keep the row in place, strike through its title and update direct parent progress. Repeat to reopen. |
 | Add child | Choose Add subtask for Today or Week and Add subgoal for Month, Year or Lifetime | Activate the same action and enter a title | Create a linked item one horizon shorter by default, or Today for a daily parent. Allow a different destination. Keep the parent selected and in place. |

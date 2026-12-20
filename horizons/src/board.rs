@@ -168,7 +168,7 @@ fn landscape() -> Arc<RenderImage> {
 
 #[path = "editor.rs"]
 mod editor;
-use editor::{Field, TaskEditor, TaskTarget};
+use editor::{Field, TaskEditor};
 
 struct ResizeDetails;
 impl Render for ResizeDetails {
@@ -181,7 +181,9 @@ enum Panel {
     BatchTag(Entity<InputState>),
     BatchDelete,
     RestoreBackup(std::path::PathBuf),
-    Schedule(i64),
+    When(i64),
+    ChooseDate(i64, Horizon),
+    Repeat(i64),
     Menu(i64),
     BoardMenu(i64),
     MoveCard(i64, i64),
@@ -594,7 +596,7 @@ impl Board {
         let (id, lane) = (item.id, item.lane);
         let (done, total) = item.progress;
         let current = lane.start(today_date());
-        let selected = matches!(self.panel,Some(Panel::Inspect(i,_)|Panel::Task(TaskEditor {target:TaskTarget::Edit(i),..})) if i==id);
+        let selected = matches!(self.panel, Some(Panel::Inspect(i, _)) if i == id);
         div()
             .flex()
             .items_start()
@@ -910,6 +912,8 @@ impl Board {
             self.details_width.min(max_width)
         } else if matches!(panel, Panel::Search(..)) {
             max_width.min(440.)
+        } else if matches!(panel, Panel::Task(_)) {
+            max_width.min(380.)
         } else {
             320.
         };
@@ -951,7 +955,7 @@ impl Board {
             }
             Panel::BatchSchedule => {
                 content = content
-                    .child("Schedule selected tasks")
+                    .child("Choose a day for selected tasks")
                     .child(self.picker(None, true, p, cx))
             }
             Panel::BatchDelete => {
@@ -977,12 +981,22 @@ impl Board {
             Panel::RestoreBackup(ref file) => {
                 content = content.child(self.confirm_restore(file, p, cx))
             }
-            Panel::Schedule(id) => {
+            Panel::When(id) => {
+                content = content.child(self.when_menu(id, p, cx));
+            }
+            Panel::ChooseDate(id, lane) => {
+                content = content.child(self.choose_period(id, lane, p, cx));
+            }
+            Panel::Repeat(id) => {
                 content = content
-                    .child("Schedule day")
-                    .child(self.picker(self.item(id).period, true, p, cx))
-                    .child(self.action("More options…", p, cx, move |b, w, cx| {
-                        b.edit_task(id, b.position, w, cx)
+                    .child("Repeat on completion")
+                    .children(Repeat::ALL.map(|repeat| {
+                        self.action(repeat.label(), p, cx, move |b, _, cx| {
+                            b.change_schedule(id, |schedule| schedule.repeat = repeat, cx)
+                        })
+                        .when(self.item(id).schedule.repeat == repeat, |s| {
+                            s.bg(p.wash).text_color(p.accent)
+                        })
                     }));
             }
             Panel::Earlier(lane) => {
@@ -1107,51 +1121,36 @@ impl Board {
                             )
                         })
                         .child(
-                            div()
-                                .flex()
-                                .items_center()
-                                .justify_between()
-                                .child(
-                                    div()
-                                        .id("child")
-                                        .cursor_pointer()
-                                        .p_2()
-                                        .rounded_md()
-                                        .text_color(p.accent)
-                                        .hover(move |s| s.bg(p.wash))
-                                        .child(
-                                            if matches!(
-                                                lane,
-                                                Horizon::Today | Horizon::Week | Horizon::Inbox
-                                            ) {
-                                                "＋ Add subtask"
-                                            } else {
-                                                "＋ Add subgoal"
-                                            },
-                                        )
-                                        .on_click(cx.listener(move |this, _, w, cx| {
+                            div().flex().items_center().justify_between().child(
+                                div()
+                                    .id("child")
+                                    .cursor_pointer()
+                                    .p_2()
+                                    .rounded_md()
+                                    .text_color(p.accent)
+                                    .hover(move |s| s.bg(p.wash))
+                                    .child(
+                                        if matches!(
+                                            lane,
+                                            Horizon::Today | Horizon::Week | Horizon::Inbox
+                                        ) {
+                                            "＋ Add subtask"
+                                        } else {
+                                            "＋ Add subgoal"
+                                        },
+                                    )
+                                    .on_click(
+                                        cx.listener(move |this, _, w, cx| {
                                             this.add_child(id, w, cx)
-                                        })),
-                                )
-                                .child(
-                                    div()
-                                        .id("edit")
-                                        .cursor_pointer()
-                                        .p_2()
-                                        .bg(p.wash)
-                                        .rounded_md()
-                                        .child("Schedule…")
-                                        .on_click(cx.listener(move |this, _, w, cx| {
-                                            this.edit_task(id, this.position, w, cx)
-                                        })),
-                                ),
+                                        }),
+                                    ),
+                            ),
                         );
                 }
             }
             Panel::Task(ref task) => {
-                let title = match task.target {
-                    TaskTarget::Edit(_) => "Edit item",
-                    TaskTarget::New(Some(id)) => {
+                let title = match task.parent {
+                    Some(id) => {
                         if matches!(
                             self.item(id).lane,
                             Horizon::Today | Horizon::Week | Horizon::Inbox
@@ -1476,10 +1475,8 @@ impl Render for Board {
                     .child(self.error.clone().unwrap_or_else(|| {
                         if self.busy {
                             "Saving…".into()
-                        } else if self.details_changed(cx) {
-                            "Unsaved changes".into()
                         } else {
-                            "Saved locally".into()
+                            String::new()
                         }
                     })),
             )

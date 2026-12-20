@@ -116,7 +116,7 @@ impl Board {
             "enter" => self.open(Panel::Inspect(id, None), at, cx),
             "space" => self.write(Change::Complete(id, !item.done), cx),
             "p" => self.write(Change::Priority(id, !item.priority), cx),
-            "s" => self.open(Panel::Schedule(id), at, cx),
+            "s" => self.open(Panel::When(id), at, cx),
             _ => return false,
         }
         true
@@ -125,7 +125,7 @@ impl Board {
         div().bg(p.today).px_4().py_2().text_sm()
           .child(div().flex().items_center().justify_between().child("Keyboard shortcuts").child(self.action("Hide shortcuts",p,cx,|b,_,cx|{b.selection.help=false;cx.notify()})))
           .child("⌘N  New task    ·    ⌘⇧I  Inbox task    ·    ⌘F  Search    ·    ⌘Z  Undo")
-          .child(div().text_color(p.muted).child("In task lists, press Esc to leave typing. Use ↑ ↓ to select, Return to open, Space to toggle completion, P for priority and S to schedule. ⌘-click titles to select several, or Shift-click for a range."))
+          .child(div().text_color(p.muted).child("In task lists, press Esc to leave typing. Use ↑ ↓ to select, Return to open, Space to toggle completion, P for priority and S to open When. ⌘-click titles to select several, or Shift-click for a range."))
     }
 }
 
@@ -220,7 +220,7 @@ impl Board {
                     .mr_2()
                     .child(format!("{} selected", self.selection.ids.len())),
             )
-            .child(self.action("Schedule…", p, cx, move |b, _, cx| {
+            .child(self.action("Choose date…", p, cx, move |b, _, cx| {
                 b.open(Panel::BatchSchedule, at, cx)
             }))
             .when(

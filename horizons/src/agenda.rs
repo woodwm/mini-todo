@@ -366,10 +366,10 @@ impl Board {
                         .p_2()
                         .text_color(p.accent)
                         .text_sm()
-                        .tooltip(planning::hint("Choose a day for this task"))
-                        .child("Schedule…")
+                        .tooltip(planning::hint("Choose a day or longer period"))
+                        .child("When…")
                         .on_click(cx.listener(move |b, e: &ClickEvent, _, cx| {
-                            b.open(Panel::Schedule(id), e.position(), cx)
+                            b.open(Panel::When(id), e.position(), cx)
                         })),
                 )
             })

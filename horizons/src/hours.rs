@@ -87,7 +87,30 @@ fn layout(mut blocks: Vec<(i64, u16, u16)>) -> Vec<Block> {
 }
 
 impl Board {
-    pub(super) fn schedule_editor(
+    pub(super) fn change_schedule(
+        &mut self,
+        id: i64,
+        edit: impl FnOnce(&mut Schedule),
+        cx: &mut Context<Self>,
+    ) {
+        if self.busy || !self.flush_document(cx) {
+            return;
+        }
+        let item = self.item(id);
+        let mut schedule = item.schedule;
+        edit(&mut schedule);
+        if schedule == item.schedule {
+            self.panel = None;
+            cx.notify();
+        } else {
+            self.write(
+                item.edit(item.title.clone(), item.placement(today_date()), schedule),
+                cx,
+            );
+        }
+    }
+
+    pub(super) fn repeat_editor(
         &self,
         task: &TaskEditor,
         p: Palette,
@@ -97,13 +120,6 @@ impl Board {
             .flex()
             .flex_col()
             .gap_1()
-            .child(
-                div()
-                    .text_xs()
-                    .text_color(p.muted)
-                    .child("Time · optional, 24-hour clock"),
-            )
-            .child(Input::new(&task.time).disabled(self.busy))
             .child(
                 div()
                     .text_xs()
@@ -190,7 +206,7 @@ impl Board {
             )
             .on_click(cx.listener(move |this, e: &ClickEvent, w, cx| {
                 this.open_task(
-                    TaskTarget::New(None),
+                    None,
                     Placement::new(Horizon::Today, this.selected),
                     Some((start, (start + 60).min(1440))),
                     e.position(),

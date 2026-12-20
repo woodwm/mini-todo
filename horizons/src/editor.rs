@@ -2,26 +2,52 @@ use super::*;
 
 #[derive(Clone, Copy)]
 pub(super) enum Field {
-    Rename(i64),
+    Time(i64),
     BoardName(i64),
     ColumnName(i64, Option<i64>),
     Deadline(i64),
 }
 
-#[derive(Clone, Copy)]
-pub(super) enum TaskTarget {
-    New(Option<i64>),
-    Edit(i64),
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Section {
+    When,
+    Time,
+    Repeat,
 }
 
 pub(super) struct TaskEditor {
-    pub target: TaskTarget,
+    section: Option<Section>,
+    pub parent: Option<i64>,
     pub title: Entity<InputState>,
     pub date: Entity<InputState>,
     pub time: Entity<InputState>,
     pub repeat: Repeat,
     pub lane: Horizon,
-    pub expanded: bool,
+}
+
+pub(super) fn property_row(label: &'static str, value: String, p: Palette) -> Stateful<Div> {
+    div()
+        .id(label)
+        .flex()
+        .items_center()
+        .gap_2()
+        .px_2()
+        .py_1()
+        .rounded_md()
+        .bg(p.wash)
+        .cursor_pointer()
+        .text_sm()
+        .hover(move |s| s.bg(p.line))
+        .child(div().text_xs().text_color(p.muted).child(label))
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .truncate()
+                .text_right()
+                .child(value),
+        )
+        .child(div().text_color(p.muted).child("▾"))
 }
 
 fn input(
@@ -35,11 +61,15 @@ fn input(
             .placeholder(hint)
             .default_value(value)
     });
-    cx.subscribe_in(&field, w, |this, _, event: &InputEvent, _, cx| {
-        if matches!(event, InputEvent::PressEnter { .. }) {
-            this.save(cx)
-        }
-    })
+    cx.subscribe_in(
+        &field,
+        w,
+        |this, _, event: &InputEvent, _, cx| match event {
+            InputEvent::PressEnter { .. } => this.save(cx),
+            InputEvent::Change if matches!(this.panel, Some(Panel::Task(_))) => cx.notify(),
+            _ => {}
+        },
+    )
     .detach();
     field
 }
@@ -93,7 +123,14 @@ impl Board {
             return;
         }
         let (value, hint) = match target {
-            Field::Rename(id) => (self.item(id).title.clone(), "Enter a title…"),
+            Field::Time(id) => (
+                self.item(id)
+                    .schedule
+                    .block
+                    .map(hours::range)
+                    .unwrap_or_default(),
+                "09:00-10:00",
+            ),
             Field::BoardName(id) => (self.project_name(id).to_owned(), "Board name"),
             Field::ColumnName(board, col) => (
                 col.map(|id| self.column(board, id).name.clone())
@@ -120,7 +157,7 @@ impl Board {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.open_task(TaskTarget::New(None), place, None, at, w, cx)
+        self.open_task(None, place, None, at, w, cx)
     }
 
     pub(super) fn add_child(&mut self, id: i64, w: &mut Window, cx: &mut Context<Self>) {
@@ -137,7 +174,7 @@ impl Board {
             parent.period.unwrap_or(now)
         };
         self.open_task(
-            TaskTarget::New(Some(id)),
+            Some(id),
             Placement::new(lane, date),
             None,
             self.position,
@@ -146,26 +183,9 @@ impl Board {
         )
     }
 
-    pub(super) fn edit_task(
-        &mut self,
-        id: i64,
-        at: Point<Pixels>,
-        w: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        self.open_task(
-            TaskTarget::Edit(id),
-            self.item(id).placement(today_date()),
-            None,
-            at,
-            w,
-            cx,
-        )
-    }
-
     pub(super) fn open_task(
         &mut self,
-        target: TaskTarget,
+        parent: Option<i64>,
         place: Placement,
         block: Option<(u16, u16)>,
         at: Point<Pixels>,
@@ -175,83 +195,119 @@ impl Board {
         if self.busy {
             return;
         }
-        // Flush the document before seeding the schedule editor with its title.
-        if !self.flush_document(cx) {
-            return;
-        }
-        let (title, schedule) = match target {
-            TaskTarget::New(_) => (
-                String::new(),
-                Schedule {
-                    block,
-                    ..Default::default()
-                },
-            ),
-            TaskTarget::Edit(id) => {
-                let item = self.item(id);
-                (item.title.clone(), item.schedule)
-            }
-        };
         let task = TaskEditor {
-            target,
-            title: input(title, "Enter a title…", w, cx),
+            section: block.map(|_| Section::Time),
+            parent,
+            title: input(String::new(), "Enter a title…", w, cx),
             date: input(place.date.to_string(), "YYYY-MM-DD", w, cx),
             time: input(
-                schedule.block.map(hours::range).unwrap_or_default(),
+                block.map(hours::range).unwrap_or_default(),
                 "09:00-10:00",
                 w,
                 cx,
             ),
-            repeat: schedule.repeat,
+            repeat: Repeat::Off,
             lane: place.lane,
-            expanded: matches!(target, TaskTarget::Edit(_)) || block.is_some(),
         };
         task.title.update(cx, |field, cx| field.focus(w, cx));
         self.open(Panel::Task(task), at, cx)
     }
 
     pub(super) fn task_plan(&self, task: &TaskEditor, p: Palette, cx: &mut Context<Self>) -> Div {
-        if !task.expanded {
-            let mut label = calendar::name(task.lane).to_string();
-            if !task.lane.undated() {
-                label.push_str(&format!(" · {}", task.date.read(cx).value()));
-            }
-            let project = match (task.target, self.page) {
-                (TaskTarget::New(Some(id)), _) => self.item(id).project,
-                (_, Page::Project(id)) => Some(id),
-                _ => None,
+        let project = match (task.parent, self.page) {
+            (Some(id), _) => self.item(id).project,
+            (_, Page::Project(id)) => Some(id),
+            _ => None,
+        };
+        let today = today_date();
+        let date = planning::parse_date(&task.date.read(cx).value(), today);
+        let when = planning::when_label(task.lane, date, today);
+        let mut plan = div()
+            .flex()
+            .flex_col()
+            .gap_1()
+            .child(self.schedule_row(task, Section::When, when, p, cx))
+            .when(task.section == Some(Section::When), |s| {
+                s.child(self.when_editor(task, date, p, cx))
+            });
+        if task.lane == Horizon::Today && task.section.is_some() {
+            let time = task.time.read(cx).value();
+            let time = if time.trim().is_empty() {
+                "Add time".into()
+            } else {
+                time.trim().to_string()
             };
-            if let Some(id) = project
-                && !self.project_name(id).is_empty()
-            {
-                label.push_str(&format!(" · {}", self.project_name(id)));
-            }
-            return div().flex().child(
-                div()
-                    .id("expand")
-                    .cursor_pointer()
-                    .rounded_md()
-                    .bg(p.wash)
-                    .p_2()
-                    .text_xs()
-                    .text_color(p.accent)
-                    .flex()
-                    .flex_1()
-                    .min_w_0()
-                    .gap_2()
-                    .child(div().flex_1().min_w_0().truncate().child(label))
-                    .child("Plan… ▾")
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        if let Some(Panel::Task(task)) = &mut this.panel {
-                            task.expanded = true;
-                            cx.notify()
-                        }
-                    })),
-            );
+            plan = plan
+                .child(self.schedule_row(task, Section::Time, time, p, cx))
+                .when(task.section == Some(Section::Time), |s| {
+                    s.child(Input::new(&task.time).disabled(self.busy))
+                })
+                .child(self.schedule_row(task, Section::Repeat, task.repeat.label().into(), p, cx))
+                .when(task.section == Some(Section::Repeat), |s| {
+                    s.child(self.repeat_editor(task, p, cx))
+                });
         }
+        plan.when(task.section.is_none() && task.lane == Horizon::Today, |s| {
+            let time = task.time.read(cx).value();
+            let mut summary = time.trim().to_string();
+            if task.repeat != Repeat::Off {
+                summary.push_str(&format!("  ↻ {}", task.repeat.label()));
+            }
+            s.when(!summary.is_empty(), |s| {
+                s.child(div().text_xs().text_color(p.muted).px_2().child(summary))
+            })
+        })
+        .when_some(
+            project.filter(|id| !self.project_name(*id).is_empty()),
+            |s, id| {
+                s.child(
+                    div()
+                        .text_xs()
+                        .text_color(p.muted)
+                        .px_2()
+                        .child(format!("Board · {}", self.project_name(id))),
+                )
+            },
+        )
+    }
 
-        let clears_schedule = matches!(task.target, TaskTarget::Edit(id)
-            if task.lane != Horizon::Today && self.item(id).schedule != Schedule::default());
+    fn schedule_row(
+        &self,
+        task: &TaskEditor,
+        section: Section,
+        value: String,
+        p: Palette,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        let open = task.section == Some(section);
+        let label = match section {
+            Section::When => "When",
+            Section::Time => "Time",
+            Section::Repeat => "Repeat",
+        };
+        property_row(label, value, p).on_click(cx.listener(move |this, _, w, cx| {
+            if !this.busy
+                && let Some(Panel::Task(task)) = &mut this.panel
+            {
+                this.picker = None;
+                task.section = (!open).then_some(section);
+                if task.section == Some(Section::Time) {
+                    task.time.update(cx, |field, cx| field.focus(w, cx));
+                } else {
+                    this.focus.focus(w, cx);
+                }
+                cx.notify();
+            }
+        }))
+    }
+
+    fn when_editor(
+        &self,
+        task: &TaskEditor,
+        date: Option<NaiveDate>,
+        p: Palette,
+        cx: &mut Context<Self>,
+    ) -> Div {
         let choices = Horizon::ALL.into_iter().map(|lane| {
             div()
                 .id(("choice", lane as usize))
@@ -268,6 +324,7 @@ impl Board {
                         && let Some(Panel::Task(task)) = &mut this.panel
                     {
                         task.lane = lane;
+                        this.picker = None;
                         cx.notify()
                     }
                 }))
@@ -275,27 +332,12 @@ impl Board {
         div()
             .flex()
             .flex_col()
-            .gap_3()
-            .child(div().text_xs().text_color(p.muted).child("Plan for"))
+            .gap_2()
+            .py_1()
             .child(div().flex().flex_wrap().gap_1().children(choices))
             .when(!task.lane.undated(), |s| {
-                s.child(self.date_editor(task, p, cx)).child(self.picker(
-                    planning::parse_date(&task.date.read(cx).value(), today_date()),
-                    false,
-                    p,
-                    cx,
-                ))
-            })
-            .when(clears_schedule, |s| {
-                s.child(
-                    div()
-                        .text_xs()
-                        .text_color(p.accent)
-                        .child("Moving off a day clears the time and repeat rule."),
-                )
-            })
-            .when(task.lane == Horizon::Today, |s| {
-                s.child(self.schedule_editor(task, p, cx))
+                s.child(self.date_editor(task, p, cx))
+                    .child(self.picker(date, false, p, cx))
             })
     }
 
@@ -312,6 +354,15 @@ impl Board {
         .value()
         .trim()
         .to_owned();
+        if let Some(Panel::Field(Field::Time(id), _)) = self.panel {
+            let Ok(block) = hours::parse_range(&value) else {
+                self.error = Some("Enter a range like 09:00-10:30 or leave it blank.".into());
+                cx.notify();
+                return;
+            };
+            self.change_schedule(id, |schedule| schedule.block = block, cx);
+            return;
+        }
         if let Some(Panel::Field(Field::Deadline(id), _)) = self.panel {
             let date = if value.is_empty() {
                 None
@@ -346,13 +397,6 @@ impl Board {
             Some(Panel::Field(Field::ColumnName(board, col), _)) => {
                 self.save_column(*board, *col, value, cx)
             }
-            Some(Panel::Field(Field::Rename(id), _)) => {
-                let item = self.item(*id);
-                self.write(
-                    Change::Edit(*id, value, item.placement(today_date()), item.schedule),
-                    cx,
-                )
-            }
             Some(Panel::Field(Field::BoardName(id), _)) => {
                 self.save_board_name(Some(*id), value, cx)
             }
@@ -378,13 +422,14 @@ impl Board {
     }
 
     fn save_task(&mut self, title: String, cx: &mut Context<Self>) {
-        let Some(Panel::Task(task)) = &self.panel else {
+        let Some(Panel::Task(task)) = &mut self.panel else {
             return;
         };
         let date = if task.lane.undated() {
             today_date()
         } else {
             let Some(date) = planning::parse_date(&task.date.read(cx).value(), today_date()) else {
+                task.section = Some(Section::When);
                 self.error = Some("Use a date like 2026-12-16".into());
                 cx.notify();
                 return;
@@ -400,6 +445,7 @@ impl Board {
         let mut schedule = Schedule::default();
         if task.lane == Horizon::Today {
             let Ok(block) = hours::parse_range(task.time.read(cx).value().trim()) else {
+                task.section = Some(Section::Time);
                 self.error = Some("Enter a time range like 09:00-10:30 or leave it blank.".into());
                 cx.notify();
                 return;
@@ -407,10 +453,8 @@ impl Board {
             schedule.repeat = task.repeat;
             schedule.block = block;
         }
-        match task.target {
-            TaskTarget::New(parent) => self.create_task(title, place, parent, schedule, cx),
-            TaskTarget::Edit(id) => self.write(self.item(id).edit(title, place, schedule), cx),
-        }
+        let parent = task.parent;
+        self.create_task(title, place, parent, schedule, cx)
     }
 }
 
@@ -430,19 +474,27 @@ fn switching_panels_drops_unsaved_fields() {
         .update(&mut app, |board, w, cx| {
             let at = point(px(10.), px(20.));
             let place = Placement::new(Horizon::Today, day);
-            board.open_task(TaskTarget::New(None), place, Some((540, 600)), at, w, cx);
+            board.open_task(None, place, Some((540, 600)), at, w, cx);
             let Some(Panel::Task(task)) = &mut board.panel else {
                 panic!()
             };
-            assert!(task.expanded);
+            assert!(task.section == Some(Section::Time));
             task.title
                 .update(cx, |field, cx| field.set_value("draft", w, cx));
             task.repeat = Repeat::Weekly;
-            board.edit_field(Field::Rename(id), at, w, cx);
+            board.edit_field(Field::Time(id), at, w, cx);
             let Some(Panel::Field(_, field)) = &board.panel else {
                 panic!()
             };
-            assert_eq!(field.read(cx).value().as_ref(), title);
+            assert_eq!(
+                field.read(cx).value().as_ref(),
+                board
+                    .item(id)
+                    .schedule
+                    .block
+                    .map(hours::range)
+                    .unwrap_or_default()
+            );
             board.edit_field(Field::Deadline(id), at, w, cx);
             let Some(Panel::Field(_, field)) = &board.panel else {
                 panic!()
@@ -455,7 +507,27 @@ fn switching_panels_drops_unsaved_fields() {
             assert!(task.title.read(cx).value().is_empty());
             assert!(task.time.read(cx).value().is_empty());
             assert_eq!(task.repeat, Repeat::Off);
-            assert!(!task.expanded);
+            assert!(task.section.is_none());
+
+            task.title
+                .update(cx, |field, cx| field.set_value(title, w, cx));
+            task.date
+                .update(cx, |field, cx| field.set_value("invalid", w, cx));
+            board.save(cx);
+            let Some(Panel::Task(task)) = &board.panel else {
+                panic!()
+            };
+            assert!(task.section == Some(Section::When));
+            task.date
+                .update(cx, |field, cx| field.set_value("tomorrow", w, cx));
+            task.time
+                .update(cx, |field, cx| field.set_value("invalid", w, cx));
+            board.save(cx);
+            let Some(Panel::Task(task)) = &board.panel else {
+                panic!()
+            };
+            assert!(task.section == Some(Section::Time));
+            assert_eq!(task.date.read(cx).value().as_ref(), "tomorrow");
         })
         .unwrap();
     app.quit();

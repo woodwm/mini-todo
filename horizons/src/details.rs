@@ -710,6 +710,57 @@ impl Board {
         container
     }
 
+    fn task_properties(&self, item: &Item, p: Palette, cx: &mut Context<Self>) -> Div {
+        let id = item.id;
+        let when = planning::when_label(item.lane, item.period, today_date());
+        let deadline = item
+            .deadline
+            .map(|day| day.format("%a, %-d %b %Y").to_string())
+            .unwrap_or_else(|| "Add deadline".into());
+        let has_boards = self
+            .projects
+            .iter()
+            .any(|board| !board.archived && board.template.is_none());
+        div()
+            .flex()
+            .flex_col()
+            .flex_shrink_0()
+            .gap_1()
+            .child(editor::property_row("When", when, p).on_click(cx.listener(
+                move |b, e: &ClickEvent, _, cx| b.open(Panel::When(id), e.position(), cx),
+            )))
+            .when(item.schedule != Schedule::default(), |s| {
+                s.child(
+                    div()
+                        .px_2()
+                        .text_xs()
+                        .text_color(p.muted)
+                        .child(hours::summary(item.schedule)),
+                )
+            })
+            .child(
+                editor::property_row("Deadline", deadline, p).on_click(cx.listener(
+                    move |b, e: &ClickEvent, w, cx| {
+                        b.edit_field(Field::Deadline(id), e.position(), w, cx)
+                    },
+                )),
+            )
+            .when(has_boards || item.project.is_some(), |s| {
+                let board = item
+                    .project
+                    .map(|id| self.project_name(id))
+                    .filter(|name| !name.is_empty())
+                    .unwrap_or("No board");
+                s.child(
+                    editor::property_row("Board", board.to_owned(), p).on_click(cx.listener(
+                        move |b, e: &ClickEvent, _, cx| {
+                            b.open(Panel::Boards(Some(id)), e.position(), cx)
+                        },
+                    )),
+                )
+            })
+    }
+
     pub(super) fn detail_fields(
         &self,
         d: &Editor,
@@ -737,55 +788,25 @@ impl Board {
                     ),
             )
             .child(Input::new(&d.title).disabled(self.busy))
-            .child(
-                div()
-                    .text_xs()
-                    .text_color(p.muted)
-                    .child(self.item_details(item)),
-            )
+            .child(self.task_properties(item, p, cx))
             .child(self.notes_view(item.id, d, false, p, cx))
             .child(self.tag_controls(d, p, cx))
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .justify_between()
-                    .text_xs()
-                    .child(
-                        div()
-                            .flex_1()
-                            .text_color(if self.error.is_some() {
-                                p.accent
-                            } else {
-                                p.muted
-                            })
-                            .child(self.error.clone().unwrap_or_else(|| {
-                                if self.details_changed(cx) {
-                                    "Saving…".into()
-                                } else {
-                                    if d.undo_slot.is_some() {
-                                        "Saved · Undo after closing".into()
-                                    } else {
-                                        "Saved locally".into()
-                                    }
+            .when_some(self.error.clone(), |s, message| {
+                s.child(div().text_xs().text_color(p.accent).child(message))
+                    .when(self.details_changed(cx), |s| {
+                        s.child(
+                            self.action("Discard unsaved changes", p, cx, |b, w, cx| {
+                                if !b.busy {
+                                    b.panel = None;
+                                    b.error = None;
+                                    b.focus.focus(w, cx);
+                                    cx.notify()
                                 }
-                            })),
-                    )
-                    .when(self.error.is_some() && self.details_changed(cx), |s| {
-                        s.child(self.action("Discard unsaved changes", p, cx, |b, w, cx| {
-                            if !b.busy {
-                                b.panel = None;
-                                b.error = None;
-                                b.focus.focus(w, cx);
-                                cx.notify()
-                            }
-                        }))
+                            })
+                            .text_xs(),
+                        )
                     })
-                    .child(
-                        self.action("Done", p, cx, |b, _, cx| b.save_details(cx))
-                            .text_color(p.accent),
-                    ),
-            )
+            })
     }
 
     fn inspector(
@@ -803,18 +824,6 @@ impl Board {
                 .font_weight(FontWeight::SEMIBOLD)
                 .child(name)
         };
-        let mut plan = match item.lane {
-            Horizon::Inbox => "Inbox · Unplanned",
-            Horizon::Today if item.period == Some(today_date()) => "Today",
-            lane => calendar::name(lane),
-        }
-        .to_owned();
-        if let Some(date) = item.period {
-            plan.push_str(&date.format(" · %-d %b %Y").to_string())
-        }
-        if item.schedule != Schedule::default() {
-            plan.push_str(&format!(" · {}", hours::summary(item.schedule)))
-        }
         let row = |key: &'static str, value: String| {
             div()
                 .id(key)
@@ -828,11 +837,6 @@ impl Board {
                 .child(label(key))
                 .child(value)
         };
-        let project = item
-            .project
-            .map(|b| self.project_name(b).to_string())
-            .filter(|n| !n.is_empty())
-            .unwrap_or_else(|| "Choose board…".into());
         let status = item.project.zip(item.column).and_then(|(id, col)| {
             self.projects
                 .iter()
@@ -850,25 +854,7 @@ impl Board {
             .flex_col()
             .gap_2()
             .text_sm()
-            .child(row("Schedule", plan).on_click(
-                cx.listener(move |b, e: &ClickEvent, w, cx| b.edit_task(id, e.position(), w, cx)),
-            ))
-            .child(
-                row(
-                    "Deadline",
-                    item.deadline
-                        .map(|day| day.format("%a, %-d %b %Y").to_string())
-                        .unwrap_or_else(|| "Set deadline…".into()),
-                )
-                .on_click(cx.listener(move |b, e: &ClickEvent, w, cx| {
-                    b.edit_field(Field::Deadline(id), e.position(), w, cx)
-                })),
-            )
-            .child(
-                row("Board", project).on_click(cx.listener(move |b, e: &ClickEvent, _, cx| {
-                    b.open(Panel::Boards(Some(id)), e.position(), cx)
-                })),
-            )
+            .child(self.task_properties(item, p, cx))
             .when_some(status, |s, (board, name)| {
                 s.child(row("Column", name).on_click(cx.listener(
                     move |b, e: &ClickEvent, _, cx| {
@@ -968,16 +954,6 @@ impl Board {
         let narrow = w.viewport_size().width < px(800.);
         let show = d.sidebar.unwrap_or(!narrow);
         let id = item.id;
-        let dirty = d.title.read(cx).value().trim() != item.title
-            || d.notes.read(cx).value().as_ref() != item.notes
-            || normalize_tags(&d.tags.read(cx).value()) != item.tags;
-        let status = self.error.clone().unwrap_or_else(|| {
-            if self.busy || dirty {
-                "Saving…".into()
-            } else {
-                "Saved".into()
-            }
-        });
         let bar = div()
             .flex()
             .items_center()
@@ -1000,16 +976,9 @@ impl Board {
                         format!("{}   /   {}", self.page.title(), item.title)
                     }),
             )
-            .child(
-                div()
-                    .text_xs()
-                    .text_color(if self.error.is_some() {
-                        p.accent
-                    } else {
-                        p.muted
-                    })
-                    .child(status),
-            )
+            .when_some(self.error.clone(), |s, message| {
+                s.child(div().text_xs().text_color(p.accent).child(message))
+            })
             .child(self.action(
                 if show { "Hide details" } else { "Details" },
                 p,
@@ -1173,14 +1142,9 @@ fn full_editor_autosaves_and_returns_to_original_view() {
         b.full.as_ref().unwrap().1.title.update(cx, |field, cx| {
             field.set_value("Title before schedule", w, cx)
         });
-        b.edit_task(id, point(px(20.), px(20.)), w, cx);
-        let Some(Panel::Task(task)) = &b.panel else {
-            panic!("Expected schedule editor")
-        };
-        assert_eq!(
-            task.title.read(cx).value().as_ref(),
-            "Title before schedule"
-        );
+        b.open(Panel::When(id), point(px(20.), px(20.)), cx);
+        assert!(matches!(b.panel, Some(Panel::When(..))));
+        assert_eq!(b.item(id).title, "Title before schedule");
         b.panel = None;
         b.prepare_details(w, cx);
         b.leave_document(true, w, cx);
@@ -1442,4 +1406,51 @@ fn compact_editor_autosaves_and_guards_empty_titles() {
     win.update(&mut app, |b, _, cx| b.undo_last(cx)).unwrap();
     app.run_until_parked();
     assert_eq!(store::load(&db).unwrap()[0].title, original);
+}
+
+#[cfg(all(test, target_os = "macos", feature = "preview"))]
+#[core::prelude::v1::test]
+fn task_without_board_keeps_edits_and_independent_deadline() {
+    let root = tempfile::tempdir().unwrap();
+    let today = today_date();
+    let db = Arc::new(store::open(root.path(), false, today).unwrap());
+    let mut app = TestAppContext::single();
+    app.update(gpui_kit::init);
+    let win = app.add_window(|w, cx| Board::new(db.clone(), vec![], vec![], false, w, cx));
+    let at = point(px(20.), px(40.));
+    let inbox = Placement::new(Horizon::Inbox, today);
+    win.update(&mut app, |b, w, cx| {
+        b.add_at(inbox, at, w, cx);
+        let Some(Panel::Task(task)) = &b.panel else {
+            panic!()
+        };
+        task.title.update(cx, |f, cx| f.set_value("Draft", w, cx));
+        b.save(cx);
+    })
+    .unwrap();
+    app.run_until_parked();
+    win.update(&mut app, |b, w, cx| {
+        let id = b.items[0].id;
+        assert_eq!(b.item(id).project, None);
+        b.open(Panel::Inspect(id, None), at, cx);
+        b.prepare_details(w, cx);
+        b.active_editor()
+            .unwrap()
+            .title
+            .update(cx, |f, cx| f.set_value("Final title", w, cx));
+        b.edit_field(Field::Deadline(id), at, w, cx);
+        let Some(Panel::Field(_, input)) = &b.panel else {
+            panic!()
+        };
+        input.update(cx, |f, cx| f.set_value(today.to_string(), w, cx));
+        b.save(cx);
+    })
+    .unwrap();
+    app.run_until_parked();
+    let saved = store::load(&db).unwrap();
+    assert_eq!(saved.len(), 1);
+    assert_eq!(saved[0].title, "Final title");
+    assert_eq!(saved[0].deadline, Some(today));
+    assert_eq!(saved[0].project, None);
+    assert!(inbox.matches(&saved[0]));
 }
