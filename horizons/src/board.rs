@@ -356,6 +356,12 @@ impl Board {
             busy: false,
             error: None,
         };
+        #[cfg(feature = "preview")]
+        if demo && std::env::args().any(|a| a == "--review") {
+            board.page = Page::Today;
+            board.selection.page = Some(Page::Today);
+            board.selection.review = true;
+        }
         if matches!(board.page, Page::Settings | Page::Trash) {
             board.refresh_tools();
         }
@@ -677,6 +683,23 @@ impl Board {
                                     .text_color(p.muted)
                                     .truncate()
                                     .child(self.project_name(id).to_string()),
+                            )
+                        },
+                    )
+                    .when_some(
+                        item.parent.filter(|_| self.selection.review),
+                        |s, parent| {
+                            s.child(
+                                div()
+                                    .id(("goal", id as u64))
+                                    .text_xs()
+                                    .text_color(p.accent)
+                                    .truncate()
+                                    .child(format!("↗ {}", self.item(parent).title))
+                                    .on_click(cx.listener(move |b, e: &ClickEvent, _, cx| {
+                                        cx.stop_propagation();
+                                        b.open(Panel::Inspect(parent, None), e.position(), cx)
+                                    })),
                             )
                         },
                     )

@@ -127,17 +127,19 @@ impl Board {
             .flex()
             .items_center()
             .gap_1()
-            .child(
-                div()
-                    .id(("sort", id as u64))
-                    .tooltip(hint("Drag to reorder within this group"))
-                    .cursor(CursorStyle::OpenHand)
-                    .text_color(p.muted)
-                    .px_1()
-                    .py_1()
-                    .child("⠿")
-                    .on_drag(Reorder(id), |d, _, _, cx| cx.new(|_| d.clone())),
-            )
+            .when(!self.selection.review, |s| {
+                s.child(
+                    div()
+                        .id(("sort", id as u64))
+                        .tooltip(hint("Drag to reorder within this group"))
+                        .cursor(CursorStyle::OpenHand)
+                        .text_color(p.muted)
+                        .px_1()
+                        .py_1()
+                        .child("⠿")
+                        .on_drag(Reorder(id), |d, _, _, cx| cx.new(|_| d.clone())),
+                )
+            })
             .child(
                 div()
                     .id(("priority", id as u64))

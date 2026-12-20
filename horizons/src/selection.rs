@@ -5,6 +5,7 @@ use std::{cell::Cell, rc::Rc};
 pub(super) struct Selection {
     pub page: Option<Page>,
     pub ids: Vec<i64>,
+    pub review: bool,
     pub help: bool,
     pub scroll: ScrollHandle,
     pub reveal: Rc<Cell<Option<i64>>>,
@@ -58,7 +59,7 @@ impl Board {
                     .flatten()
                     .map(|i| i.id)
                     .collect();
-                if self.page == Page::Today && self.show_completed {
+                if self.page == Page::Today && !self.selection.review && self.show_completed {
                     ids.extend(
                         self.items
                             .iter()

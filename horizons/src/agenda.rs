@@ -44,6 +44,23 @@ type Groups<'a> = std::collections::BTreeMap<(usize, Option<NaiveDate>), Vec<&'a
 impl Board {
     pub(super) fn groups(&self, today: NaiveDate) -> Groups<'_> {
         let page = self.page;
+        if self.selection.review && page == Page::Today {
+            let mut groups = Groups::new();
+            let week = Horizon::Week.start(today);
+            for i in self.items.iter().filter(|i| !i.done) {
+                let index = if next_date(i).is_some_and(|d| d < today) {
+                    0
+                } else if i.lane == Horizon::Inbox {
+                    1
+                } else if i.lane == Horizon::Week && i.period <= week {
+                    2
+                } else {
+                    continue;
+                };
+                groups.entry((index, None)).or_default().push(i);
+            }
+            return groups;
+        }
         let mut rows: Vec<_> = self
             .items
             .iter()
@@ -71,6 +88,7 @@ impl Board {
     pub(super) fn daily_page(&self, p: Palette, cx: &mut Context<Self>) -> impl IntoElement {
         let today = today_date();
         let page = self.page;
+        let review = page == Page::Today && self.selection.review;
         let groups = self.groups(today);
         let completed: Vec<_> = self
             .items
@@ -95,6 +113,7 @@ impl Board {
                             .text_size(px(28.))
                             .line_height(px(36.))
                             .child(match page {
+                                Page::Today if review=>"Plan & review".into(),
                                 Page::Today => today.format("%A, %-d %B").to_string(),
                                 Page::Upcoming => "Upcoming".into(),
                                 _ => "Completed tasks".into(),
@@ -110,7 +129,19 @@ impl Board {
                         )
                     }),
             )
-            .when(page == Page::Today && planned > 0, |s| {
+            .when(page==Page::Today,|s|{
+                let minutes:u32=self.items.iter().filter(|i|!i.done && i.lane==Horizon::Today && i.period==Some(today)).filter_map(|i|i.schedule.block).map(|(a,b)|b.saturating_sub(a) as u32).sum();
+                s.child(div().flex().flex_wrap().items_center().justify_between().mb_2().text_sm()
+                 .child(div().text_color(p.muted).child(format!("{} open today · {}h {:02}m scheduled",planned-completed.len(),minutes/60,minutes%60)))
+                 .child(self.action(if review{"Back to Today"}else{"Plan & review →"},p,cx,|b,_,cx|{
+                     b.selection.review=!b.selection.review;
+                     b.selection.ids.clear();
+                     b.selection.scroll.set_offset(Default::default());
+                     cx.notify()
+                 }).text_color(p.accent)))
+                .when(review,|s|s.child(div().text_sm().text_color(p.muted).child("Reschedule unfinished tasks, sort Inbox and review weekly goals. Deadlines stay fixed when you change the plan.")))
+            })
+            .when(!review && page == Page::Today && planned > 0, |s| {
                 s.child(
                     div()
                         .flex()
@@ -134,7 +165,7 @@ impl Board {
                         ),
                 )
             })
-            .when(page == Page::Today, |s| s.child(self.capture_bar(p, cx)))
+            .when(!review && page == Page::Today, |s| s.child(self.capture_bar(p, cx)))
             .when(page == Page::Upcoming, |s| {
                 s.child(
                     div()
@@ -152,6 +183,7 @@ impl Board {
                         .mt_3()
                         .text_color(p.muted)
                         .child(match page {
+                            Page::Today if review=>"All caught up. No overdue tasks, Inbox items or unfinished goals through this week.",
                             Page::Today => {
                                 "Nothing outstanding today. Add a task or plan from Inbox."
                             }
@@ -167,6 +199,9 @@ impl Board {
         for ((section, date), items) in groups {
             let title = match page {
                 Page::Upcoming => date.unwrap().format("%a, %-d %b %Y").to_string(),
+                Page::Today if review => {
+                    ["Overdue", "Inbox", "Open goals through this week"][section].into()
+                }
                 Page::Completed => "All completed".into(),
                 _ => ["Overdue", "Focus", "Scheduled", "Today"][section].into(),
             };
@@ -186,7 +221,7 @@ impl Board {
                 )
                 .children(items.into_iter().map(|i| self.agenda_row(i, p, cx)));
         }
-        if page == Page::Today {
+        if page == Page::Today && !review {
             body = body.child(div().mt_4().text_color(p.accent).child(self.action(
                 "Plan from Inbox →",
                 p,
@@ -250,6 +285,42 @@ impl Board {
             .border_color(p.line)
             .py_1()
             .child(div().flex_1().min_w_0().child(self.row(item, p, cx)))
+            .when(self.selection.review, |s| {
+                let weekly = item.lane == Horizon::Week;
+                let label = if weekly {
+                    "Next week"
+                } else if item.lane == Horizon::Inbox {
+                    "Today"
+                } else {
+                    "Tomorrow"
+                };
+                s.child(
+                    div()
+                        .id(("postpone", id as u64))
+                        .text_sm()
+                        .cursor_pointer()
+                        .text_color(p.muted)
+                        .rounded_md()
+                        .p_1()
+                        .hover(move |s| s.bg(p.wash))
+                        .child(label)
+                        .on_click(cx.listener(move |b, _, _, cx| {
+                            let date = planning::parse_date(label, today_date()).unwrap();
+                            b.move_task(
+                                id,
+                                Placement::new(
+                                    if weekly {
+                                        Horizon::Week
+                                    } else {
+                                        Horizon::Today
+                                    },
+                                    date,
+                                ),
+                                cx,
+                            )
+                        })),
+                )
+            })
             .when(!item.done && self.page == Page::Inbox, |s| {
                 s.child(
                     div()
