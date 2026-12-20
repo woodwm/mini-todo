@@ -160,6 +160,7 @@ impl Board {
         let key = date.num_days_from_ce().cast_unsigned() as usize * 5 + lane as usize;
         div()
             .id(("cell", key))
+            .email_drop(Destination::At(place), p, cx)
             .flex()
             .when(!horizontal, |s| s.flex_col())
             .when(horizontal, |s| s.items_center().gap_2())

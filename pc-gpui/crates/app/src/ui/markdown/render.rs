@@ -238,7 +238,7 @@ fn text_view_style(foreground: Hsla) -> TextViewStyle {
 fn inline_view(ctx: &Ctx, path: &str, markdown: &str, foreground: Hsla) -> TextView {
     let images_dir = ctx.images_dir.clone();
     let readonly = ctx.readonly;
-    TextView::markdown(
+    mini_todo_markdown::view(
         SharedString::from(format!("{}/{path}", ctx.base_id)),
         SharedString::from(markdown.to_string()),
     )

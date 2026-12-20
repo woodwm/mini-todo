@@ -1,0 +1,205 @@
+// AppKit supplies a promise before a path exists. Dispatch the drop immediately
+// so navigation during delivery cannot change the destination.
+use crate::{board::Board, email};
+use async_channel::{Receiver, Sender};
+use gpui_kit::*;
+use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+use std::{
+    ffi::{CStr, CString, OsStr, c_char, c_void},
+    os::unix::ffi::OsStrExt,
+    path::Path,
+};
+
+type Message = Result<email::Email, &'static str>;
+pub type Delivery = Receiver<Message>;
+type Events = Sender<(FileDropEvent, Option<Delivery>)>;
+struct Transfer {
+    sender: Sender<Message>,
+    dir: tempfile::TempDir,
+    _path: CString,
+}
+
+unsafe extern "C" {
+    fn hz_install(view: *mut c_void, events: *mut c_void);
+}
+
+pub fn install(window: &mut Window, cx: &mut App, board: WeakEntity<Board>) {
+    let Ok(handle) = HasWindowHandle::window_handle(window) else {
+        return;
+    };
+    let RawWindowHandle::AppKit(handle) = handle.as_raw() else {
+        return;
+    };
+    let tx = listen(window, cx, board);
+    // The NSView retains the event sender until its dealloc. Window setup runs on the main thread.
+    unsafe { hz_install(handle.ns_view.as_ptr(), Box::into_raw(Box::new(tx)).cast()) };
+}
+
+fn listen(window: &Window, cx: &App, board: WeakEntity<Board>) -> Events {
+    let (tx, rx): (Events, _) = async_channel::unbounded();
+    window
+        .spawn(cx, async move |cx| {
+            while let Ok((event, delivery)) = rx.recv().await {
+                if cx
+                    .update(|window, cx| {
+                        let submitting = delivery.is_some();
+                        if submitting {
+                            let _ = board.update(cx, |b, _| b.promised_email = delivery);
+                        }
+                        window.dispatch_event(PlatformInput::FileDrop(event), cx);
+                        if submitting {
+                            let _ = board.update(cx, |b, _| b.promised_email = None);
+                        }
+                    })
+                    .is_err()
+                {
+                    break;
+                }
+            }
+        })
+        .detach();
+    tx
+}
+
+fn position(x: f64, y: f64) -> Point<Pixels> {
+    point(px(x as f32), px(y as f32))
+}
+
+// All event pointers are owned by HZPromiseView and borrowed during its callbacks.
+#[unsafe(no_mangle)]
+extern "C" fn hz_drag(events: &Events, kind: i32, x: f64, y: f64) {
+    let position = position(x, y);
+    let event = match kind {
+        0 => FileDropEvent::Entered {
+            position,
+            paths: ExternalPaths(Default::default()),
+        },
+        1 => FileDropEvent::Pending { position },
+        _ => FileDropEvent::Exited,
+    };
+    let _ = events.try_send((event, None));
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn hz_release_events(events: *mut Events) {
+    unsafe { drop(Box::from_raw(events)) };
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn hz_submit(
+    events: &Events,
+    x: f64,
+    y: f64,
+    path: &mut *const c_char,
+) -> *mut Transfer {
+    let (sender, delivery) = async_channel::bounded(1);
+    if events
+        .try_send((
+            FileDropEvent::Submit {
+                position: position(x, y),
+            },
+            Some(delivery),
+        ))
+        .is_err()
+    {
+        return std::ptr::null_mut();
+    }
+    let Ok(dir) = tempfile::tempdir() else {
+        return std::ptr::null_mut();
+    };
+    let Ok(name) = CString::new(dir.path().as_os_str().as_bytes()) else {
+        return std::ptr::null_mut();
+    };
+    *path = name.as_ptr();
+    Box::into_raw(Box::new(Transfer {
+        dir,
+        sender,
+        _path: name,
+    }))
+}
+
+// HZTransfer is captured by the reader block for the lifetime of all its callbacks.
+// Read inside the block while AppKit is coordinating access to the promised file.
+#[unsafe(no_mangle)]
+extern "C" fn hz_deliver(transfer: &Transfer, path: *const c_char) {
+    if path.is_null() {
+        return;
+    }
+    let path = Path::new(OsStr::from_bytes(
+        unsafe { CStr::from_ptr(path) }.to_bytes(),
+    ));
+    if let Ok(dir) = transfer.dir.path().canonicalize()
+        && path.parent().and_then(|p| p.canonicalize().ok()).as_ref() == Some(&dir)
+    {
+        let _ = transfer.sender.try_send(email::read(path));
+    }
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn hz_release_transfer(transfer: *mut Transfer) {
+    unsafe { drop(Box::from_raw(transfer)) };
+}
+
+#[cfg(test)]
+#[core::prelude::v1::test]
+fn promised_file_is_read_before_temporary_folder_is_removed() {
+    let (sender, events) = async_channel::unbounded();
+    let mut name = std::ptr::null();
+    let handle = hz_submit(&sender, 20., 30., &mut name);
+    assert!(!handle.is_null());
+    let dir = Path::new(OsStr::from_bytes(
+        unsafe { CStr::from_ptr(name) }.to_bytes(),
+    ))
+    .to_owned();
+    let file = dir.join("sample.eml");
+    std::fs::write(&file, "Subject: A promised message\r\n\r\nExample").unwrap();
+    let path = CString::new(file.as_os_str().as_bytes()).unwrap();
+    hz_deliver(unsafe { &*handle }, path.as_ptr());
+    hz_release_transfer(handle);
+    assert!(!dir.exists());
+    let (event, receiver) = events.try_recv().unwrap();
+    assert!(matches!(event, FileDropEvent::Submit { .. }));
+    assert_eq!(
+        receiver.unwrap().try_recv().unwrap().unwrap().title,
+        "A promised message"
+    );
+}
+
+#[cfg(all(test, feature = "preview"))]
+#[core::prelude::v1::test]
+fn async_promise_reaches_drop_target() {
+    let root = tempfile::tempdir().unwrap();
+    let db = std::sync::Arc::new(
+        crate::store::open(root.path(), false, chrono::Local::now().date_naive()).unwrap(),
+    );
+    let mut app = TestAppContext::single();
+    app.update(gpui_kit::init);
+    let window = app.add_window(|w, cx| Board::new(db.clone(), vec![], vec![], false, w, cx));
+    let (events, x, y) = app
+        .update_window(window.into(), |root, w, cx| {
+            w.draw(cx).clear(cx);
+            let events = listen(w, cx, root.downcast::<Board>().unwrap().downgrade());
+            let size = w.viewport_size();
+            (
+                events,
+                f32::from(size.width) * 0.5,
+                f32::from(size.height) * 0.75,
+            )
+        })
+        .unwrap();
+    hz_drag(&events, 0, x.into(), y.into());
+    let mut path = std::ptr::null();
+    let transfer = hz_submit(&events, x.into(), y.into(), &mut path);
+    assert!(!transfer.is_null());
+    app.run_until_parked();
+    let file = unsafe { &*transfer }.dir.path().join("outlook.eml");
+    std::fs::write(&file, b"Subject: Dragged message\r\n\r\nMessage body").unwrap();
+    let name = CString::new(file.as_os_str().as_bytes()).unwrap();
+    hz_deliver(unsafe { &*transfer }, name.as_ptr());
+    hz_release_transfer(transfer);
+    app.run_until_parked();
+    let items = crate::store::load(&db).unwrap();
+    assert_eq!(items.len(), 1);
+    assert_eq!(items[0].title, "Dragged message");
+    assert_eq!(items[0].notes, "Message body");
+}

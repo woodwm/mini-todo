@@ -1,4 +1,8 @@
 mod board;
+mod email;
+#[cfg(target_os = "macos")]
+mod promises;
+mod reader;
 mod store;
 
 use chrono::Local;
@@ -33,7 +37,6 @@ fn main() -> Result<(), String> {
             gpui_kit::init(cx);
             let id = "com.woodwm.horizons";
             cx.set_app_identity(id, "Horizons");
-            cx.on_action(|_: &Quit, cx| cx.quit());
             cx.bind_keys([
                 KeyBinding::new("cmd-q", Quit, None),
                 KeyBinding::new("cmd-w", Quit, None),
@@ -69,12 +72,28 @@ fn main() -> Result<(), String> {
             gpui_kit::open_window(options, cx, |window, cx| {
                 // This is a single-window app. Quit while the native view is still
                 // alive so AppKit can detach its nextResponder observers safely.
-                #[cfg(target_os = "macos")]
-                window.on_window_should_close(cx, |_, cx| {
-                    cx.quit();
+                let board = cx.new(|cx| board::Board::new(db, items, projects, demo, window, cx));
+                let close = board.downgrade();
+                cx.on_action(move |_: &Quit, cx| {
+                    if close
+                        .update(cx, |b, cx| b.flush_document(cx))
+                        .unwrap_or(true)
+                    {
+                        cx.quit()
+                    }
+                });
+                let close = board.downgrade();
+                window.on_window_should_close(cx, move |_, cx| {
+                    if close
+                        .update(cx, |b, cx| b.flush_document(cx))
+                        .unwrap_or(true)
+                    {
+                        cx.quit()
+                    }
                     false
                 });
-                let board = cx.new(|cx| board::Board::new(db, items, projects, demo, window, cx));
+                #[cfg(target_os = "macos")]
+                promises::install(window, cx, board.downgrade());
                 #[cfg(all(target_os = "macos", feature = "preview"))]
                 if demo && std::env::args().any(|arg| arg == "--preview") {
                     window.on_next_frame(|window, _| {

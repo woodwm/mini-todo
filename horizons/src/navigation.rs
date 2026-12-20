@@ -27,6 +27,12 @@ impl Board {
 
     pub(super) fn keys(&mut self, e: &KeyDownEvent, w: &mut Window, cx: &mut Context<Self>) {
         let key = e.keystroke.key.as_str();
+        if self.full.is_some() && self.panel.is_none() {
+            if key == "escape" {
+                self.leave_document(false, w, cx);
+            }
+            return;
+        }
         if key == "escape" {
             cx.stop_active_drag(w);
             if !self.busy {
@@ -176,6 +182,9 @@ impl Board {
         };
         div()
             .id(page.title())
+            .when(page == Page::Inbox, |s| {
+                s.email_drop(Destination::Inbox, p, cx)
+            })
             .flex()
             .items_center()
             .gap_1()

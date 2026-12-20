@@ -4184,6 +4184,7 @@ dependencies = [
  "log",
  "markdown",
  "mini-todo-core",
+ "mini-todo-markdown",
  "notify-rust",
  "objc2 0.6.5",
  "objc2-app-kit 0.3.2",
@@ -4228,6 +4229,14 @@ dependencies = [
  "windows 0.62.2",
  "windows-core 0.62.2",
  "zip",
+]
+
+[[package]]
+name = "mini-todo-markdown"
+version = "0.1.0"
+dependencies = [
+ "gpui-kit",
+ "markdown",
 ]
 
 [[package]]

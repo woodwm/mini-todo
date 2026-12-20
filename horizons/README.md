@@ -19,17 +19,27 @@ Choose **＋ Add** in a Horizons, Days, Weeks or Months column and press Return 
 
 **New item** or Cmd/Ctrl+N opens a compact editor using the active view. Select **Plan…** to change the period, date, time or repetition. Selecting a time slot in Hours opens the expanded editor.
 
+## Create a task from email
+
+Drag one message from Outlook for Mac onto Inbox, a planning column, a calendar date, an hour slot or a board column. Drop on a board name to use its first column. If Outlook does not offer a file, drag the message to Finder first, then drop the resulting `.eml` file into Horizons.
+
+The subject becomes the title. The sender, sent date and message become one editable Markdown note. Import uses the HTML body when available and falls back to plain text. Headings, lists, emphasis, quotations and web links are supported. Complex layouts are simplified. Scripts, remote images and attachments are skipped. Import is local and leaves the original email alone. A second drop creates another task. The limits are 25 MiB per message, 128 KiB of notes and 2 KiB for the title.
+
 ## Task details
 
-Click a task to edit its title and multiline notes. Tags are optional. Choose **＋ Add tags** or click a tag to edit the comma-separated list. Enter `work` or `#work` to create the same searchable `#work` tag. Clear the field to remove all tags. Select **Save changes** or press Return in the title or tags field. Escape discards edits. Use **Schedule…** to change the planning period. Search matches titles, notes and tags. Repeating tasks carry notes and tags into the next occurrence.
+Click a task for quick edits. Choose **Edit Markdown** to change the source and **Preview** to read the formatted note. **Save changes** or Return in the title or tags field saves the compact editor. Escape discards unsaved compact edits.
+
+Choose **Expand ↗** to work in the full Horizons window. The editor autosaves after a short pause and before leaving. Click in the notes to type at that position. **Edit** or Return in the title resumes writing in the visible part of the note. Reading and editing share the same scroll position. Inline Markdown markers appear around the caret. Use the toolbar or ⌘B and ⌘I to format text. Click outside the notes, choose **Done**, or press Escape to finish editing. Press Escape again or choose **Back** to return to your previous view. **Compact** returns to the popover. Undo while typing works in the focused field. Back on the board, Undo restores the state before the last group of consecutive autosaves.
+
+Use **Details** to show or hide scheduling, deadline, board, column, tags and subtasks. On narrow windows this opens a drawer. Tags are optional. Enter `work` or `#work` to create the same searchable `#work` tag. Repeating tasks carry notes and tags forward.
 
 ## Inbox
 
 Open **Inbox** or launch with `--inbox`. Type a task and press Return to save it without a date. Cmd+Shift+I opens a new Inbox item from any page when no popover is open. Unscheduled items stay separate from Lifetime goals.
 
-Choose **Today** to schedule an item immediately, or **Plan…** to choose another date or horizon. To move a scheduled task back, choose **Edit → Inbox → Save**. Completed Inbox tasks appear under **Completed**. The sidebar count includes only open Inbox items.
+Choose **Today** to schedule an item immediately, or **Plan…** to choose another date or horizon. To move a scheduled task back, choose **Schedule… → Inbox → Save**. Completed Inbox tasks appear under **Completed**. The sidebar count includes only open Inbox items.
 
-The first launch upgrades the local Horizons schema to version 5 in a transaction. Existing board tasks start in the first workflow column with their dates and completion states intact. Use this build for upgraded profiles. Older versions do not understand deleted items, boards or schedules.
+The first launch upgrades the local Horizons schema to version 8 in a transaction. Version 7 email copies are converted to Markdown. When edited notes differ from the message, the original email is appended below them. Plain-text notes remain in place. Existing board tasks start in the first workflow column with their dates and completion states intact. Use this build for upgraded profiles. Older versions do not understand deleted items, boards or schedules.
 
 ## Organising tasks
 

@@ -174,6 +174,7 @@ impl Board {
     fn slot(&self, start: u16, p: Palette, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         div()
             .id(("slot", start as usize))
+            .email_drop(Destination::Hour(self.selected, Some(start)), p, cx)
             .h(px(HOUR / 2.))
             .cursor_pointer()
             .border_t_1()
@@ -279,6 +280,7 @@ impl Board {
         let now = Local::now();
         let list = div()
             .id("untimed")
+            .email_drop(Destination::Hour(self.selected, None), p, cx)
             .rounded_md()
             .bg(p.wash)
             .p_2()

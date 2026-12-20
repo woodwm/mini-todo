@@ -14,7 +14,7 @@ type Definitions = HashMap<String, (String, Option<String>)>;
 
 /// 解析 Markdown 源码为块（GFM：表格、任务清单、删除线、自动链接）
 pub fn parse_blocks(source: &str) -> Vec<Block> {
-    let Ok(root) = markdown::to_mdast(source, &markdown::ParseOptions::gfm()) else {
+    let Some(root) = mini_todo_markdown::parse(source) else {
         return vec![Block::RawText(source.to_string())];
     };
     let mut defs = Definitions::new();
@@ -252,70 +252,12 @@ fn inline_markdown(nodes: &[Node], defs: &Definitions) -> String {
     out
 }
 
-pub(super) fn escape_text(text: &str, out: &mut String) {
-    for c in text.chars() {
-        if c.is_ascii_punctuation() {
-            out.push('\\');
-        }
-        out.push(c);
-    }
-}
+pub(super) use mini_todo_markdown::{escape_text, link_destination, link_title};
+use mini_todo_markdown::code_span;
 
 fn write_children(nodes: &[Node], defs: &Definitions, out: &mut String) {
     for node in nodes {
         write_inline(node, defs, out);
-    }
-}
-
-pub(super) fn link_destination(url: &str) -> String {
-    if url.is_empty()
-        || url
-            .chars()
-            .any(|c| c.is_whitespace() || c.is_control() || matches!(c, '(' | ')' | '<' | '>'))
-    {
-        let inner: String = url
-            .chars()
-            .map(|c| match c {
-                '<' => "%3C".to_string(),
-                '>' => "%3E".to_string(),
-                '\n' | '\r' => "%0A".to_string(),
-                c => c.to_string(),
-            })
-            .collect();
-        format!("<{inner}>")
-    } else {
-        url.to_string()
-    }
-}
-
-pub(super) fn link_title(title: &Option<String>) -> String {
-    match title {
-        Some(t) if !t.is_empty() => {
-            format!(" \"{}\"", t.replace('\\', "\\\\").replace('"', "\\\""))
-        }
-        _ => String::new(),
-    }
-}
-
-fn code_span(value: &str) -> String {
-    let mut longest = 0;
-    let mut run = 0;
-    for c in value.chars() {
-        if c == '`' {
-            run += 1;
-            longest = longest.max(run);
-        } else {
-            run = 0;
-        }
-    }
-    let fence = "`".repeat(longest + 1);
-    let pad = value.starts_with('`')
-        || value.ends_with('`')
-        || (value.starts_with(' ') && value.ends_with(' ') && !value.trim().is_empty());
-    if pad {
-        format!("{fence} {value} {fence}")
-    } else {
-        format!("{fence}{value}{fence}")
     }
 }
 

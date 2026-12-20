@@ -131,7 +131,12 @@ impl Board {
                     })),
             )
     }
-    pub(super) fn inbox_page(&self, p: Palette, w: &Window, cx: &mut Context<Self>) -> Div {
+    pub(super) fn inbox_page(
+        &self,
+        p: Palette,
+        w: &Window,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
         let count = self.inbox_count();
         let items = self.items.iter().rev().filter(|i| i.lane == Horizon::Inbox);
         let completed = items.clone().filter(|i| i.done).count();
@@ -166,7 +171,7 @@ impl Board {
                     div()
                         .py_5()
                         .text_color(p.muted)
-                        .child("Your inbox is clear. Add an idea here and choose a date later."),
+                        .child("Drop an email here or type a task above. Choose a date later."),
                 )
             })
             .children(
@@ -193,6 +198,8 @@ impl Board {
                 s.children(items.filter(|i| i.done).map(|i| self.inbox_row(i, p, cx)))
             });
         div()
+            .id("email-inbox")
+            .email_drop(Destination::Inbox, p, cx)
             .flex()
             .flex_col()
             .flex_1()

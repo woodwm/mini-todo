@@ -1,0 +1,9 @@
+[package]
+name = "mini-todo-markdown"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+gpui-kit = "=0.7.3"
+markdown = "1"

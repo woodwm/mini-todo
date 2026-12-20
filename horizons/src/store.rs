@@ -234,6 +234,12 @@ impl Item {
 
 #[derive(Clone)]
 pub enum Change {
+    Email(
+        crate::email::Email,
+        Placement,
+        Schedule,
+        Option<(i64, Option<i64>)>,
+    ),
     Create {
         title: String,
         place: Placement,
@@ -341,6 +347,20 @@ pub fn open(dir: &Path, demo: bool, date: NaiveDate) -> std::result::Result<Data
             tx.execute_batch("ALTER TABLE placements ADD COLUMN notes TEXT NOT NULL DEFAULT '';
                 ALTER TABLE placements ADD COLUMN tags TEXT NOT NULL DEFAULT '';
                 INSERT INTO horizons_migrations VALUES(6);")?;
+        }
+        if version == 7 {
+            // Keep personal edits and import any distinct message into the same document.
+            let legacy = tx.prepare("SELECT item,notes,email_html FROM placements WHERE email_html IS NOT NULL")?
+                .query_map([], |r| Ok((r.get::<_,i64>(0)?,r.get::<_,String>(1)?,r.get::<_,String>(2)?)))?
+                .collect::<Result<Vec<_>>>()?;
+            for (id, notes, html) in legacy {
+                let markdown = crate::reader::migrate(&notes, &html);
+                tx.execute("UPDATE placements SET notes=?1 WHERE item=?2", (markdown,id))?;
+            }
+            tx.execute_batch("ALTER TABLE placements DROP COLUMN email_html;")?;
+        }
+        if version < 8 {
+            tx.execute_batch("INSERT INTO horizons_migrations VALUES (8);")?;
         }
         Ok(())
     })
@@ -540,6 +560,21 @@ fn update_title(c: &Connection, id: i64, title: &str) -> Result<()> {
     Ok(())
 }
 
+fn save_details(c: &Connection, id: i64, title: &str, notes: &str, tags: &str) -> Result<()> {
+    update_title(c, id, title)?;
+    c.execute(
+        "UPDATE placements SET notes=?1,tags=?2 WHERE item=?3",
+        (notes, tags, id),
+    )?;
+    Ok(())
+}
+
+// Autosave only touches the selected row. Navigation can flush it before
+// opening a different editor without reloading or racing the whole board.
+pub fn autosave(db: &Database, id: i64, title: &str, notes: &str, tags: &str) -> Result<()> {
+    db.with_transaction(|tx| save_details(tx, id, title, notes, tags))
+}
+
 fn set_schedule(c: &Connection, id: i64, lane: Horizon, schedule: Schedule) -> Result<()> {
     let s = if lane == Horizon::Today {
         schedule
@@ -619,6 +654,15 @@ pub fn commit(db: &Database, change: Change) -> Result<Saved> {
         let mut created=None;
         let mut started=None;
         match change {
+            Change::Email(email, place, schedule, project) => {
+                let id = insert(tx, &email.title, place.lane, None, place.date)?;
+                tx.execute("UPDATE placements SET notes=?1 WHERE item=?2", (email.notes, id))?;
+                if schedule != Schedule::default() {
+                    set_schedule(tx, id, place.lane, schedule)?;
+                }
+                assign(tx, id, project)?;
+                created = Some(id);
+            }
             Change::Create { title, place, parent, schedule, project } => {
                 let id = insert(tx, &title, place.lane, parent, place.date)?;
                 if schedule != Schedule::default() {
@@ -691,8 +735,7 @@ pub fn commit(db: &Database, change: Change) -> Result<Saved> {
             }
             Change::Complete(id,done)=>{created=complete(tx,id,done)?;}
             Change::Details(id, title, notes, tags) => {
-                update_title(tx, id, &title)?;
-                tx.execute("UPDATE placements SET notes=?1,tags=?2 WHERE item=?3",(notes,tags,id))?;
+                save_details(tx,id,&title,&notes,&tags)?;
             }
             Change::Edit(id, title, place, schedule) => {
                 update_title(tx, id, &title)?;
@@ -788,6 +831,34 @@ mod tests {
         assert_eq!(restored[0].schedule, schedule);
         assert!(place.matches(&restored[0]));
         drop(db);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn migrate_legacy_email_and_personal_notes_once() {
+        let root = std::env::temp_dir().join(format!("legacy-mail-{}", ids::new_id()));
+        let date = NaiveDate::from_ymd_opt(2026, 12, 21).unwrap();
+        let db = open(&root, false, date).unwrap();
+        let id = apply(
+            &db,
+            create("Review".into(), Placement::new(Inbox, date), None),
+        )
+        .unwrap()[0]
+            .id;
+        db.with_transaction(|tx|->Result<()>{
+            tx.execute_batch("ALTER TABLE placements ADD COLUMN email_html TEXT;
+                DELETE FROM horizons_migrations WHERE version=8;
+                INSERT INTO horizons_migrations VALUES(7);")?;
+            tx.execute("UPDATE placements SET notes='My own edits', email_html='<p>Please <b>review</b></p>' WHERE item=?1",[id])?;
+            Ok(())
+        }).unwrap();
+        drop(db);
+        for _ in 0..2 {
+            let db = open(&root, false, date).unwrap();
+            let item = load(&db).unwrap().remove(0);
+            assert!(item.notes.starts_with("My own edits"));
+            assert_eq!(item.notes.matches("**review**").count(), 1);
+        }
         std::fs::remove_dir_all(root).unwrap();
     }
 

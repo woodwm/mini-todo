@@ -95,6 +95,7 @@ impl Board {
             .child(add);
         div()
             .id(("day", key))
+            .email_drop(Destination::At(place), p, cx)
             .flex()
             .flex_col()
             .min_w_0()
@@ -123,6 +124,7 @@ impl Board {
         let goals = self.items.iter().filter(|i| place.matches(i));
         div()
             .id("planner-goals")
+            .email_drop(Destination::At(place), p, cx)
             .flex()
             .items_center()
             .bg(p.wash)

@@ -100,7 +100,9 @@ impl Board {
                     old.schedule,
                 )
             }
-            Change::Create { .. } | Change::Start(..) => return Pending::Generated,
+            Change::Email(..) | Change::Create { .. } | Change::Start(..) => {
+                return Pending::Generated;
+            }
             Change::RemoveCreated(_)
             | Change::Restore(..)
             | Change::UndoOccurrence(..)

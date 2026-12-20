@@ -156,6 +156,7 @@ impl Board {
                         .unwrap_or(self.page == Page::Project(id));
                     div()
                         .id(("project", id as u64))
+                        .email_drop(Destination::Board(id, None), p, cx)
                         .p_2()
                         .cursor_pointer()
                         .truncate()
@@ -421,6 +422,9 @@ impl Board {
             return page.child(self.kanban(id, p, w, cx));
         }
         let capture = self.capture_bar(p, cx);
+        let list = div()
+            .id("project-items")
+            .email_drop(Destination::Board(id, None), p, cx);
         let groups = Horizon::ALL.into_iter().filter_map(|lane| {
             let mut group: Vec<_> = items.clone().filter(|i| i.lane == lane).collect();
             if group.is_empty() {
@@ -437,7 +441,7 @@ impl Board {
             )
         });
         page.child(capture)
-            .child(div().id("project-items").flex_1().min_h_0().overflow_y_scroll()
+            .child(list.flex_1().min_h_0().overflow_y_scroll()
                 .when(items.clone().next().is_none(),|s|s.child(div().py_3().text_color(p.muted).child("Add your first task above. It will appear here and in Inbox until you schedule it.")))
                 .children(groups))
     }

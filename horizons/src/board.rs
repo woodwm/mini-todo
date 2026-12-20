@@ -9,10 +9,13 @@ mod calendar;
 mod days;
 #[path = "details.rs"]
 mod details;
+#[path = "email_drop.rs"]
+mod email_drop;
 #[path = "hours.rs"]
 mod hours;
 #[path = "inbox.rs"]
 mod inbox;
+use email_drop::{Destination, EmailDrop};
 #[path = "kanban.rs"]
 mod kanban;
 #[path = "months.rs"]
@@ -81,6 +84,9 @@ use std::sync::Arc;
 #[derive(Clone, Copy)]
 struct Palette {
     paper: Rgba,
+    field_hover: Rgba,
+    field_active: Rgba,
+    field_border: Rgba,
     ink: Rgba,
     muted: Rgba,
     line: Rgba,
@@ -94,6 +100,9 @@ impl Palette {
         let color = |light, night| rgb(if dark { night } else { light });
         Self {
             paper: color(0xfffefa, 0x1e2024),
+            field_hover: color(0xfaf9f6, 0x242529),
+            field_active: color(0xf8f7f4, 0x2b2b2d),
+            field_border: color(0xd8d3ca, 0x565450),
             ink: color(0x292c36, 0xf1eee6),
             muted: color(0x696d78, 0xbbbcc6),
             line: color(0xe8e6e0, 0x363940),
@@ -165,6 +174,7 @@ pub struct Board {
     demo: bool,
     sky: Arc<RenderImage>,
     panel: Option<Panel>,
+    full: Option<(i64, details::Editor)>,
     position: Point<Pixels>,
     page: Page,
     capture: Entity<InputState>,
@@ -178,6 +188,8 @@ pub struct Board {
     last_day: NaiveDate,
     focus: FocusHandle,
     undo: Vec<Change>,
+    #[cfg(target_os = "macos")]
+    pub(crate) promised_email: Option<crate::promises::Delivery>,
     busy: bool,
     error: Option<String>,
 }
@@ -191,6 +203,9 @@ impl Board {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
+        gpui_kit::component::theme::Theme::update(cx, |theme| {
+            theme.colors.caret = Palette::new(theme.mode.is_dark()).accent.into();
+        });
         let capture = cx.new(|cx| InputState::new(window, cx).placeholder("Add a task or idea…"));
         cx.subscribe_in(&capture, window, |this, _, event: &InputEvent, _, cx| {
             if matches!(event, InputEvent::PressEnter { .. }) {
@@ -268,7 +283,10 @@ impl Board {
             demo,
             sky: landscape(),
             panel: None,
+            full: None,
             position: point(px(0.), px(0.)),
+            #[cfg(target_os = "macos")]
+            promised_email: None,
             busy: false,
             error: None,
         };
@@ -304,8 +322,11 @@ impl Board {
         self.add_at(Placement::new(lane, date), at, w, cx)
     }
     fn open(&mut self, panel: Panel, at: Point<Pixels>, cx: &mut Context<Self>) {
-        if self.busy {
+        if self.busy || !self.flush_document(cx) {
             return;
+        }
+        if let Some((_, d)) = &mut self.full {
+            d.refresh_title = true;
         }
         self.position = at;
         self.error = None;
@@ -347,7 +368,7 @@ impl Board {
     }
 
     fn write(&mut self, change: Change, cx: &mut Context<Self>) {
-        if !self.busy {
+        if !self.busy && self.flush_document(cx) {
             let pending = self.prepare_undo(&change);
             self.commit(change, pending, cx)
         }
@@ -406,6 +427,11 @@ impl Board {
 
                         this.captured = capture;
                         this.items = saved.items;
+                        if let Some((id, _)) = &this.full {
+                            if !this.items.iter().any(|i| i.id == *id) {
+                                this.full = None;
+                            }
+                        }
                         if !keep_panel {
                             this.panel = next;
                         }
@@ -548,7 +574,7 @@ impl Board {
                     })),
             )
     }
-    fn lane(&self, lane: Horizon, p: Palette, cx: &mut Context<Self>) -> Div {
+    fn lane(&self, lane: Horizon, p: Palette, cx: &mut Context<Self>) -> Stateful<Div> {
         let today = lane == Horizon::Today;
         let date = self.periods[lane as usize];
         let place = Placement::new(lane, date);
@@ -558,6 +584,8 @@ impl Board {
             .filter(|i| i.lane == lane && !i.done && i.period < lane.start(today_date()))
             .count();
         div()
+            .id(("email-lane", lane as usize))
+            .email_drop(Destination::At(place), p, cx)
             .flex()
             .flex_col()
             .flex_1()
@@ -662,7 +690,7 @@ impl Board {
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let width = if matches!(panel, Panel::Inspect(..)) {
-            400.
+            440.
         } else {
             320.
         };
@@ -777,6 +805,7 @@ impl Board {
                             s.child(
                                 div()
                                     .id("children")
+                                    .flex_shrink_0()
                                     .max_h(px(150.))
                                     .overflow_y_scroll()
                                     .children(
@@ -930,6 +959,7 @@ impl Board {
             px(10.)
         };
         at.y -= px(20.);
+
         deferred(
             anchored()
                 .position(at)
@@ -989,7 +1019,8 @@ impl Render for Board {
                 .update(cx, |field, cx| field.set_value(draft, window, cx));
             self.capture_key = target;
         }
-        if self.panel.is_none()
+        if self.full.is_none()
+            && self.panel.is_none()
             && !self.focus.is_focused(window)
             && !self.capture.read(cx).focus_handle(cx).is_focused(window)
         {
@@ -1159,9 +1190,13 @@ impl Render for Board {
                         }
                     })),
             )
-            .when(self.details_changed(cx), |s| {
-                s.child(div().absolute().inset_0().occlude())
+            .when_some(self.full.as_ref(), |s, (id, d)| {
+                s.child(self.document(self.item(*id), d, p, window, cx))
             })
+            .when(
+                self.details_changed(cx) || (self.full.is_some() && self.panel.is_some()),
+                |s| s.child(div().absolute().inset_0().occlude()),
+            )
             .when_some(self.panel.as_ref(), |s, panel| {
                 if let Panel::NewBoard(name, draft) = panel {
                     s.child(self.chooser(name, draft, p, window, cx))

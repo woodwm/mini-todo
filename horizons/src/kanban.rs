@@ -469,6 +469,7 @@ impl Board {
             );
         let stack = div()
             .id(("stack", col as u64))
+            .email_drop(Destination::Board(board, Some(col)), p, cx)
             .flex()
             .flex_col()
             .w(width)

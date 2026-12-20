@@ -172,6 +172,10 @@ impl Board {
         if self.busy {
             return;
         }
+        // Flush the document before seeding the schedule editor with its title.
+        if !self.flush_document(cx) {
+            return;
+        }
         let (title, schedule) = match target {
             TaskTarget::New(_) => (
                 String::new(),

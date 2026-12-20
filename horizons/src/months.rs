@@ -65,6 +65,7 @@ impl Board {
             });
         div()
             .id(("month", key))
+            .email_drop(Destination::At(place), p, cx)
             .flex()
             .flex_col()
             .flex_1()

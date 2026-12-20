@@ -16,6 +16,7 @@ name = "mini-todo"
 path = "src/main.rs"
 
 [dependencies]
+mini-todo-markdown = { path = "../../../shared/mini-todo-markdown" }
 # gpui-pre / gpui-component 每周快照，API 变化快：必须精确钉版本
 gpui-kit = "=0.7.3"
 raw-window-handle = "0.6"
