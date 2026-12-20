@@ -3,6 +3,7 @@ use super::{
     queries::{projects, read},
     revisions,
 };
+use crate::domain::{Item, Placement, Project};
 use chrono::Local;
 use mini_todo_core::Database;
 use rusqlite::{Connection, Result};
@@ -10,6 +11,7 @@ use rusqlite::{
     DatabaseName, OpenFlags,
     backup::{Backup, StepResult},
 };
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::{fs, io::Write};
 
@@ -176,6 +178,41 @@ fn prepare_restore(path: &Path) -> Result<Connection> {
     Ok(staging)
 }
 
+/// Required state for resuming edits after a committed profile change.
+/// Optional settings lists (Trash and backups) are independent of this read.
+pub struct ProfileSnapshot {
+    pub items: Vec<Item>,
+    pub projects: Vec<Project>,
+    pub period_notes: HashMap<Placement, String>,
+    pub calendar_expanded: bool,
+    pub guide: bool,
+    pub startup: String,
+    pub daily: bool,
+}
+
+/// Read one coherent version of the live profile without reapplying a write.
+pub fn reload(db: &Database) -> Outcome<ProfileSnapshot> {
+    db.with_connection(|c| {
+        let tx = c.unchecked_transaction()?;
+        let items = read(&tx)?;
+        let projects = projects(&tx)?;
+        let period_notes = super::queries::period_notes(&tx)?;
+        let preferences = tx.prepare(
+            "SELECT name,value FROM horizons_preferences WHERE name IN ('calendar_expanded','guide','startup','daily')"
+        )?.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<Result<HashMap<String, String>>>()?;
+        tx.commit()?;
+        Ok(ProfileSnapshot {
+            calendar_expanded: preferences.get("calendar_expanded").is_none_or(|v| v != "off"),
+            guide: items.is_empty() && projects.is_empty() && !preferences.contains_key("guide"),
+            startup: preferences.get("startup").cloned().unwrap_or_else(|| "Horizons".into()),
+            daily: preferences.get("daily").is_none_or(|v| v != "off"),
+            items,
+            projects,
+            period_notes,
+        })
+    }).map_err(|e| e.to_string())
+}
+
 pub fn restore(db: &Database, path: &Path) -> Outcome<()> {
     if !snapshots(db)?.iter().any(|p| p == path) {
         return Err("Snapshot is missing".into());
@@ -311,6 +348,46 @@ mod tests {
         domain::Change,
         store::{commit, open},
     };
+
+    #[test]
+    fn reload_retries_only_reads_and_requires_valid_preferences() {
+        use crate::domain::Horizon;
+        let dir = tempfile::tempdir().unwrap();
+        let day = Local::now().date_naive();
+        let db = open(dir.path(), false, day).unwrap();
+        let initial = reload(&db).unwrap();
+        assert!(initial.daily && initial.calendar_expanded && initial.guide);
+        assert_eq!(initial.startup, "Horizons");
+        let place = Placement::new(Horizon::Month, day).period_start();
+        commit(&db, Change::PeriodNote(place, String::new(), "Plan".into())).unwrap();
+        set(&db, "daily", "off").unwrap();
+        set(&db, "guide", "seen").unwrap();
+        set(&db, "calendar_expanded", "off").unwrap();
+        set(&db, "startup", "Inbox").unwrap();
+        let backup = snapshot(&db, "manual").unwrap();
+        set(&db, "startup", "Today").unwrap();
+        restore(&db, &backup).unwrap();
+        let generation = db.with_connection(revisions::generation).unwrap();
+        let files = snapshots(&db).unwrap();
+        // Shadow a required table on this connection only. A missing column
+        // must not be mistaken for an absent preference with a default.
+        db.with_connection(|c| c.execute_batch("CREATE TEMP TABLE horizons_preferences(name)"))
+            .unwrap();
+        assert!(reload(&db).is_err());
+        db.with_connection(|c| c.execute_batch("DROP TABLE temp.horizons_preferences"))
+            .unwrap();
+        for _ in 0..2 {
+            let state = reload(&db).unwrap();
+            assert!(!state.daily && !state.calendar_expanded && !state.guide);
+            assert_eq!(state.startup, "Inbox");
+            assert_eq!(state.period_notes[&place], "Plan");
+            assert_eq!(
+                db.with_connection(revisions::generation).unwrap(),
+                generation
+            );
+            assert_eq!(snapshots(&db).unwrap(), files);
+        }
+    }
 
     #[test]
     fn rejected_restore_preserves_rows_and_generation_at_each_stage() {
