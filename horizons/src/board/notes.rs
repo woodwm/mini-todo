@@ -40,10 +40,8 @@ impl Board {
                         b.focus.focus(w, cx);
                     }
                 }
-                InputEvent::Blur => {
-                    if !b.busy {
-                        b.flush_before(cx, |_, _, _| {});
-                    }
+                InputEvent::Blur if !b.busy => {
+                    b.flush_before(cx, |_, _, _| {});
                 }
                 _ => {}
             }
