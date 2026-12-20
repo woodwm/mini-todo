@@ -18,12 +18,32 @@ pub use transport::Listener;
 const VERSION: u8 = 1;
 const WAIT: Duration = Duration::from_secs(15);
 
-fn busy() -> Error {
-    failure(
-        "profile_busy",
-        "The profile is busy. Wait for the current command or close Horizons and retry.",
-        3,
-    )
+/// Desktop decisions made before execution. Keep reasons independent of user content.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Refusal {
+    Busy,
+    Editing,
+    Recovery,
+}
+
+impl Refusal {
+    fn error(self) -> Error {
+        let (code, message) = match self {
+            Self::Busy => (
+                "profile_busy",
+                "The profile is busy. Wait for the current command or close Horizons and retry.",
+            ),
+            Self::Editing => (
+                "desktop_editing",
+                "Finish the desktop edit or open Drafts to save or discard pending tasks, then retry.",
+            ),
+            Self::Recovery => (
+                "profile_busy",
+                "Choose Retry reload in Horizons or restart the desktop before retrying.",
+            ),
+        };
+        failure(code, message, 3)
+    }
 }
 
 fn interrupted(request: &Request) -> Error {
@@ -37,7 +57,7 @@ fn interrupted(request: &Request) -> Error {
         e.value["generation"] = r.generation.clone().into();
         e
     } else {
-        busy()
+        Refusal::Busy.error()
     }
 }
 
@@ -55,10 +75,10 @@ pub fn remote(dir: &Path, request: Request) -> Result {
             Err(ExchangeError::Unavailable) if attempt < 2 => {
                 std::thread::sleep(Duration::from_millis(50))
             }
-            Err(_) => return Err(busy()),
+            Err(_) => return Err(Refusal::Busy.error()),
         }
     }
-    Err(busy())
+    Err(Refusal::Busy.error())
 }
 
 pub struct Call {
@@ -76,20 +96,19 @@ impl Call {
     pub fn is_write(&self) -> bool {
         matches!(self.request, Request::Mutation(Mode::Apply(_), _))
     }
+    pub fn refuse(self, reason: Refusal) {
+        let _ = self.respond.send(Err(reason.error()));
+    }
     pub fn busy(self) {
-        let _ = self.respond.send(Err(busy()));
+        self.refuse(Refusal::Busy);
     }
     pub fn editing(self) {
-        let _ = self.respond.send(Err(failure(
-            "desktop_editing",
-            "Finish the current desktop edit and retry.",
-            3,
-        )));
+        self.refuse(Refusal::Editing);
     }
     pub fn execute(self, db: Arc<Database>, demo: bool) -> Reply {
         let mut changed = false;
         let result = if Instant::now() >= self.deadline {
-            Err(busy())
+            Err(Refusal::Busy.error())
         } else {
             self.request.run(db, demo, &mut changed)
         };
@@ -153,6 +172,29 @@ pub fn serve(dir: &Path, dispatch: impl Fn(Call) + Send + 'static) -> io::Result
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn refusal_reasons_keep_the_v1_error_shape() {
+        for (reason, code, guidance) in [
+            (Refusal::Busy, "profile_busy", "Wait"),
+            (Refusal::Editing, "desktop_editing", "Drafts"),
+            (Refusal::Recovery, "profile_busy", "Retry reload"),
+        ] {
+            let (respond, rx) = mpsc::channel();
+            Call {
+                request: Request::Today,
+                respond,
+                deadline: Instant::now() + WAIT,
+            }
+            .refuse(reason);
+            let error = rx.recv().unwrap().unwrap_err();
+            assert_eq!(error.exit, 3);
+            assert_eq!(error.value.as_object().unwrap().len(), 3);
+            assert_eq!(error.value["code"], code);
+            assert_eq!(error.value["retryable"], true);
+            assert!(error.value["message"].as_str().unwrap().contains(guidance));
+        }
+    }
 
     #[test]
     fn invalid_version_and_untrusted_parameters_never_reach_the_board() {
