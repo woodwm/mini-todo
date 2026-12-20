@@ -28,28 +28,26 @@ impl Pending {
         completion_day: Option<NaiveDate>,
     ) -> Result<(store::Saved, Update)> {
         let mut inverses = Vec::new();
-        let (mut saved, label, batch) = match self {
-            Self::Pop(count) => {
-                return Ok((store::execute_in(tx, change, true)?, Update::Pop(count)));
+        let mut pending = self;
+        let day = if matches!(pending, Self::Pop(_)) {
+            None
+        } else {
+            completion_day
+        };
+        let mut saved = store::execute_in_observing(tx, change, true, day, |c, op| {
+            // Only effective writes reach this callback. For a batch, take the
+            // inverse after all preceding edits and before this one.
+            match &mut pending {
+                Self::Pop(_) => (),
+                Self::Single(inverse, _) => inverses.push(inverse.take()),
+                Self::Batch(today, _) => inverses.push(batch_inverse(c, op, *today)?),
             }
-            Self::Single(inverse, label) => {
-                let saved =
-                    store::execute_in_observing(tx, change, true, completion_day, |_, _| Ok(()))?;
-                if saved.outcomes.iter().any(|o| o.changed) {
-                    inverses.push(inverse);
-                }
-                (saved, label, false)
-            }
-            Self::Batch(today, label) => {
-                // Capture each changed row inside the transaction. Earlier edits in
-                // this batch may have changed its title, parent, completion day, etc.
-                let saved =
-                    store::execute_in_observing(tx, change, true, completion_day, |c, op| {
-                        inverses.push(batch_inverse(c, op, today)?);
-                        Ok(())
-                    })?;
-                (saved, label, true)
-            }
+            Ok(())
+        })?;
+        let (label, batch) = match pending {
+            Self::Pop(count) => return Ok((saved, Update::Pop(count))),
+            Self::Single(_, label) => (label, false),
+            Self::Batch(_, label) => (label, true),
         };
 
         // Only changed operations have an inverse. Resolve generated IDs by

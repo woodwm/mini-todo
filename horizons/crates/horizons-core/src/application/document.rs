@@ -44,7 +44,12 @@ pub struct DocumentSave {
     title: String,
     notes: String,
     tags: String,
-    result: std::sync::OnceLock<Result<(), String>>,
+    result: std::sync::OnceLock<DocumentResult>,
+}
+
+struct DocumentResult {
+    status: Result<(), String>,
+    changed: bool,
 }
 
 impl DocumentSave {
@@ -86,9 +91,16 @@ impl DocumentSave {
     }
 
     pub fn persist(&self, db: &Database) -> &Result<(), String> {
+        &self.persist_once(db).status
+    }
+
+    fn persist_once(&self, db: &Database) -> &DocumentResult {
         self.result.get_or_init(|| {
-            store::autosave(db, self.id, &self.title, &self.notes, &self.tags)
-                .map_err(|e| format!("Save failed: {e}"))
+            let result = store::persist_document(db, self.id, &self.title, &self.notes, &self.tags);
+            DocumentResult {
+                changed: result.as_ref().is_ok_and(|outcome| outcome.changed),
+                status: result.map(drop).map_err(|e| format!("Save failed: {e}")),
+            }
         })
     }
 }
@@ -129,12 +141,17 @@ impl DocumentSession {
         commands: &mut Commands,
         items: &mut [Item],
     ) -> Result<(), String> {
-        save.persist(db).as_ref().map_err(Clone::clone)?;
+        let outcome = save.persist_once(db);
+        outcome.status.as_ref().map_err(Clone::clone)?;
         let item = items
             .iter_mut()
             .find(|i| i.id == save.id)
             .expect("active document");
-        self.undo_slot = Some(commands.record_document(item, self.undo_slot));
+        // A second writer can already have committed these values. Bring the
+        // editor up to date without adding an inverse for someone else's edit.
+        if outcome.changed {
+            self.undo_slot = Some(commands.record_document(item, self.undo_slot));
+        }
         item.title.clone_from(&save.title);
         item.notes.clone_from(&save.notes);
         item.tags.clone_from(&save.tags);
@@ -237,6 +254,36 @@ mod tests {
         commands.apply(undone, &mut items, &mut vec![]);
         assert_eq!(items[0].title, original);
         assert!(!commands.can_undo());
+    }
+
+    #[test]
+    fn already_applied_document_refreshes_the_editor_without_an_undo_or_revision() {
+        let root = tempfile::tempdir().unwrap();
+        let db = store::open(root.path(), true, "2028-02-29".parse().unwrap()).unwrap();
+        let mut items = store::load(&db).unwrap();
+        let id = items[0].id;
+        let save = DocumentSave::snapshot(&items[0], "Shared", "Note", "work")
+            .unwrap()
+            .unwrap();
+        store::autosave(&db, id, "Shared", "Note", "work").unwrap();
+        let revision = || {
+            db.with_connection(|c| {
+                c.query_row(
+                    "SELECT revision FROM task_revisions WHERE task_id=?1",
+                    [id],
+                    |r| r.get::<_, i64>(0),
+                )
+            })
+            .unwrap()
+        };
+        let before = revision();
+        let mut commands = Commands::default();
+        DocumentSession::default()
+            .finish(&save, &db, &mut commands, &mut items)
+            .unwrap();
+        assert!(!commands.can_undo());
+        assert_eq!(revision(), before);
+        assert_eq!(items, store::load(&db).unwrap());
     }
 
     #[test]

@@ -1,6 +1,6 @@
 use super::Horizon;
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Column {
     pub id: i64,
     pub name: String,
@@ -29,7 +29,7 @@ pub fn workflow(style: usize) -> Vec<Column> {
         .collect()
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Project {
     pub id: i64,
     pub name: String,
@@ -40,7 +40,7 @@ pub struct Project {
     pub template: Option<Vec<Step>>,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Step {
     pub title: String,
     pub lane: Horizon,

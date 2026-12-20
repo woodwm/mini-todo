@@ -1,7 +1,7 @@
 use super::{Change, Horizon, Placement, Schedule};
 use chrono::NaiveDate;
 
-#[derive(Debug)]
+#[derive(Debug, PartialEq, Eq)]
 pub struct Item {
     pub priority: bool,
     pub notes: String,

@@ -26,6 +26,22 @@ fn require_board(tx: &Transaction<'_>, id: i64) -> Result<()> {
     )
 }
 
+/// The document worker can check the same effective values without cloning the note.
+pub(crate) fn details_changed(
+    tx: &Transaction<'_>,
+    id: i64,
+    title: &str,
+    notes: &str,
+    tags: &str,
+) -> Result<bool> {
+    tx.query_row(
+        "SELECT title<>?2 OR notes<>?3 OR tags<>?4 FROM placements JOIN todos ON id=item
+             WHERE item=?1 AND removed=0",
+        (id, title, notes, tags),
+        |r| r.get(0),
+    )
+}
+
 /// Check each operation immediately before executing it, so a later operation
 /// in the same batch observes earlier writes. Missing targets are not no-ops.
 pub(crate) fn should_apply(tx: &Transaction<'_>, change: &Change) -> Result<bool> {
@@ -42,12 +58,7 @@ pub(crate) fn should_apply(tx: &Transaction<'_>, change: &Change) -> Result<bool
             (id, flag),
             |r| r.get(0),
         ),
-        Change::Details(id, title, notes, tags) => tx.query_row(
-            "SELECT title<>?2 OR notes<>?3 OR tags<>?4 FROM placements JOIN todos ON id=item
-             WHERE item=?1 AND removed=0",
-            (id, title, notes, tags),
-            |r| r.get(0),
-        ),
+        Change::Details(id, title, notes, tags) => details_changed(tx, *id, title, notes, tags),
         Change::Deadline(id, deadline) => tx.query_row(
             "SELECT deadline IS NOT ?2 FROM placements WHERE item=?1 AND removed=0",
             (id, deadline.map(|d| d.to_string())),

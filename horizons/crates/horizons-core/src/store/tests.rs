@@ -104,6 +104,13 @@ fn incremental_commit_refreshes_only_changed_rows_and_direct_progress() {
     let mut projects = load_projects(&db).unwrap();
     let parent = items[0].id;
     let (done, total) = items[0].progress;
+    let apply =
+        |saved: Saved, items: &mut Vec<Item>, projects: &mut Vec<crate::domain::Project>| {
+            saved.update(items, projects);
+            let (tasks, boards) = super::read_snapshot(&db, true).unwrap();
+            assert_eq!(*items, tasks);
+            assert_eq!(*projects, boards);
+        };
     let incremental = |change| commit_inner(&db, change, true).unwrap();
     let saved = incremental(Change::Create {
         title: "Repeat".into(),
@@ -117,7 +124,7 @@ fn incremental_commit_refreshes_only_changed_rows_and_direct_progress() {
     });
     let child = saved.created.unwrap();
     assert_eq!(saved.items.len(), 2);
-    saved.update(&mut items, &mut projects);
+    apply(saved, &mut items, &mut projects);
     assert_eq!(items[0].progress, (done, total + 1));
     let saved = incremental(Change::Complete(child, true));
     let next = saved.outcomes[0].occurrence.unwrap();
@@ -129,26 +136,58 @@ fn incremental_commit_refreshes_only_changed_rows_and_direct_progress() {
             .any(|i| i.id == next && i.parent == Some(parent))
     );
     assert_eq!(saved.items.len(), 3);
-    saved.update(&mut items, &mut projects);
+    apply(saved, &mut items, &mut projects);
     assert_eq!(items[0].progress, (done + 1, total + 2));
     let saved = incremental(Change::Priority(child, true));
     assert_eq!(saved.items.len(), 1);
-    saved.update(&mut items, &mut projects);
-    let expected = load(&db).unwrap();
-    assert_eq!(items.len(), expected.len());
-    for (a, b) in items.iter().zip(expected) {
-        assert_eq!(
-            (a.id, a.done, a.progress, a.priority),
-            (b.id, b.done, b.progress, b.priority)
-        );
-    }
+    apply(saved, &mut items, &mut projects);
     // A structural change must still return the entire snapshot.
     let saved = incremental(Change::Project(42, Some("Board".into())));
     assert_eq!(saved.items.len(), items.len());
     assert!(saved.projects.iter().any(|p| p.id == 42));
-    saved.update(&mut items, &mut projects);
-    assert_eq!(projects.len(), load_projects(&db).unwrap().len());
+    apply(saved, &mut items, &mut projects);
+    let place = Placement::new(Today, day);
+    for change in [
+        Change::Complete(child, false),
+        Change::RestoreCompletion(child, Some(day)),
+        Change::Assign(child, Some((42, Some(0)))),
+        Change::Details(child, "Title".into(), "Notes".into(), "Work".into()),
+        Change::Deadline(child, Some(day)),
+        Change::Edit(
+            next,
+            "Later".into(),
+            place,
+            Schedule {
+                extra_days: 2,
+                ..Default::default()
+            },
+        ),
+        Change::Email(
+            crate::domain::Email {
+                title: "Mail".into(),
+                notes: "Text".into(),
+            },
+            place,
+            Schedule::default(),
+            Some((42, None)),
+        ),
+    ] {
+        let saved = incremental(change);
+        assert!(saved.outcomes[0].changed);
+        assert!(saved.items.len() <= 2);
+        apply(saved, &mut items, &mut projects);
+    }
+    let week = Placement::new(Week, day).period_start();
+    for (text, changed) in [(" Note ", true), ("Note", false), ("", true)] {
+        let saved = incremental(Change::PeriodNote(week, String::new(), text.into()));
+        assert_eq!(saved.outcomes[0].changed, changed);
+        assert!(saved.items.is_empty());
+        apply(saved, &mut items, &mut projects);
+        let notes = super::load_period_notes(&db).unwrap();
+        assert_eq!(notes.get(&week).map_or("", String::as_str), text.trim());
+    }
 }
+
 fn create(title: String, place: Placement, parent: Option<i64>) -> Change {
     Change::Create {
         title,

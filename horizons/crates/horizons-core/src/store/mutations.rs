@@ -92,12 +92,25 @@ fn save_details(c: &Connection, id: i64, title: &str, notes: &str, tags: &str) -
 // Autosave only touches the selected row. Navigation can flush it before
 // opening a different editor without reloading or racing the whole board.
 pub fn autosave(db: &Database, id: i64, title: &str, notes: &str, tags: &str) -> Result<()> {
+    persist_document(db, id, title, notes, tags).map(drop)
+}
+
+pub(crate) fn persist_document(
+    db: &Database,
+    id: i64,
+    title: &str,
+    notes: &str,
+    tags: &str,
+) -> Result<OperationOutcome> {
     db.with_transaction(|tx| {
-        let change = Change::Details(id, title.to_owned(), notes.to_owned(), tags.to_owned());
-        if should_apply(tx, &change)? {
+        let changed = crate::execution::details_changed(tx, id, title, notes, tags)?;
+        if changed {
             save_details(tx, id, title, notes, tags)?;
         }
-        Ok(())
+        Ok(OperationOutcome {
+            changed,
+            ..Default::default()
+        })
     })
 }
 
@@ -289,9 +302,6 @@ pub(crate) fn execute_in_observing(
         match change {
             Change::Batch(_) => return Err(rusqlite::Error::InvalidQuery),
             Change::PeriodNote(place, _, text) => {
-                if !matches!(place.lane, Horizon::Week | Horizon::Month) {
-                    return Err(rusqlite::Error::InvalidQuery);
-                }
                 // Like completion_days, old snapshots have no table until first use.
                 tx.execute_batch(
                     "CREATE TABLE IF NOT EXISTS period_notes(
