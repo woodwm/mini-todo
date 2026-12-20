@@ -180,22 +180,13 @@ impl Board {
                 )
             })
     }
-    pub(super) fn page_button(
+    fn page_button(
         &self,
         page: Page,
         sidebar: bool,
         p: Palette,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
-        let count = match page {
-            Page::Inbox => self.inbox_count(),
-            Page::Today => self
-                .items
-                .iter()
-                .filter(|i| !i.done && agenda::due(i, today_date()))
-                .count(),
-            _ => 0,
-        };
         div()
             .id(page.title())
             .when(page == Page::Inbox, |s| {
@@ -228,21 +219,23 @@ impl Board {
             })
             .when(
                 page == self.page
-                    || (page == Page::Calendar && sidebar && Page::CALENDAR.contains(&self.page)),
+                    || (sidebar
+                        && page == self.page.parent()
+                        && (page != Page::Calendar || !self.calendar_expanded)),
                 |s| {
                     s.bg(if sidebar { p.paper } else { p.wash })
                         .text_color(p.accent)
                         .font_weight(FontWeight::SEMIBOLD)
                 },
             )
-            .child(if !sidebar && page == Page::Calendar {
-                "Grid"
-            } else {
-                page.title()
-            })
-            .when(sidebar && count > 0, |s| {
-                s.child(div().flex_1())
-                    .child(div().text_xs().text_color(p.muted).child(count.to_string()))
+            .child(page.title())
+            .when(page == Page::Inbox && self.inbox_count() > 0, |s| {
+                s.child(div().flex_1()).child(
+                    div()
+                        .text_xs()
+                        .text_color(p.muted)
+                        .child(self.inbox_count().to_string()),
+                )
             })
             .on_click(cx.listener(move |this, _, w, cx| {
                 if this.busy {
@@ -268,38 +261,113 @@ impl Board {
                 cx.notify()
             }))
     }
-    pub(super) fn calendar_tabs(&self, p: Palette, cx: &mut Context<Self>) -> Div {
-        div().flex().justify_center().py_1().child(
-            div()
-                .flex()
-                .items_center()
-                .rounded_md()
-                .border_1()
-                .border_color(p.line)
-                .p_1()
-                .gap_2()
-                .text_sm()
-                .children(
-                    Page::CALENDAR
-                        .into_iter()
-                        .map(|page| self.page_button(page, false, p, cx)),
-                ),
-        )
+    pub(super) fn new_button(
+        &self,
+        compact: bool,
+        p: Palette,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        div()
+            .id("new")
+            .cursor_pointer()
+            .tooltip(planning::hint("New task · ⌘N"))
+            .bg(p.wash)
+            .text_color(p.accent)
+            .rounded_md()
+            .px_2()
+            .py_2()
+            .hover(move |s| s.bg(p.line))
+            .child(if compact { "＋" } else { "＋ New task" })
+            .on_click(cx.listener(|this, e: &ClickEvent, w, cx| this.new_item(e.position(), w, cx)))
     }
-    pub(super) fn sidebar(&self, p: Palette, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        let mut tags = std::collections::BTreeMap::new();
-        for name in self
-            .items
-            .iter()
-            .flat_map(|item| item.tags.split(','))
-            .map(str::trim)
-            .filter(|tag| !tag.is_empty())
-        {
-            tags.entry(name.to_lowercase()).or_insert(name);
+
+    pub(super) fn search_button(&self, p: Palette, cx: &mut Context<Self>) -> Stateful<Div> {
+        div()
+            .id("find")
+            .tooltip(planning::hint("Search tasks · ⌘F"))
+            .rounded_md()
+            .hover(move |s| s.bg(p.line))
+            .cursor_pointer()
+            .text_color(p.muted)
+            .px_2()
+            .py_1()
+            .child("Search")
+            .on_click(
+                cx.listener(|this, e: &ClickEvent, w, cx| this.search(None, e.position(), w, cx)),
+            )
+    }
+
+    fn toggle_calendar(&mut self, cx: &mut Context<Self>) {
+        let value = if self.calendar_expanded { "off" } else { "on" };
+        match store::recovery::set(&self.db, "calendar_expanded", value) {
+            Ok(()) => self.calendar_expanded = !self.calendar_expanded,
+            Err(e) => self.error = Some(e.to_string()),
         }
+        cx.notify()
+    }
+
+    pub(super) fn primary_links(&self, p: Palette, cx: &mut Context<Self>) -> Div {
+        div()
+            .children(Page::PRIMARY.into_iter().map(|page| {
+                let button = self.page_button(page, true, p, cx);
+                div()
+                    .flex()
+                    .items_center()
+                    .child(div().flex_1().child(button))
+                    .when(page == Page::Calendar, |s| {
+                        s.child(
+                            div()
+                                .id("calendar-disclosure")
+                                .cursor_pointer()
+                                .rounded_md()
+                                .p_2()
+                                .tooltip(planning::hint(if self.calendar_expanded {
+                                    "Collapse calendar views"
+                                } else {
+                                    "Expand calendar views"
+                                }))
+                                .hover(move |s| s.bg(p.line))
+                                .child(if self.calendar_expanded { "▾" } else { "▸" })
+                                .on_click(cx.listener(|b, _, _, cx| b.toggle_calendar(cx))),
+                        )
+                    })
+            }))
+            .when(self.calendar_expanded, |s| {
+                s.child(
+                    div()
+                        .ml_4()
+                        .border_l_1()
+                        .border_color(p.line)
+                        .pl_2()
+                        .text_sm()
+                        .children(
+                            Page::CALENDAR
+                                .into_iter()
+                                .map(|page| self.page_button(page, false, p, cx)),
+                        ),
+                )
+            })
+    }
+
+    pub(super) fn utilities(&self, p: Palette, cx: &mut Context<Self>) -> Div {
+        div()
+            .mt_2()
+            .pt_2()
+            .border_t_1()
+            .border_color(p.line)
+            .children(
+                Page::UTILITIES
+                    .into_iter()
+                    .map(|page| self.page_button(page, true, p, cx)),
+            )
+    }
+
+    pub(super) fn sidebar(&self, p: Palette, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         div()
             .id("sidebar")
-            .overflow_y_scroll()
+            .flex()
+            .flex_col()
+            .min_h_0()
             .w(px(160.))
             .flex_shrink_0()
             .bg(p.wash)
@@ -307,80 +375,91 @@ impl Board {
             .pt_4()
             .border_r_1()
             .border_color(p.line)
-            .children(
-                Page::ALL
-                    .into_iter()
-                    .take(5)
-                    .map(|page| self.page_button(page, true, p, cx)),
-            )
+            .child(self.new_button(false, p, cx))
+            .child(self.search_button(p, cx))
             .child(
                 div()
-                    .id("manage-projects")
-                    .cursor_pointer()
-                    .mt_4()
-                    .p_2()
-                    .text_xs()
-                    .text_color(p.muted)
-                    .child("BOARDS   ＋")
-                    .on_click(cx.listener(|this, e: &ClickEvent, w, cx| {
-                        this.new_board(String::new(), Default::default(), e.position(), w, cx)
-                    })),
+                    .id("sidebar-scroll")
+                    .mt_3()
+                    .flex_1()
+                    .min_h_0()
+                    .overflow_y_scroll()
+                    .child(self.primary_links(p, cx))
+                    .child(
+                        div()
+                            .id("manage-projects")
+                            .cursor_pointer()
+                            .mt_4()
+                            .p_2()
+                            .text_xs()
+                            .text_color(p.muted)
+                            .child("BOARDS   ＋")
+                            .on_click(cx.listener(|this, e: &ClickEvent, w, cx| {
+                                this.new_board(
+                                    String::new(),
+                                    Default::default(),
+                                    e.position(),
+                                    w,
+                                    cx,
+                                )
+                            })),
+                    )
+                    .child(self.project_links(None, p, cx))
+                    .when(self.projects.iter().any(|b| b.archived), |s| {
+                        s.child(
+                            div()
+                                .id("archives")
+                                .cursor_pointer()
+                                .p_2()
+                                .text_xs()
+                                .text_color(p.muted)
+                                .child("Archived…")
+                                .on_click(cx.listener(|this, e: &ClickEvent, _, cx| {
+                                    this.open(Panel::Boards(None), e.position(), cx)
+                                })),
+                        )
+                    }),
             )
-            .child(self.project_links(None, p, cx))
-            .when(self.projects.iter().any(|b| b.archived), |s| {
-                s.child(
-                    div()
-                        .id("archives")
-                        .cursor_pointer()
-                        .p_2()
-                        .text_xs()
-                        .text_color(p.muted)
-                        .child("Archived…")
-                        .on_click(cx.listener(|this, e: &ClickEvent, _, cx| {
-                            this.open(Panel::Boards(None), e.position(), cx)
-                        })),
-                )
-            })
-            .when(!tags.is_empty(), |s| {
-                s.child(
-                    div()
-                        .mt_4()
-                        .p_2()
-                        .text_xs()
-                        .text_color(p.muted)
-                        .child("TAGS"),
-                )
-                .children(tags.values().enumerate().map(|(idx, name)| {
-                    let tag = format!("#{name}");
-                    div()
-                        .id(("tag", idx))
-                        .truncate()
-                        .cursor_pointer()
-                        .rounded_md()
-                        .px_2()
-                        .py_1()
-                        .hover(move |s| s.bg(p.line))
-                        .child(tag.clone())
-                        .on_click(cx.listener(move |b, e: &ClickEvent, w, cx| {
-                            b.search(None, e.position(), w, cx);
-                            if let Some(Panel::Search(None, query)) = &b.panel {
-                                query.update(cx, |field, cx| field.set_value(tag.clone(), w, cx));
-                            }
-                        }))
-                }))
-            })
-            .child(
-                div()
-                    .mt_4()
-                    .pt_2()
-                    .border_t_1()
-                    .border_color(p.line)
-                    .children(
-                        Page::ALL
-                            .into_iter()
-                            .skip(5)
-                            .map(|page| self.page_button(page, true, p, cx)),
-                    ),
-            )
+            .child(self.utilities(p, cx))
     }
+}
+
+#[cfg(all(test, target_os = "macos", feature = "preview"))]
+#[core::prelude::v1::test]
+fn calendar_disclosure_survives_reopening_the_board() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = Arc::new(store::open(dir.path(), false, today_date()).unwrap());
+    let mut app = TestAppContext::single();
+    app.update(gpui_kit::init);
+    for expanded in [true, false, true] {
+        let win = app.add_window(|w, cx| Board::new(db.clone(), vec![], vec![], false, w, cx));
+        win.update(&mut app, |b, _, cx| {
+            assert!(b.page == Page::Horizons);
+            assert_eq!(b.calendar_expanded, expanded);
+            b.toggle_calendar(cx);
+            assert_eq!(b.calendar_expanded, !expanded);
+        })
+        .unwrap();
+    }
+}
+
+#[cfg(test)]
+#[core::prelude::v1::test]
+fn navigation_groups_planning_scales_and_secondary_views() {
+    assert_eq!(
+        Page::PRIMARY.map(Page::title),
+        ["Inbox", "Horizons", "Calendar"]
+    );
+    assert_eq!(
+        Page::CALENDAR.map(Page::title),
+        ["Day", "Week", "Month", "Year", "Agenda"]
+    );
+    assert!(
+        Page::CALENDAR
+            .iter()
+            .all(|page| page.parent() == Page::Calendar)
+    );
+    assert!(Page::Today.parent() == Page::Horizons);
+    assert!(Page::Trash.parent() == Page::Settings);
+    assert_eq!(Page::UTILITIES.map(Page::title), ["Completed", "Settings"]);
 }

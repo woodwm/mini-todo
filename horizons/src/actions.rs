@@ -283,14 +283,11 @@ impl Board {
             Panel::MoveCard(..)|Panel::ColumnMenu(..)|Panel::Field(Field::ColumnName(..)|Field::Deadline(_),_)|Panel::RemoveColumn(..)=>self.column_panel(panel,p,cx),
             Panel::BoardMenu(id)=>self.board_menu(id,p,cx),
             Panel::Pages => body
-                .children(
-                    Page::ALL
-                        .into_iter()
-                        .map(|page| self.page_button(page, true, p, cx)),
-                )
+                .child(self.primary_links(p,cx))
                 .child(self.action("Boards…", p, cx, |this, _, cx| {
                     this.open(Panel::Boards(None),this.position,cx)
-                })),
+                }))
+                .child(self.utilities(p,cx)),
             Panel::Search(child,ref query) => self.search_list(query,child, p, cx),
             Panel::Boards(task) => body
                 .child(if task.is_some() {
@@ -680,6 +677,48 @@ impl Board {
                     )
                     .text_color(p.accent),
                 )
+            })
+            .when(raw.is_empty(), |s| {
+                let mut tags = std::collections::BTreeMap::new();
+                for tag in self
+                    .items
+                    .iter()
+                    .flat_map(|item| item.tags.split(','))
+                    .map(str::trim)
+                    .filter(|v| !v.is_empty())
+                {
+                    tags.entry(tag.to_lowercase()).or_insert(tag);
+                }
+                s.when(!tags.is_empty(), |s| {
+                    s.child(div().text_color(p.muted).child("Tags")).child(
+                        div()
+                            .id("search-tags")
+                            .max_h(px(76.))
+                            .overflow_y_scroll()
+                            .child(div().flex().flex_wrap().gap_1().children(
+                                tags.values().enumerate().map(|(idx, name)| {
+                                    let tag = format!("#{name}");
+                                    let query = query.clone();
+                                    div()
+                                        .id(("tag", idx))
+                                        .cursor_pointer()
+                                        .rounded_md()
+                                        .px_2()
+                                        .py_1()
+                                        .bg(p.wash)
+                                        .hover(move |s| s.bg(p.line))
+                                        .child(tag.clone())
+                                        .on_click(cx.listener(move |_, _, w, cx| {
+                                            query.update(cx, |f, cx| {
+                                                f.set_value(tag.clone(), w, cx);
+                                                f.focus(w, cx)
+                                            });
+                                            cx.notify()
+                                        }))
+                                }),
+                            )),
+                    )
+                })
             })
             .when(raw.is_empty() && !self.saved_searches.is_empty(), |s| {
                 s.child(div().text_color(p.muted).child("Saved searches"))

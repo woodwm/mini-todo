@@ -59,40 +59,41 @@ enum Page {
 }
 
 impl Page {
-    const ALL: [Self; 8] = [
-        Self::Inbox,
-        Self::Today,
-        Self::Upcoming,
-        Self::Horizons,
-        Self::Calendar,
-        Self::Completed,
-        Self::Trash,
-        Self::Settings,
-    ];
+    const PRIMARY: [Self; 3] = [Self::Inbox, Self::Horizons, Self::Calendar];
     const CALENDAR: [Self; 5] = [
-        Self::Calendar,
         Self::Hours,
         Self::Days,
         Self::Weeks,
         Self::Months,
+        Self::Upcoming,
     ];
+    const UTILITIES: [Self; 2] = [Self::Completed, Self::Settings];
+
+    fn parent(self) -> Self {
+        match self {
+            Self::Today => Self::Horizons,
+            Self::Trash => Self::Settings,
+            page if Self::CALENDAR.contains(&page) => Self::Calendar,
+            page => page,
+        }
+    }
     fn is_planner(self) -> bool {
         matches!(self, Self::Days | Self::Weeks | Self::Months)
     }
     fn title(self) -> &'static str {
         match self {
             Self::Inbox => "Inbox",
-            Self::Today => "Today",
-            Self::Upcoming => "Upcoming",
+            Self::Today => "Today focus",
+            Self::Upcoming => "Agenda",
             Self::Completed => "Completed",
             Self::Trash => "Trash",
             Self::Settings => "Settings",
             Self::Horizons => "Horizons",
             Self::Calendar => "Calendar",
-            Self::Days => "Days",
-            Self::Weeks => "Weeks",
-            Self::Months => "Months",
-            Self::Hours => "Hours",
+            Self::Days => "Week",
+            Self::Weeks => "Month",
+            Self::Months => "Year",
+            Self::Hours => "Day",
             Self::Project(_) => "Project board",
         }
     }
@@ -227,6 +228,7 @@ pub struct Board {
     captured: Option<String>,
     show_completed: bool,
     sidebar: bool,
+    calendar_expanded: bool,
     selected: NaiveDate,
     agenda: ScrollHandle,
     month_scroll: ScrollHandle,
@@ -291,6 +293,8 @@ impl Board {
         };
         let startup = store::recovery::preference(&db, "startup");
         let mut board = Self {
+            calendar_expanded: store::recovery::preference(&db, "calendar_expanded").as_deref()
+                != Some("off"),
             saved_searches: vec![],
             selection: Default::default(),
             guide: items.is_empty()
@@ -746,11 +750,8 @@ impl Board {
         let today = lane == Horizon::Today;
         let date = self.periods[lane as usize];
         let place = Placement::new(lane, date);
-        let inbox_count = if today && date == today_date() {
-            self.inbox_count()
-        } else {
-            0
-        };
+        let current_day = today && date == today_date();
+        let inbox_count = if current_day { self.inbox_count() } else { 0 };
         let earlier = self
             .items
             .iter()
@@ -826,8 +827,35 @@ impl Board {
                     .on_drop(cx.listener(move |this, d: &calendar::Dragged, _, cx| {
                         this.move_task(d.0, place, cx)
                     }))
+                    .when(current_day, |s| {
+                        let overdue = self
+                            .items
+                            .iter()
+                            .filter(|i| !i.done && agenda::next_date(i).is_some_and(|d| d < date))
+                            .count();
+                        s.child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .flex_wrap()
+                                .justify_between()
+                                .text_xs()
+                                .mb_1()
+                                .child(
+                                    self.action("Expand Today ↗", p, cx, Self::view_today)
+                                        .text_color(p.accent),
+                                )
+                                .when(overdue > 0, |s| {
+                                    s.child(
+                                        div()
+                                            .text_color(p.muted)
+                                            .child(format!("{overdue} overdue")),
+                                    )
+                                }),
+                        )
+                    })
                     .when(
-                        earlier > 0 && lane.start(date) == lane.start(today_date()),
+                        !today && earlier > 0 && lane.start(date) == lane.start(today_date()),
                         |s| {
                             s.child(
                                 div()
@@ -1133,7 +1161,7 @@ impl Board {
                             "Add subgoal"
                         }
                     }
-                    _ => "New item",
+                    _ => "New task",
                 };
                 content = content
                     .child(div().font_weight(FontWeight::SEMIBOLD).child(title))
@@ -1291,6 +1319,7 @@ impl Render for Board {
             self.focus.focus(window, cx);
         }
 
+        let sidebar_visible = self.sidebar && window.viewport_size().width >= px(1120.);
         let summary = if self.page == Page::Inbox {
             match self.inbox_count() {
                 1 => "1 unplanned task".to_owned(),
@@ -1342,20 +1371,7 @@ impl Render for Board {
                         s.child(div().text_xs().text_color(p.muted).child("Demo"))
                     })
                     .child(div().flex_1())
-                    .child(
-                        div()
-                            .id("find")
-                            .tooltip(planning::hint("Search tasks · ⌘F"))
-                            .rounded_md()
-                            .hover(move |s| s.bg(p.wash))
-                            .cursor_pointer()
-                            .text_color(p.muted)
-                            .p_1()
-                            .child("Search")
-                            .on_click(cx.listener(|this, e: &ClickEvent, w, cx| {
-                                this.search(None, e.position(), w, cx)
-                            })),
-                    )
+                    .when(!sidebar_visible, |s| s.child(self.search_button(p, cx)))
                     .child(
                         div()
                             .id("undo")
@@ -1370,26 +1386,9 @@ impl Render for Board {
                             .child("Undo")
                             .on_click(cx.listener(|this, _, _, cx| this.undo_last(cx))),
                     )
-                    .child(
-                        div()
-                            .id("new")
-                            .cursor_pointer()
-                            .tooltip(planning::hint("New task · ⌘N"))
-                            .bg(p.wash)
-                            .text_color(p.accent)
-                            .rounded_md()
-                            .px_3()
-                            .py_2()
-                            .hover(move |s| s.bg(p.line))
-                            .child(if window.viewport_size().width < px(710.) {
-                                "＋"
-                            } else {
-                                "＋ New item"
-                            })
-                            .on_click(cx.listener(|this, e: &ClickEvent, w, cx| {
-                                this.new_item(e.position(), w, cx)
-                            })),
-                    ),
+                    .when(!sidebar_visible, |s| {
+                        s.child(self.new_button(window.viewport_size().width < px(710.), p, cx))
+                    }),
             )
             .when(
                 !self.selection.ids.is_empty() && self.panel.is_none(),
@@ -1408,67 +1407,55 @@ impl Render for Board {
                         self.sidebar && window.viewport_size().width >= px(1120.),
                         |s| s.child(self.sidebar(p, cx)),
                     )
-                    .child(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .flex_1()
-                            .min_w_0()
-                            .min_h_0()
-                            .when(Page::CALENDAR.contains(&self.page), |el| {
-                                el.child(self.calendar_tabs(p, cx))
-                            })
-                            .child(div().flex().flex_1().min_h_0().min_w_0().map(|s| {
-                                if matches!(
-                                    self.page,
-                                    Page::Today | Page::Upcoming | Page::Completed
-                                ) {
-                                    s.child(self.daily_page(p, cx))
-                                } else if matches!(self.page, Page::Settings | Page::Trash) {
-                                    s.child(self.tools_page(p, cx))
-                                } else if let Page::Project(id) = self.page {
-                                    s.child(self.project_page(id, p, window, cx))
-                                } else if self.page == Page::Hours {
-                                    s.child(self.hours_page(p, window, cx))
-                                } else if self.page == Page::Inbox {
-                                    s.child(self.inbox_page(p, window, cx))
-                                } else if self.page == Page::Months {
-                                    s.child(self.months_page(p, window, cx))
-                                } else if self.page.is_planner() {
-                                    s.child(self.planner_page(p, window, cx))
-                                } else if self.page == Page::Calendar {
-                                    s.child(self.calendar_page(p, window, cx))
-                                } else {
-                                    s.child(
-                                        div()
-                                            .flex()
-                                            .flex_col()
-                                            .flex_1()
-                                            .min_w_0()
-                                            .child(
-                                                img(self.sky.clone())
-                                                    .w_full()
-                                                    .h(px(108.))
-                                                    .flex_shrink_0()
-                                                    .object_fit(ObjectFit::Fill),
-                                            )
-                                            .child(
-                                                div()
-                                                    .id("board")
-                                                    .flex()
-                                                    .flex_1()
-                                                    .min_h_0()
-                                                    .overflow_x_scroll()
-                                                    .children(
-                                                        Horizon::BOARD
-                                                            .into_iter()
-                                                            .map(|lane| self.lane(lane, p, cx)),
-                                                    ),
-                                            ),
-                                    )
-                                }
-                            })),
-                    ),
+                    .child(div().flex().flex_col().flex_1().min_w_0().min_h_0().child(
+                        div().flex().flex_1().min_h_0().min_w_0().map(|s| {
+                            if matches!(self.page, Page::Today | Page::Upcoming | Page::Completed) {
+                                s.child(self.daily_page(p, cx))
+                            } else if matches!(self.page, Page::Settings | Page::Trash) {
+                                s.child(self.tools_page(p, cx))
+                            } else if let Page::Project(id) = self.page {
+                                s.child(self.project_page(id, p, window, cx))
+                            } else if self.page == Page::Hours {
+                                s.child(self.hours_page(p, window, cx))
+                            } else if self.page == Page::Inbox {
+                                s.child(self.inbox_page(p, window, cx))
+                            } else if self.page == Page::Months {
+                                s.child(self.months_page(p, window, cx))
+                            } else if self.page.is_planner() {
+                                s.child(self.planner_page(p, window, cx))
+                            } else if self.page == Page::Calendar {
+                                s.child(self.calendar_page(p, window, cx))
+                            } else {
+                                s.child(
+                                    div()
+                                        .flex()
+                                        .flex_col()
+                                        .flex_1()
+                                        .min_w_0()
+                                        .child(
+                                            img(self.sky.clone())
+                                                .w_full()
+                                                .h(px(108.))
+                                                .flex_shrink_0()
+                                                .object_fit(ObjectFit::Fill),
+                                        )
+                                        .child(
+                                            div()
+                                                .id("board")
+                                                .flex()
+                                                .flex_1()
+                                                .min_h_0()
+                                                .overflow_x_scroll()
+                                                .children(
+                                                    Horizon::BOARD
+                                                        .into_iter()
+                                                        .map(|lane| self.lane(lane, p, cx)),
+                                                ),
+                                        ),
+                                )
+                            }
+                        }),
+                    )),
             )
             .child(
                 div()

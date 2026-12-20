@@ -140,7 +140,7 @@ impl Board {
                     .child("Unplanned tasks"),
             )
             .child(
-                self.action("View Today →", p, cx, Self::view_today)
+                self.action("Expand Today ↗", p, cx, Self::view_today)
                     .text_color(p.accent),
             );
         let capture = self.capture_bar(p, cx);

@@ -37,7 +37,7 @@ impl Board {
             Page::Horizons => {
                 "Add goals by day, week or month. Use Inbox for ideas without a date."
             }
-            _ => "Capture ideas in Inbox, plan your day in Today and set longer goals in Horizons.",
+            _ => "Capture ideas in Inbox, then expand Today in Horizons to review your day.",
         };
         div()
             .bg(p.today)
@@ -75,7 +75,7 @@ impl Board {
                     .items_center()
                     .text_color(p.accent)
                     .child(self.action("Add to Inbox", p, cx, Self::open_inbox))
-                    .child(self.action("Open Today", p, cx, Self::view_today))
+                    .child(self.action("Expand Today", p, cx, Self::view_today))
                     .child(self.action("Explore Horizons", p, cx, |b, w, cx| {
                         b.page = Page::Horizons;
                         b.inline = None;
@@ -233,39 +233,54 @@ impl Board {
         };
         let body = div().w_full().max_w(px(720.)).pb_6().text_sm();
         let body = if self.page == Page::Trash {
-            body.child(heading("Deleted tasks"))
-                .child(div().text_color(p.muted).mb_3().child(
+            body.child(
+                self.action("← Settings", p, cx, |b, _, cx| {
+                    b.page = Page::Settings;
+                    b.refresh_tools();
+                    cx.notify()
+                })
+                .text_color(p.accent),
+            )
+            .child(heading("Deleted tasks"))
+            .child(
+                div().text_color(p.muted).mb_3().child(
                     "Restore a task to its previous period. Tasks stay here until restored.",
-                ))
-                .when(self.tools.trash.is_empty(), |s| s.child("Trash is empty."))
-                .children(self.tools.trash.iter().map(|(id, title)| {
-                    let id = *id;
-                    div()
-                        .flex()
-                        .items_center()
-                        .py_2()
-                        .border_b_1()
-                        .border_color(p.line)
-                        .child(div().flex_1().child(title.clone()))
-                        .child(
-                            div()
-                                .id(("recover", id as u64))
-                                .p_2()
-                                .text_color(p.accent)
-                                .cursor_pointer()
-                                .child("Restore")
-                                .on_click(cx.listener(move |b, _, _, cx| {
-                                    b.write(Change::Restore(id, vec![]), cx)
-                                })),
-                        )
-                }))
+                ),
+            )
+            .when(self.tools.trash.is_empty(), |s| s.child("Trash is empty."))
+            .children(self.tools.trash.iter().map(|(id, title)| {
+                let id = *id;
+                div()
+                    .flex()
+                    .items_center()
+                    .py_2()
+                    .border_b_1()
+                    .border_color(p.line)
+                    .child(div().flex_1().child(title.clone()))
+                    .child(
+                        div()
+                            .id(("recover", id as u64))
+                            .p_2()
+                            .text_color(p.accent)
+                            .cursor_pointer()
+                            .child("Restore")
+                            .on_click(cx.listener(move |b, _, _, cx| {
+                                b.write(Change::Restore(id, vec![]), cx)
+                            })),
+                    )
+            }))
         } else {
             let daily = self.tools.daily;
             body.child(self.action("Show getting started",p,cx,|b,_,cx|{b.guide=true;cx.notify()}).text_color(p.accent))
             .child(heading("Open Horizons to"))
             .child(div().flex().gap_2().children(["Horizons","Today","Inbox"].into_iter().map(|name|{
-                self.action(name,p,cx,move|b,_,cx|b.preference("startup",name,cx)).when(self.tools.startup==name,|s|s.bg(p.wash).text_color(p.accent))
+                self.action(if name=="Today" {"Today focus"} else {name},p,cx,move|b,_,cx|b.preference("startup",name,cx)).when(self.tools.startup==name,|s|s.bg(p.wash).text_color(p.accent))
             })))
+            .child(self.action("Trash →",p,cx,|b,_,cx| {
+                b.page = Page::Trash;
+                b.refresh_tools();
+                cx.notify()
+            }).mt_4().text_color(p.accent))
             .child(heading("Backups and recovery"))
             .child(div().text_color(p.muted).mb_2().child("Local copies for this profile. Keep the latest seven daily backups and all manual and safety copies."))
             .child(div().flex().flex_wrap().gap_2()

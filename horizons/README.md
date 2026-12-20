@@ -17,13 +17,13 @@ New profiles show a short guide. Dismiss it at any time and reopen it from **Set
 
 ## Task lists and bulk actions
 
-In Inbox, Today, Upcoming and Completed, press Escape to leave the input field. Use ↑ and ↓ to select a task, Return to open it, Space to toggle completion, P to toggle priority or S to schedule it.
+In Inbox, Today focus, Agenda and Completed, press Escape to leave the input field. Use ↑ and ↓ to select a task, Return to open it, Space to toggle completion, P to toggle priority or S to schedule it.
 
 Cmd-click task titles to select several tasks. Shift-click to select a range in the displayed order. The toolbar lets you schedule tasks for a day, complete open tasks, add comma-separated tags or move tasks to Trash. Escape clears the selection. One Undo reverses the entire action, including follow-up tasks created by repeating schedules.
 
 ## Plan and review
 
-Open **Today → Plan & review** for overdue tasks, Inbox items and unfinished weekly goals through the current week. Choose a suggested date or **Schedule…**. Moving a weekly goal to next week keeps it a weekly goal. Scheduling it for a day turns it into a day task. Changing the plan leaves deadlines unchanged, so an overdue deadline can keep a rescheduled task in the review.
+Open **Horizons → Expand Today → Plan & review** for overdue tasks, Inbox items and unfinished weekly goals through the current week. Choose a suggested date or **Schedule…**. Moving a weekly goal to next week keeps it a weekly goal. Scheduling it for a day turns it into a day task. Changing the plan leaves deadlines unchanged, so an overdue deadline can keep a rescheduled task in the review.
 
 Today's workload adds the lengths of open time blocks scheduled for today. Overlapping blocks count separately.
 
@@ -33,13 +33,13 @@ On macOS, press **Option+Space** from any app while Horizons is running, or choo
 
 Choose **Horizons → Global shortcut** to switch to Control+Option+Space or turn the shortcut off. If another app owns the shortcut, the menu shows it as unavailable.
 
-Choose **＋ Add** in a Horizons, Days, Weeks or Months column and press Return to save a title in that period. Keep typing to add more. Escape closes the inline field. Inbox and the project List view have a permanent entry field. In Board view use **＋ Add card** in the target column. Unsubmitted inline drafts stay separate by board or period during the session.
+Choose **＋ Add** in a Horizons, Week, Month or Year column and press Return to save a title in that period. Keep typing to add more. Escape closes the inline field. Inbox and the project List view have a permanent entry field. In Board view use **＋ Add card** in the target column. Unsubmitted inline drafts stay separate by board or period during the session.
 
-**New item** or Cmd/Ctrl+N opens a compact editor using the active view. Select **Plan…** to change the period, date, time or repetition. Selecting a time slot in Hours opens the expanded editor.
+**New task** or Cmd/Ctrl+N opens a compact editor using the active view. Select **Plan…** to change the period, date, time or repetition. Selecting a time slot in Calendar → Day opens the expanded editor.
 
 ## Search
 
-Press **Cmd/Ctrl+F** on the board or choose **Search**. Select a saved tag in the sidebar to search for it. Each word can match a different part of the task. For example, `report review #work` finds a task titled “Report” with “review” in its notes and a saved or inline `#work` tag. Tag matching ignores case and distinguishes `#work` from `#workshop`. Escape closes search.
+Press **Cmd/Ctrl+F** on the board or choose **Search**. Clear the query and select a tag in Search to search for it. Each word can match a different part of the task. For example, `report review #work` finds a task titled “Report” with “review” in its notes and a saved or inline `#work` tag. Tag matching ignores case and distinguishes `#work` from `#workshop`. Escape closes search.
 
 Combine text and tags with filter buttons or type a query such as `report #work is:open is:starred board:design when:upcoming`. Each `board:` term matches part of the board name. Use `is:done` for completed work. Date filters accept `when:today`, `when:overdue`, `when:upcoming` or an exact day such as `when:2027-01-15` for a scheduled date or deadline.
 
@@ -63,15 +63,15 @@ Use **Details** to show or hide scheduling, deadline, board, column, tags and su
 
 Open **Inbox** or launch with `--inbox`. Type a task and press Return to save it without a date. Cmd+Shift+I opens a new Inbox item from any page when no popover is open. Unscheduled items stay separate from Lifetime goals.
 
-**Inbox** holds tasks you haven’t planned yet. **Today** shows day tasks, deadlines and unfinished work from earlier days. **Upcoming** groups future tasks by the earlier of their scheduled day and deadline. **Completed** lets you reopen tasks across boards. A deadline alone does not schedule a task.
+**Inbox** holds tasks you haven’t planned yet. **Expand Today** shows day tasks, deadlines and unfinished work from earlier days. **Calendar → Agenda** groups future tasks by the earlier of their scheduled day and deadline. **Completed** lets you reopen tasks across boards. A deadline alone does not schedule a task.
 
-Choose **Today** to move an item out of Inbox and onto today’s plan, or **Schedule…** to choose another date or horizon. **View Today →** opens the Today page. Use **Plan from Inbox** below today’s tasks to review the remaining unplanned items. To move a day task back, right-click it and choose **Move to Inbox**. Horizons asks before clearing a time block or repeat rule. Completed Inbox tasks appear under **Completed**. The sidebar count includes only open Inbox items.
+Choose **Today** to move an item out of Inbox and onto today’s plan, or **Schedule…** to choose another date or horizon. **Expand Today ↗** opens the same focus view as the Today column in Horizons. Choose **← Horizons** to return to the five columns. Use **Plan from Inbox** below today’s tasks to review the remaining unplanned items. To move a day task back, right-click it and choose **Move to Inbox**. Horizons asks before clearing a time block or repeat rule. Completed Inbox tasks appear under **Completed**. The sidebar count includes only open Inbox items.
 
 The first launch upgrades the local Horizons schema to version 8 in a transaction. Version 7 email copies are converted to Markdown. When edited notes differ from the message, the original email is appended below them. Plain-text notes remain in place. Existing board tasks start in the first workflow column with their dates and completion states intact. Use this build for upgraded profiles. Older versions do not understand deleted items, boards or schedules.
 
 ## Organising tasks
 
-- Drag a task title between Horizons columns to place it in the destination column’s displayed period. The original item and its links are preserved. Click a dated column heading to open Hours, Days, Weeks or Months.
+- Drag a task title between Horizons columns to place it in the destination column’s displayed period. The original item and its links are preserved. Click a dated column heading to open Day, Week, Month or Year.
 - Right-click a task title to rename, edit, complete, add a child or delete the item. Deleting a parent leaves its immediate children independent. Undo restores their links. Deleted tasks are hidden locally and retained in the database.
 - Choose **Link to parent…** or **Change parent…** to find an existing parent. You can also unlink it. Parent changes preserve placement. The picker excludes the task and its descendants.
 - **Search** or Cmd+F finds titles, notes and tags across all periods, including completed items and Inbox. Results show up to 100 matches. Select one to open details.
@@ -95,14 +95,14 @@ Try `cargo run --locked -- --board-demo` for a sample Manuscript board. Its data
 - Use **＋ Column** to add a stage. The column’s **•••** menu controls its name, colour, position and collapsed state. Choose **No colour** to hide the dot beside its title. Deleting a column moves its cards to the first remaining column. At least one column stays on the board.
 - Drag a card between columns or right-click and select **Move to column…**. Moving a card preserves its schedule, deadline and completion state, even in a column named Done. Click the circle to complete the task.
 - Right-click a card and select **Deadline…** to set a date independently of its planned period. Save an empty date to clear it. Cards preview up to two direct steps and show progress across all direct steps.
-- Press Return in **＋ Add card** to add an unscheduled task to that column. New children inherit their parent’s board and column. Adding from **New item** or List uses the first column, as does moving a task onto another sidebar board.
+- Press Return in **＋ Add card** to add an unscheduled task to that column. New children inherit their parent’s board and column. Adding from **New task** or List uses the first column, as does moving a task onto another sidebar board.
 - The progress bar counts completed tasks across all periods. **Board options** lets you rename, favourite, duplicate, archive or delete the board. Favourites appear first. Archiving hides the board from the sidebar and keeps all its tasks in place. Restore it from **Archived…** or the compact **Boards…** list. Deleting a board also leaves its tasks in place.
 - **Duplicate board** makes a fresh checklist. **Save as template…** on a populated board saves a snapshot for reuse from the new board picker. Both preserve columns, colours, card placement, titles and links within that board, including completed steps as open work. Deadlines, exact dates, times, repeat rules and links to other boards are omitted. Board and template names share one namespace.
 - Undo immediately after creating a board removes the board and the tasks it generated together.
 
-## Hours and recurring tasks
+## Day and recurring tasks
 
-Open **Hours** or launch with `--hours`. Use the date arrows to change days. Select a half-hour slot or drag a task from **Any time** onto the timeline. Drag it back to remove its time. A drop onto another block uses that block’s start time. Overlapping blocks appear side by side.
+Open **Calendar → Day** or launch with `--hours`. Use the date arrows to change days. Select a half-hour slot or drag a task from **Any time** onto the timeline. Drag it back to remove its time. A drop onto another block uses that block’s start time. Overlapping blocks appear side by side.
 
 Select **Day** in the editor to enter a local time range such as `09:15-10:45`. Leave the range empty for an untimed task. Blocks must end the same day, with 24:00 allowed as an end time. Moving off a day clears the time and repetition.
 
@@ -110,7 +110,7 @@ Select **Day** in the editor to enter a local time range such as `09:15-10:45`. 
 
 ## Plan and prioritise
 
-Choose **Schedule…** in Inbox, Today or Upcoming to schedule a day immediately. Use **More options…** for other periods and repeat rules. Date fields also accept today, tomorrow, weekend, next week and weekday names. Setting a deadline does not move the task.
+Choose **Schedule…** in Inbox, Today focus or Agenda to schedule a day immediately. Use **More options…** for other periods and repeat rules. Date fields also accept today, tomorrow, weekend, next week and weekday names. Setting a deadline does not move the task.
 
 Today counts open overdue tasks and keeps them in progress when you finish them that day.
 
@@ -118,41 +118,41 @@ Star a task to give it priority. Today groups starred tasks under **Focus**, kee
 
 ## Calendar and scheduling
 
-Select **Calendar** or launch with `--calendar`. Switch between Grid, Hours, Days, Weeks and Months at the top of Calendar. All pages share the same tasks. Use the sidebar or the compact view switch at the top of a smaller window. Cmd+B toggles the sidebar on wide windows.
+Select **Calendar** or launch with `--calendar`. Select the arrow beside Calendar to show or hide Day, Week, Month, Year and Agenda. Each profile remembers this choice. Select Calendar itself to open the grid. All pages share the same tasks. Use the sidebar or the compact view switch at the top of a smaller window. Cmd+B toggles the sidebar on wide windows.
 
 - Click an empty day, week or month area to create an item there. Click a date or **+N more** to see its full list. Use the arrow keys and Return to browse days. Escape closes a popover or cancels a drag.
 - Drag a visible task title to a day, week or month to reschedule it. To keep a goal in place and schedule one step, use **Add subtask** or **Add subgoal** instead.
 - In **Edit**, choose the planning period and enter a date as YYYY-MM-DD. The arrows step by the selected unit. **Current** uses today's date. Weeks start on Monday. Scheduling leaves deadlines unchanged.
-- On Horizons, browse each column independently. **Review earlier** lists unfinished items from prior periods. Reschedule them explicitly with **Edit**.
+- On Horizons, browse each column independently. **Expand Today** includes overdue tasks. **Review earlier** lists unfinished goals for the longer periods. Reschedule them explicitly with **Edit**.
 - Use **Undo** or Cmd+Z outside a text field to reverse changes in the current session. The app saves locally after each change.
 
-## Days
+## Week
 
-Open **Days** or launch with `--days`. Click the week heading on Horizons or a week number in Calendar to open that week. Days and Calendar share the selected date. The week runs Monday through Sunday. Narrow windows show a vertical agenda.
+Open **Calendar → Week** or launch with `--days`. Click the week heading on Horizons or a week number in Calendar to open that week. Week and Calendar share the selected date. The week runs Monday through Sunday. Narrow windows show a vertical agenda.
 
 - Use the arrows beside the date range to browse weeks. **Today** returns to the current week. The keyboard arrows change the selected day or week. Return opens the selected day's list.
-- Click a day heading to select the date for **New item**, or use **＋ Add** under that day. **Week goals ＋** creates an item for the week without assigning a day.
+- Click a day heading to select the date for **New task**, or use **＋ Add** under that day. **Week goals ＋** creates an item for the week without assigning a day.
 - Drag a task title between days or into the week goals area. **Edit** also lets you schedule a task for a different week. Undo reverses the move.
 
-## Weeks
+## Month
 
-Open **Weeks** or launch with `--weeks`. Click the month heading on Horizons to open that month. The arrows beside the month browse adjacent months. **Today** returns to the current week.
+Open **Calendar → Month** or launch with `--weeks`. Click the month heading on Horizons to open that month. The arrows beside the month browse adjacent months. **Today** returns to the current week.
 
 - Each column covers a complete Monday–Sunday week. Weeks shared by two months show the same items in both. The count below each date range covers tasks assigned to individual days.
-- Click a week heading to open it in **Days**. You can also select a week with the arrow keys and press Return.
+- Click a week heading to open it in **Week**. You can also select a week with the arrow keys and press Return.
 - Use **＋ Add** in a column to create a weekly goal. Drag titles between weeks or to and from **Month goals**. Moving a parent keeps its linked tasks on their own dates. Undo restores the previous placement.
 
-## Months
+## Year
 
-Open **Months** or launch with `--months`. Click the year heading on Horizons to open that year. The grid shows all twelve months, with yearly goals above and a completed count for each populated month.
+Open **Calendar → Year** or launch with `--months`. Click the year heading on Horizons to open that year. The grid shows all twelve months, with yearly goals above and a completed count for each populated month.
 
-- Use the year arrows to browse and **Today** to return. Select a month with the arrow keys or click its empty space. **New item** uses that month. Click **＋ Add** to add directly to a month.
-- Click a month name or press Return to open its weeks. The selected date is shared with Weeks, Days and Calendar.
+- Use the year arrows to browse and **Today** to return. Select a month with the arrow keys or click its empty space. **New task** uses that month. Click **＋ Add** to add directly to a month.
+- Click a month name or press Return to open its weeks. The selected date is shared with Month, Week and Calendar.
 - Drag a goal between months or into **Year goals** to leave the month open. Moving a goal preserves its children and their dates. Use **Edit** for a different year.
 
 ## Settings, Trash and recovery
 
-**Settings** lets you start on Horizons, Today or Inbox. Preferences and data stay separate for each profile. Open **Trash** to recover a deleted task after restarting. Restoring a parent reconnects children that are still available and unassigned.
+**Settings** lets you start on Horizons, Today focus or Inbox. Preferences and data stay separate for each profile. Open **Settings → Trash** to recover a deleted task after restarting. Restoring a parent reconnects children that are still available and unassigned.
 
 Daily backups are enabled by default. Horizons makes a local SQLite snapshot on the first launch each day and checks again at day rollover. It keeps seven daily snapshots plus all manual and pre-restore copies. Choose **Back up now** before a large change. **Restore…** checks the selected file and creates a safety copy before replacing the current profile, including preferences and Trash. Restoring clears session Undo. To reverse a restore, select the corresponding **before restore** copy.
 

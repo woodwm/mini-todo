@@ -101,6 +101,13 @@ impl Board {
             .w_full()
             .max_w(px(740.))
             .pb_6()
+            .when(page == Page::Today, |s| s.child(self.action("← Horizons",p,cx,|b,w,cx| {
+                if !b.busy {
+                    b.page = Page::Horizons;
+                    b.focus.focus(w,cx);
+                    cx.notify()
+                }
+            }).text_sm().text_color(p.accent).mb_2()))
             .child(
                 div()
                     .flex()
@@ -115,7 +122,7 @@ impl Board {
                             .child(match page {
                                 Page::Today if review=>"Plan & review".into(),
                                 Page::Today => today.format("%A, %-d %B").to_string(),
-                                Page::Upcoming => "Upcoming".into(),
+                                Page::Upcoming => "Agenda".into(),
                                 _ => "Completed tasks".into(),
                             }),
                     )
@@ -197,7 +204,7 @@ impl Board {
                                 "Nothing outstanding today. Add a task or plan from Inbox."
                             }
                             Page::Upcoming => {
-                                "Nothing scheduled yet. Choose New item and set a future date."
+                                "Nothing scheduled yet. Choose New task and set a future date."
                             }
                             _ => {
                                 "Completed tasks will appear here. Click a checkmark to reopen one."
