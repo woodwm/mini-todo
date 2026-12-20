@@ -65,6 +65,41 @@ fn desktop_ownership_and_profile_isolation() {
 }
 
 #[test]
+fn restart_after_restore_rejects_receipts_from_the_old_generation() {
+    let p = Profile::new();
+    let day = chrono::Local::now().date_naive();
+    let dir = store::profile(p.root.path(), false);
+    let status = p.ok(&["status", "--new-request-id"]);
+    let create = [
+        "task",
+        "create",
+        "Keep",
+        "--generation",
+        status["generation"].as_str().unwrap(),
+        "--request-id",
+        status["request_id"].as_str().unwrap(),
+    ];
+    p.ok(&create);
+    let db = store::open_profile(&dir, false, day).unwrap();
+    let backup = recovery::snapshot(&db, "manual").unwrap();
+    drop(db);
+    p.ok(&["task", "create", "After snapshot"]);
+    let db = store::open_profile(&dir, false, day).unwrap();
+    recovery::restore(&db, &backup).unwrap();
+    drop(db);
+
+    let restored = p.ok(&["status"]);
+    assert_ne!(restored["generation"], status["generation"]);
+    assert_eq!(p.err(&create, 1)["code"], "profile_generation_changed");
+    let tasks = p.ok(&["task", "list"]);
+    assert_eq!(tasks["total"], 1);
+    assert_eq!(tasks["items"][0]["title"], "Keep");
+    let fresh = p.ok(&["task", "create", "New work"]);
+    assert_eq!(fresh["generation"], restored["generation"]);
+    assert_eq!(p.ok(&["task", "list"])["total"], 2);
+}
+
+#[test]
 fn lost_response_replays_even_when_backup_storage_is_unavailable() {
     let p = Profile::new();
     let status = p.ok(&["status", "--new-request-id"]);

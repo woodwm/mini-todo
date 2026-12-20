@@ -123,6 +123,78 @@ fn plan_twenty_subtasks_reschedule_and_complete_a_monthly_task_once() {
 }
 
 #[test]
+fn undo_bulk_completion_of_a_repeating_child_survives_reopen() {
+    use horizons_core::{
+        application::{Commands, PreparedCommand},
+        domain::Change,
+    };
+
+    let p = Profile::new();
+    plan(
+        &p,
+        vec![
+            json!({"op":"create_task","title":"Parent","ref":"root"}),
+            json!({"op":"create_task","title":"Weekly","parent":{"temp_ref":"root"}}),
+            json!({"op":"create_task","title":"Once","parent":{"temp_ref":"root"}}),
+        ],
+    );
+    let created = guarded_apply(&p, &p.ok(&["preview", "--file", "plan.json"]));
+    let ops = &created["change_set"]["operations"];
+    let parent = ops[0]["task_id"].as_str().unwrap();
+    let child = ops[1]["task_id"].as_str().unwrap();
+    plan(
+        &p,
+        vec![json!({
+            "op":"set_schedule",
+            "target":{"id":child,"expected_revision":ops[1]["after_revision"]},
+            "schedule":{"horizon":"day","date":"2028-02-29","repeat":"weekly"}
+        })],
+    );
+    guarded_apply(&p, &p.ok(&["preview", "--file", "plan.json"]));
+
+    // Only the desktop session owns an undo stack. Complete both children
+    // through its command path and reopen from independent CLI processes.
+    let day = chrono::Local::now().date_naive();
+    let db = store::open_profile(&store::profile(p.root.path(), false), false, day).unwrap();
+    let (mut items, mut projects) = store::read_snapshot(&db, true).unwrap();
+    let mut commands = Commands::default();
+    let batch = Change::Batch(
+        items
+            .iter()
+            .filter(|item| item.parent.is_some())
+            .map(|item| Change::Complete(item.id, true))
+            .collect(),
+    );
+    let saved = PreparedCommand::new(batch, &items, &projects, day)
+        .execute(&db)
+        .unwrap();
+    commands.apply(saved, &mut items, &mut projects);
+    assert_eq!(items.iter().filter(|item| item.done).count(), 2);
+    let occurrence = items
+        .iter()
+        .find(|item| item.parent.is_some() && !item.done)
+        .unwrap();
+    assert_eq!(occurrence.parent.unwrap().to_string(), parent);
+    assert_eq!(occurrence.period.unwrap().to_string(), "2028-03-07");
+    let undone = commands.undo().unwrap().execute(&db).unwrap();
+    commands.apply(undone, &mut items, &mut projects);
+    assert!(!commands.can_undo());
+    assert_eq!(items.len(), 3);
+    assert!(items.iter().all(|item| !item.done));
+    drop(db);
+
+    assert_eq!(p.ok(&["task", "list", "--open"])["total"], 3);
+    assert_eq!(p.ok(&["task", "list", "--completed"])["total"], 0);
+    let reopened = p.ok(&["task", "get", child]);
+    assert_eq!(reopened["repeat"], "weekly");
+    assert_eq!(reopened["task"]["scheduled_start"], "2028-02-29");
+    assert_eq!(
+        p.ok(&["task", "get", parent])["task"]["progress"],
+        json!({"completed":0,"total":2})
+    );
+}
+
+#[test]
 fn invalid_middle_operation_rolls_back_prior_edits_and_revisions() {
     let p = Profile::new();
     let created = p.ok(&["task", "create", "Unchanged"]);
