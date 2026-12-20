@@ -299,22 +299,23 @@ pub(super) fn commit_inner(db: &Database, change: Change, incremental: bool) -> 
                 complete(tx,id,false)?;
             }
             Change::Delete(id)=>{
-                tx.execute("INSERT OR REPLACE INTO deleted_links SELECT parent,item FROM placements WHERE parent=?1 AND removed=0",[id])?;
+                // Keep links to already trashed children too. Two separate Undos can
+                // restore the parent first and then bring those children back.
+                tx.execute("INSERT OR REPLACE INTO deleted_links SELECT parent,item FROM placements WHERE parent=?1",[id])?;
                 tx.execute("UPDATE placements SET parent=NULL WHERE parent=?1",[id])?;
                 tx.execute("UPDATE placements SET removed=1 WHERE item=?1",[id])?;
             }
             Change::Restore(id,children)=>{
                 tx.execute("UPDATE placements SET removed=0 WHERE item=?1",[id])?;
-                if children.is_empty() {
-                    let links=tx.prepare("SELECT child FROM deleted_links JOIN placements ON item=child WHERE owner=?1 AND parent IS NULL AND removed=0")?.query_map([id],|r|r.get::<_,i64>(0))?.collect::<Result<Vec<_>>>()?;
+                for child in children {link(tx,child,Some(id))?;}
+                {
+                    let links=tx.prepare("SELECT child FROM deleted_links JOIN placements ON item=child WHERE owner=?1 AND parent IS NULL")?.query_map([id],|r|r.get::<_,i64>(0))?.collect::<Result<Vec<_>>>()?;
                     // The hierarchy may have changed while the task was in Trash.
                     for child in links {
                         if can_link(tx,child,id)? {
                             tx.execute("UPDATE placements SET parent=?1 WHERE item=?2",(id,child))?;
                         }
                     }
-                } else {
-                    for child in children {link(tx,child,Some(id))?;}
                 }
                 tx.execute("DELETE FROM deleted_links WHERE owner=?1",[id])?;
                 tx.execute("UPDATE placements SET board_column=(SELECT col FROM board_columns WHERE project=placements.project ORDER BY position LIMIT 1) WHERE item=?1 AND project IS NOT NULL AND NOT EXISTS(SELECT 1 FROM board_columns WHERE project=placements.project AND col=placements.board_column)",[id])?;

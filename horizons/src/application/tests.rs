@@ -153,3 +153,89 @@ fn period_notes_share_boundary_weeks_and_undo_independently_of_tasks() {
     drop(db);
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn history_range_is_atomic_and_flattens_bulk_actions() {
+    let root = std::env::temp_dir().join(format!("range-{}", mini_todo_core::ids::new_id()));
+    let db = store::open(&root, false, day()).unwrap();
+    let mut commands = Commands::default();
+    let mut items = vec![];
+    let mut projects = vec![];
+    for change in [create("A"), create("B")] {
+        let saved = PreparedCommand::new(change, &items, &projects, day())
+            .execute(&db)
+            .unwrap();
+        commands.apply(saved, &mut items, &mut projects);
+    }
+    let id = items[0].id;
+    for change in [
+        Change::Priority(id, true),
+        Change::Batch(items.iter().map(|i| Change::Complete(i.id, true)).collect()),
+    ] {
+        let saved = PreparedCommand::new(change, &items, &projects, day())
+            .execute(&db)
+            .unwrap();
+        commands.apply(saved, &mut items, &mut projects);
+    }
+    assert_eq!(
+        commands.labels().collect::<Vec<_>>(),
+        [
+            "Completed · 2 tasks",
+            "Starred · A",
+            "Created · B",
+            "Created · A"
+        ]
+    );
+    assert!(commands.undo_count(0).is_none() && commands.undo_count(5).is_none());
+    db.with_connection(|c| c.execute_batch("CREATE TRIGGER block_range BEFORE DELETE ON priorities BEGIN SELECT RAISE(ABORT,'blocked'); END;")).unwrap();
+    assert!(commands.undo_count(2).unwrap().execute(&db).is_err());
+    let persisted = store::load(&db).unwrap();
+    assert_eq!(persisted.len(), 4);
+    assert!(persisted[0].priority && persisted[0].done && persisted[1].done);
+    assert_eq!(commands.labels().len(), 4);
+    db.with_connection(|c| c.execute_batch("DROP TRIGGER block_range"))
+        .unwrap();
+    commands.apply(
+        commands.undo_count(2).unwrap().execute(&db).unwrap(),
+        &mut items,
+        &mut projects,
+    );
+    assert_eq!(items.len(), 2);
+    assert!(items.iter().all(|i| !i.done && !i.priority));
+    assert_eq!(commands.labels().len(), 2);
+    drop(db);
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn undo_child_then_parent_deletion_restores_all_links() {
+    let root = std::env::temp_dir().join(format!("links-{}", mini_todo_core::ids::new_id()));
+    let db = store::open(&root, false, day()).unwrap();
+    let mut commands = Commands::default();
+    let mut items = store::commit(&db, create("Parent")).unwrap().items;
+    let mut projects = vec![];
+    let parent = items[0].id;
+    for title in ["First", "Second"] {
+        let mut child = create(title);
+        if let Change::Create { parent: link, .. } = &mut child {
+            *link = Some(parent);
+        }
+        items = store::commit(&db, child).unwrap().items;
+    }
+    for count in [1, 2] {
+        for id in [items[1].id, parent] {
+            let saved = PreparedCommand::new(Change::Delete(id), &items, &projects, day())
+                .execute(&db)
+                .unwrap();
+            commands.apply(saved, &mut items, &mut projects);
+        }
+        while commands.can_undo() {
+            let saved = commands.undo_count(count).unwrap().execute(&db).unwrap();
+            commands.apply(saved, &mut items, &mut projects);
+        }
+        assert_eq!(items[0].progress, (0, 2));
+        assert!(items[1..].iter().all(|item| item.parent == Some(parent)));
+    }
+    drop(db);
+    std::fs::remove_dir_all(root).unwrap();
+}

@@ -39,7 +39,7 @@ impl Board {
         let max_width = (f32::from(window.viewport_size().width) - 28.).min(780.);
         let width = if details {
             self.details_width.min(max_width)
-        } else if matches!(panel, Panel::Search(..)) {
+        } else if matches!(panel, Panel::Search(..) | Panel::UndoHistory(_)) {
             max_width.min(440.)
         } else if matches!(
             panel,
@@ -81,6 +81,9 @@ impl Board {
                 }
             }));
         match *panel {
+            Panel::UndoHistory(count) => {
+                content = content.child(self.history_panel(count, p, window, cx));
+            }
             Panel::MoveCard(..)
             | Panel::ColumnMenu(..)
             | Panel::Field(..)

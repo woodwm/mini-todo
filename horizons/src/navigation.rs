@@ -100,6 +100,28 @@ impl Board {
 
     pub(super) fn keys(&mut self, e: &KeyDownEvent, w: &mut Window, cx: &mut Context<Self>) {
         let key = e.keystroke.key.as_str();
+        if let Some(Panel::UndoHistory(count)) = self.panel {
+            if self.busy {
+                return;
+            }
+            match key {
+                "escape" => self.cancel_plan(w, cx),
+                "enter" => self.confirm_history(cx),
+                "up" | "down" => {
+                    let next = if key == "up" {
+                        count.saturating_sub(1).max(1)
+                    } else {
+                        (count + 1).min(self.commands.labels().len())
+                    };
+                    self.panel = Some(Panel::UndoHistory(next));
+                    self.history_scroll.scroll_to_item(next - 1);
+                    cx.notify();
+                }
+                _ => return,
+            }
+            cx.stop_propagation();
+            return;
+        }
         if self.page == Page::Hours
             && self.panel.is_none()
             && self.full.is_none()

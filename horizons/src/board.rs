@@ -212,6 +212,7 @@ mod editor;
 use editor::{Field, TaskEditor};
 
 enum Panel {
+    UndoHistory(usize),
     BatchSchedule,
     BatchTag(Entity<InputState>),
     BatchDelete,
@@ -243,6 +244,7 @@ mod effects;
 #[cfg(all(test, target_os = "macos", feature = "preview"))]
 #[path = "external_tests.rs"]
 mod external_tests;
+mod history;
 mod notes;
 mod popover;
 mod rows;
@@ -299,6 +301,7 @@ pub struct Board {
     last_day: NaiveDate,
     focus: FocusHandle,
     commands: Commands,
+    history_scroll: ScrollHandle,
     #[cfg(target_os = "macos")]
     pub(crate) promised_email: Option<crate::promises::Delivery>,
     busy: bool,
@@ -444,6 +447,7 @@ impl Board {
             last_day: now,
             focus,
             commands: Commands::default(),
+            history_scroll: ScrollHandle::new(),
             items,
             demo,
             sky: landscape(),

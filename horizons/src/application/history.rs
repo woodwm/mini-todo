@@ -4,26 +4,37 @@ use chrono::NaiveDate;
 
 // Prepare from the current view, then change history only after SQLite commits.
 // New IDs for tasks, occurrences and boards are only available after the save.
+pub(super) struct Entry {
+    pub label: String,
+    pub inverse: Change,
+}
+
 pub(super) enum Pending {
-    Pop,
-    Push(Change),
-    Generated,
+    Pop(usize),
+    Push(Change, String),
+    Generated(String),
 }
 
 impl Pending {
-    pub(super) fn apply(self, history: &mut Vec<Change>, saved: &mut store::Saved) {
+    pub(super) fn apply(self, history: &mut Vec<Entry>, saved: &mut store::Saved) {
         match self {
-            Self::Pop => {
-                history.pop();
+            Self::Pop(count) => {
+                history.truncate(history.len() - count);
             }
-            Self::Generated => {
+            Self::Generated(label) => {
                 if let Some((board, items)) = saved.started.take() {
-                    history.push(Change::UndoStart(board, items));
+                    history.push(Entry {
+                        label,
+                        inverse: Change::UndoStart(board, items),
+                    });
                 } else if let Some(id) = saved.created {
-                    history.push(Change::RemoveCreated(id));
+                    history.push(Entry {
+                        label,
+                        inverse: Change::RemoveCreated(id),
+                    });
                 }
             }
-            Self::Push(change) => {
+            Self::Push(change, label) => {
                 let inverse = match (change, saved.created) {
                     (Change::Batch(mut changes), _) => {
                         for change in &mut changes {
@@ -38,7 +49,7 @@ impl Pending {
                     (Change::Complete(id, false), Some(next)) => Change::UndoOccurrence(id, next),
                     (other, _) => other,
                 };
-                history.push(inverse);
+                history.push(Entry { label, inverse });
             }
         }
     }
@@ -65,6 +76,52 @@ impl Snapshot<'_> {
             .expect("visible board")
     }
 
+    fn describe(&self, change: &Change) -> String {
+        let task = |verb: &str, id| format!("{verb} · {}", self.item(id).title);
+        match change {
+            Change::Batch(changes) => {
+                let verb = match changes.first() {
+                    Some(Change::Delete(_)) => "Moved to Trash",
+                    Some(Change::Complete(..)) => "Completed",
+                    Some(Change::Details(..)) => "Tagged",
+                    Some(Change::Edit(..)) => "Scheduled",
+                    _ => "Updated",
+                };
+                if changes.len() == 1 {
+                    return self.describe(&changes[0]);
+                }
+                format!("{verb} · {} tasks", changes.len())
+            }
+            Change::PeriodNote(place, ..) => {
+                format!("Edited note · {}", place.lane.subtitle(place.date))
+            }
+            Change::Priority(id, on) => task(if *on { "Starred" } else { "Unstarred" }, *id),
+            Change::Order(ids) => format!("Reordered {} tasks", ids.len()),
+            Change::Email(email, ..) => format!("Imported email · {}", email.title),
+            Change::Create { title, .. } => format!("Created · {title}"),
+            Change::Complete(id, done) => task(if *done { "Completed" } else { "Reopened" }, *id),
+            Change::Details(id, ..) => task("Edited", *id),
+            Change::Edit(id, title, ..) if *title != self.item(*id).title => {
+                format!("Renamed · {title}")
+            }
+            Change::Edit(id, ..) => task("Rescheduled", *id),
+            Change::Delete(id) => task("Moved to Trash", *id),
+            Change::Restore(..) => "Restored task from Trash".into(),
+            Change::Link(id, _) => task("Changed parent", *id),
+            Change::Assign(id, _) => task("Changed board or column", *id),
+            Change::Deadline(id, _) => task("Changed deadline", *id),
+            Change::Layout(id, ..) => format!("Edited columns · {}", self.project(*id).name),
+            Change::Project(_, Some(name)) => format!("Saved board · {name}"),
+            Change::Project(id, None) => format!("Removed board · {}", self.project(*id).name),
+            Change::Start(board, ..) => format!("Created board · {}", board.name),
+            Change::Organise(id, ..) => format!("Updated board · {}", self.project(*id).name),
+            Change::RestoreCompletion(..)
+            | Change::RemoveCreated(_)
+            | Change::UndoOccurrence(..)
+            | Change::UndoStart(..) => unreachable!("inverse only"),
+        }
+    }
+
     pub(super) fn inverse(&self, change: &Change) -> Pending {
         let inverse = match change {
             Change::Batch(changes) => Change::Batch(
@@ -72,7 +129,7 @@ impl Snapshot<'_> {
                     .iter()
                     .rev()
                     .map(|c| match self.inverse(c) {
-                        Pending::Push(inverse) => inverse,
+                        Pending::Push(inverse, _) => inverse,
                         _ => unreachable!("batch actions only edit existing tasks"),
                     })
                     .collect(),
@@ -156,7 +213,7 @@ impl Snapshot<'_> {
                 )
             }
             Change::Email(..) | Change::Create { .. } | Change::Start(..) => {
-                return Pending::Generated;
+                return Pending::Generated(self.describe(change));
             }
             Change::RestoreCompletion(..)
             | Change::RemoveCreated(_)
@@ -165,6 +222,6 @@ impl Snapshot<'_> {
                 unreachable!("only undo can submit a saved inverse")
             }
         };
-        Pending::Push(inverse)
+        Pending::Push(inverse, self.describe(change))
     }
 }

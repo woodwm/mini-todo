@@ -39,13 +39,25 @@ impl Board {
         }
     }
 
-    fn dispatch(
+    pub(super) fn dispatch(
         &mut self,
         command: PreparedCommand,
         on_capture: Option<fn(Option<&str>)>,
         cx: &mut Context<Self>,
     ) {
         let effects = self.save_effects(&command);
+        // A range undo may contain several edits of the same period.
+        let changes = match command.change() {
+            Change::Batch(changes) => changes.as_slice(),
+            single => std::slice::from_ref(single),
+        };
+        let notes: Vec<_> = changes
+            .iter()
+            .filter_map(|change| match change {
+                Change::PeriodNote(place, _, text) => Some((place.period_start(), text.clone())),
+                _ => None,
+            })
+            .collect();
         self.busy = true;
         if on_capture.is_none() {
             self.error = None;
@@ -62,6 +74,17 @@ impl Board {
                     Ok(committed) => {
                         this.commands
                             .apply(committed, &mut this.items, &mut this.projects);
+                        for (place, text) in notes {
+                            if text.is_empty() {
+                                this.period_notes.remove(&place);
+                            } else {
+                                this.period_notes.insert(place, text);
+                            }
+                        }
+                        // Quick Capture can append a change while the picker is open.
+                        if matches!(this.panel, Some(Panel::UndoHistory(_))) {
+                            this.panel = None;
+                        }
                         this.after_save(effects, on_capture, cx);
                     }
                     Err(err) => {
@@ -110,7 +133,11 @@ impl Board {
                 parent: Some(parent),
                 ..
             } => Some(*parent),
-            Change::Link(id, _) | Change::Assign(id, _) if self.panel.is_some() => Some(*id),
+            Change::Link(id, _) | Change::Assign(id, _)
+                if !command.is_undo() && self.panel.is_some() =>
+            {
+                Some(*id)
+            }
             _ => None,
         };
         let new_board = match change {

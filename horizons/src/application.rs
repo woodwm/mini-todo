@@ -12,7 +12,7 @@ use mini_todo_core::Database;
 
 #[derive(Default)]
 pub(crate) struct Commands {
-    history: Vec<Change>,
+    history: Vec<history::Entry>,
 }
 
 pub(crate) struct PreparedCommand {
@@ -42,7 +42,7 @@ impl PreparedCommand {
     }
 
     pub fn is_undo(&self) -> bool {
-        matches!(self.pending, Pending::Pop)
+        matches!(self.pending, Pending::Pop(_))
     }
 
     pub fn execute(self, db: &Database) -> rusqlite::Result<Committed> {
@@ -69,9 +69,33 @@ impl Commands {
     }
 
     pub fn undo(&self) -> Option<PreparedCommand> {
+        self.undo_count(1)
+    }
+
+    pub fn labels(&self) -> impl ExactSizeIterator<Item = &str> {
+        self.history.iter().rev().map(|entry| entry.label.as_str())
+    }
+
+    pub fn undo_count(&self, count: usize) -> Option<PreparedCommand> {
+        if count == 0 || count > self.history.len() {
+            return None;
+        }
+        let change = if count == 1 {
+            self.history.last()?.inverse.clone()
+        } else {
+            // Flatten bulk actions so the whole range runs in one SQLite transaction.
+            let mut changes = Vec::new();
+            for entry in self.history.iter().rev().take(count) {
+                match &entry.inverse {
+                    Change::Batch(batch) => changes.extend_from_slice(batch),
+                    inverse => changes.push(inverse.clone()),
+                }
+            }
+            Change::Batch(changes)
+        };
         Some(PreparedCommand {
-            change: self.history.last()?.clone(),
-            pending: Pending::Pop,
+            change,
+            pending: Pending::Pop(count),
         })
     }
 
@@ -90,12 +114,15 @@ impl Commands {
     // Consecutive saves in one editor session share the first inverse.
     pub fn record_document(&mut self, item: &Item, slot: Option<usize>) -> usize {
         if slot != Some(self.history.len()) {
-            self.history.push(Change::Details(
-                item.id,
-                item.title.clone(),
-                item.notes.clone(),
-                item.tags.clone(),
-            ));
+            self.history.push(history::Entry {
+                label: format!("Edited · {}", item.title),
+                inverse: Change::Details(
+                    item.id,
+                    item.title.clone(),
+                    item.notes.clone(),
+                    item.tags.clone(),
+                ),
+            });
         }
         self.history.len()
     }

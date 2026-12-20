@@ -140,3 +140,59 @@ fn undo_reopen_preserves_history_without_firing_a_repeat() {
         assert_eq!(after[0].completed_on, previous);
     }
 }
+
+#[core::prelude::v1::test]
+fn picker_previews_cancels_and_confirms_a_range() {
+    let dir = tempfile::tempdir().unwrap();
+    let day = today_date();
+    let db = Arc::new(store::open(dir.path(), true, day).unwrap());
+    let items = store::load(&db).unwrap();
+    let id = items[0].id;
+    let mut app = TestAppContext::single();
+    app.update(gpui_kit::init);
+    let (board, cx) = app.add_window_view(|w, cx| Board::new(db, items, vec![], true, w, cx));
+    cx.simulate_resize(size(px(480.), px(440.)));
+    let place = Placement::new(Horizon::Week, day).period_start();
+    board.update(cx, |b, cx| {
+        for change in [
+            Change::Priority(id, true),
+            Change::PeriodNote(place, String::new(), "Planning".into()),
+            Change::Complete(id, true),
+        ] {
+            let op = PreparedCommand::new(change, &b.items, &b.projects, day);
+            if matches!(op.change(), Change::PeriodNote(..)) {
+                assert!(b.commit_note(op, cx));
+            } else {
+                b.commands
+                    .apply(op.execute(&b.db).unwrap(), &mut b.items, &mut b.projects);
+            }
+        }
+    });
+    let draw = |cx: &mut VisualTestContext| cx.update(|w, cx| w.draw(cx).clear(cx));
+    draw(cx);
+    let button = cx.debug_bounds("undo-history").unwrap().center();
+    cx.simulate_click(button, Modifiers::default());
+    draw(cx);
+    cx.simulate_keystrokes("down");
+    draw(cx);
+    cx.update(|_, cx| assert!(matches!(board.read(cx).panel, Some(Panel::UndoHistory(2)))));
+    cx.simulate_keystrokes("escape");
+    draw(cx);
+    cx.update(|_, cx| assert!(board.read(cx).panel.is_none() && board.read(cx).item(id).done));
+    cx.simulate_click(button, Modifiers::default());
+    draw(cx);
+    let second = cx.debug_bounds("undo-row-1").unwrap().center();
+    cx.simulate_click(second, Modifiers::default());
+    draw(cx);
+    let confirm = cx.debug_bounds("confirm-history").unwrap();
+    assert!(confirm.bottom() <= px(440.) && confirm.right() <= px(480.));
+    cx.simulate_click(confirm.center(), Modifiers::default());
+    cx.run_until_parked();
+    cx.update(|_, cx| {
+        let b = board.read(cx);
+        assert!(b.panel.is_none() && b.item(id).priority && !b.item(id).done);
+        assert_eq!(b.commands.history_len(), 1);
+        assert!(!b.period_notes.contains_key(&place));
+        assert!(store::load_period_notes(&b.db).unwrap().is_empty());
+    });
+}

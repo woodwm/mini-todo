@@ -46,6 +46,12 @@ In Inbox, Today focus, Agenda and Completed, press Escape to leave the input fie
 
 Cmd-click task titles to select several tasks. Shift-click to select a range in the displayed order. The toolbar lets you schedule tasks for a day, complete open tasks, add comma-separated tags or move tasks to Trash. Escape clears the selection. One Undo reverses the entire action, including follow-up tasks created by repeating schedules.
 
+## Undo history
+
+Click **Undo** in the toolbar to see this session’s changes, newest first. Select a row to highlight that change and everything newer. Check the count, then confirm to undo the highlighted changes together. Use ↑ and ↓ to select, Return to confirm or Escape to cancel. A bulk action counts as one change. Restoring a backup or quitting clears history.
+
+On the board, **Cmd/Ctrl+Z** still undoes just the latest change. In a text field it edits the field’s own history.
+
 ## Plan and review
 
 Open **Today focus → Plan & review** for overdue tasks, Inbox items and unfinished weekly goals through the current week. Choose a suggested date or **When**. Moving a weekly goal to next week keeps it a weekly goal. Scheduling it for a day turns it into a day task. Changing the plan leaves deadlines unchanged, so an overdue deadline can keep a rescheduled task in the review.

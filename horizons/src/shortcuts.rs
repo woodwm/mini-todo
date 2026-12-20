@@ -11,9 +11,9 @@ pub(super) const SEARCH_HINT: &str = if cfg!(target_os = "macos") {
     "Search tasks · Ctrl+F"
 };
 pub(super) const UNDO_HINT: &str = if cfg!(target_os = "macos") {
-    "Undo last change · ⌘Z"
+    "Undo history · ⌘Z undoes the latest change"
 } else {
-    "Undo last change · Ctrl+Z"
+    "Undo history · Ctrl+Z undoes the latest change"
 };
 
 impl Board {

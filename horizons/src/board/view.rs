@@ -178,8 +178,10 @@ impl Render for Board {
                             .child(icon("undo-2", p.muted))
                             .when(window.viewport_size().width >= px(620.), |s| {
                                 s.child("Undo")
+                                    .child(icon("chevron-down", p.muted).size(px(12.)))
                             })
-                            .on_click(cx.listener(|this, _, _, cx| this.undo_last(cx))),
+                            .debug_selector(|| "undo-history".into())
+                            .on_click(cx.listener(|this, _, w, cx| this.show_history(w, cx))),
                     )
                     .child(self.new_button(window.viewport_size().width < px(540.), p, cx)),
             )
