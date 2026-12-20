@@ -301,7 +301,7 @@ impl Board {
         let (done, total) = item.progress;
         let mut info = vec![];
         if let Some(day) = item.period {
-            info.push(format!("{} · {}", calendar::name(lane), lane.subtitle(day)));
+            info.push(planning::when_label(lane, Some(day), today_date()));
         } else if lane == Horizon::Lifetime {
             info.push("Lifetime".into());
         }
@@ -552,14 +552,14 @@ impl Board {
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
         let viewport = w.viewport_size().width;
-        let sidebar = if self.sidebar && viewport >= px(1120.) {
-            px(160.)
+        let sidebar = if self.sidebar && viewport >= px(SIDEBAR_MIN) {
+            px(SIDEBAR_WIDTH)
         } else {
             px(0.)
         };
         let count = self.project(id).columns.len() as f32;
         let width = ((viewport - sidebar - px(32.) - px(12.) * (count - 1.)) / count)
-            .clamp(px(186.), px(290.));
+            .clamp(px(180.), px(290.));
         let stacks = self
             .project(id)
             .columns

@@ -112,10 +112,20 @@ impl Board {
                     .id(("compact-priority", id as u64))
                     .tooltip(hint("Click to toggle priority · Drag to reorder"))
                     .cursor(CursorStyle::OpenHand)
-                    .py_1()
+                    .w(px(16.))
+                    .h(px(25.))
+                    .flex()
+                    .items_center()
+                    .justify_center()
                     .text_color(if flag { p.accent } else { p.muted })
                     .hover(move |s| s.text_color(p.accent))
-                    .child(if flag { "★" } else { "☆" })
+                    .child(
+                        icon(
+                            if flag { "star-fill" } else { "star" },
+                            if flag { p.accent } else { p.muted },
+                        )
+                        .size(px(14.)),
+                    )
                     .on_drag(Reorder(id), |d, _, _, cx| cx.new(|_| d.clone()))
                     .on_click(
                         cx.listener(move |b, _, _, cx| b.write(Change::Priority(id, !flag), cx)),
@@ -153,7 +163,16 @@ impl Board {
                     .rounded_sm()
                     .text_color(if flag { p.accent } else { p.muted })
                     .hover(move |s| s.bg(p.line))
-                    .child(if flag { "★" } else { "☆" })
+                    .flex()
+                    .items_center()
+                    .h(px(26.))
+                    .child(
+                        icon(
+                            if flag { "star-fill" } else { "star" },
+                            if flag { p.accent } else { p.muted },
+                        )
+                        .size(px(14.)),
+                    )
                     .on_click(
                         cx.listener(move |b, _, _, cx| b.write(Change::Priority(id, !flag), cx)),
                     ),

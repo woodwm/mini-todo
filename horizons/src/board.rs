@@ -60,8 +60,24 @@ enum Page {
     Project(i64),
 }
 
+const SIDEBAR_WIDTH: f32 = 180.;
+const LANE_WIDTH: f32 = 200.;
+const SIDEBAR_MIN: f32 = 1120.;
+
+fn icon(name: &'static str, color: Rgba) -> Svg {
+    svg()
+        .path(format!("icons/{name}.svg"))
+        .text_color(color)
+        .size(px(16.))
+        .flex_shrink_0()
+}
+
+fn visible_lanes(width: f32) -> usize {
+    ((width / LANE_WIDTH).floor() as usize).clamp(1, Horizon::BOARD.len())
+}
+
 impl Page {
-    const PRIMARY: [Self; 3] = [Self::Inbox, Self::Horizons, Self::Calendar];
+    const PRIMARY: [Self; 4] = [Self::Inbox, Self::Today, Self::Horizons, Self::Calendar];
     const CALENDAR: [Self; 5] = [
         Self::Hours,
         Self::Days,
@@ -73,7 +89,6 @@ impl Page {
 
     fn parent(self) -> Self {
         match self {
-            Self::Today => Self::Horizons,
             Self::Trash => Self::Settings,
             page if Self::CALENDAR.contains(&page) => Self::Calendar,
             page => page,
@@ -236,6 +251,7 @@ pub struct Board {
     selected: NaiveDate,
     agenda: ScrollHandle,
     month_scroll: ScrollHandle,
+    horizon_scroll: ScrollHandle,
     periods: [NaiveDate; 5],
     last_day: NaiveDate,
     focus: FocusHandle,
@@ -344,6 +360,7 @@ impl Board {
             selected: now,
             agenda: ScrollHandle::new(),
             month_scroll: ScrollHandle::new(),
+            horizon_scroll: ScrollHandle::new(),
             periods: [now; 5],
             last_day: now,
             focus,
@@ -461,5 +478,68 @@ impl Board {
             },
             cx,
         )
+    }
+}
+
+impl Board {
+    fn reveal_lane(&self, lane: Horizon) {
+        let width = f32::from(self.horizon_scroll.bounds().size.width);
+        let count = visible_lanes(width);
+        let first = (lane as usize).min(Horizon::BOARD.len() - count);
+        self.horizon_scroll
+            .set_offset(point(px(-width * first as f32 / count as f32), px(0.)));
+    }
+}
+#[cfg(test)]
+#[::core::prelude::v1::test]
+fn compact_board_shows_whole_columns() {
+    for (width, expected) in [
+        (480., 2),
+        (560., 2),
+        (600., 3),
+        (940., 4),
+        (1000., 5),
+        (1600., 5),
+    ] {
+        assert_eq!(visible_lanes(width), expected);
+    }
+}
+
+#[cfg(all(test, debug_assertions, target_os = "macos", feature = "preview"))]
+#[::core::prelude::v1::test]
+fn compact_shortcuts_scroll_without_changing_periods() {
+    let root = tempfile::tempdir().unwrap();
+    let db = Arc::new(store::open(root.path(), true, today_date()).unwrap());
+    let items = store::load(&db).unwrap();
+    let mut app = TestAppContext::single();
+    app.update(gpui_kit::init);
+    let (board, cx) = app.add_window_view(|w, cx| Board::new(db, items, vec![], true, w, cx));
+    cx.simulate_resize(size(px(560.), px(680.)));
+    cx.run_until_parked();
+    let periods = cx.update(|w, cx| {
+        w.draw(cx).clear(cx);
+        board.read(cx).periods
+    });
+    for (button, first) in [
+        ("jump-Lifetime", 3),
+        ("jump-Week", 1),
+        ("jump-Year", 3),
+        ("jump-Month", 2),
+        ("jump-Day", 0),
+    ] {
+        let at = cx.debug_bounds(button).expect("compact shortcut").center();
+        cx.simulate_click(at, Modifiers::default());
+        cx.run_until_parked();
+        cx.update(|w, cx| {
+            w.draw(cx).clear(cx);
+            let b = board.read(cx);
+            assert_eq!(
+                b.horizon_scroll.offset().x,
+                px(-280. * first as f32),
+                "{button}"
+            );
+            assert_eq!(b.periods, periods);
+            assert!(b.panel.is_none() && b.page == Page::Horizons);
+        });
     }
 }

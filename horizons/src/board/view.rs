@@ -48,19 +48,50 @@ impl Render for Board {
             WindowAppearance::Dark | WindowAppearance::VibrantDark
         );
         let p = Palette::new(dark);
-        let sidebar_visible = self.sidebar && window.viewport_size().width >= px(1120.);
+        let sidebar_visible = self.sidebar && window.viewport_size().width >= px(SIDEBAR_MIN);
+        let lane_count = visible_lanes(
+            f32::from(window.viewport_size().width)
+                - if sidebar_visible { SIDEBAR_WIDTH } else { 0. },
+        );
+        let compact_board = lane_count < Horizon::BOARD.len();
         let summary = if self.page == Page::Inbox {
             match self.inbox_count() {
                 1 => "1 unplanned task".to_owned(),
                 n => format!("{n} unplanned tasks"),
             }
+        } else if matches!(self.page, Page::Settings | Page::Trash) {
+            if self.demo {
+                "Demo profile".to_string()
+            } else {
+                "Personal profile".to_string()
+            }
+        } else if let Page::Project(id) = self.page {
+            let open = self
+                .items
+                .iter()
+                .filter(|i| i.project == Some(id) && !i.done)
+                .count();
+            format!("{open} open on this board")
+        } else if self.page == Page::Upcoming {
+            let count = self
+                .items
+                .iter()
+                .filter(|i| !i.done && agenda::next_date(i).is_some_and(|d| d > day))
+                .count();
+            if count == 1 {
+                "1 upcoming task".into()
+            } else {
+                format!("{count} upcoming tasks")
+            }
+        } else if self.page == Page::Completed {
+            format!("{} completed", self.items.iter().filter(|i| i.done).count())
         } else {
             let today = self.items.iter().filter(|i| agenda::counts_today(i, day));
-            format!(
-                "{} of {} done today",
-                today.clone().filter(|i| i.done).count(),
-                today.count()
-            )
+            let done = today.clone().filter(|i| i.done).count();
+            match today.count() {
+                0 => "No tasks due today".to_string(),
+                total => format!("{done} of {total} done today"),
+            }
         };
         div()
             .track_focus(&self.focus)
@@ -82,39 +113,55 @@ impl Render for Board {
                     } else {
                         px(20.)
                     })
-                    .py_3()
+                    .py_2()
+                    .border_b_1()
+                    .border_color(p.line)
+                    .flex_shrink_0()
                     .gap_2()
                     .child(self.navigation(p, window, cx))
                     .when(sidebar_visible, |s| {
                         s.child(
                             div()
-                                .font_weight(FontWeight::BOLD)
-                                .text_size(px(20.))
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_size(px(18.))
                                 .child(self.page.title()),
                         )
                     })
-                    .when(self.demo && window.viewport_size().width > px(710.), |s| {
-                        s.child(div().text_xs().text_color(p.muted).child("Demo"))
+                    .when(self.demo, |s| {
+                        s.child(
+                            div()
+                                .text_xs()
+                                .text_color(p.muted)
+                                .bg(p.wash)
+                                .px_2()
+                                .rounded_md()
+                                .child("Demo"),
+                        )
                     })
                     .child(div().flex_1())
-                    .when(!sidebar_visible, |s| s.child(self.search_button(p, cx)))
+                    .child(self.search_button(p, cx))
                     .child(
                         div()
                             .id("undo")
                             .tooltip(planning::hint("Undo last change · ⌘Z"))
                             .py_1()
                             .rounded_md()
-                            .when(self.commands.can_undo(), |s| s.hover(move |s| s.bg(p.wash)))
-                            .cursor_pointer()
+                            .when(self.commands.can_undo(), |s| {
+                                s.cursor_pointer().hover(move |s| s.bg(p.wash))
+                            })
                             .text_color(p.muted)
                             .when(!self.commands.can_undo(), |s| s.opacity(0.45))
                             .px_2()
-                            .child("Undo")
+                            .flex()
+                            .items_center()
+                            .gap_1()
+                            .child(icon("undo-2", p.muted))
+                            .when(window.viewport_size().width >= px(620.), |s| {
+                                s.child("Undo")
+                            })
                             .on_click(cx.listener(|this, _, _, cx| this.undo_last(cx))),
                     )
-                    .when(!sidebar_visible, |s| {
-                        s.child(self.new_button(window.viewport_size().width < px(710.), p, cx))
-                    }),
+                    .child(self.new_button(window.viewport_size().width < px(540.), p, cx)),
             )
             .when(
                 !self.selection.ids.is_empty() && self.panel.is_none(),
@@ -155,25 +202,70 @@ impl Render for Board {
                                         .flex_col()
                                         .flex_1()
                                         .min_w_0()
-                                        .child(
-                                            img(self.sky.clone())
-                                                .w_full()
-                                                .h(px(108.))
-                                                .flex_shrink_0()
-                                                .object_fit(ObjectFit::Fill),
-                                        )
+                                        .when(!compact_board, |s| {
+                                            s.child(
+                                                img(self.sky.clone())
+                                                    .w_full()
+                                                    .h(px(
+                                                        if window.viewport_size().height < px(610.)
+                                                        {
+                                                            64.
+                                                        } else {
+                                                            100.
+                                                        },
+                                                    ))
+                                                    .flex_shrink_0()
+                                                    .object_fit(ObjectFit::Fill),
+                                            )
+                                        })
+                                        .when(compact_board, |s| {
+                                            s.child(
+                                                div()
+                                                    .flex()
+                                                    .items_center()
+                                                    .gap_1()
+                                                    .px_2()
+                                                    .py_1()
+                                                    .bg(p.wash)
+                                                    .children(Horizon::BOARD.map(|lane| {
+                                                        div()
+                                                            .id(("jump-lane", lane as usize))
+                                                            .debug_selector(|| {
+                                                                format!(
+                                                                    "jump-{}",
+                                                                    calendar::name(lane)
+                                                                )
+                                                            })
+                                                            .flex_1()
+                                                            .text_center()
+                                                            .text_sm()
+                                                            .rounded_md()
+                                                            .cursor_pointer()
+                                                            .py_1()
+                                                            .hover(move |s| {
+                                                                s.bg(p.paper).text_color(p.accent)
+                                                            })
+                                                            .child(calendar::name(lane))
+                                                            .on_click(cx.listener(
+                                                                move |b, _, _, cx| {
+                                                                    b.reveal_lane(lane);
+                                                                    cx.notify()
+                                                                },
+                                                            ))
+                                                    })),
+                                            )
+                                        })
                                         .child(
                                             div()
                                                 .id("board")
+                                                .track_scroll(&self.horizon_scroll)
                                                 .flex()
                                                 .flex_1()
                                                 .min_h_0()
                                                 .overflow_x_scroll()
-                                                .children(
-                                                    Horizon::BOARD
-                                                        .into_iter()
-                                                        .map(|lane| self.lane(lane, p, cx)),
-                                                ),
+                                                .children(Horizon::BOARD.into_iter().map(|lane| {
+                                                    self.lane(lane, lane_count, p, cx)
+                                                })),
                                         ),
                                 )
                             }
@@ -185,23 +277,22 @@ impl Render for Board {
                     .flex()
                     .items_center()
                     .justify_between()
-                    .px_5()
-                    .py_3()
+                    .px_4()
+                    .py_1()
+                    .gap_3()
+                    .flex_shrink_0()
                     .text_color(p.muted)
-                    .text_size(px(12.))
+                    .text_xs()
                     .border_t_1()
                     .border_color(p.line)
-                    .child(summary)
+                    .when(self.error.is_none(), |s| s.child(summary))
+                    .when_some(self.error.clone(), |s, error| {
+                        s.child(div().flex_1().min_w_0().text_color(p.accent).child(error))
+                    })
+                    .when(self.busy, |s| s.child("Saving…"))
                     .child(self.action("Shortcuts", p, cx, |b, _, cx| {
                         b.selection.help = !b.selection.help;
                         cx.notify()
-                    }))
-                    .child(self.error.clone().unwrap_or_else(|| {
-                        if self.busy {
-                            "Saving…".into()
-                        } else {
-                            String::new()
-                        }
                     })),
             )
             .when(

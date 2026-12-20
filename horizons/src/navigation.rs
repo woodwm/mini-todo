@@ -141,7 +141,7 @@ impl Board {
     }
 
     pub(super) fn navigation(&self, p: Palette, w: &Window, cx: &mut Context<Self>) -> Div {
-        let wide = w.viewport_size().width >= px(1120.);
+        let wide = w.viewport_size().width >= px(SIDEBAR_MIN);
         div()
             .flex()
             .items_center()
@@ -159,9 +159,20 @@ impl Board {
                             "Show sidebar"
                         }))
                         .cursor_pointer()
-                        .text_size(px(20.))
-                        .text_color(p.accent)
-                        .child("☰")
+                        .flex()
+                        .items_center()
+                        .p_1()
+                        .rounded_md()
+                        .hover(move |s| s.bg(p.wash))
+                        .text_color(p.muted)
+                        .child(icon(
+                            if self.sidebar {
+                                "panel-left-close"
+                            } else {
+                                "panel-left-open"
+                            },
+                            p.muted,
+                        ))
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.sidebar = !this.sidebar;
                             cx.notify()
@@ -198,28 +209,25 @@ impl Board {
             })
             .flex()
             .items_center()
-            .gap_1()
-            .px(if sidebar { px(8.) } else { px(5.) })
-            .py_2()
+            .gap_2()
+            .px_2()
+            .py(px(if sidebar { 7. } else { 5. }))
             .rounded_md()
             .cursor_pointer()
             .hover(move |s| s.bg(p.line))
             .when(sidebar, |s| {
-                s.mb_1().child(match page {
-                    Page::Inbox => "↓",
-                    Page::Today => "☀",
-                    Page::Upcoming => "→",
-                    Page::Completed => "✓",
-                    Page::Settings => "⚙",
-                    Page::Trash => "♲",
-                    Page::Horizons => "◒",
-                    Page::Calendar => "▦",
-                    Page::Days => "▥",
-                    Page::Weeks => "▤",
-                    Page::Months => "▦",
-                    Page::Hours => "◷",
-                    Page::Project(_) => "▢",
-                })
+                s.mb_1().child(icon(
+                    match page {
+                        Page::Inbox => "inbox",
+                        Page::Today => "sun",
+                        Page::Horizons => "layout-dashboard",
+                        Page::Calendar => "calendar",
+                        Page::Completed => "circle-check",
+                        Page::Settings => "settings",
+                        _ => "folder",
+                    },
+                    if page == self.page { p.accent } else { p.muted },
+                ))
             })
             .when(
                 page == self.page
@@ -227,7 +235,7 @@ impl Board {
                         && page == self.page.parent()
                         && (page != Page::Calendar || !self.calendar_expanded)),
                 |s| {
-                    s.bg(if sidebar { p.paper } else { p.wash })
+                    s.bg(if sidebar { p.paper } else { p.today })
                         .text_color(p.accent)
                         .font_weight(FontWeight::SEMIBOLD)
                 },
@@ -247,6 +255,11 @@ impl Board {
                 }
                 if page.is_planner() {
                     this.open_planner(page, this.selected, w, cx);
+                    return;
+                }
+                if page == Page::Today {
+                    this.panel = None;
+                    this.view_today(w, cx);
                     return;
                 }
                 if page == Page::Inbox {
@@ -275,13 +288,18 @@ impl Board {
             .id("new")
             .cursor_pointer()
             .tooltip(planning::hint("New task · ⌘N"))
-            .bg(p.wash)
-            .text_color(p.accent)
+            .bg(p.accent)
+            .text_color(p.paper)
+            .font_weight(FontWeight::SEMIBOLD)
             .rounded_md()
-            .px_2()
+            .px_3()
             .py_2()
-            .hover(move |s| s.bg(p.line))
-            .child(if compact { "＋" } else { "＋ New task" })
+            .flex()
+            .items_center()
+            .gap_1()
+            .hover(move |s| s.opacity(0.88))
+            .child(icon("plus", p.paper))
+            .when(!compact, |s| s.child("New task"))
             .on_click(cx.listener(|this, e: &ClickEvent, w, cx| this.new_item(e.position(), w, cx)))
     }
 
@@ -295,6 +313,10 @@ impl Board {
             .text_color(p.muted)
             .px_2()
             .py_1()
+            .flex()
+            .items_center()
+            .gap_2()
+            .child(icon("search", p.muted))
             .child("Search")
             .on_click(
                 cx.listener(|this, e: &ClickEvent, w, cx| this.search(None, e.position(), w, cx)),
@@ -372,19 +394,16 @@ impl Board {
             .flex()
             .flex_col()
             .min_h_0()
-            .w(px(160.))
+            .w(px(SIDEBAR_WIDTH))
             .flex_shrink_0()
             .bg(p.wash)
             .p_2()
             .pt_4()
             .border_r_1()
             .border_color(p.line)
-            .child(self.new_button(false, p, cx))
-            .child(self.search_button(p, cx))
             .child(
                 div()
                     .id("sidebar-scroll")
-                    .mt_3()
                     .flex_1()
                     .min_h_0()
                     .overflow_y_scroll()
@@ -397,7 +416,15 @@ impl Board {
                             .p_2()
                             .text_xs()
                             .text_color(p.muted)
-                            .child("BOARDS   ＋")
+                            .rounded_md()
+                            .hover(move |s| s.bg(p.line))
+                            .flex()
+                            .justify_between()
+                            .items_center()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child("Boards")
+                            .child(icon("plus", p.muted))
+                            .tooltip(planning::hint("Create a board"))
                             .on_click(cx.listener(|this, e: &ClickEvent, w, cx| {
                                 this.new_board(
                                     String::new(),
@@ -452,7 +479,7 @@ fn calendar_disclosure_survives_reopening_the_board() {
 fn navigation_groups_planning_scales_and_secondary_views() {
     assert_eq!(
         Page::PRIMARY.map(Page::title),
-        ["Inbox", "Horizons", "Calendar"]
+        ["Inbox", "Today focus", "Horizons", "Calendar"]
     );
     assert_eq!(
         Page::CALENDAR.map(Page::title),
@@ -463,7 +490,7 @@ fn navigation_groups_planning_scales_and_secondary_views() {
             .iter()
             .all(|page| page.parent() == Page::Calendar)
     );
-    assert!(Page::Today.parent() == Page::Horizons);
+    assert!(Page::Today.parent() == Page::Today);
     assert!(Page::Trash.parent() == Page::Settings);
     assert_eq!(Page::UTILITIES.map(Page::title), ["Completed", "Settings"]);
 }

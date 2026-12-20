@@ -34,13 +34,14 @@ impl Board {
         let (id, lane) = (item.id, item.lane);
         let (done, total) = item.progress;
         let current = lane.start(today_date());
-        let selected = matches!(self.panel, Some(Panel::Inspect(i, _)) if i == id);
+        let selected = matches!(self.inspector.as_ref().or(self.panel.as_ref()), Some(Panel::Inspect(i, _)) if *i == id);
         div()
             .flex()
             .items_start()
             .gap_1()
             .py_1()
             .px_1()
+            .when(self.page == Page::Horizons, |s| s.px_0())
             .rounded_md()
             .when(selected, |s| s.bg(p.wash))
             .when(
@@ -55,6 +56,9 @@ impl Board {
                     ),
                 |el| el.child(self.row_tools(item, p, cx)),
             )
+            .when(item.done && self.page == Page::Horizons, |s| {
+                s.child(div().w(px(16.)).flex_shrink_0())
+            })
             .child(self.tick(item, p, cx))
             .child(
                 div()
@@ -104,7 +108,8 @@ impl Board {
                         )
                     })
                     .when(
-                        (!self.page.is_planner()
+                        (self.page != Page::Horizons
+                            && !self.page.is_planner()
                             && item.period != current
                             && !(self.page == Page::Upcoming
                                 && item.lane == Horizon::Today
@@ -117,7 +122,11 @@ impl Board {
                                 div()
                                     .text_xs()
                                     .text_color(p.muted)
-                                    .child(item.period.unwrap_or_else(today_date).to_string()),
+                                    .child(planning::when_label(
+                                        item.lane,
+                                        item.period,
+                                        today_date(),
+                                    )),
                             )
                         },
                     )
@@ -186,7 +195,13 @@ impl Board {
                     })),
             )
     }
-    pub(super) fn lane(&self, lane: Horizon, p: Palette, cx: &mut Context<Self>) -> Stateful<Div> {
+    pub(super) fn lane(
+        &self,
+        lane: Horizon,
+        count: usize,
+        p: Palette,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
         let today = lane == Horizon::Today;
         let date = self.periods[lane as usize];
         let place = Placement::new(lane, date);
@@ -202,14 +217,14 @@ impl Board {
             .email_drop(Destination::At(place), p, cx)
             .flex()
             .flex_col()
-            .flex_1()
-            .min_w(px(200.))
+            .flex_shrink_0()
+            .w(relative(1. / count as f32))
             .h_full()
             .px_3()
-            .pt_5()
+            .pt_3()
             .border_r_1()
             .border_color(p.line)
-            .when(today, |s| s.bg(p.today))
+            .when(current_day, |s| s.bg(p.today))
             .child(
                 div()
                     .mx_2()
@@ -242,14 +257,22 @@ impl Board {
                             .font_family("Georgia")
                             .text_size(px(26.))
                             .line_height(px(34.))
-                            .when(today, |s| s.text_color(p.accent))
+                            .when(current_day, |s| s.text_color(p.accent))
                             .child(calendar::relative_title(lane, date, today_date())),
                     )
                     .when(lane != Horizon::Lifetime, |s| {
                         s.child(self.period_controls(lane, p, cx))
                     })
                     .when(lane == Horizon::Lifetime, |s| {
-                        s.child(div().text_xs().text_color(p.muted).mt_1().child("Anytime"))
+                        s.child(
+                            div()
+                                .h(px(28.))
+                                .flex()
+                                .items_center()
+                                .text_xs()
+                                .text_color(p.muted)
+                                .child("Anytime"),
+                        )
                     }),
             )
             .child(

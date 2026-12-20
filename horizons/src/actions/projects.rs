@@ -93,7 +93,9 @@ impl Board {
                         .rounded_md()
                         .hover(move |s| s.bg(p.line))
                         .when(selected, |s| {
-                            s.text_color(p.accent).font_weight(FontWeight::SEMIBOLD)
+                            s.bg(p.today)
+                                .text_color(p.accent)
+                                .font_weight(FontWeight::SEMIBOLD)
                         })
                         .flex()
                         .gap_1()
