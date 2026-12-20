@@ -239,6 +239,7 @@ impl Board {
 
     // Never apply a callback from a pre-replacement settings read to this profile.
     pub(super) fn require_reload(&mut self, reason: Recovery) {
+        self.reset_calendar_reader();
         self.recovery = Some(reason);
         self.busy = true;
         self.refresh_epoch += 1;
@@ -925,4 +926,29 @@ fn failed_reload_after_restore_blocks_stale_edits() {
     drop(app);
     let db = Workspace::open(dir.path(), false, today).unwrap();
     assert!(db.load().unwrap().is_empty());
+}
+
+#[cfg(all(test, target_os = "macos", feature = "preview"))]
+#[::core::prelude::v1::test]
+fn replacement_rejects_pending_calendar_results_without_forgetting_sources() {
+    let dir = tempfile::tempdir().unwrap();
+    let day = today_date();
+    let db = Workspace::open(dir.path(), true, day).unwrap();
+    let mut app = TestAppContext::single();
+    app.update(gpui_kit::init);
+    let win = app.add_window(|w, cx| Board::new(db, vec![], vec![], true, w, cx));
+    win.update(&mut app, |b, _, _| {
+        b.external.visible = true;
+        b.external.selected = vec!["sample-work".into()];
+        let ticket = b.external.begin(day);
+        b.external.apply(ticket, Ok(crate::external::demo(day)));
+        assert!(!b.external.events(day).is_empty());
+        let pending = b.external.begin(day);
+        b.require_reload(Recovery::Restore);
+        b.external.apply(pending, Ok(crate::external::demo(day)));
+        assert!(b.external.events(day).is_empty());
+        assert!(!b.external.loading);
+        assert_eq!(b.external.selected, ["sample-work"]);
+    })
+    .unwrap();
 }

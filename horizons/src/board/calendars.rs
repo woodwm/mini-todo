@@ -51,6 +51,20 @@ impl Board {
         c.preference_error = crate::calendar_preferences::save(self.demo, &c.selected).err();
     }
 
+    // Selections are local preferences, independent of a restored database.
+    // Invalidate pending reads before allowing another refresh on the same day.
+    pub(super) fn reset_calendar_reader(&mut self) {
+        self.external.invalidate();
+        self.stop_calendar_reader();
+    }
+
+    fn stop_calendar_reader(&mut self) {
+        #[cfg(all(target_os = "macos", feature = "eventkit"))]
+        {
+            self.calendar_reader = Native::default();
+        }
+    }
+
     fn hide_calendars(&mut self, forget: bool) {
         if forget {
             self.external.disconnect();
@@ -58,10 +72,7 @@ impl Board {
         } else {
             self.external.hide()
         }
-        #[cfg(all(target_os = "macos", feature = "eventkit"))]
-        {
-            self.calendar_reader = Native::default();
-        }
+        self.stop_calendar_reader();
     }
 
     fn connect_calendars(&mut self, prompt: bool, cx: &mut Context<Self>) {
