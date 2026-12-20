@@ -3,7 +3,6 @@
 mod common;
 
 use common::Profile;
-use horizons_core::Workspace;
 use serde_json::{Value, json};
 use std::{fs, time::Instant};
 
@@ -155,7 +154,7 @@ fn undo_bulk_completion_of_a_repeating_child_survives_reopen() {
     // Only the desktop session owns an undo stack. Complete both children
     // through its command path and reopen from independent CLI processes.
     let day = chrono::Local::now().date_naive();
-    let db = Workspace::open(&Workspace::profile(p.root.path(), false), false, day).unwrap();
+    let db = p.open_at(day);
     let (mut items, mut projects) = db.read_snapshot(true).unwrap();
     let mut commands = Commands::default();
     let batch = Change::Batch(
@@ -201,15 +200,14 @@ fn direct_and_desktop_routes_preserve_order_revisions_rollback_and_receipts() {
         atomic::{AtomicUsize, Ordering},
     };
     fn run(remote: bool) -> Value {
-        let p = Profile::new();
+        let p = Profile::uninitialized();
+        let db = p.open();
         let writes = Arc::new(AtomicUsize::new(0));
-        let listener = remote.then(|| {
-            let dir = Workspace::profile(p.root.path(), false);
-            let db =
-                Arc::new(Workspace::open(&dir, false, chrono::Local::now().date_naive()).unwrap());
+        let listener = if remote {
+            let db = Arc::new(db);
             let changes = writes.clone();
             let owner = Arc::downgrade(&db);
-            let listener = horizons_ipc::serve(&dir, move |call| {
+            let listener = horizons_ipc::serve(&p.dir(), move |call| {
                 let reply = call.execute(&owner.upgrade().unwrap(), false);
                 if reply.changed() {
                     changes.fetch_add(1, Ordering::SeqCst);
@@ -217,8 +215,11 @@ fn direct_and_desktop_routes_preserve_order_revisions_rollback_and_receipts() {
                 reply.send();
             })
             .unwrap();
-            (listener, db)
-        });
+            Some((listener, db))
+        } else {
+            drop(db);
+            None
+        };
         plan(
             &p,
             vec![
@@ -323,8 +324,7 @@ fn direct_and_desktop_routes_preserve_order_revisions_rollback_and_receipts() {
 fn measure_cli_context_and_batch_preview() {
     for count in [100, 1_000, 10_000] {
         let p = Profile::uninitialized();
-        let dir = Workspace::profile(p.root.path(), false);
-        let db = Workspace::open(&dir, false, chrono::Local::now().date_naive()).unwrap();
+        let db = p.open();
         let operations = db.seed_context_tasks(count).unwrap().into_iter().map(|(id, revision)| {
             json!({"op":"set_schedule","target":{"id":id.to_string(),"expected_revision":revision.to_string()},
                    "schedule":{"horizon":"day","date":"2028-03-01"}})

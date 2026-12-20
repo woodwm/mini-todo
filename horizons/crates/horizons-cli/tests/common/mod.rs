@@ -3,7 +3,7 @@ compile_error!("CLI integration tests require isolated debug profiles");
 
 use horizons_core::Workspace;
 use serde_json::Value;
-use std::process::Command;
+use std::{path::PathBuf, process::Command};
 use tempfile::TempDir;
 
 pub struct Profile {
@@ -21,13 +21,20 @@ impl Profile {
 
     pub fn new() -> Self {
         let profile = Self::uninitialized();
-        Workspace::open(
-            &Workspace::profile(profile.root.path(), false),
-            false,
-            chrono::Local::now().date_naive(),
-        )
-        .unwrap();
+        drop(profile.open());
         profile
+    }
+
+    pub fn dir(&self) -> PathBuf {
+        Workspace::profile(self.root.path(), false)
+    }
+
+    pub fn open(&self) -> Workspace {
+        self.open_at(chrono::Local::now().date_naive())
+    }
+
+    pub fn open_at(&self, day: chrono::NaiveDate) -> Workspace {
+        Workspace::open(&self.dir(), false, day).unwrap()
     }
 
     pub fn command(&self) -> Command {
