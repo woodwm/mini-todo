@@ -1,9 +1,9 @@
-name: Release
+name: Mini Todo release
 
-# PC（Windows / macOS）与 cloud 的发布流水线（写法参考 mini-term 的 release.yml）。推 `v*` tag 触发。
+# PC（Windows / macOS）与 cloud 的发布流水线（写法参考 mini-term 的 release.yml）。推 `mini-todo-v*` tag 触发。
 # 手机版（Android）与 PC 分开发布：`mobile-v*` tag → release-mobile.yml，版本号在 mobile/VERSION；本流水线不再出 APK
 # （3.2.1 及以前的 v* release 里带着 APK）。GitHub 的 Latest 只给本流水线的正式版（PC 的更新检查只看 /releases/latest）。
-# - create-release：tag 必须等于 `v<pc-gpui 工作区版本>`（pc-gpui/Cargo.toml 的 [workspace.package] version），
+# - create-release：tag 必须等于 `mini-todo-v<pc-gpui 工作区版本>`（pc-gpui/Cargo.toml 的 [workspace.package] version），
 #   否则直接失败 —— 防止忘改版本号发出 exe 版本与 tag 对不上的包。然后生成 changelog 占位、把 release 建成
 #   **draft**（tag 含 `-` 自动标 pre-release）。各平台只往这个 draft 上传产物，避免并行抢建 release
 #   （softprops/action-gh-release 找不到 draft，会另建一个公开 release，所以上传一律用 gh）
@@ -37,11 +37,11 @@ name: Release
 on:
   push:
     tags:
-      - 'v*'
+      - 'mini-todo-v*'
   workflow_dispatch:
     inputs:
       tag:
-        description: '已存在的 release tag（如 v3.0.0），产物从该 tag 的代码构建'
+        description: '已存在的 release tag（如 mini-todo-v3.3.1），产物从该 tag 的代码构建'
         required: true
         type: string
       platforms:
@@ -84,8 +84,8 @@ jobs:
         run: |
           VERSION=$(awk -F'"' '/^\[workspace\.package\]/{f=1;next} /^\[/{f=0} f && /^version *=/{print $2; exit}' pc-gpui/Cargo.toml)
           echo "pc-gpui version: $VERSION, tag: $RELEASE_TAG"
-          if [ -z "$VERSION" ] || [ "v$VERSION" != "$RELEASE_TAG" ]; then
-            echo "::error::tag $RELEASE_TAG 与 pc-gpui/Cargo.toml 的版本 v$VERSION 不一致：先改版本号（并更新 Cargo.lock）再打 tag"
+          if [ -z "$VERSION" ] || [ "mini-todo-v$VERSION" != "$RELEASE_TAG" ]; then
+            echo "::error::tag $RELEASE_TAG 与 pc-gpui/Cargo.toml 的版本 mini-todo-v$VERSION 不一致：先改版本号（并更新 Cargo.lock）再打 tag"
             exit 1
           fi
 
@@ -99,9 +99,9 @@ jobs:
             cp "$NOTES_FILE" "$RUNNER_TEMP/release-notes.md"
             exit 0
           fi
-          # 基线 = 本 tag 父提交上最近的 v* tag。不能按版本号排序取第二个：预发布转正式时
+          # 基线 = 本 tag 父提交上最近的 mini-todo-v* tag。不能按版本号排序取第二个：预发布转正式时
           # v3.0.0-pre 排在 v3.0.0 前面，取到的正是当前 tag 自己，changelog 成了空的
-          PREV_TAG=$(git describe --tags --abbrev=0 --match 'v*' "${RELEASE_TAG}^" 2>/dev/null || true)
+          PREV_TAG=$(git describe --tags --abbrev=0 --match 'mini-todo-v*' "${RELEASE_TAG}^" 2>/dev/null || true)
           if [ -z "$PREV_TAG" ]; then
             RANGE="$RELEASE_TAG"
           else
@@ -128,9 +128,9 @@ jobs:
             echo "::notice::release $RELEASE_TAG 已存在，沿用"
             exit 0
           fi
-          flags=(--draft --verify-tag --title "Mini-Todo $RELEASE_TAG"
+          flags=(--draft --verify-tag --title "Mini-Todo ${RELEASE_TAG#mini-todo-}"
                  --notes-file "$RUNNER_TEMP/release-notes.md")
-          case "$RELEASE_TAG" in *-*) flags+=(--prerelease) ;; esac
+          case "${RELEASE_TAG#mini-todo-v}" in *-*) flags+=(--prerelease) ;; esac
           gh release create "$RELEASE_TAG" "${flags[@]}"
 
   # 算出要构建哪些平台：push 全量；手动补建只留 inputs.platforms 点名的（key 写错直接报错，不静默漏掉）
@@ -147,6 +147,10 @@ jobs:
           EVENT_NAME: ${{ github.event_name }}
           PLATFORMS: ${{ inputs.platforms }}
         run: |
+          if [[ "$RELEASE_TAG" != mini-todo-v* ]]; then
+            echo "::error::Use a mini-todo-v* tag for Mini Todo builds."
+            exit 1
+          fi
           if [ "$EVENT_NAME" = "push" ]; then
             keys="windows,macos,cloud-x86_64,cloud-aarch64"
           else
@@ -220,7 +224,7 @@ jobs:
       - name: Package portable zip
         shell: pwsh
         run: |
-          $version = $env:RELEASE_TAG.TrimStart('v')
+          $version = $env:RELEASE_TAG -replace '^mini-todo-v', ''
           New-Item -ItemType Directory -Force dist | Out-Null
           Compress-Archive -Path 'pc-gpui/target/release/mini-todo.exe' `
             -DestinationPath "dist/mini-todo_${version}_x64-portable.zip" -CompressionLevel Optimal -Force
@@ -229,7 +233,7 @@ jobs:
       - name: Build NSIS installer
         shell: pwsh
         run: |
-          $version = $env:RELEASE_TAG.TrimStart('v')
+          $version = $env:RELEASE_TAG -replace '^mini-todo-v', ''
           # VIProductVersion 只收纯数字四段：剥掉预发布 / 构建元数据再补第四段
           $versionNum = ($version -split '[-+]')[0] + '.0'
           New-Item -ItemType Directory -Force dist | Out-Null
@@ -340,7 +344,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          VERSION="${RELEASE_TAG#v}"
+          VERSION="${RELEASE_TAG#mini-todo-v}"
           # 手动补建时 create-release 被跳过、tag 与版本号的校验没跑：这里再比一次
           CARGO_VERSION=$(awk -F'"' '/^\[workspace\.package\]/{f=1;next} /^\[/{f=0} f && /^version *=/{print $2; exit}' pc-gpui/Cargo.toml)
           if [ "$CARGO_VERSION" != "$VERSION" ]; then
@@ -471,7 +475,7 @@ jobs:
         env:
           MACOS_RESULT: ${{ needs.build-macos.result }}
         run: |
-          msg="macOS 构建未成功（build-macos: ${MACOS_RESULT}），本次没有产出 mini-todo_${RELEASE_TAG#v}_universal.dmg，其余平台照常发布。偶发失败（runner / 网络 / hdiutil）：在本次运行上 Re-run failed jobs，或 workflow_dispatch（tag=${RELEASE_TAG}，platforms=macos）补建，SHA256SUMS.txt 会随之重算；代码或打包脚本的问题（补建从 tag 的代码构建）要修好后发新版本"
+          msg="macOS 构建未成功（build-macos: ${MACOS_RESULT}），本次没有产出 mini-todo_${RELEASE_TAG#mini-todo-v}_universal.dmg，其余平台照常发布。偶发失败（runner / 网络 / hdiutil）：在本次运行上 Re-run failed jobs，或 workflow_dispatch（tag=${RELEASE_TAG}，platforms=macos）补建，SHA256SUMS.txt 会随之重算；代码或打包脚本的问题（补建从 tag 的代码构建）要修好后发新版本"
           echo "::warning title=macOS dmg 缺失::${msg}"
           {
             echo "### macOS 构建未成功"
@@ -509,7 +513,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          case "$RELEASE_TAG" in
+          case "${RELEASE_TAG#mini-todo-v}" in
             *-*) pre=true ;;
             *) pre=false ;;
           esac

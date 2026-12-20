@@ -2,6 +2,7 @@ name: Bearing CI
 
 on:
   push:
+    tags: ['v*']
     branches: [main, codex/horizons]
     paths:
       - 'horizons/**'
@@ -28,6 +29,7 @@ permissions:
 
 jobs:
   build:
+    if: github.event_name != 'push' || !github.event.deleted
     name: Bearing (${{ matrix.os }})
     outputs:
       linux-artifact: ${{ steps.packages.outputs.artifact-id }}
@@ -43,6 +45,18 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+
+      - name: Verify Bearing tag
+        if: github.event_name == 'push' && github.ref_type == 'tag'
+        shell: bash
+        run: |
+          for manifest in Cargo.toml crates/bearing-cli/Cargo.toml; do
+            version=$(awk -F'"' '/^version *=/ { print $2; exit }' "$manifest")
+            if [[ -z "$version" || "$GITHUB_REF_NAME" != "v$version" ]]; then
+              echo "::error::Tag must match $manifest (v$version)"
+              exit 1
+            fi
+          done
 
       - name: Install Linux build and packaging dependencies
         if: runner.os == 'Linux'
@@ -116,6 +130,27 @@ jobs:
           otool -L "$app/Contents/MacOS/Bearing" | grep -F '/EventKit.framework/'
           codesign --verify --strict "$app"
 
+      - name: Archive tagged macOS app and CLI
+        if: github.event_name == 'push' && github.ref_type == 'tag' && runner.os == 'macOS'
+        run: |
+          cd target/release
+          mkdir -p ../dist
+          tar -czf "../dist/bearing-$GITHUB_REF_NAME-macos-$(uname -m).tar.gz" Bearing.app bearing
+
+      - name: Collect tagged Windows desktop and CLI
+        if: github.event_name == 'push' && github.ref_type == 'tag' && runner.os == 'Windows'
+        run: |
+          New-Item -ItemType Directory -Force target/dist
+          Copy-Item target/release/bearing-desktop.exe,target/release/bearing.exe target/dist
+
+      - name: Save tagged builds as CI artifacts
+        if: github.event_name == 'push' && github.ref_type == 'tag' && runner.os != 'Linux'
+        uses: actions/upload-artifact@v4
+        with:
+          name: bearing-${{ github.ref_name }}-${{ matrix.os }}
+          path: horizons/target/dist/*
+          if-no-files-found: error
+
       - name: Package and verify Linux builds
         if: runner.os == 'Linux'
         run: |
@@ -171,6 +206,7 @@ jobs:
           xvfb-run -a dbus-run-session -- bash -eu <<'SMOKE'
           for app in /usr/bin/bearing-desktop archive/usr/bin/bearing-desktop rpm/usr/bin/bearing-desktop; do
             echo "Testing $app"
+            "$(dirname "$app")/bearing" --help
             export XDG_DATA_HOME="$(mktemp -d)"
             "$app" --demo &
             pid=$!

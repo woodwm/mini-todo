@@ -20,6 +20,8 @@ contents=target/$profile/Bearing.app/Contents
 mkdir -p "$contents/MacOS"
 cp "target/$profile/bearing-desktop" "$contents/MacOS/Bearing.new"
 mv "$contents/MacOS/Bearing.new" "$contents/MacOS/Bearing"
+version=$(awk -F'"' '/^version *=/ { print $2; exit }' Cargo.toml)
+test -n "$version"
 cat > "$contents/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
 <plist version="1.0"><dict>
@@ -27,11 +29,11 @@ cat > "$contents/Info.plist" <<'PLIST'
 <key>CFBundleName</key><string>Bearing</string>
 <key>CFBundleExecutable</key><string>Bearing</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleShortVersionString</key><string>0.1.0</string>
 <key>CFBundleVersion</key><string>1</string>
 <key>NSHighResolutionCapable</key><true/>
 </dict></plist>
 PLIST
+plutil -insert CFBundleShortVersionString -string "${version%%[-+]*}" "$contents/Info.plist"
 if [ "${BEARING_EVENTKIT:-1}" != 0 ]; then
     plutil -insert NSCalendarsFullAccessUsageDescription -string \
         "Bearing reads selected calendars to show availability beside your tasks. It does not change your calendars." \

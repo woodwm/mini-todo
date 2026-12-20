@@ -2,6 +2,7 @@ cmake_minimum_required(VERSION 3.20)
 project(bearing VERSION "${BEARING_VERSION}" LANGUAGES NONE)
 
 install(PROGRAMS "${CMAKE_CURRENT_SOURCE_DIR}/../target/release/bearing-desktop" DESTINATION bin)
+install(PROGRAMS "${CMAKE_CURRENT_SOURCE_DIR}/../target/release/bearing" DESTINATION bin)
 install(FILES com.woodwm.horizons.desktop DESTINATION share/applications)
 
 set(CPACK_GENERATOR "TGZ;DEB;RPM")

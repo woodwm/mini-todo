@@ -228,6 +228,24 @@ If Bearing rejects a backup, the current workspace and Undo history remain avail
 
 **Open folder** shows the profile directory. Copy its `Snapshots` folder to another device for protection against disk loss. **Export Markdown, CSV and JSON** writes readable copies of active and completed tasks to `Exports`. When period notes exist, the Markdown file includes them and separate CSV and JSON files contain them. Use the SQLite snapshots for full recovery. These files include private notes, so keep them in a trusted location.
 
+## Releases
+
+Push a tag such as `v0.1.0` from a commit containing the Bearing workflow.
+The tag must match the package versions in `Cargo.toml` and
+`crates/bearing-cli/Cargo.toml`. Update both and refresh `Cargo.lock` before
+tagging a new version.
+
+```sh
+git tag -a v0.1.0 -m "Bearing 0.1.0"
+git push origin refs/tags/v0.1.0
+```
+
+After Bearing CI passes, download the Windows, macOS and Linux artifacts from
+the Actions run. Each includes the desktop app and CLI. Create the GitHub release
+manually using the existing tag and attach the packages. The macOS bundle is
+ad hoc signed and unnotarized. Mini Todo desktop and cloud use `mini-todo-v*`.
+Mobile uses `mobile-v*`.
+
 ## Local macOS build
 
 ```sh

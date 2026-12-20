@@ -263,7 +263,7 @@ cargo build --release -p mini-todo --locked              # Windows release → t
   [Linux](pc-gpui/scripts/e2e-linux/README.md) / [Windows](pc-gpui/scripts/e2e-windows/README.md) / [macOS](pc-gpui/scripts/e2e-macos/README.md)；
   mac 的 GPUI 代码在 Linux / Windows 上编不了，只能靠 CI 的 macOS 作业
 - **介绍视频与 README 截图**：由 [`pc-gpui/scripts/intro-video/`](pc-gpui/scripts/intro-video/README.md) 从真实应用生成，界面改版后可一键重新生成
-- **发布**：PC 与手机版分开发布。推 `v*` tag 由 `release.yml` 构建 Windows 安装包 / 便携包、macOS dmg 与 cloud 二进制，版本号只在 `pc-gpui/Cargo.toml` 一处；
+- **发布**：推 `v*` tag 为 [Bearing](horizons/README.md#releases) 构建各平台产物。推 `mini-todo-v*` tag 由 `release.yml` 构建 Windows 安装包 / 便携包、macOS dmg 与 cloud 二进制，版本号只在 `pc-gpui/Cargo.toml` 一处；
   推 `mobile-v*` tag 由 `release-mobile.yml` 只构建 Android APK，版本号在 `mobile/VERSION`
 - **手机版**：Flutter 工程在 `mobile/`，业务逻辑直接复用 `crates/core`（flutter_rust_bridge），工程说明与命令见 [`mobile/README.md`](mobile/README.md)
 - **文档**：代码结构与约定见 [`crates/app/README.md`](pc-gpui/crates/app/README.md)、[`crates/core/README.md`](pc-gpui/crates/core/README.md)；
