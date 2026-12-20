@@ -206,7 +206,7 @@ impl Board {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.busy {
+        if self.busy() {
             return;
         }
         self.saved_searches = self
@@ -230,7 +230,7 @@ impl Board {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.busy {
+        if self.busy() {
             return;
         }
         let field = input(name, "Board name", w, cx);
@@ -245,7 +245,7 @@ impl Board {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.busy {
+        if self.busy() {
             return;
         }
         let (value, hint) = match target {
@@ -314,7 +314,7 @@ impl Board {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.busy {
+        if self.busy() {
             return;
         }
         let task = TaskEditor {
@@ -341,7 +341,7 @@ impl Board {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.busy {
+        if self.busy() {
             return;
         }
         let item = self.item(id);
@@ -353,7 +353,7 @@ impl Board {
     }
 
     pub(super) fn cancel_plan(&mut self, w: &mut Window, cx: &mut Context<Self>) {
-        if self.busy {
+        if self.busy() {
             return;
         }
         self.panel = None;
@@ -364,7 +364,7 @@ impl Board {
     }
 
     pub(super) fn plan_mut(&mut self) -> Option<&mut Plan> {
-        if self.busy {
+        if self.busy() {
             return None;
         }
         match &mut self.panel {
@@ -426,7 +426,7 @@ impl Board {
         cx: &mut Context<Self>,
     ) {
         let mods = e.keystroke.modifiers;
-        if self.busy || mods.platform || mods.control || mods.alt {
+        if self.busy() || mods.platform || mods.control || mods.alt {
             return;
         }
         if matches!(self.panel, Some(Panel::Field(Field::Deadline(_), _))) {
@@ -639,7 +639,7 @@ impl Board {
                 )
             })
             .when(plan.typing_date, |s| {
-                s.child(ui::field(&plan.date, self.busy, p))
+                s.child(ui::field(&plan.date, self.busy(), p))
             })
             .when(plan.lane == Horizon::Today, |s| {
                 let typing = plan.typing_date;
@@ -822,7 +822,7 @@ impl Board {
                 .flex_1()
                 .min_w_0()
                 .debug_selector(|| format!("time-{name}"))
-                .child(Input::new(input).disabled(self.busy).suffix(icon(
+                .child(Input::new(input).disabled(self.busy()).suffix(icon(
                     if open { "chevron-up" } else { "chevron-down" },
                     if open { p.accent } else { p.muted },
                 )))
@@ -936,7 +936,7 @@ impl Board {
     }
 
     pub(super) fn save(&mut self, cx: &mut Context<Self>) {
-        if self.busy {
+        if self.busy() {
             return;
         }
         let value = match &self.panel {

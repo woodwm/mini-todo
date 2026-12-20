@@ -309,7 +309,7 @@ impl Board {
                             .child(div().text_color(rgb(color)).child(icon))
                             .child(div().min_w_0().truncate().child(label.clone()))
                             .on_click(cx.listener(move |this, _, _, cx| {
-                                if this.busy {
+                                if this.busy() {
                                     return;
                                 }
                                 let saved = id.map(|id| this.project(id));
@@ -499,7 +499,7 @@ impl Board {
                         let fraction = if saving && layout.short { 0.4 } else { 0.55 };
                         s.w((width * fraction).min(px(380.)))
                     })
-                    .child(ui::field(field, self.busy, p)),
+                    .child(ui::field(field, self.busy(), p)),
             );
         let footer = ui::footer(p)
             .flex_shrink_0()
@@ -517,7 +517,7 @@ impl Board {
                             p,
                             cx,
                             |this, _, cx| {
-                                if !this.busy {
+                                if !this.busy() {
                                     if let Some(Panel::NewBoard(_, draft)) = &mut this.panel {
                                         draft.dated = !draft.dated;
                                     }

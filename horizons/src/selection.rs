@@ -73,7 +73,7 @@ impl Board {
         }
     }
     pub(super) fn list_keys(&mut self, key: &str, w: &mut Window, cx: &mut Context<Self>) -> bool {
-        if self.busy {
+        if self.busy() {
             return false;
         }
         if !matches!(key, "down" | "up" | "enter" | "space" | "p" | "s") {
@@ -127,7 +127,7 @@ impl Board {
         let Some(index) = rows.iter().position(|n| *n == id) else {
             return false;
         };
-        if self.busy {
+        if self.busy() {
             return true;
         }
         let selected = &mut self.selection.ids;

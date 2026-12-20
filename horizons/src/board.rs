@@ -256,6 +256,7 @@ mod history;
 mod ipc;
 pub(crate) mod launch;
 mod notes;
+mod operations;
 #[cfg(test)]
 mod parity;
 mod popover;
@@ -265,7 +266,7 @@ mod view;
 
 pub struct Board {
     window: AnyWindowHandle,
-    continuation: Option<flush::Continuation>,
+    operations: operations::Operations,
     external: crate::external::Calendar,
     #[cfg(all(target_os = "macos", feature = "eventkit"))]
     calendar_reader: calendars::Native,
@@ -276,8 +277,6 @@ pub struct Board {
     guide: bool,
     tools: settings::Tools,
     ipc_listener: Option<horizons_ipc::Listener>,
-    recovery: Option<settings::Recovery>,
-    refresh_epoch: u64,
     db: Workspace,
     items: Vec<Item>,
     projects: Vec<Project>,
@@ -324,7 +323,6 @@ pub struct Board {
     history_scroll: ScrollHandle,
     #[cfg(target_os = "macos")]
     pub(crate) promised_email: Option<crate::promises::Delivery>,
-    busy: bool,
     pub(crate) error: Option<String>,
 }
 
@@ -416,7 +414,7 @@ impl Board {
         let page = launch.initial_page(&projects, startup.as_deref());
         let mut board = Self {
             window: window.window_handle(),
-            continuation: None,
+            operations: Default::default(),
             external: crate::external::Calendar::with_selection(crate::calendar_preferences::load(
                 demo,
             )),
@@ -473,9 +471,6 @@ impl Board {
             #[cfg(target_os = "macos")]
             promised_email: None,
             ipc_listener: None,
-            recovery: None,
-            refresh_epoch: 0,
-            busy: false,
             error: None,
         };
         if launch.review {

@@ -29,7 +29,7 @@ impl Board {
     }
 
     pub(super) fn undo_last(&mut self, cx: &mut Context<Self>) {
-        if !self.busy
+        if !self.busy()
             && self.panel.is_none()
             && let Some(command) = self.commands.undo()
         {
@@ -56,7 +56,7 @@ impl Board {
                 _ => None,
             })
             .collect();
-        self.busy = true;
+        self.operations.start();
         if on_capture.is_none() {
             self.error = None;
         }
@@ -67,7 +67,7 @@ impl Board {
         cx.spawn(async move |this, cx| {
             let result = job.await;
             let _ = this.update(cx, |this, cx| {
-                this.busy = false;
+                this.operations.finish();
                 match result {
                     Ok(committed) => {
                         this.commands

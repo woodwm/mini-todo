@@ -81,7 +81,7 @@ pub(crate) fn install(cx: &mut App, board: WeakEntity<Board>) {
             }
             if board
                 .update(cx, |board, cx| match event {
-                    Event::Open if board.recovery.is_some() => {}
+                    Event::Open if board.operations.recovery().is_some() => {}
                     Event::Open => {
                         // AppKit copies each name before returning.
                         unsafe {
@@ -127,7 +127,7 @@ impl Board {
         cx: &mut Context<Self>,
     ) -> Result<(), &'static str> {
         let title = crate::application::document::task_title(&title)?.to_owned();
-        if self.busy {
+        if self.busy() {
             return Err("Horizons is saving. Try again in a moment.");
         }
         if let Some(id) = project

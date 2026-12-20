@@ -69,7 +69,7 @@ fn refresh_preserves_schedule_draft_and_month_end_undo() {
     });
     let mut step = |f: &dyn Fn(&mut Board, &mut Window, &mut Context<Board>)| {
         win.update(&mut app, |b, w, cx| {
-            assert!(!b.busy);
+            assert!(!b.busy());
             f(b, w, cx);
             cx.notify();
         })

@@ -141,7 +141,7 @@ impl Board {
                                     this.write(Change::Assign(task, Some((id, None))), cx)
                                 }
                             } else {
-                                if this.busy {
+                                if this.busy() {
                                     return;
                                 }
                                 this.panel = None;

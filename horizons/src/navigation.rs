@@ -40,7 +40,7 @@ impl Board {
 
     #[cfg(any(target_os = "windows", target_os = "macos"))]
     pub(super) fn go_to_today(&mut self, w: &mut Window, cx: &mut Context<Self>) {
-        if self.busy || !self.page.can_go_to_today() {
+        if self.busy() || !self.page.can_go_to_today() {
             return;
         }
         self.selection.help = false;
@@ -112,7 +112,7 @@ impl Board {
             return;
         }
         if let Some(Panel::UndoHistory(count)) = self.panel {
-            if self.busy {
+            if self.busy() {
                 return;
             }
             match key {
@@ -179,7 +179,7 @@ impl Board {
                 self.selection.ids.clear();
             }
             cx.stop_active_drag(w);
-            if !self.busy
+            if !self.busy()
                 && self.flush_before(cx, |b, w, cx| {
                     b.panel = None;
                     b.inline = None;

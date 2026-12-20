@@ -98,7 +98,7 @@ fn schedule_draft_applies_and_undoes_as_one_change() {
         plan.start.update(cx, |f, cx| f.set_value("09:15", w, cx));
         plan.end.update(cx, |f, cx| f.set_value("08:00", w, cx));
         b.save(cx);
-        assert!(b.error.is_some() && !b.busy);
+        assert!(b.error.is_some() && !b.busy());
         let plan = b.plan_mut().unwrap();
         plan.end.update(cx, |f, cx| f.set_value("10:45", w, cx));
         plan.repeat = Repeat::Weekly;

@@ -2,7 +2,7 @@ use super::*;
 
 impl Board {
     pub(super) fn show_history(&mut self, w: &mut Window, cx: &mut Context<Self>) {
-        if self.busy
+        if self.busy()
             || self.panel.is_some()
             || self.full.is_some()
             || !self.commands.can_undo()
@@ -20,7 +20,7 @@ impl Board {
     }
 
     pub(super) fn confirm_history(&mut self, cx: &mut Context<Self>) {
-        if !self.busy
+        if !self.busy()
             && let Some(Panel::UndoHistory(count)) = self.panel
             && let Some(command) = self.commands.undo_count(count)
         {
@@ -62,7 +62,7 @@ impl Board {
                 }))
                 .child(div().flex_1().min_w_0().truncate().child(label.to_owned()))
                 .on_click(cx.listener(move |b, _, _, cx| {
-                    if !b.busy {
+                    if !b.busy() {
                         b.panel = Some(Panel::UndoHistory(i + 1));
                         cx.notify();
                     }
@@ -115,7 +115,7 @@ impl Board {
                     .child(
                         ui::primary_button("confirm-history", p)
                             .debug_selector(|| "confirm-history".into())
-                            .child(if self.busy {
+                            .child(if self.busy() {
                                 "Undoing…".to_owned()
                             } else if count == 1 {
                                 "Undo 1 change".to_owned()

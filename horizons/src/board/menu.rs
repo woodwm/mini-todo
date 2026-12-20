@@ -270,7 +270,8 @@ impl Board {
         }
         let root = root.on_action(cx.listener(|b, _: &About, w, cx| b.show_about(w, cx)));
         // GPUI uses listeners on the focus path for native menu validation.
-        if self.busy || self.panel.is_some() || self.full.is_some() || self.note_editor.is_some() {
+        if self.busy() || self.panel.is_some() || self.full.is_some() || self.note_editor.is_some()
+        {
             return root;
         }
         let mut root = root.key_context("HorizonsBoard");

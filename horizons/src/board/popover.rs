@@ -76,7 +76,7 @@ impl Board {
                     return;
                 }
                 if !underneath
-                    && !this.busy
+                    && !this.busy()
                     && this.flush_before(cx, |b, _, cx| {
                         b.panel = None;
                         cx.notify()
@@ -129,7 +129,7 @@ impl Board {
                             .font_weight(FontWeight::SEMIBOLD)
                             .child("Add tags to selected tasks"),
                     )
-                    .child(ui::field(input, self.busy, p))
+                    .child(ui::field(input, self.busy(), p))
                     .child(
                         ui::footer(p).child(self.cancel_button(p, cx)).child(
                             ui::primary("apply-tags", "Apply tags", p)
@@ -332,7 +332,7 @@ impl Board {
                 };
                 content = content
                     .child(div().font_weight(FontWeight::SEMIBOLD).child(title))
-                    .child(ui::field(&task.title, self.busy, p))
+                    .child(ui::field(&task.title, self.busy(), p))
                     .child(self.task_plan(task, p, cx))
                     .when_some(self.error.clone(), |s, e| {
                         s.child(div().text_color(p.accent).text_xs().child(e))

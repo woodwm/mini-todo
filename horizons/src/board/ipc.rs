@@ -68,10 +68,14 @@ impl Board {
     }
 
     fn begin_ipc(&mut self, write: bool, cx: &mut Context<Self>) -> Result<bool, Refusal> {
-        if self.recovery.is_some() {
+        if self.operations.recovery().is_some() {
             return Err(Refusal::Recovery);
         }
-        if self.busy || self.tools.backing_up || cx.has_active_drag() || self.document_saving() {
+        if self.busy()
+            || self.operations.backing_up
+            || cx.has_active_drag()
+            || self.document_saving()
+        {
             return Err(Refusal::Busy);
         }
         #[cfg(target_os = "macos")]
@@ -101,7 +105,7 @@ impl Board {
             if editing {
                 return Err(Refusal::Editing);
             }
-            self.busy = true;
+            self.operations.start();
             cx.notify();
         }
         Ok(editing)
@@ -133,7 +137,7 @@ impl Board {
                 Err(_) => self.require_reload(settings::Recovery::External),
             }
         }
-        self.busy = self.recovery.is_some();
+        self.operations.finish();
         cx.notify();
     }
 }
@@ -180,7 +184,7 @@ mod tests {
                 assert!(b.page == Page::Inbox);
                 assert_eq!(b.selected, date);
                 assert_eq!(b.selection.ids, [id]);
-                assert!(!b.busy && !b.commands.can_undo());
+                assert!(!b.busy() && !b.commands.can_undo());
                 b.show_completed = false;
                 assert_eq!(b.begin_ipc(true, cx), Ok(false));
                 b.db.commit(Change::Complete(id, true)).unwrap();
@@ -238,7 +242,7 @@ mod tests {
                     ))),
                     cx,
                 );
-                assert!(b.busy && b.recovery.is_some());
+                assert!(b.busy() && b.operations.recovery().is_some());
                 assert_eq!(b.begin_ipc(false, cx), Err(Refusal::Recovery));
                 assert_eq!(b.begin_ipc(true, cx), Err(Refusal::Recovery));
                 assert!(b.can_quit(cx));
@@ -346,7 +350,7 @@ mod tests {
                 assert!(b.can_quit(cx));
                 assert!(b.ipc_listener.is_none());
                 assert_eq!(b.begin_queued_ipc(true, cx), Err(Refusal::Busy));
-                assert!(!b.busy);
+                assert!(!b.busy());
             })
             .unwrap();
     }

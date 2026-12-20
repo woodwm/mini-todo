@@ -155,7 +155,7 @@ impl Board {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.busy || !self.drafts.pending.contains_key(&key) {
+        if self.busy() || !self.drafts.pending.contains_key(&key) {
             return;
         }
         if discard {
@@ -222,7 +222,7 @@ impl Board {
     }
 
     pub(super) fn confirm_discard(&mut self, cx: &mut Context<Self>) {
-        if self.busy {
+        if self.busy() {
             return;
         }
         match self.drafts.review.take() {

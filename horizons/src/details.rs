@@ -117,7 +117,7 @@ impl Board {
         }
         // Secondary panels (planning, deadline, board) can change the title.
         if let Some((id, d)) = &self.full
-            && !self.busy
+            && !self.busy()
             && self.panel.is_none()
             && d.refresh_title
         {
@@ -246,7 +246,7 @@ impl Board {
                             }
                         })),
                 )
-                .child(ui::field(&d.tags, self.busy, p));
+                .child(ui::field(&d.tags, self.busy(), p));
         }
         let tags = display_tags(&d.tags.read(cx).value());
         let row = div().flex().flex_wrap().items_center().gap_1().text_xs();
@@ -300,7 +300,7 @@ impl Board {
     }
 
     fn start_autosave(&mut self, cx: &mut Context<Self>) {
-        if self.continuation.is_some() {
+        if self.operations.continuation.is_some() {
             return;
         }
         if self.document_saving() {
@@ -383,7 +383,7 @@ impl Board {
     }
 
     fn expand_document(&mut self, w: &mut Window, cx: &mut Context<Self>) {
-        if self.busy {
+        if self.busy() {
             return;
         }
         if let Some(Panel::Inspect(id, Some(mut d))) = self.panel.take() {
@@ -419,7 +419,7 @@ impl Board {
     }
 
     fn start_live(&mut self, w: &mut Window, cx: &mut Context<Self>) {
-        if self.busy {
+        if self.busy() {
             return;
         }
         let Some((_, d)) = &mut self.full else { return };

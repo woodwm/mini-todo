@@ -50,7 +50,7 @@ impl Board {
                         .font_weight(FontWeight::SEMIBOLD)
                         .child("Rename board"),
                 )
-                .child(ui::field(field, self.busy, p))
+                .child(ui::field(field, self.busy(), p))
                 .when_some(self.error.clone(), |s, e| {
                     s.child(div().text_xs().text_color(p.accent).child(e))
                 })

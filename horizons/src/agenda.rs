@@ -74,7 +74,7 @@ impl Board {
             .max_w(px(740.))
             .pb_6()
             .when(page == Page::Today, |s| s.child(self.action("← Horizons",p,cx,|b,w,cx| {
-                if !b.busy {
+                if !b.busy() {
                     b.page = Page::Horizons;
                     b.focus.focus(w,cx);
                     cx.notify()

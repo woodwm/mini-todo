@@ -12,7 +12,7 @@ fn history_tracks_successful_saves_and_generated_ids() {
     let mut step = |action: &dyn Fn(&mut Board, &mut Context<Board>)| {
         window
             .update(&mut app, |board, _, cx| {
-                assert!(!board.busy);
+                assert!(!board.busy());
                 action(board, cx);
             })
             .unwrap();

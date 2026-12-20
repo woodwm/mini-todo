@@ -70,7 +70,7 @@ fn full_editor_autosaves_and_returns_to_original_view() {
             field.set_value("Title before schedule", w, cx)
         });
         b.open_when(id, point(px(20.), px(20.)), w, cx);
-        assert!(b.busy);
+        assert!(b.busy());
     })
     .unwrap();
     app.run_until_parked();
@@ -331,12 +331,12 @@ fn compact_editor_autosaves_and_guards_empty_titles() {
             .title
             .update(cx, |field, cx| field.set_value("Finished", w, cx));
         b.save_details(cx);
-        assert!(b.busy && b.panel.is_some());
+        assert!(b.busy() && b.panel.is_some());
     })
     .unwrap();
     app.run_until_parked();
     win.update(&mut app, |b, _, _| {
-        assert!(!b.busy && b.panel.is_none());
+        assert!(!b.busy() && b.panel.is_none());
     })
     .unwrap();
     assert_eq!(db.load().unwrap()[0].title, "Finished");
@@ -376,7 +376,7 @@ fn task_without_board_keeps_edits_and_independent_deadline() {
             .title
             .update(cx, |f, cx| f.set_value("Final title", w, cx));
         b.edit_field(Field::Deadline(id), at, w, cx);
-        assert!(b.busy);
+        assert!(b.busy());
     })
     .unwrap();
     app.run_until_parked();
@@ -434,12 +434,12 @@ fn closing_during_autosave_keeps_latest_text_and_one_undo() {
         b.start_autosave(cx);
         title.update(cx, |f, cx| f.set_value("Latest", w, cx));
         b.save_details(cx);
-        assert!(b.busy && b.panel.is_some());
+        assert!(b.busy() && b.panel.is_some());
     })
     .unwrap();
     app.run_until_parked();
     win.update(&mut app, |b, _, _| {
-        assert!(!b.busy && b.panel.is_none());
+        assert!(!b.busy() && b.panel.is_none());
     })
     .unwrap();
     app.run_until_parked();

@@ -8,7 +8,7 @@ impl Board {
     }
 
     pub(super) fn open_inbox(&mut self, w: &mut Window, cx: &mut Context<Self>) {
-        if self.busy {
+        if self.busy() {
             return;
         }
         self.page = Page::Inbox;
@@ -20,7 +20,7 @@ impl Board {
     }
 
     pub(super) fn view_today(&mut self, w: &mut Window, cx: &mut Context<Self>) {
-        if self.busy {
+        if self.busy() {
             return;
         }
         self.periods[Horizon::Today as usize] = today_date();
@@ -31,7 +31,7 @@ impl Board {
     }
 
     pub(super) fn capture_item(&mut self, cx: &mut Context<Self>) {
-        if self.busy || self.panel.is_some() {
+        if self.busy() || self.panel.is_some() {
             return;
         }
         let text = self.capture.read(cx).value();
@@ -91,7 +91,7 @@ impl Board {
                 .debug_selector(|| "inline-input".into())
                 .on_mouse_down_out(cx.listener(|this, event: &MouseDownEvent, w, cx| {
                     if event.button != MouseButton::Left
-                        || this.busy
+                        || this.busy()
                         || this.selection.help
                         || this.menu_click(event)
                     {
@@ -135,7 +135,7 @@ impl Board {
                 },
             )
             .on_click(cx.listener(move |this, _, w, cx| {
-                if this.busy {
+                if this.busy() {
                     return;
                 }
                 if this.page.is_planner() {

@@ -97,7 +97,7 @@ impl Render for Board {
             WindowAppearance::Dark | WindowAppearance::VibrantDark
         );
         let p = Palette::new(dark);
-        if let Some(reason) = self.recovery {
+        if let Some(reason) = self.operations.recovery() {
             return self.recovery_page(reason, p, cx);
         }
         if self.drafts.review.is_some() {
@@ -245,7 +245,7 @@ impl Render for Board {
                 !self.selection.ids.is_empty() && self.panel.is_none(),
                 |s| s.child(self.batch_bar(p, cx)),
             )
-            .when(self.guide && self.panel.is_none() && !self.busy, |s| {
+            .when(self.guide && self.panel.is_none() && !self.busy(), |s| {
                 s.child(self.start_guide(p, cx))
             })
             .child(
@@ -345,7 +345,7 @@ impl Render for Board {
                                 })),
                         )
                     })
-                    .when(self.busy, |s| s.child("Saving…"))
+                    .when(self.busy(), |s| s.child("Saving…"))
                     .child(
                         self.action("Shortcuts", p, cx, |b, _, cx| {
                             b.selection.help = !b.selection.help;
@@ -359,7 +359,7 @@ impl Render for Board {
                 self.page == Page::Horizons
                     && self.panel.is_none()
                     && self.full.is_none()
-                    && !self.busy,
+                    && !self.busy(),
                 |s| {
                     s.when_some(self.move_notice.as_ref(), |s, (id, _)| {
                         let id = *id;

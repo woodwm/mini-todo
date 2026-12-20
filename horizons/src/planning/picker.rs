@@ -2,7 +2,7 @@ use super::*;
 
 impl Board {
     pub(super) fn pick_date(&mut self, date: NaiveDate, w: &mut Window, cx: &mut Context<Self>) {
-        if self.busy {
+        if self.busy() {
             return;
         }
         self.picker = None;

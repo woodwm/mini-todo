@@ -94,7 +94,7 @@ impl Board {
     }
 
     fn reorder(&mut self, from: i64, to: i64, cx: &mut Context<Self>) {
-        if from == to || self.busy {
+        if from == to || self.busy() {
             return;
         }
         let target = self.item(to);
@@ -209,7 +209,7 @@ impl Board {
                 return s;
             };
             let board = entity.read(cx);
-            if d.0 == id || board.busy {
+            if d.0 == id || board.busy() {
                 return s;
             }
             let Some((from, source)) = board.items.iter().enumerate().find(|(_, i)| i.id == d.0)

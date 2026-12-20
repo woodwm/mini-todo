@@ -40,7 +40,7 @@ impl Board {
                         b.focus.focus(w, cx);
                     }
                 }
-                InputEvent::Blur if !b.busy => {
+                InputEvent::Blur if !b.busy() => {
                     b.flush_before(cx, |_, _, _| {});
                 }
                 _ => {}
@@ -106,7 +106,7 @@ impl Board {
                         if b.menu_click(event) {
                             return;
                         }
-                        if b.editing_note(place).is_some() && !b.busy {
+                        if b.editing_note(place).is_some() && !b.busy() {
                             b.flush_before(cx, |_, _, _| {});
                         }
                     }))
