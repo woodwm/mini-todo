@@ -2,14 +2,12 @@
 use crate::output::{self, Result, data, failure};
 use chrono::Local;
 use horizons_core::{
+    Workspace,
     mutation::{
-        Actor, ActorKind, ExecutionContext, LocalClock, MutationPolicy, MutationRequest,
-        MutationService, Status,
+        Actor, ActorKind, ExecutionContext, LocalClock, MutationPolicy, MutationRequest, Status,
     },
     service::*,
-    store,
 };
-use mini_todo_core::Database;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::sync::Arc;
@@ -70,11 +68,11 @@ pub fn uninitialized(demo: bool) -> Value {
 }
 
 impl Request {
-    pub fn execute(self, db: Arc<Database>, demo: bool) -> Result {
-        self.run(db, demo, &mut false)
+    pub fn execute(self, workspace: &Workspace, demo: bool) -> Result {
+        self.run(workspace, demo, &mut false)
     }
 
-    pub(crate) fn run(self, db: Arc<Database>, demo: bool, changed: &mut bool) -> Result {
+    pub(crate) fn run(self, workspace: &Workspace, demo: bool, changed: &mut bool) -> Result {
         let policy = MutationPolicy {
             allow_undo: false,
             ..MutationPolicy::full()
@@ -83,7 +81,7 @@ impl Request {
             reference_date: Local::now().date_naive(),
             timezone: "Local".into(),
         };
-        let reads = HorizonsService::new(db.clone(), query, policy.read);
+        let reads = workspace.queries(query, policy.read);
         match self {
             Self::Status(new_id) => {
                 let mut status = uninitialized(demo);
@@ -112,7 +110,7 @@ impl Request {
                     policy,
                     timezone: "Local".into(),
                 };
-                let service = MutationService::new(db.clone(), context, Arc::new(LocalClock));
+                let service = workspace.mutations(context, Arc::new(LocalClock));
                 let id = request.request_id.clone();
                 let generation = request.generation.clone();
                 let mut result = match mode {
@@ -123,7 +121,7 @@ impl Request {
                         {
                             replay
                         } else {
-                            store::recovery::daily(&db).map_err(|_| {
+                            workspace.daily().map_err(|_| {
                                 failure(
                                     "backup_failed",
                                     "Daily backup failed. No task changes were made.",
