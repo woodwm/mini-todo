@@ -4,7 +4,7 @@ use crate::service::AccessPolicy;
 use std::collections::{HashMap, HashSet};
 
 /// Trusted host permissions. These cannot be supplied by a mutation request.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, serde::Serialize)]
 pub struct MutationPolicy {
     pub read: AccessPolicy,
     pub allow_create: bool,

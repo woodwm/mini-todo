@@ -54,6 +54,35 @@ impl Key {
         })
     }
 
+    // Use the same typed request digest as receipt replay, including the API
+    // version, request ID and profile generation. Serializing the entire policy
+    // also covers new permission fields when the host gains capabilities.
+    pub(super) fn preview_token(
+        &self,
+        ctx: &ExecutionContext,
+        counter: i64,
+        now: DateTime<FixedOffset>,
+    ) -> Result<String> {
+        let bytes = serde_json::to_vec(&(
+            "horizons.preview.v1",
+            self.digest,
+            &self.workspace,
+            &self.actor,
+            &ctx.timezone,
+            ctx.policy,
+            counter,
+            now.date_naive(),
+            now.offset().local_minus_utc(),
+        ))
+        .map_err(|_| Code::InvalidOperation)?;
+        use std::fmt::Write;
+        let mut token = String::from("pv1_");
+        for byte in Sha256::digest(bytes) {
+            write!(token, "{byte:02x}").expect("writing to a String cannot fail");
+        }
+        Ok(token)
+    }
+
     pub(super) fn replay(
         &self,
         c: &Connection,

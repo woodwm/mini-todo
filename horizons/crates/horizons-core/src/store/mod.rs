@@ -10,7 +10,7 @@ mod board_tests;
 #[cfg(test)]
 mod tests;
 
-pub use profile::{ProfileError, open_profile};
+pub use profile::{ProfileError, open_existing_profile, open_profile};
 
 pub use mutations::{Saved, autosave, commit, commit_for_board};
 pub(crate) use mutations::{execute_in, execute_in_observing, resolve_assignment};

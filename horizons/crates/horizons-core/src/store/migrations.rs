@@ -7,6 +7,12 @@ use std::path::Path;
 
 const VERSION: i64 = 9;
 
+pub(super) fn profile_version(path: &Path) -> std::result::Result<i64, String> {
+    let c = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)
+        .map_err(|e| e.to_string())?;
+    version(&c).map_err(|e| e.to_string())
+}
+
 pub(super) fn open(
     dir: &Path,
     demo: bool,
@@ -17,9 +23,7 @@ pub(super) fn open(
     // Database::open also runs shared migrations and changes journal mode. Reject
     // newer Horizons profiles before allowing it to touch the database.
     if path.try_exists().map_err(|e| e.to_string())? {
-        let c = Connection::open_with_flags(&path, OpenFlags::SQLITE_OPEN_READ_ONLY)
-            .map_err(|e| e.to_string())?;
-        let found = version(&c).map_err(|e| e.to_string())?;
+        let found = profile_version(&path)?;
         if found > VERSION {
             return Err(format!(
                 "Horizons schema {found} is newer than supported version {VERSION}"

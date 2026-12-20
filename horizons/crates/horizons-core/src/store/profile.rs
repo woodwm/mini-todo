@@ -53,6 +53,32 @@ impl Error for ProfileError {
 /// a competing opener could otherwise lock a different inode at the same path.
 pub fn open_profile(dir: &Path, demo: bool, date: NaiveDate) -> Result<Database, ProfileError> {
     fs::create_dir_all(dir).map_err(ProfileError::Io)?;
+    let file = lock(dir)?;
+    super::migrations::open(dir, demo, date, file).map_err(ProfileError::Open)
+}
+
+/// Open only profiles initialized by Horizons. Probe under ownership before
+/// running shared migrations, so an empty or unrelated SQLite file stays intact.
+pub fn open_existing_profile(
+    dir: &Path,
+    date: NaiveDate,
+) -> Result<Option<Database>, ProfileError> {
+    if !dir.try_exists().map_err(ProfileError::Io)? {
+        return Ok(None);
+    }
+    let file = lock(dir)?;
+    let path = dir.join("data.db");
+    if !path.try_exists().map_err(ProfileError::Io)?
+        || super::migrations::profile_version(&path).map_err(ProfileError::Open)? == 0
+    {
+        return Ok(None);
+    }
+    super::migrations::open(dir, false, date, file)
+        .map(Some)
+        .map_err(ProfileError::Open)
+}
+
+fn lock(dir: &Path) -> Result<fs::File, ProfileError> {
     let file = OpenOptions::new()
         .read(true)
         .write(true)
@@ -64,7 +90,7 @@ pub fn open_profile(dir: &Path, demo: bool, date: NaiveDate) -> Result<Database,
         TryLockError::WouldBlock => ProfileError::Busy,
         TryLockError::Error(error) => ProfileError::Io(error),
     })?;
-    super::migrations::open(dir, demo, date, file).map_err(ProfileError::Open)
+    Ok(file)
 }
 
 #[cfg(test)]

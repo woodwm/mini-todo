@@ -17,12 +17,14 @@ use std::collections::{HashMap, HashSet};
 pub struct PreparedPlan {
     request: MutationRequest,
     context: ExecutionContext,
-    guard: PreviewGuard,
+    token: String,
 }
 
 #[derive(Serialize)]
 pub struct MutationPreview {
     pub api_version: u8,
+    /// Consistency check for a later call from another session. Grants no permissions.
+    pub preview_token: String,
     /// Net before and after values for each targeted task and follow-up.
     pub changes: Vec<PreviewChange>,
     pub warnings: Vec<PreviewWarning>,
@@ -116,11 +118,7 @@ impl MutationService {
             return Err(Code::IdempotencyConflict.into());
         }
         let day = now.date_naive();
-        let guard = PreviewGuard {
-            counter: revisions::counter(&tx)?,
-            date: day,
-            offset: *now.offset(),
-        };
+        let token = key.preview_token(&self.context, revisions::counter(&tx)?, now)?;
         let policy = &self.context.policy;
         let projects = queries::projects(&tx)?;
         let visible = |i: &Item| policy.visible(i, &projects);
@@ -197,12 +195,13 @@ impl MutationService {
         }
         Ok(MutationPreview {
             api_version: 1,
+            preview_token: token.clone(),
             changes,
             warnings,
             plan: PreparedPlan {
                 request,
                 context: self.context.clone(),
-                guard,
+                token,
             },
         })
     }
@@ -211,7 +210,18 @@ impl MutationService {
         if self.context != plan.context {
             return Err(Code::PreviewStale.into());
         }
-        self.apply_checked(plan.request, Some(plan.guard))
+        self.apply_with_preview(plan.request, &plan.token)
+    }
+
+    /// Recheck a previous preview under the same transaction as the write.
+    /// This token binds the request and observed state. The host must still
+    /// authorize the caller and obtain any required user approval separately.
+    pub fn apply_with_preview(
+        &self,
+        request: MutationRequest,
+        token: &str,
+    ) -> Result<MutationResult> {
+        self.apply_checked(request, Some(token))
     }
 }
 

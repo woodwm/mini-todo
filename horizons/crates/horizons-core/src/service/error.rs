@@ -25,7 +25,7 @@ pub struct ErrorResponse {
 }
 
 impl ServiceError {
-    fn response(self) -> ErrorResponse {
+    pub fn response(self) -> ErrorResponse {
         let (code, message) = match self {
             Self::TaskNotFound(_) => ("task_not_found", "Task not found."),
             Self::ProjectNotFound(_) => ("project_not_found", "Project not found."),

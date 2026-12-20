@@ -61,12 +61,6 @@ use std::{
     collections::VecDeque,
     sync::{Arc, Mutex},
 };
-struct PreviewGuard {
-    counter: i64,
-    date: chrono::NaiveDate,
-    offset: FixedOffset,
-}
-
 pub trait Clock: Send + Sync {
     /// Return the current instant with the workspace's applicable UTC offset.
     fn now(&self) -> DateTime<FixedOffset>;
@@ -116,6 +110,41 @@ impl MutationService {
         receipt::Key::new(&self.context, request, now.timestamp())
     }
 
+    /// Check for authorized retries before a host starts side effects such as
+    /// daily backup. A new request is always rechecked in the apply transaction.
+    pub fn check_retry(
+        &self,
+        request: &MutationRequest,
+        preview_token: Option<&str>,
+    ) -> Result<Option<MutationResult>> {
+        self.database.with_transaction(|tx| {
+            let now = self.clock.now();
+            let key = self.validate(request, now)?;
+            self.check_submission(tx, request, &key, preview_token, now)
+        })
+    }
+
+    fn check_submission(
+        &self,
+        tx: &rusqlite::Transaction<'_>,
+        request: &MutationRequest,
+        key: &receipt::Key,
+        token: Option<&str>,
+        now: DateTime<FixedOffset>,
+    ) -> Result<Option<MutationResult>> {
+        if request.generation != revisions::generation(tx)? {
+            return Err(Code::ProfileGenerationChanged.into());
+        }
+        let replay = key.replay(tx, &self.context, request)?;
+        if replay.is_none()
+            && let Some(token) = token
+            && token != key.preview_token(&self.context, revisions::counter(tx)?, now)?
+        {
+            return Err(Code::PreviewStale.into());
+        }
+        Ok(replay)
+    }
+
     pub fn apply(&self, request: MutationRequest) -> Result<MutationResult> {
         self.apply_checked(request, None)
     }
@@ -123,7 +152,7 @@ impl MutationService {
     fn apply_checked(
         &self,
         request: MutationRequest,
-        guard: Option<PreviewGuard>,
+        preview_token: Option<&str>,
     ) -> Result<MutationResult> {
         // Serialize the commit and publication of the inverse with session undo.
         let mut history = self.history.lock().map_err(|_| Code::StorageError)?;
@@ -134,20 +163,12 @@ impl MutationService {
                 let now = self.clock.now();
                 let key = self.validate(&request, now)?;
 
-                if request.generation != revisions::generation(tx)? {
-                    return Err(Code::ProfileGenerationChanged.into());
-                }
-                if let Some(replayed) = key.replay(tx, &self.context, &request)? {
-                    return Ok(replayed);
+                if let Some(replay) =
+                    self.check_submission(tx, &request, &key, preview_token, now)?
+                {
+                    return Ok(replay);
                 }
                 let before = revisions::counter(tx)?;
-                if let Some(plan) = guard
-                    && (plan.counter != before
-                        || plan.date != now.date_naive()
-                        || plan.offset != *now.offset())
-                {
-                    return Err(Code::PreviewStale.into());
-                }
                 let result = engine::run(
                     tx,
                     &request.operations,

@@ -20,22 +20,22 @@ fn now() -> DateTime<FixedOffset> {
 }
 
 fn service(db: &Arc<Database>, actor: &str, date: DateTime<FixedOffset>) -> MutationService {
+    MutationService::new(db.clone(), context(actor), Arc::new(StaticClock(date)))
+}
+
+fn context(actor: &str) -> ExecutionContext {
     let mut policy = MutationPolicy::full();
     policy.allow_note_writes = true;
     policy.read.allow_task_notes = true;
-    MutationService::new(
-        db.clone(),
-        ExecutionContext {
-            actor: Actor {
-                id: actor.into(),
-                kind: ActorKind::Cli,
-            },
-            workspace_id: "local".into(),
-            timezone: "Australia/Brisbane".into(),
-            policy,
+    ExecutionContext {
+        actor: Actor {
+            id: actor.into(),
+            kind: ActorKind::Cli,
         },
-        Arc::new(StaticClock(date)),
-    )
+        workspace_id: "local".into(),
+        timezone: "Australia/Brisbane".into(),
+        policy,
+    }
 }
 
 fn fixture() -> (tempfile::TempDir, Arc<Database>) {
@@ -260,5 +260,113 @@ fn rescheduling_warns_about_discarded_fields_and_deadline_overrun() -> Result<()
     assert!(change.before.as_ref().unwrap().block.is_some());
     assert!(change.after.block.is_none());
     assert_eq!(change.after.repeat, Cadence::Off);
+    Ok(())
+}
+
+#[test]
+fn preview_token_survives_reopening_and_receipt_retry() -> Result<()> {
+    let (dir, db) = fixture();
+    let req = request(&db, json!([{"op":"create_task","title":"Once"}]));
+    let preview = service(&db, "alice", now()).preview(req.clone())?;
+    let wire = serde_json::to_value(&preview).unwrap();
+    let token = wire["preview_token"].as_str().unwrap();
+    assert!(token.starts_with("pv1_"));
+    drop(db);
+
+    let db = Arc::new(store::open(dir.path(), false, now().date_naive()).unwrap());
+    let later = now() + chrono::Duration::minutes(1);
+    let api = service(&db, "alice", later);
+    let normalized = MutationRequest::from_json(&serde_json::to_vec(&req).unwrap())?;
+    assert_eq!(api.preview(normalized.clone())?.preview_token, token);
+    let result = api.apply_with_preview(normalized, token)?;
+    assert_eq!(result.status, Status::Applied);
+    let retried =
+        service(&db, "alice", later + chrono::Duration::days(1)).apply_with_preview(req, token)?;
+    assert_eq!(retried.status, Status::AlreadyApplied);
+    assert!(retried.replayed);
+    assert_eq!(retried.change_set, result.change_set);
+    assert_eq!(store::load(&db)?.len(), 1);
+    Ok(())
+}
+
+#[test]
+fn preview_token_is_bound_to_request_context_and_workspace_state() -> Result<()> {
+    let (_dir, db) = fixture();
+    let api = service(&db, "alice", now());
+    let req = request(&db, json!([{"op":"create_task","title":"Initial"}]));
+    let token = api.preview(req.clone())?.preview_token;
+    let stale = |service: &MutationService, request: MutationRequest| {
+        assert_eq!(
+            service
+                .apply_with_preview(request, &token)
+                .unwrap_err()
+                .code,
+            Code::PreviewStale
+        );
+    };
+    assert_eq!(
+        api.apply_with_preview(req.clone(), "").unwrap_err().code,
+        Code::PreviewStale
+    );
+    stale(
+        &api,
+        request(&db, json!([{"op":"create_task","title":"Altered"}])),
+    );
+    let mut new_id = req.clone();
+    new_id.request_id.push_str("-other");
+    stale(&api, new_id);
+    for changed in [
+        service(&db, "bob", now()),
+        service(&db, "alice", now() + chrono::Duration::days(1)),
+        service(
+            &db,
+            "alice",
+            now().with_timezone(&FixedOffset::east_opt(9 * 3600).unwrap()),
+        ),
+    ] {
+        stale(&changed, req.clone());
+    }
+    let with = |ctx| MutationService::new(db.clone(), ctx, Arc::new(StaticClock(now())));
+    let adjustments: &[fn(&mut ExecutionContext)] = &[
+        |c| c.actor.kind = ActorKind::Automation,
+        |c| c.workspace_id.push_str("-other"),
+        |c| c.timezone = "UTC".into(),
+        |c| c.policy.read.allow_archived_projects = true,
+        |c| c.policy.read.allow_task_notes = false,
+        |c| c.policy.allow_edit = false,
+        |c| c.policy.allow_complete = false,
+        |c| c.policy.allow_schedule = false,
+        |c| c.policy.allow_assign = false,
+        |c| c.policy.allow_reparent = false,
+        |c| c.policy.allow_note_writes = false,
+        |c| c.policy.allow_batch = false,
+        |c| c.policy.allow_undo = false,
+        |c| c.policy.max_batch_size = 5,
+    ];
+    for adjust in adjustments {
+        let mut ctx = context("alice");
+        adjust(&mut ctx);
+        stale(&with(ctx), req.clone());
+    }
+    let mut denied = context("alice");
+    denied.policy.allow_create = false;
+    assert_eq!(
+        with(denied)
+            .apply_with_preview(req.clone(), &token)
+            .unwrap_err()
+            .code,
+        Code::PermissionDenied
+    );
+    let backup = store::recovery::snapshot(&db, "manual").unwrap();
+    store::commit(&db, Change::Project(7, Some("New board".into())))?;
+    stale(&api, req.clone());
+    store::recovery::restore(&db, &backup).unwrap();
+    assert_eq!(
+        api.apply_with_preview(req, &token).unwrap_err().code,
+        Code::ProfileGenerationChanged
+    );
+    let fresh = request(&db, json!([{"op":"create_task","title":"Initial"}]));
+    stale(&api, fresh);
+    assert!(store::load(&db)?.is_empty());
     Ok(())
 }
