@@ -362,16 +362,21 @@ impl Board {
 #[::core::prelude::v1::test]
 fn overdue_progress_survives_edits_and_resets_tomorrow() {
     let dir = tempfile::tempdir().unwrap();
-    let today = today_date();
-    let db = Workspace::open(dir.path(), true, today - Duration::days(1)).unwrap();
-    let rows = db.load().unwrap();
-    let item = rows
-        .iter()
-        .find(|i| i.lane == Horizon::Today && !i.done)
+    let today = NaiveDate::from_ymd_opt(2028, 2, 29).unwrap();
+    let db = Workspace::open(dir.path(), false, today).unwrap();
+    let created = db
+        .commit(Change::Create {
+            title: "Overdue".into(),
+            place: Placement::new(Horizon::Today, today - Duration::days(1)),
+            parent: None,
+            project: None,
+            schedule: Schedule::default(),
+        })
         .unwrap();
-    let id = item.id;
-    assert!(counts_today(item, today));
-    db.commit(Change::Complete(id, true)).unwrap();
+    let id = created.created.unwrap();
+    assert!(counts_today(&created.items[0], today));
+    let command = PreparedCommand::new(Change::Complete(id, true), &created.items, &[], today);
+    db.execute_at(command, today).unwrap();
     db.autosave(id, "Edited", "", "").unwrap();
     let rows = db.load().unwrap();
     let item = rows.iter().find(|i| i.id == id).unwrap();
