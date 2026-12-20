@@ -67,11 +67,14 @@ jobs:
       - name: Test core and CLI without desktop features
         shell: bash
         run: |
-          cargo tree --locked -p horizons-cli --prefix none > "$RUNNER_TEMP/core-dependencies.txt"
-          if grep -q '^gpui' "$RUNNER_TEMP/core-dependencies.txt"; then
-            echo "The CLI and its core must stay independent of GPUI"
-            exit 1
-          fi
+          for package in horizons-core horizons-cli; do
+            tree="$RUNNER_TEMP/$package-dependencies.txt"
+            cargo tree --locked --all-features -p "$package" --prefix none > "$tree"
+            if grep -q '^gpui' "$tree"; then
+              echo "$package must stay independent of GPUI"
+              exit 1
+            fi
+          done
           cargo test --locked -p horizons-core
           cargo test --locked -p horizons-cli -p horizons-ipc
 
@@ -89,7 +92,7 @@ jobs:
         run: |
           cargo test --locked -p horizons --features preview
           cargo test --locked -p horizons --features windows-preview
-          cargo check --locked -p horizons --no-default-features
+          cargo build --locked -p horizons --no-default-features
 
       - name: Release build
         if: runner.os != 'macOS'
