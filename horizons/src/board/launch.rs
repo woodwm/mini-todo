@@ -21,7 +21,7 @@ impl Profile {
 
     pub(crate) fn directory(self, base: &Path) -> PathBuf {
         match self {
-            Self::BoardDemo => base.join("Horizons").join("BoardDemo"),
+            Self::BoardDemo => base.join("Bearing").join("BoardDemo"),
             Self::Demo | Self::Personal => Workspace::profile(base, self == Self::Demo),
         }
     }
@@ -194,7 +194,7 @@ mod tests {
         assert_eq!(launch.profile, Profile::Personal);
         assert_eq!(
             launch.profile.directory(base),
-            base.join("Horizons/Personal")
+            base.join("Bearing/Personal")
         );
         for (startup, page) in [
             (None, Page::Horizons),
@@ -206,7 +206,7 @@ mod tests {
         }
         let demo = parse(&["--demo"]);
         assert_eq!(demo.profile, Profile::Demo);
-        assert_eq!(demo.profile.directory(base), base.join("Horizons/Demo"));
+        assert_eq!(demo.profile.directory(base), base.join("Bearing/Demo"));
         for args in [
             ["--demo", "--board-demo"],
             ["--board-demo", "--demo"],
@@ -216,7 +216,7 @@ mod tests {
             assert_eq!(launch.profile, Profile::BoardDemo);
             assert_eq!(
                 launch.profile.directory(base),
-                base.join("Horizons/BoardDemo")
+                base.join("Bearing/BoardDemo")
             );
         }
     }

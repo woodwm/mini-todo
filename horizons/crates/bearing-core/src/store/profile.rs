@@ -104,6 +104,68 @@ fn lock(dir: &Path) -> Result<fs::File, ProfileError> {
     Ok(file)
 }
 
+// A broken symlink must not be treated as an absent directory.
+fn directory_exists(path: &Path) -> Result<bool, ProfileError> {
+    match fs::symlink_metadata(path) {
+        Ok(meta) if meta.is_dir() => Ok(true),
+        Ok(_) => Err(ProfileError::Open(
+            "Expected a profile directory, found a file or link.".into(),
+        )),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(false),
+        Err(e) => Err(ProfileError::Io(e)),
+    }
+}
+
+pub(crate) fn migrate_profiles(base: &Path) -> Result<(), ProfileError> {
+    let old = base.join("Horizons");
+    let new = base.join("Bearing");
+    if !directory_exists(&old)? {
+        return Ok(());
+    }
+    if directory_exists(&new)? {
+        return Err(ProfileError::Open("Both Horizons and Bearing data folders exist. Resolve the conflict before opening a profile.".into()));
+    }
+    // Keep every profile locked through the rename, including profiles other
+    // than the one being opened. Never move an unrecognized database.
+    let mut guards = Vec::new();
+    let mut recognized = false;
+    for name in ["Personal", "Demo", "BoardDemo"] {
+        let dir = old.join(name);
+        if !directory_exists(&dir)? {
+            continue;
+        }
+        guards.push(lock(&dir)?);
+        let db = dir.join("data.db");
+        if db.try_exists().map_err(ProfileError::Io)? {
+            if !fs::symlink_metadata(&db)
+                .map_err(ProfileError::Io)?
+                .is_file()
+                || super::migrations::profile_version(&db).map_err(ProfileError::Open)? == 0
+            {
+                return Err(ProfileError::Open(
+                    "Unrecognized Horizons database. Migration stopped.".into(),
+                ));
+            }
+            recognized = true;
+        }
+    }
+    if !recognized {
+        return Err(ProfileError::Open(
+            "No initialized profile found in Horizons. Migration stopped.".into(),
+        ));
+    }
+    // One same-volume operation preserves snapshots, settings and SQLite sidecars.
+    #[cfg(any(target_vendor = "apple", target_os = "linux"))]
+    {
+        use rustix::fs::{CWD, RenameFlags, renameat_with};
+        renameat_with(CWD, &old, CWD, &new, RenameFlags::NOREPLACE)
+            .map_err(|e| ProfileError::Io(e.into()))?;
+    }
+    #[cfg(not(any(target_vendor = "apple", target_os = "linux")))]
+    fs::rename(old, new).map_err(ProfileError::Io)?;
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

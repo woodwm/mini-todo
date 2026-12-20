@@ -7,7 +7,7 @@ cargo run --locked -- --demo
 cargo run --locked
 ```
 
-The first command opens a separate sample board. Quit it before running the second command to open your own board. Both save locally. On macOS the databases live under `~/Library/Application Support/Horizons/` in `Demo/data.db` and `Personal/data.db`. A demo is populated only on initial creation. Neither profile opens Mini Todo's database or starts its sync services.
+The first command opens a separate sample board. Quit it before running the second command to open your own board. Both save locally. On macOS the databases live under `~/Library/Application Support/Bearing/` in `Demo/data.db` and `Personal/data.db`. The first launch or CLI command moves the previous `Horizons` data folder to `Bearing`, including snapshots and all three profiles. Quit older versions first and use the new binaries afterward. If both folders exist, migration stops without merging them. A demo is populated only on initial creation. Neither profile opens Mini Todo's database or starts its sync services.
 
 ## Command line
 
@@ -134,7 +134,7 @@ The first launch upgrades the local database schema to version 9 in a transactio
 
 Choose **Boards ＋** in the sidebar or **Boards… → New board** in the compact page menu. Enter a unique name and choose Blank, Research, Launch, Learning, Personal or Travel. The large, read-only preview shows the columns, cards and linked steps as they will appear. Scroll sideways to see more columns or vertically within a column to see more cards. Toggle **Use current periods** to preview planned dates before creating the board. Tasks start in Inbox unless you select **Use current periods** to place dated steps in the current day, week, month or year.
 
-Try `cargo run --locked -- --board-demo` for a sample Manuscript board. Its database is stored in `Horizons/BoardDemo`, separate from the standard demo and personal profile. Changes persist between launches.
+Try `cargo run --locked -- --board-demo` for a sample Manuscript board. Its database is stored in `Bearing/BoardDemo`, separate from the standard demo and personal profile. Changes persist between launches.
 
 | Template | Workflow |
 | --- | --- |

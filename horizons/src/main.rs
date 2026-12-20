@@ -22,6 +22,7 @@ fn main() -> Result<(), String> {
     let launch = board::launch::Launch::parse(std::env::args().skip(1));
     let board_demo = launch.profile == Profile::BoardDemo;
     let base = dirs::data_local_dir().ok_or("Cannot find application data directory")?;
+    Workspace::migrate_profiles(&base).map_err(|e| e.to_string())?;
     let dir = launch.profile.directory(&base);
     Workspace::set_app_data_dir(dir.clone()).map_err(|e| e.to_string())?;
     let day = board::today_date();

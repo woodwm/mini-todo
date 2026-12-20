@@ -23,7 +23,7 @@ fn help_and_errors_do_not_create_profiles() {
     for args in [&["today"][..], &["task", "create", "Draft"]] {
         assert_eq!(p.err(args, 1)["code"], "profile_not_initialized");
     }
-    assert!(!p.root.path().join("Horizons").exists());
+    assert!(!p.root.path().join("Bearing").exists());
     let dir = p.dir();
     fs::create_dir_all(&dir).unwrap();
     let file = dir.join("data.db");
@@ -199,7 +199,8 @@ fn legacy_profile_path_and_transition_guard() {
             .contains("BEARING_CLI_TEST_ROOT")
     );
     p.ok(&["--profile", "demo", "task", "create", "After rename"]);
-    let reopened = Workspace::open(&dir, false, day).unwrap();
+    assert!(!dir.exists());
+    let reopened = Workspace::open(&Workspace::profile(p.root.path(), true), false, day).unwrap();
     let tasks = reopened.load().unwrap();
     assert_eq!(tasks.len(), original.len() + 1);
     assert!(tasks.iter().any(|item| item.title == "After rename"));

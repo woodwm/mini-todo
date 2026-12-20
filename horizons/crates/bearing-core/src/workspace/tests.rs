@@ -84,3 +84,65 @@ fn known_and_unknown_outcomes_are_distinct() {
         ErrorKind::Denied
     );
 }
+
+#[test]
+fn profile_root_moves_once_only_when_all_profiles_are_idle() {
+    let tmp = tempfile::tempdir().unwrap();
+    let base = tmp.path();
+    let old = base.join("Horizons");
+    let new = base.join("Bearing");
+    Workspace::migrate_profiles(base).unwrap();
+    assert!(!new.exists());
+    let mut generations = vec![];
+    for name in ["Personal", "Demo", "BoardDemo"] {
+        let dir = old.join(name);
+        let db = Workspace::open(&dir, false, day()).unwrap();
+        generations.push((name, db.generation().unwrap()));
+        std::fs::create_dir_all(dir.join("Snapshots")).unwrap();
+        std::fs::write(dir.join("Snapshots/keep"), b"original").unwrap();
+        assert_eq!(
+            Workspace::migrate_profiles(base).unwrap_err().kind(),
+            ErrorKind::Busy
+        );
+        assert!(!new.exists());
+    }
+    Workspace::migrate_profiles(base).unwrap();
+    Workspace::migrate_profiles(base).unwrap();
+    assert!(!old.exists());
+    for (name, generation) in generations {
+        let dir = new.join(name);
+        assert_eq!(
+            std::fs::read(dir.join("Snapshots/keep")).unwrap(),
+            b"original"
+        );
+        assert_eq!(
+            Workspace::open_existing(&dir, day())
+                .unwrap()
+                .unwrap()
+                .generation()
+                .unwrap(),
+            generation
+        );
+    }
+}
+
+#[test]
+fn conflicting_profile_roots_are_never_merged() {
+    let tmp = tempfile::tempdir().unwrap();
+    let base = tmp.path();
+    for name in ["Bearing", "Horizons"] {
+        let dir = base.join(name).join("Personal");
+        Workspace::open(&dir, false, day()).unwrap();
+        std::fs::write(dir.join("marker"), name).unwrap();
+    }
+    assert_eq!(
+        Workspace::migrate_profiles(base).unwrap_err().kind(),
+        ErrorKind::Storage
+    );
+    for name in ["Bearing", "Horizons"] {
+        assert_eq!(
+            std::fs::read_to_string(base.join(name).join("Personal/marker")).unwrap(),
+            name
+        );
+    }
+}

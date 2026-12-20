@@ -10,6 +10,7 @@ mod board_tests;
 #[cfg(test)]
 mod tests;
 
+pub(crate) use profile::migrate_profiles;
 pub use profile::{ProfileError, open_existing_profile, open_profile};
 
 pub use mutations::{Saved, autosave, commit};
@@ -30,6 +31,6 @@ pub fn open(
 }
 
 pub fn profile(base: &Path, demo: bool) -> PathBuf {
-    base.join("Horizons")
+    base.join("Bearing")
         .join(if demo { "Demo" } else { "Personal" })
 }

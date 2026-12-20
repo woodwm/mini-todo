@@ -46,6 +46,11 @@ impl Workspace {
         Ok(store::open_existing_profile(dir, date)?.map(|db| Self { db: Arc::new(db) }))
     }
 
+    /// Move all legacy profiles together before resolving a desktop or CLI path.
+    pub fn migrate_profiles(base: &Path) -> Result<()> {
+        Ok(store::migrate_profiles(base)?)
+    }
+
     pub fn profile(base: &Path, demo: bool) -> PathBuf {
         store::profile(base, demo)
     }

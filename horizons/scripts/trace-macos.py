@@ -107,7 +107,7 @@ def main():
         home = Path(directory)
         (home / "target").mkdir()
         run(home, False)
-        profile = home / "Library/Application Support/Horizons/Demo"
+        profile = home / "Library/Application Support/Bearing/Demo"
         assert (profile / "data.db").is_file() and (home / "target/preview.png").is_file()
         day = datetime.now(timezone.utc).date()
         backup, = (profile / "Snapshots").glob(f"{day} * daily.db")
