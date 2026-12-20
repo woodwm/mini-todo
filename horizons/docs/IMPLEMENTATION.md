@@ -1,6 +1,6 @@
 # Horizons implementation plan • Phases 1–5
 
-**Status** — Phases 1 and 2 implemented. See the verification records for platform coverage.
+**Status** — Phases 1–3 implemented. See the verification records for platform coverage.
 **Reviewed baseline** — `codex/horizons` at `4b1758591c899fdbea9367ad0f71aa59a11e7332`. Paths below are relative to `horizons/` unless prefixed with `../`.
 
 **Goal** — Make profile changes safe, remove proven duplication, then separate the desktop from storage while preserving planning semantics. Measure and improve performance, then refine everyday workflows and accessibility.
@@ -121,7 +121,7 @@ Keep `Saved.created`, `commit_inner` and the compatibility `store::open` wrapper
 
 ## Phase 3 • Establish application boundaries
 
-### [ ] A1–A2. Define the workspace contract and capture parity
+### [x] A1–A2. Define the workspace contract and capture parity
 
 **A** — `crates/horizons-core/src/{lib,store,application,service,mutation}` and new workspace/error modules. **B** — desktop adapters and parity fixtures. **C** — IPC and CLI adapters and contract tests.
 
@@ -131,7 +131,7 @@ Keep `Saved.created`, `commit_inner` and the compatibility `store::open` wrapper
 4. Migrate IPC request execution, then CLI routing, then desktop startup, board state, recovery, templates, IDs and calendar preference paths. Clean up test-only imports too. Keep calendar selection separate from SQLite backups and inaccessible to demo profiles.
 5. The coordinator removes direct `mini-todo-core` and `rusqlite` dependencies from desktop and IPC when imports and fixtures have migrated. Preserve transitive storage dependencies through core. Avoid exposing raw SQL handles via the new API.
 
-### [ ] A3. Consolidate effective writes
+### [x] A3. Consolidate effective writes
 
 **A** — `application/{mod,history,document}.rs`, `execution.rs`, `store/mutations.rs` and `mutation/engine.rs`. Preserve the workspace boundary agreed in 3a.
 
@@ -139,19 +139,19 @@ Keep `Saved.created`, `commit_inner` and the compatibility `store::open` wrapper
 - Preserve per-operation visibility inside batches, atomic rollback, receipt replay, preview staleness, authorization, generated occurrence tracking and undo grouping. Keep the optimized document save path when it satisfies those invariants.
 - Use incremental refresh for known changes and full reads for structural changes or replacement. Compare each incremental result with a fresh snapshot. Keep local undo history session-owned and retry receipts durable.
 
-### [ ] A4. Share planning rules and strengthen types
+### [x] A4. Share planning rules and strengthen types
 
 **A** owns core logic in 3c. **B** adopts it in 3d. Reuse existing agenda helpers and `PlanningSnapshot` for matching semantics. Share date, progress, placement and relationship logic while retaining GUI presentation and external policy filtering. Cover archived boards, hidden parents, note permissions, overdue work, multi-day ranges and deadlines. Test actual differences in GUI Agenda and CLI range queries explicitly.
 
 Reuse `TaskId`, `ProjectId` and `ColumnId` where suitable. Column zero is valid. Replace ambiguous assignment tuples at touched boundaries with named types. Validate schedule constructors, preserve recurrence anchors and keep deadlines independent. Require round-trip tests before changing any internal representation. Avoid a wholesale schedule rewrite.
 
-### [ ] A5. Reduce desktop state coupling
+### [x] A5. Reduce desktop state coupling
 
 **B** — `src/board.rs`, `src/board/`, editors, navigation and platform adapters. Extract one cohesive state group per commit, starting with operation/recovery state and draft management from Phase 1. Follow with navigation, selection, editor and calendar state where ownership becomes clearer. Preserve legitimate simultaneous inspector, document and picker states. Retain the GPUI entity and focus lifecycle.
 
 Isolate EventKit, Quick Capture, menus and email drops behind small platform modules. Keep native callbacks on the required threads, release observers on shutdown, reject stale calendar results after zone or profile changes and use sample providers for tests. Keep unsupported platforms functional. Coordinate native source-path changes with `build.rs` and packaging.
 
-### [ ] A6. Enforce boundaries and verify release behavior
+### [x] A6. Enforce boundaries and verify release behavior
 
 **C** — CI and CLI integration tests. Coordinator owns manifest changes. Check direct normal dependencies using Cargo metadata or depth-one trees. Check the entire core and CLI dependency trees for GPUI. Exercise both desktop-owned and directly opened profiles. Verify v1 fixtures, release CLI, default and EventKit-disabled macOS builds, Windows menu tests and existing Linux packaging checks.
 
@@ -301,8 +301,8 @@ Check wide and compact layouts, keyboard navigation, inline creation, Markdown a
 | Milestone | Integrated SHA | Automated checks | Native checks | Remaining issues |
 |---|---|---|---|---|
 | Phase 1 | `1cdca7c` | Workspace 179 passed, 5 ignored. Preview 93 passed. Windows preview 97 passed. No failures. | macOS 27.3 arm64, debug demo, release signing | [CI passed](https://github.com/woodwm/mini-todo/actions/runs/50620906165) on Windows, macOS and Ubuntu, including Ubuntu 26.04 package launches. |
-| Phase 2 | `a2d9f9b` | Workspace 183 passed, 5 ignored. Preview 98 passed. Windows preview 102 passed. No failures. | macOS 27.3 arm64, four demo render comparisons and release signing | Native Windows and Linux verification pending for Phase 2. |
-| Phase 3 | Pending | Pending | Pending | |
+| Phase 2 | `a2d9f9b` | Workspace 183 passed, 5 ignored. Preview 98 passed. Windows preview 102 passed. No failures. | macOS 27.3 arm64, four demo render comparisons and release signing | [CI passed](https://github.com/woodwm/mini-todo/actions/runs/50622067352) on Windows, macOS and Ubuntu, including Ubuntu 26.04 package launches. |
+| Phase 3 | `499da27` | Workspace 192 passed, 5 ignored. Preview 102 passed. Windows preview 106 passed. No failures. | macOS 27.3 arm64, isolated demo, release signing | Native Windows and Linux checks pending CI. |
 | Phase 4 | Pending | Pending | Pending | |
 | Phase 5 | Pending | Pending | Pending | |
 
@@ -323,3 +323,12 @@ The workspace total excludes the nested run of the profile-lock helper. Four man
 - Checked saved launch preferences, flag precedence, demo isolation, menu labels, parent navigation and feature gating. On macOS, rendered `--demo --calendar`, `--demo --calendar --days --narrow`, `--board-demo --demo --settings` and `--demo --find --review --inbox --narrow` with `--preview` in separate temporary homes. All four PNGs matched byte for byte before and after the page rename. Only the expected demo profiles were created. Compact interactions and drag destinations were tested in the GPUI harness.
 - Checked 19 local links including the CLI operation reference. The historical proposals and unique prototype logo live in `docs/history/`. The browser mock-up had no packaging or runtime consumers.
 - Scoped temporary directories replaced 22 manual core fixtures and three desktop fixtures. Kept macOS runtime `tempfile` for calendar preferences and promised email drops. Desktop tests now depend on it across platforms. Core owns the SQLite backup feature. The pinned GPUI versions, native source inputs, branch coverage and shared path triggers remain intact.
+
+### Phase 3 verification record
+
+- The local gate passed, including 148 focused core, CLI and IPC tests. Counts exclude the nested lock helper. The release CLI built. The default app passed strict signature verification with EventKit and its calendar usage description. The desktop also linked with default features disabled.
+- Desktop, IPC and CLI use `Workspace`. Older core entry points remain available for compatibility. In-process IPC dispatch now borrows a workspace. The wire protocol, CLI v1 JSON, schema and profile locations are unchanged. Cargo metadata checks direct storage dependencies and CI checks the full core and CLI trees for GPUI.
+- Compared independent profiles across leap day, recurring completion and rollback. Compared direct and desktop-owned CLI writes, revisions and retry receipts. Checked incremental results against fresh reads. An autosave that finds the requested values already stored leaves undo history alone.
+- Desktop Agenda groups open tasks by the first upcoming date. CLI range queries also match ongoing spans and later deadlines. Tests exercise these differences and distinguish column zero from an omitted column. The domain command representation remains unchanged.
+- Separate operation, draft and editor state preserves inspector and document coexistence. Selection already had its own state. Navigation and GPUI focus stay on the board. Quick Capture releases the native hotkey on quit. Profile replacement drops pending calendar reads without changing saved selections.
+- Repeated the four Phase 2 renders in temporary homes and compared them with the pre-migration images. Both compact renders matched byte for byte. Differences in the wide renders were confined to one calendar cell and one card border and matched their hover colors. Launched the signed debug demo at both widths and checked CLI status during ownership and after quit. The first run timed out running the Swift quit helper. A precompiled AppKit helper quit each demo by PID and both runs passed. Keyboard, editor, drag, repeated completion, undo and draft recovery used automated tests. Calendar tests used sample data. Live EventKit access, global shortcut conflicts and native mail drops remain manual checks.
