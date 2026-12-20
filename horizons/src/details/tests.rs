@@ -23,8 +23,8 @@ fn hashtags_round_trip_with_one_prefix() {
 fn full_editor_autosaves_and_returns_to_original_view() {
     let root = tempfile::tempdir().unwrap();
     let day = today_date();
-    let db = Arc::new(store::open(root.path(), true, day).unwrap());
-    let items = store::load(&db).unwrap();
+    let db = Workspace::open(root.path(), true, day).unwrap();
+    let items = db.load().unwrap();
     let id = items[0].id;
     let title = items[0].title.clone();
     let mut app = TestAppContext::single();
@@ -50,7 +50,7 @@ fn full_editor_autosaves_and_returns_to_original_view() {
     app.executor()
         .advance_clock(std::time::Duration::from_millis(650));
     app.run_until_parked();
-    assert_eq!(store::load(&db).unwrap()[0].notes, "**Draft**");
+    assert_eq!(db.load().unwrap()[0].notes, "**Draft**");
     win.update(&mut app, |b, w, cx| {
         b.toggle_source(w, cx);
         assert!(!b.full.as_ref().unwrap().1.editing);
@@ -90,7 +90,7 @@ fn full_editor_autosaves_and_returns_to_original_view() {
     })
     .unwrap();
     app.run_until_parked();
-    let saved = store::load(&db).unwrap();
+    let saved = db.load().unwrap();
     assert_eq!(saved[0].title, title);
     assert_eq!(saved[0].notes, "");
 }
@@ -99,8 +99,8 @@ fn full_editor_autosaves_and_returns_to_original_view() {
 #[core::prelude::v1::test]
 fn live_shortcuts_preserve_markdown() {
     let root = tempfile::tempdir().unwrap();
-    let db = Arc::new(store::open(root.path(), true, today_date()).unwrap());
-    let items = store::load(&db).unwrap();
+    let db = Workspace::open(root.path(), true, today_date()).unwrap();
+    let items = db.load().unwrap();
     let id = items[0].id;
     let mut app = TestAppContext::single();
     app.update(gpui_kit::init);
@@ -205,8 +205,8 @@ fn long_email_click_and_scroll_survive_editing() {
     }
     std::fs::write(&path, message).unwrap();
     let email = crate::email::read(&path).unwrap();
-    let db = Arc::new(store::open(root.path(), true, today_date()).unwrap());
-    let mut items = store::load(&db).unwrap();
+    let db = Workspace::open(root.path(), true, today_date()).unwrap();
+    let mut items = db.load().unwrap();
     let id = items[0].id;
     items[0].notes = email.notes.clone();
     let mut app = TestAppContext::single();
@@ -297,8 +297,8 @@ fn long_email_click_and_scroll_survive_editing() {
 #[core::prelude::v1::test]
 fn compact_editor_autosaves_and_guards_empty_titles() {
     let dir = tempfile::tempdir().unwrap();
-    let db = Arc::new(store::open(dir.path(), true, today_date()).unwrap());
-    let items = store::load(&db).unwrap();
+    let db = Workspace::open(dir.path(), true, today_date()).unwrap();
+    let items = db.load().unwrap();
     let id = items[0].id;
     let original = items[0].title.clone();
     let mut app = TestAppContext::single();
@@ -317,7 +317,7 @@ fn compact_editor_autosaves_and_guards_empty_titles() {
     app.executor()
         .advance_clock(std::time::Duration::from_millis(650));
     app.run_until_parked();
-    assert_eq!(store::load(&db).unwrap()[0].title, "Updated");
+    assert_eq!(db.load().unwrap()[0].title, "Updated");
     win.update(&mut app, |b, w, cx| {
         b.active_editor()
             .unwrap()
@@ -339,10 +339,10 @@ fn compact_editor_autosaves_and_guards_empty_titles() {
         assert!(!b.busy && b.panel.is_none());
     })
     .unwrap();
-    assert_eq!(store::load(&db).unwrap()[0].title, "Finished");
+    assert_eq!(db.load().unwrap()[0].title, "Finished");
     win.update(&mut app, |b, _, cx| b.undo_last(cx)).unwrap();
     app.run_until_parked();
-    assert_eq!(store::load(&db).unwrap()[0].title, original);
+    assert_eq!(db.load().unwrap()[0].title, original);
 }
 
 #[cfg(all(test, target_os = "macos", feature = "preview"))]
@@ -350,7 +350,7 @@ fn compact_editor_autosaves_and_guards_empty_titles() {
 fn task_without_board_keeps_edits_and_independent_deadline() {
     let root = tempfile::tempdir().unwrap();
     let today = today_date();
-    let db = Arc::new(store::open(root.path(), false, today).unwrap());
+    let db = Workspace::open(root.path(), false, today).unwrap();
     let mut app = TestAppContext::single();
     app.update(gpui_kit::init);
     let win = app.add_window(|w, cx| Board::new(db.clone(), vec![], vec![], false, w, cx));
@@ -407,7 +407,7 @@ fn task_without_board_keeps_edits_and_independent_deadline() {
         assert!(b.inspector.is_none());
     })
     .unwrap();
-    let saved = store::load(&db).unwrap();
+    let saved = db.load().unwrap();
     assert_eq!(saved.len(), 1);
     assert_eq!(saved[0].title, "Final title");
     assert_eq!(saved[0].deadline, Some(today));
@@ -419,8 +419,8 @@ fn task_without_board_keeps_edits_and_independent_deadline() {
 #[core::prelude::v1::test]
 fn closing_during_autosave_keeps_latest_text_and_one_undo() {
     let dir = tempfile::tempdir().unwrap();
-    let db = Arc::new(store::open(dir.path(), true, today_date()).unwrap());
-    let items = store::load(&db).unwrap();
+    let db = Workspace::open(dir.path(), true, today_date()).unwrap();
+    let items = db.load().unwrap();
     let id = items[0].id;
     let original = items[0].title.clone();
     let mut app = TestAppContext::single();
@@ -443,14 +443,14 @@ fn closing_during_autosave_keeps_latest_text_and_one_undo() {
     })
     .unwrap();
     app.run_until_parked();
-    assert_eq!(store::load(&db).unwrap()[0].title, "Latest");
+    assert_eq!(db.load().unwrap()[0].title, "Latest");
     win.update(&mut app, |b, _, cx| {
         assert_eq!(b.commands.labels().len(), 1);
         b.undo_last(cx);
     })
     .unwrap();
     app.run_until_parked();
-    assert_eq!(store::load(&db).unwrap()[0].title, original);
+    assert_eq!(db.load().unwrap()[0].title, original);
 }
 
 #[cfg(all(test, target_os = "macos", feature = "preview"))]
@@ -458,8 +458,8 @@ fn closing_during_autosave_keeps_latest_text_and_one_undo() {
 fn deadline_toggles_calendar_and_input_without_committing_the_draft() {
     let root = tempfile::tempdir().unwrap();
     let day = today_date();
-    let db = Arc::new(store::open(root.path(), true, day).unwrap());
-    let items = store::load(&db).unwrap();
+    let db = Workspace::open(root.path(), true, day).unwrap();
+    let items = db.load().unwrap();
     let id = items[0].id;
     let original = items[0].deadline;
     let mut app = TestAppContext::single();
@@ -500,7 +500,7 @@ fn deadline_toggles_calendar_and_input_without_committing_the_draft() {
     cx.simulate_keystrokes("escape");
     draw(cx);
     cx.update(|_, cx| assert!(board.read(cx).panel.is_none()));
-    assert_eq!(store::load(&db).unwrap()[0].deadline, original);
+    assert_eq!(db.load().unwrap()[0].deadline, original);
 }
 
 #[cfg(all(target_os = "macos", feature = "preview"))]
@@ -509,8 +509,8 @@ fn flush_and_tools_return_while_the_profile_is_locked() {
     use std::time::{Duration, Instant};
     let root = tempfile::tempdir().unwrap();
     let day = today_date();
-    let db = Arc::new(store::open(root.path(), true, day).unwrap());
-    let items = store::load(&db).unwrap();
+    let db = Workspace::open(root.path(), true, day).unwrap();
+    let items = db.load().unwrap();
     let id = items[0].id;
     let mut app = TestAppContext::single();
     app.update(gpui_kit::init);
@@ -522,12 +522,11 @@ fn flush_and_tools_return_while_the_profile_is_locked() {
         // write is reintroduced. Successful runs never wait for a timer.
         let (release, unlocked) = std::sync::mpsc::channel();
         let thread = std::thread::spawn(move || {
-            db.with_connection(|_| {
+            db.hold_connection(|| {
                 tx.send(()).unwrap();
                 unlocked
                     .recv_timeout(Duration::from_secs(5))
                     .expect("UI blocked on profile access");
-                Ok(())
             })
             .unwrap()
         });
@@ -563,9 +562,9 @@ fn flush_and_tools_return_while_the_profile_is_locked() {
     })
     .unwrap();
     app.run_until_parked();
-    assert_eq!(store::load(&db).unwrap()[0].title, "Trace");
+    assert_eq!(db.load().unwrap()[0].title, "Trace");
     assert_eq!(
-        store::load_period_notes(&db).unwrap()[&Placement::new(Horizon::Week, day).period_start()],
+        db.load_period_notes().unwrap()[&Placement::new(Horizon::Week, day).period_start()],
         "Trace"
     );
 }

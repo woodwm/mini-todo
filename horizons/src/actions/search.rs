@@ -197,11 +197,10 @@ impl Board {
                             } else {
                                 list.insert(0, current.clone())
                             }
-                            match store::recovery::set(
-                                &b.db,
-                                "saved_searches",
-                                &serde_json::to_string(&list).unwrap(),
-                            ) {
+                            match b
+                                .db
+                                .set("saved_searches", &serde_json::to_string(&list).unwrap())
+                            {
                                 Ok(()) => b.saved_searches = list,
                                 Err(e) => b.error = Some(e.to_string()),
                             }

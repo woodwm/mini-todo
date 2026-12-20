@@ -1,6 +1,5 @@
 use super::*;
 use std::path::PathBuf;
-use store::recovery as data;
 
 #[derive(Default)]
 pub(super) struct Tools {
@@ -77,7 +76,7 @@ impl Board {
                     )
                     .child(
                         self.action("Dismiss", p, cx, |b, _, cx| {
-                            match data::set(&b.db, "guide", "seen") {
+                            match b.db.set("guide", "seen") {
                                 Ok(()) => b.guide = false,
                                 Err(e) => b.error = Some(e.to_string()),
                             }
@@ -112,9 +111,7 @@ impl Board {
         }
         self.tools.backing_up = true;
         let db = self.db.clone();
-        let task = cx
-            .background_executor()
-            .spawn(async move { data::daily(&db) });
+        let task = cx.background_executor().spawn(async move { db.daily() });
         cx.spawn(async move |this, cx| {
             let result = task.await;
             let _ = this.update(cx, |board, cx| {
@@ -165,15 +162,14 @@ impl Board {
     pub(super) fn load_profile_preferences(&mut self) {
         self.note_editor = None;
         self.period_notes.clear();
-        match store::load_period_notes(&self.db) {
+        match self.db.load_period_notes() {
             Ok(notes) => self.period_notes = notes,
             Err(e) => self.error = Some(format!("Could not load period notes: {e}")),
         }
-        self.calendar_expanded =
-            data::preference(&self.db, "calendar_expanded").as_deref() != Some("off");
+        self.calendar_expanded = self.db.preference("calendar_expanded").as_deref() != Some("off");
         self.guide = self.items.is_empty()
             && self.projects.is_empty()
-            && data::preference(&self.db, "guide").is_none();
+            && self.db.preference("guide").is_none();
     }
 
     pub(super) fn refresh_tools(&mut self, cx: &mut Context<Self>) {
@@ -181,10 +177,12 @@ impl Board {
         let epoch = self.refresh_epoch;
         let db = self.db.clone();
         let read = cx.background_executor().spawn(async move {
-            let trash = data::trash(&db);
-            let files = data::snapshots(&db);
-            let startup = data::preference(&db, "startup").unwrap_or_else(|| "Horizons".into());
-            let daily = data::preference(&db, "daily").as_deref() != Some("off");
+            let trash = db.trash();
+            let files = db.snapshots();
+            let startup = db
+                .preference("startup")
+                .unwrap_or_else(|| "Horizons".into());
+            let daily = db.preference("daily").as_deref() != Some("off");
             (trash, files, startup, daily)
         });
         cx.spawn(async move |this, cx| {
@@ -219,7 +217,7 @@ impl Board {
         if self.busy {
             return;
         }
-        self.error = data::set(&self.db, key, value).err().map(|e| e.to_string());
+        self.error = self.db.set(key, value).err().map(|e| e.to_string());
         self.refresh_tools(cx);
         if key == "daily" && value != "off" && self.error.is_none() {
             self.tools.backup_day = None;
@@ -355,15 +353,17 @@ impl Board {
         let task = cx.background_executor().spawn(async move {
             let reason = match job {
                 Job::Backup => {
-                    return data::snapshot(&db, "manual")
+                    return db
+                        .snapshot("manual")
                         .map(|_| ("Backup created.".to_string(), None));
                 }
                 Job::Export => {
-                    return data::export(&db)
+                    return db
+                        .export()
                         .map(|dir| (format!("Exported to {}", dir.display()), None));
                 }
                 Job::Restore(file) => {
-                    data::restore(&db, &file)?;
+                    db.restore(&file)?;
                     Recovery::Restore
                 }
                 Job::Retry(reason) => reason,
@@ -372,9 +372,11 @@ impl Board {
             let reload = || {
                 #[cfg(test)]
                 if fail_reload {
-                    return Err("Injected reload failure".into());
+                    return Err(horizons_core::WorkspaceError::recovery(
+                        "Injected reload failure",
+                    ));
                 }
-                data::reload(&db)
+                db.reload()
             };
             let message = match reason {
                 Recovery::Restore => "Restored. Your previous data is in a safety backup.",
@@ -404,7 +406,7 @@ impl Board {
                                     b.busy = false;
                                 }
                                 Err(error) => {
-                                    b.tools.note = error;
+                                    b.tools.note = error.to_string();
                                     cx.notify();
                                     return;
                                 }
@@ -570,7 +572,7 @@ impl Board {
                 .child(
                     ui::secondary("backup-folder", "Open folder", p).on_click(cx.listener(
                         |b, _, _, cx| {
-                            if let Ok(dir) = data::directory(&b.db)
+                            if let Ok(dir) = b.db.directory()
                                 && let Ok(url) = url::Url::from_directory_path(dir)
                             {
                                 cx.open_url(url.as_str())
@@ -726,7 +728,7 @@ impl Board {
 fn backup_retries_even_after_render_advanced_the_day() {
     let dir = tempfile::tempdir().unwrap();
     let day = today_date();
-    let db = Arc::new(store::open(dir.path(), false, day).unwrap());
+    let db = Workspace::open(dir.path(), false, day).unwrap();
     let mut app = TestAppContext::single();
     app.update(gpui_kit::init);
     let win = app.add_window(|w, cx| Board::new(db.clone(), vec![], vec![], true, w, cx));
@@ -750,18 +752,18 @@ fn backup_retries_even_after_render_advanced_the_day() {
     tick(&mut app);
     win.update(&mut app, |b, _, _| assert!(b.error.is_none()))
         .unwrap();
-    assert_eq!(data::snapshots(&db).unwrap().len(), 1);
+    assert_eq!(db.snapshots().unwrap().len(), 1);
 }
 
 #[cfg(all(test, target_os = "macos", feature = "preview"))]
 #[core::prelude::v1::test]
 fn restore_reloads_live_preferences() {
     let dir = tempfile::tempdir().unwrap();
-    let db = Arc::new(store::open(dir.path(), false, today_date()).unwrap());
-    data::set(&db, "calendar_expanded", "off").unwrap();
-    let backup = data::snapshot(&db, "manual").unwrap();
-    data::set(&db, "calendar_expanded", "on").unwrap();
-    data::set(&db, "guide", "seen").unwrap();
+    let db = Workspace::open(dir.path(), false, today_date()).unwrap();
+    db.set("calendar_expanded", "off").unwrap();
+    let backup = db.snapshot("manual").unwrap();
+    db.set("calendar_expanded", "on").unwrap();
+    db.set("guide", "seen").unwrap();
     let mut app = TestAppContext::single();
     app.update(gpui_kit::init);
     let win = app.add_window(|w, cx| Board::new(db, vec![], vec![], false, w, cx));
@@ -780,9 +782,9 @@ fn restore_reloads_live_preferences() {
 #[::core::prelude::v1::test]
 fn export_feedback_stays_visible_after_long_backup_list() {
     let root = tempfile::tempdir().unwrap();
-    let db = Arc::new(store::open(root.path(), false, today_date()).unwrap());
+    let db = Workspace::open(root.path(), false, today_date()).unwrap();
     for _ in 0..15 {
-        data::snapshot(&db, "manual").unwrap();
+        db.snapshot("manual").unwrap();
     }
     let mut app = TestAppContext::single();
     app.update(gpui_kit::init);
@@ -816,7 +818,7 @@ fn export_feedback_stays_visible_after_long_backup_list() {
 #[::core::prelude::v1::test]
 fn calendar_settings_return_to_top_on_narrow_windows() {
     let root = tempfile::tempdir().unwrap();
-    let db = Arc::new(store::open(root.path(), false, today_date()).unwrap());
+    let db = Workspace::open(root.path(), false, today_date()).unwrap();
     let mut app = TestAppContext::single();
     app.update(gpui_kit::init);
     let (board, cx) = app.add_window_view(|w, cx| Board::new(db, vec![], vec![], true, w, cx));
@@ -848,9 +850,9 @@ fn calendar_settings_return_to_top_on_narrow_windows() {
 fn failed_reload_after_restore_blocks_stale_edits() {
     let dir = tempfile::tempdir().unwrap();
     let today = today_date();
-    let db = Arc::new(store::open(dir.path(), false, today).unwrap());
-    data::set(&db, "daily", "off").unwrap();
-    let backup = data::snapshot(&db, "manual").unwrap();
+    let db = Workspace::open(dir.path(), false, today).unwrap();
+    db.set("daily", "off").unwrap();
+    let backup = db.snapshot("manual").unwrap();
     let mut app = TestAppContext::single();
     app.update(gpui_kit::init);
     let win = app.add_window(|w, cx| Board::new(db, vec![], vec![], false, w, cx));
@@ -882,7 +884,7 @@ fn failed_reload_after_restore_blocks_stale_edits() {
     win.update(&mut app, |b, _, cx| {
         assert!(b.commands.can_undo() && !b.busy);
         assert_eq!(b.items.len(), 1);
-        assert_eq!(data::snapshots(&b.db).unwrap(), [backup.clone()]);
+        assert_eq!(b.db.snapshots().unwrap(), [backup.clone()]);
         assert_eq!(b.draft_count(cx), 1);
         b.tools.fail_reload = true;
         b.request_restore(backup, cx);
@@ -890,21 +892,12 @@ fn failed_reload_after_restore_blocks_stale_edits() {
     })
     .unwrap();
     app.run_until_parked();
-    let generation = |b: &Board| {
-        b.db.with_connection(|c| {
-            c.query_row(
-                "SELECT generation FROM workspace_metadata WHERE id=1",
-                [],
-                |r| r.get::<_, String>(0),
-            )
-        })
-        .unwrap()
-    };
+    let generation = |b: &Board| b.db.generation().unwrap();
     let (token, copies) = win
         .update(&mut app, |b, _, cx| {
-            assert!(store::load(&b.db).unwrap().is_empty());
+            assert!(b.db.load().unwrap().is_empty());
             assert_eq!(b.draft_count(cx), 0);
-            let copies = data::snapshots(&b.db).unwrap();
+            let copies = b.db.snapshots().unwrap();
             assert_eq!(copies.len(), 2);
             assert!(b.busy && b.recovery.is_some(), "{}", b.tools.note);
             assert!(b.items.is_empty() && !b.commands.can_undo());
@@ -925,11 +918,11 @@ fn failed_reload_after_restore_blocks_stale_edits() {
         assert!(!b.busy && b.recovery.is_none());
         assert!(b.items.is_empty() && !b.commands.can_undo());
         assert_eq!(generation(b), token);
-        assert_eq!(data::snapshots(&b.db).unwrap(), copies);
+        assert_eq!(b.db.snapshots().unwrap(), copies);
         assert!(b.can_quit(cx));
     })
     .unwrap();
     drop(app);
-    let db = store::open(dir.path(), false, today).unwrap();
-    assert!(store::load(&db).unwrap().is_empty());
+    let db = Workspace::open(dir.path(), false, today).unwrap();
+    assert!(db.load().unwrap().is_empty());
 }

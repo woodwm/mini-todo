@@ -238,32 +238,29 @@ impl Board {
 fn range_completion_and_undo_include_generated_occurrences() {
     let dir = tempfile::tempdir().unwrap();
     let day = today_date();
-    let db = Arc::new(store::open(dir.path(), true, day).unwrap());
-    let items = store::load(&db).unwrap();
+    let db = Workspace::open(dir.path(), true, day).unwrap();
+    let items = db.load().unwrap();
     let ids: Vec<_> = items
         .iter()
         .filter(|i| i.lane == Horizon::Today && !i.done)
         .map(|i| i.id)
         .collect();
     for i in items.iter().filter(|i| ids.contains(&i.id)) {
-        store::commit(
-            &db,
-            Change::Edit(
-                i.id,
-                i.title.clone(),
-                i.placement(day),
-                Schedule {
-                    repeat: Repeat::Weekly,
-                    ..Default::default()
-                },
-            ),
-        )
+        db.commit(Change::Edit(
+            i.id,
+            i.title.clone(),
+            i.placement(day),
+            Schedule {
+                repeat: Repeat::Weekly,
+                ..Default::default()
+            },
+        ))
         .unwrap();
     }
     let mut app = TestAppContext::single();
     app.update(gpui_kit::init);
-    let win = app
-        .add_window(|w, cx| Board::new(db.clone(), store::load(&db).unwrap(), vec![], true, w, cx));
+    let win =
+        app.add_window(|w, cx| Board::new(db.clone(), db.load().unwrap(), vec![], true, w, cx));
     win.update(&mut app, |b, w, cx| {
         b.page = Page::Today;
         b.list_keys("down", w, cx);
@@ -273,10 +270,10 @@ fn range_completion_and_undo_include_generated_occurrences() {
     })
     .unwrap();
     app.run_until_parked();
-    assert_eq!(store::load(&db).unwrap().len(), items.len() + 2);
+    assert_eq!(db.load().unwrap().len(), items.len() + 2);
     win.update(&mut app, |b, _, cx| b.undo_last(cx)).unwrap();
     app.run_until_parked();
-    let after = store::load(&db).unwrap();
+    let after = db.load().unwrap();
     assert_eq!(after.len(), items.len());
     assert!(
         after

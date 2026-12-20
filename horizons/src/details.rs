@@ -314,7 +314,7 @@ impl Board {
         let save = self.active_editor().unwrap().session.start(snapshot);
         let db = self.db.clone();
         let job = cx.background_executor().spawn(async move {
-            let _ = save.persist(&db);
+            let _ = db.persist(&save);
             save
         });
         cx.spawn(async move |this, cx| {
@@ -369,10 +369,16 @@ impl Board {
     pub(super) fn finish_save(&mut self, save: &DocumentSave, cx: &mut Context<Self>) -> bool {
         cx.notify();
         let editor = Editor::active(&mut self.full, &mut self.panel).expect("active editor");
-        self.error = editor
-            .session
-            .finish(save, &self.db, &mut self.commands, &mut self.items)
-            .err();
+        self.error = self
+            .db
+            .finish_document(
+                &mut editor.session,
+                save,
+                &mut self.commands,
+                &mut self.items,
+            )
+            .err()
+            .map(|e| e.to_string());
         self.error.is_none()
     }
 

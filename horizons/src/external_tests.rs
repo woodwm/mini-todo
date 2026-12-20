@@ -1,9 +1,8 @@
 use super::*;
 use crate::external::demo;
 
-fn writes(db: &Database) -> i64 {
-    db.with_connection(|c| c.query_row("SELECT total_changes()", [], |r| r.get(0)))
-        .unwrap()
+fn writes(db: &Workspace) -> i64 {
+    db.total_changes().unwrap()
 }
 
 fn refresh(b: &mut Board, day: NaiveDate) {
@@ -23,18 +22,15 @@ fn refresh_preserves_schedule_draft_and_month_end_undo() {
     let root = tempfile::tempdir().unwrap();
     let day: NaiveDate = "2028-01-31".parse().unwrap();
     let place = Placement::new(Horizon::Today, day);
-    let db = Arc::new(store::open(root.path(), false, day).unwrap());
+    let db = Workspace::open(root.path(), false, day).unwrap();
     let create = |title: &str, schedule| {
-        store::commit(
-            &db,
-            Change::Create {
-                title: title.into(),
-                place,
-                parent: None,
-                schedule,
-                project: None,
-            },
-        )
+        db.commit(Change::Create {
+            title: title.into(),
+            place,
+            parent: None,
+            schedule,
+            project: None,
+        })
         .unwrap()
         .created
         .unwrap()
@@ -54,17 +50,19 @@ fn refresh_preserves_schedule_draft_and_month_end_undo() {
             ..Default::default()
         },
     );
-    store::commit(
-        &db,
-        Change::Details(id, "Busy".into(), "Keep me".into(), "research".into()),
-    )
+    db.commit(Change::Details(
+        id,
+        "Busy".into(),
+        "Keep me".into(),
+        "research".into(),
+    ))
     .unwrap();
-    store::commit(&db, Change::Deadline(id, day.succ_opt())).unwrap();
-    let before = format!("{:?}", store::load(&db).unwrap());
+    db.commit(Change::Deadline(id, day.succ_opt())).unwrap();
+    let before = format!("{:?}", db.load().unwrap());
     let mut app = TestAppContext::single();
     app.update(gpui_kit::init);
     let win = app.add_window(|w, cx| {
-        let mut b = Board::new(db.clone(), store::load(&db).unwrap(), vec![], true, w, cx);
+        let mut b = Board::new(db.clone(), db.load().unwrap(), vec![], true, w, cx);
         b.page = Page::Day;
         b.selected = day;
         b
@@ -142,13 +140,13 @@ fn refresh_preserves_schedule_draft_and_month_end_undo() {
             assert!(!b.commands.can_undo());
             assert_eq!(format!("{:?}", b.items), before);
         });
-        assert_eq!(format!("{:?}", store::load(&db).unwrap()), before);
+        assert_eq!(format!("{:?}", db.load().unwrap()), before);
     }
     app.quit();
     drop(app);
     drop(db);
-    let reopened = store::open(root.path(), false, day).unwrap();
-    assert_eq!(format!("{:?}", store::load(&reopened).unwrap()), before);
+    let reopened = Workspace::open(root.path(), false, day).unwrap();
+    assert_eq!(format!("{:?}", reopened.load().unwrap()), before);
 }
 
 #[cfg(debug_assertions)]
@@ -156,11 +154,11 @@ fn refresh_preserves_schedule_draft_and_month_end_undo() {
 fn demo_calendars_require_selection_and_disconnect_clears_session() {
     let root = tempfile::tempdir().unwrap();
     let day = "2028-02-29".parse().unwrap();
-    let db = Arc::new(store::open(root.path(), false, day).unwrap());
+    let db = Workspace::open(root.path(), false, day).unwrap();
     let mut app = TestAppContext::single();
     app.update(gpui_kit::init);
     let (board, cx) = app.add_window_view(|w, cx| {
-        let mut b = Board::new(db.clone(), store::load(&db).unwrap(), vec![], true, w, cx);
+        let mut b = Board::new(db.clone(), db.load().unwrap(), vec![], true, w, cx);
         b.page = Page::Day;
         b.selected = day;
         b

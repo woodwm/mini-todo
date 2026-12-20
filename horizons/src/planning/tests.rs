@@ -4,8 +4,8 @@ use super::*;
 fn priority_and_order_persist_and_undo() {
     let dir = tempfile::tempdir().unwrap();
     let day = today_date();
-    let db = Arc::new(store::open(dir.path(), true, day).unwrap());
-    let items = store::load(&db).unwrap();
+    let db = Workspace::open(dir.path(), true, day).unwrap();
+    let items = db.load().unwrap();
     let ids = items
         .iter()
         .filter(|i| i.lane == Horizon::Today && !i.done)
@@ -34,7 +34,7 @@ fn priority_and_order_persist_and_undo() {
     })
     .unwrap();
     app.run_until_parked();
-    let rows = store::load(&db).unwrap();
+    let rows = db.load().unwrap();
     let first = rows.iter().find(|i| ids.contains(&i.id)).unwrap();
     assert_eq!(first.id, ids[1]);
     assert!(first.priority);
@@ -42,7 +42,7 @@ fn priority_and_order_persist_and_undo() {
         win.update(&mut app, |b, _, cx| b.undo_last(cx)).unwrap();
         app.run_until_parked();
     }
-    let rows = store::load(&db).unwrap();
+    let rows = db.load().unwrap();
     assert_eq!(
         rows.iter()
             .filter(|i| ids.contains(&i.id))
@@ -57,8 +57,8 @@ fn priority_and_order_persist_and_undo() {
 fn schedule_draft_applies_and_undoes_as_one_change() {
     let root = tempfile::tempdir().unwrap();
     let today = today_date();
-    let db = Arc::new(store::open(root.path(), true, today).unwrap());
-    let items = store::load(&db).unwrap();
+    let db = Workspace::open(root.path(), true, today).unwrap();
+    let items = db.load().unwrap();
     let item = items
         .iter()
         .find(|i| i.lane == Horizon::Today && !i.done && i.period == Some(today))
@@ -141,8 +141,8 @@ fn schedule_draft_applies_and_undoes_as_one_change() {
 fn browse_and_reschedule_are_independent() {
     let root = tempfile::tempdir().unwrap();
     let today = today_date();
-    let db = Arc::new(store::open(root.path(), true, today).unwrap());
-    let items = store::load(&db).unwrap();
+    let db = Workspace::open(root.path(), true, today).unwrap();
+    let items = db.load().unwrap();
     let id = items
         .iter()
         .find(|i| i.lane == Horizon::Today && i.schedule == Schedule::default() && !i.done)

@@ -110,7 +110,7 @@ fn drop_into_inbox_and_undo() {
         "Subject: Review\r\nFrom: a@example.org\r\n\r\nRead the draft.",
     )
     .unwrap();
-    let db = Arc::new(store::open(root.path(), false, today_date()).unwrap());
+    let db = Workspace::open(root.path(), false, today_date()).unwrap();
     let mut app = TestAppContext::single();
     app.update(gpui_kit::init);
     let window = app.add_window(|w, cx| {
@@ -136,7 +136,7 @@ fn drop_into_inbox_and_undo() {
     })
     .unwrap();
     app.run_until_parked();
-    let items = store::load(&db).unwrap();
+    let items = db.load().unwrap();
     assert_eq!(items.len(), 1);
     assert_eq!(items[0].lane, Horizon::Inbox);
     assert_eq!(items[0].title, "Review");
@@ -145,7 +145,7 @@ fn drop_into_inbox_and_undo() {
         .update(&mut app, |board, _, cx| board.undo_last(cx))
         .unwrap();
     app.run_until_parked();
-    assert!(store::load(&db).unwrap().is_empty());
+    assert!(db.load().unwrap().is_empty());
     assert!(file.exists());
 }
 
@@ -154,29 +154,29 @@ fn drop_into_inbox_and_undo() {
 fn destinations_are_atomic() {
     let root = tempfile::tempdir().unwrap();
     let day = today_date();
-    let db = store::open(root.path(), false, day).unwrap();
+    let db = Workspace::open(root.path(), false, day).unwrap();
     let save = |target: Destination| {
-        store::commit(
-            &db,
-            target.create(crate::domain::Email {
-                title: "Review".into(),
-                notes: "Text".into(),
-            }),
-        )
+        db.commit(target.create(crate::domain::Email {
+            title: "Review".into(),
+            notes: "Text".into(),
+        }))
     };
     assert!(save(Destination::Board(-1, None)).is_err());
-    assert!(store::load(&db).unwrap().is_empty());
-    store::commit(&db, Change::Project(11, Some("Research".into()))).unwrap();
+    assert!(db.load().unwrap().is_empty());
+    db.commit(Change::Project(11, Some("Research".into())))
+        .unwrap();
     let board = save(Destination::Board(11, Some(0))).unwrap();
     assert_eq!(board.items[0].project, Some(11));
     assert_eq!(board.items[0].column, Some(0));
     let id = board.items[0].id;
-    store::commit(
-        &db,
-        Change::Details(id, "Edited".into(), "Personal notes".into(), "".into()),
-    )
+    db.commit(Change::Details(
+        id,
+        "Edited".into(),
+        "Personal notes".into(),
+        "".into(),
+    ))
     .unwrap();
-    assert_eq!(store::load(&db).unwrap()[0].notes, "Personal notes");
+    assert_eq!(db.load().unwrap()[0].notes, "Personal notes");
     let place = Placement::new(Horizon::Week, day);
     let week = save(Destination::At(place)).unwrap();
     assert!(place.matches(&week.items[1]));

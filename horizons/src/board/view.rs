@@ -435,7 +435,7 @@ impl Render for Board {
 #[::core::prelude::v1::test]
 fn lane_indicator_tracks_partial_horizontal_scroll() {
     let root = tempfile::tempdir().unwrap();
-    let db = Arc::new(store::open(root.path(), false, today_date()).unwrap());
+    let db = Workspace::open(root.path(), false, today_date()).unwrap();
     let mut app = TestAppContext::single();
     app.update(gpui_kit::init);
     let (board, cx) = app.add_window_view(|w, cx| Board::new(db, vec![], vec![], false, w, cx));

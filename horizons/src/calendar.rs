@@ -646,20 +646,17 @@ fn period_labels_keep_years_unambiguous() {
 fn calendar_drag_keeps_long_titles_compact() {
     let root = tempfile::tempdir().unwrap();
     let day = "2027-03-03".parse().unwrap();
-    let db = Arc::new(store::open(root.path(), false, day).unwrap());
+    let db = Workspace::open(root.path(), false, day).unwrap();
     let title = "Revise the manuscript and incorporate reviewer feedback ".repeat(4);
-    store::commit(
-        &db,
-        Change::Create {
-            title: title.clone(),
-            place: Placement::new(Horizon::Today, day),
-            parent: None,
-            schedule: Schedule::default(),
-            project: None,
-        },
-    )
+    db.commit(Change::Create {
+        title: title.clone(),
+        place: Placement::new(Horizon::Today, day),
+        parent: None,
+        schedule: Schedule::default(),
+        project: None,
+    })
     .unwrap();
-    let items = store::load(&db).unwrap();
+    let items = db.load().unwrap();
     let mut app = TestAppContext::single();
     app.update(gpui_kit::init);
     let (board, cx) = app.add_window_view(|w, cx| {
@@ -711,7 +708,7 @@ fn calendar_drag_keeps_long_titles_compact() {
     draw(cx);
     assert!(cx.debug_bounds("task-drag-preview").is_none());
     assert!(!is_dragging(cx));
-    let saved = store::load(&db).unwrap();
+    let saved = db.load().unwrap();
     assert_eq!(saved[0].title, title);
     assert_eq!(saved[0].period, Some(day));
 
@@ -734,7 +731,7 @@ fn calendar_drag_keeps_long_titles_compact() {
     draw(cx);
     assert!(!is_dragging(cx));
     assert!(cx.debug_bounds("task-drag-preview").is_none());
-    assert_eq!(store::load(&db).unwrap()[0].period, day.succ_opt());
+    assert_eq!(db.load().unwrap()[0].period, day.succ_opt());
 }
 
 #[cfg(all(test, debug_assertions, target_os = "macos", feature = "preview"))]
@@ -742,7 +739,7 @@ fn calendar_drag_keeps_long_titles_compact() {
 fn today_badge_stays_on_today_and_opens_the_day_list() {
     let root = tempfile::tempdir().unwrap();
     let today = today_date();
-    let db = Arc::new(store::open(root.path(), false, today).unwrap());
+    let db = Workspace::open(root.path(), false, today).unwrap();
     let mut app = TestAppContext::single();
     app.update(gpui_kit::init);
     let (board, cx) = app.add_window_view(|w, cx| {

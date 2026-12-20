@@ -412,7 +412,7 @@ fn windows_layout_respects_action_availability_and_calendar_selection() {
 fn menu_and_shortcuts_preserve_drafts_and_respect_editor_focus() {
     let dir = tempfile::tempdir().unwrap();
     let day = today_date();
-    let db = Arc::new(store::open(dir.path(), false, day).unwrap());
+    let db = Workspace::open(dir.path(), false, day).unwrap();
     let mut app = TestAppContext::single();
     app.update(gpui_kit::init);
     let (board, cx) = app.add_window_view(|w, cx| Board::new(db, vec![], vec![], false, w, cx));

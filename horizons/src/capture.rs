@@ -145,8 +145,10 @@ impl Board {
 fn capture_preserves_drafts_and_can_be_undone() {
     let mut app = TestAppContext::single();
     let dir = tempfile::tempdir().unwrap();
-    let db = Arc::new(store::open(dir.path(), false, today_date()).unwrap());
-    let saved = store::commit(&db, Change::Project(42, Some("Writing".into()))).unwrap();
+    let db = Workspace::open(dir.path(), false, today_date()).unwrap();
+    let saved = db
+        .commit(Change::Project(42, Some("Writing".into())))
+        .unwrap();
     app.update(gpui_kit::init);
     let win = app.add_window(|w, cx| Board::new(db.clone(), vec![], saved.projects, false, w, cx));
     win.update(&mut app, |b, w, cx| {
@@ -176,5 +178,5 @@ fn capture_preserves_drafts_and_can_be_undone() {
     })
     .unwrap();
     app.run_until_parked();
-    assert!(store::load(&db).unwrap().is_empty());
+    assert!(db.load().unwrap().is_empty());
 }

@@ -7,7 +7,7 @@ fn draw(cx: &mut VisualTestContext) {
 #[core::prelude::v1::test]
 fn title_menu_at_minimum_size_keeps_focus_and_dispatches_commands() {
     let dir = tempfile::tempdir().unwrap();
-    let db = Arc::new(store::open(dir.path(), false, today_date()).unwrap());
+    let db = Workspace::open(dir.path(), false, today_date()).unwrap();
     let mut app = TestAppContext::single();
     app.update(gpui_kit::init);
     let (board, cx) = app.add_window_view(|w, cx| Board::new(db, vec![], vec![], false, w, cx));
@@ -78,7 +78,7 @@ fn title_menu_at_minimum_size_keeps_focus_and_dispatches_commands() {
 #[core::prelude::v1::test]
 fn keyboard_opens_calendar_submenu_and_chooses_day() {
     let dir = tempfile::tempdir().unwrap();
-    let db = Arc::new(store::open(dir.path(), false, today_date()).unwrap());
+    let db = Workspace::open(dir.path(), false, today_date()).unwrap();
     let mut app = TestAppContext::single();
     app.update(gpui_kit::init);
     let (board, cx) = app.add_window_view(|w, cx| Board::new(db, vec![], vec![], false, w, cx));
@@ -96,7 +96,7 @@ fn keyboard_opens_calendar_submenu_and_chooses_day() {
 #[core::prelude::v1::test]
 fn title_click_dismisses_and_releasing_outside_cancels_a_command() {
     let dir = tempfile::tempdir().unwrap();
-    let db = Arc::new(store::open(dir.path(), false, today_date()).unwrap());
+    let db = Workspace::open(dir.path(), false, today_date()).unwrap();
     let mut app = TestAppContext::single();
     app.update(gpui_kit::init);
     let (board, cx) = app.add_window_view(|w, cx| Board::new(db, vec![], vec![], false, w, cx));
@@ -127,7 +127,7 @@ fn title_click_dismisses_and_releasing_outside_cancels_a_command() {
 #[core::prelude::v1::test]
 fn narrow_calendar_flyout_fits_beside_the_parent_without_moving_it() {
     let dir = tempfile::tempdir().unwrap();
-    let db = Arc::new(store::open(dir.path(), false, today_date()).unwrap());
+    let db = Workspace::open(dir.path(), false, today_date()).unwrap();
     let mut app = TestAppContext::single();
     app.update(gpui_kit::init);
     let (board, cx) = app.add_window_view(|w, cx| Board::new(db, vec![], vec![], false, w, cx));

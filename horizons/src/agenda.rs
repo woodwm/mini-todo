@@ -364,24 +364,22 @@ impl Board {
 fn overdue_progress_survives_edits_and_resets_tomorrow() {
     let dir = tempfile::tempdir().unwrap();
     let today = today_date();
-    let db = store::open(dir.path(), true, today - Duration::days(1)).unwrap();
-    let rows = store::load(&db).unwrap();
+    let db = Workspace::open(dir.path(), true, today - Duration::days(1)).unwrap();
+    let rows = db.load().unwrap();
     let item = rows
         .iter()
         .find(|i| i.lane == Horizon::Today && !i.done)
         .unwrap();
     let id = item.id;
     assert!(counts_today(item, today));
-    store::commit(&db, Change::Complete(id, true)).unwrap();
-    store::autosave(&db, id, "Edited", "", "").unwrap();
-    let rows = store::load(&db).unwrap();
+    db.commit(Change::Complete(id, true)).unwrap();
+    db.autosave(id, "Edited", "", "").unwrap();
+    let rows = db.load().unwrap();
     let item = rows.iter().find(|i| i.id == id).unwrap();
     assert_eq!(item.completed_on, Some(today));
     assert!(counts_today(item, today));
     assert!(!counts_today(item, today + Duration::days(1)));
-    let rows = store::commit(&db, Change::Complete(id, false))
-        .unwrap()
-        .items;
+    let rows = db.commit(Change::Complete(id, false)).unwrap().items;
     let item = rows.iter().find(|i| i.id == id).unwrap();
     assert_eq!(item.completed_on, None);
     assert!(counts_today(item, today + Duration::days(1)));

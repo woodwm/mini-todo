@@ -169,9 +169,8 @@ fn promised_file_is_read_before_temporary_folder_is_removed() {
 #[core::prelude::v1::test]
 fn async_promise_reaches_drop_target() {
     let root = tempfile::tempdir().unwrap();
-    let db = std::sync::Arc::new(
-        crate::store::open(root.path(), false, chrono::Local::now().date_naive()).unwrap(),
-    );
+    let db = horizons_core::Workspace::open(root.path(), false, chrono::Local::now().date_naive())
+        .unwrap();
     let mut app = TestAppContext::single();
     app.update(gpui_kit::init);
     let window = app.add_window(|w, cx| Board::new(db.clone(), vec![], vec![], false, w, cx));
@@ -198,7 +197,7 @@ fn async_promise_reaches_drop_target() {
     hz_deliver(unsafe { &*transfer }, name.as_ptr());
     hz_release_transfer(transfer);
     app.run_until_parked();
-    let items = crate::store::load(&db).unwrap();
+    let items = db.load().unwrap();
     assert_eq!(items.len(), 1);
     assert_eq!(items[0].title, "Dragged message");
     assert_eq!(items[0].notes, "Message body");

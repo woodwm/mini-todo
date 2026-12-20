@@ -147,7 +147,7 @@ impl Board {
 fn inline_note_preserves_navigation_and_undo() {
     let root = tempfile::tempdir().unwrap();
     let day = "2026-02-23".parse().unwrap();
-    let db = Arc::new(store::open(root.path(), false, day).unwrap());
+    let db = Workspace::open(root.path(), false, day).unwrap();
     let mut app = TestAppContext::single();
     app.update(gpui_kit::init);
     let (board, cx) =
@@ -195,38 +195,29 @@ fn inline_note_preserves_navigation_and_undo() {
     });
     draw(cx);
     let key = Placement::new(Horizon::Week, day);
-    assert_eq!(store::load_period_notes(&db).unwrap()[&key], "w1");
+    assert_eq!(db.load_period_notes().unwrap()[&key], "w1");
     cx.update(|_, cx| assert!(board.read(cx).page == Page::Month));
     click("note-text-Week-2026-02-23", cx);
     type_text("", cx);
     cx.simulate_keystrokes("enter");
     draw(cx);
-    assert!(store::load_period_notes(&db).unwrap().is_empty());
+    assert!(db.load_period_notes().unwrap().is_empty());
     cx.simulate_keystrokes("cmd-z");
     draw(cx);
-    assert_eq!(store::load_period_notes(&db).unwrap()[&key], "w1");
+    assert_eq!(db.load_period_notes().unwrap()[&key], "w1");
     click("note-text-Week-2026-02-23", cx);
     type_text("Teaching Week 1", cx);
     click("note-pencil-Month-2026-02-23", cx);
-    assert_eq!(
-        store::load_period_notes(&db).unwrap()[&key],
-        "Teaching Week 1"
-    );
+    assert_eq!(db.load_period_notes().unwrap()[&key], "Teaching Week 1");
     type_text("Semester starts", cx);
     cx.simulate_keystrokes("enter");
     draw(cx);
     let month = Placement::new(Horizon::Month, day).period_start();
-    assert_eq!(
-        store::load_period_notes(&db).unwrap()[&month],
-        "Semester starts"
-    );
+    assert_eq!(db.load_period_notes().unwrap()[&month], "Semester starts");
     click("note-text-Month-2026-02-01", cx);
     type_text("Discard this", cx);
     cx.simulate_keystrokes("escape");
     draw(cx);
-    assert_eq!(
-        store::load_period_notes(&db).unwrap()[&month],
-        "Semester starts"
-    );
-    assert!(store::load(&db).unwrap().is_empty());
+    assert_eq!(db.load_period_notes().unwrap()[&month], "Semester starts");
+    assert!(db.load().unwrap().is_empty());
 }

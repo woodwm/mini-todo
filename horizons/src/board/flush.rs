@@ -69,11 +69,11 @@ impl Board {
         let job = cx.background_executor().spawn(async move {
             match save {
                 Save::Document(save) => {
-                    let _ = save.persist(&db);
+                    let _ = db.persist(&save);
                     Save::Document(save)
                 }
                 Save::Note(command, key, text) => {
-                    Save::Note(Box::new(command.execute(&db)), key, text)
+                    Save::Note(Box::new(db.execute(*command)), key, text)
                 }
             }
         });

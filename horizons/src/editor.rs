@@ -209,7 +209,9 @@ impl Board {
         if self.busy {
             return;
         }
-        self.saved_searches = store::recovery::preference(&self.db, "saved_searches")
+        self.saved_searches = self
+            .db
+            .preference("saved_searches")
             .and_then(|s| serde_json::from_str(&s).ok())
             .unwrap_or_default();
         let query =
@@ -1027,8 +1029,8 @@ fn switching_panels_drops_unsaved_fields() {
     let root = tempfile::tempdir().unwrap();
     let mut app = TestAppContext::single();
     let day = today_date();
-    let db = Arc::new(store::open(root.path(), true, day).unwrap());
-    let items = store::load(&db).unwrap();
+    let db = Workspace::open(root.path(), true, day).unwrap();
+    let items = db.load().unwrap();
     let id = items[0].id;
     let title = items[0].title.clone();
     app.update(gpui_kit::init);
@@ -1099,7 +1101,7 @@ fn switching_panels_drops_unsaved_fields() {
 fn time_lists_preserve_duration_and_end_at_midnight() {
     let root = tempfile::tempdir().unwrap();
     let today = today_date();
-    let db = Arc::new(store::open(root.path(), false, today).unwrap());
+    let db = Workspace::open(root.path(), false, today).unwrap();
     let mut app = TestAppContext::single();
     app.update(gpui_kit::init);
     let win = app.add_window(|w, cx| Board::new(db.clone(), vec![], vec![], false, w, cx));
@@ -1146,7 +1148,7 @@ fn time_lists_preserve_duration_and_end_at_midnight() {
     })
     .unwrap();
     app.run_until_parked();
-    let saved = store::load(&db).unwrap();
+    let saved = db.load().unwrap();
     assert_eq!(saved[0].schedule.block, Some((1425, 1440)));
     assert_eq!(saved[0].schedule.repeat, Repeat::Daily);
 }
@@ -1155,7 +1157,7 @@ fn time_lists_preserve_duration_and_end_at_midnight() {
 #[::core::prelude::v1::test]
 fn new_task_switches_one_picker_at_a_time() {
     let root = tempfile::tempdir().unwrap();
-    let db = Arc::new(store::open(root.path(), false, today_date()).unwrap());
+    let db = Workspace::open(root.path(), false, today_date()).unwrap();
     let mut app = TestAppContext::single();
     app.update(gpui_kit::init);
     let (board, cx) = app.add_window_view(|w, cx| Board::new(db, vec![], vec![], false, w, cx));
@@ -1218,7 +1220,7 @@ fn new_task_switches_one_picker_at_a_time() {
 #[::core::prelude::v1::test]
 fn new_task_keyboard_skips_hidden_schedule_controls() {
     let root = tempfile::tempdir().unwrap();
-    let db = Arc::new(store::open(root.path(), false, today_date()).unwrap());
+    let db = Workspace::open(root.path(), false, today_date()).unwrap();
     let mut app = TestAppContext::single();
     app.update(gpui_kit::init);
     let (board, cx) =
@@ -1271,7 +1273,7 @@ fn new_task_keyboard_skips_hidden_schedule_controls() {
     cx.simulate_input("10:00");
     keys(cx, "tab enter right tab enter");
     cx.run_until_parked();
-    let items = store::load(&db).unwrap();
+    let items = db.load().unwrap();
     assert_eq!(items.len(), 1);
     assert_eq!(items[0].period, Some(today_date() + Duration::days(1)));
     assert_eq!(items[0].schedule.block, Some((540, 600)));
@@ -1283,7 +1285,7 @@ fn new_task_keyboard_skips_hidden_schedule_controls() {
 fn task_editor_applies_shared_schedule_checks() {
     let dir = tempfile::tempdir().unwrap();
     let today = today_date();
-    let db = Arc::new(store::open(dir.path(), false, today).unwrap());
+    let db = Workspace::open(dir.path(), false, today).unwrap();
     let mut app = TestAppContext::single();
     app.update(gpui_kit::init);
     let win = app.add_window(|w, cx| Board::new(db, vec![], vec![], false, w, cx));

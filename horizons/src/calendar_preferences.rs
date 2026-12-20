@@ -14,7 +14,7 @@ mod native {
         // main sets this to the active Horizons profile before opening the board.
         #[cfg(not(test))]
         {
-            mini_todo_core::db::paths::app_data_dir()
+            horizons_core::Workspace::app_data_dir()
         }
         #[cfg(test)]
         {

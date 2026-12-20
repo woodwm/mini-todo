@@ -2,9 +2,8 @@ use super::*;
 use horizons_core::{
     mutation::{
         Actor, ActorKind, Code, ExecutionContext, LocalClock, MutationPolicy, MutationRequest,
-        MutationService,
     },
-    service::{AccessPolicy, GetTaskRequest, HorizonsService, ProjectId, QueryContext},
+    service::{AccessPolicy, GetTaskRequest, ProjectId, QueryContext},
 };
 use serde_json::json;
 
@@ -14,10 +13,10 @@ use serde_json::json;
 fn desktop_autosave_and_undo_invalidate_old_agent_revisions() {
     let dir = tempfile::tempdir().unwrap();
     let day = today_date();
-    let db = Arc::new(store::open(dir.path(), false, day).unwrap());
-    store::commit(&db, Change::Project(42, Some("Writing".into()))).unwrap();
-    let reads = HorizonsService::new(
-        db.clone(),
+    let db = Workspace::open(dir.path(), false, day).unwrap();
+    db.commit(Change::Project(42, Some("Writing".into())))
+        .unwrap();
+    let reads = db.queries(
         QueryContext {
             reference_date: day,
             timezone: "Local".into(),
@@ -25,8 +24,7 @@ fn desktop_autosave_and_undo_invalidate_old_agent_revisions() {
         AccessPolicy::default(),
     );
     let board = reads.versioned_project(ProjectId(42)).unwrap();
-    let service = MutationService::new(
-        db.clone(),
+    let service = db.mutations(
         ExecutionContext {
             workspace_id: "demo".into(),
             actor: Actor {
@@ -77,8 +75,8 @@ fn desktop_autosave_and_undo_invalidate_old_agent_revisions() {
     let win = app.add_window(|w, cx| {
         Board::new(
             db.clone(),
-            store::load(&db).unwrap(),
-            store::load_projects(&db).unwrap(),
+            db.load().unwrap(),
+            db.load_projects().unwrap(),
             true,
             w,
             cx,

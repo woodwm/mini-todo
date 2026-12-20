@@ -16,7 +16,7 @@ fn compact_month_selection_add_and_resize_share_one_date() {
     let root = tempfile::tempdir().unwrap();
     let day: NaiveDate = "2026-03-01".parse().unwrap();
     assert_eq!(weeks(day).len(), 6);
-    let db = Arc::new(store::open(root.path(), false, day).unwrap());
+    let db = Workspace::open(root.path(), false, day).unwrap();
     let mut app = TestAppContext::single();
     app.update(gpui_kit::init);
     let (board, cx) = app.add_window_view(|w, cx| {
@@ -89,17 +89,16 @@ fn compact_month_selection_add_and_resize_share_one_date() {
         assert_eq!(cx.debug_bounds("compact-day-list").is_some(), width < 900.);
         cx.update(|_, cx| assert_eq!(board.read(cx).selected, next));
     }
-    assert!(store::load(&db).unwrap().is_empty());
+    assert!(db.load().unwrap().is_empty());
 }
 
 #[::core::prelude::v1::test]
 fn compact_range_continuation_drags_from_selected_date() {
     let root = tempfile::tempdir().unwrap();
     let start: NaiveDate = "2026-03-10".parse().unwrap();
-    let db = Arc::new(store::open(root.path(), false, start).unwrap());
-    let id = store::commit(
-        &db,
-        Change::Create {
+    let db = Workspace::open(root.path(), false, start).unwrap();
+    let id = db
+        .commit(Change::Create {
             title: "Write a report".into(),
             place: Placement::new(Horizon::Today, start),
             parent: None,
@@ -108,15 +107,14 @@ fn compact_range_continuation_drags_from_selected_date() {
                 extra_days: 2,
                 ..Default::default()
             },
-        },
-    )
-    .unwrap()
-    .created
-    .unwrap();
+        })
+        .unwrap()
+        .created
+        .unwrap();
     let mut app = TestAppContext::single();
     app.update(gpui_kit::init);
     let (board, cx) = app.add_window_view(|w, cx| {
-        let mut b = Board::new(db.clone(), store::load(&db).unwrap(), vec![], false, w, cx);
+        let mut b = Board::new(db.clone(), db.load().unwrap(), vec![], false, w, cx);
         b.page = Page::CalendarGrid;
         b.selected = start;
         b
@@ -149,12 +147,12 @@ fn compact_range_continuation_drags_from_selected_date() {
     cx.simulate_mouse_up(to, MouseButton::Left, Modifiers::default());
     draw(cx);
     assert_eq!(
-        store::load(&db).unwrap()[0].day_range(),
+        db.load().unwrap()[0].day_range(),
         Some((start + Duration::days(2), start + Duration::days(4)))
     );
     board.update(cx, |b, cx| b.undo_last(cx));
     draw(cx);
-    assert_eq!(store::load(&db).unwrap()[0].period, Some(start));
+    assert_eq!(db.load().unwrap()[0].period, Some(start));
     board.update(cx, |b, cx| b.write(Change::Complete(id, true), cx));
     draw(cx);
     assert!(

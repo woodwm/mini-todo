@@ -12,9 +12,7 @@ mod promises;
 use board::launch::{Launch, Profile};
 use chrono::Local;
 use gpui_kit::*;
-use horizons_core::{application, domain, reader, store};
-use mini_todo_core::db::paths;
-use std::sync::Arc;
+use horizons_core::{Workspace, application, domain, reader};
 
 actions!(horizons, [Quit]);
 
@@ -24,19 +22,16 @@ fn main() -> Result<(), String> {
     let demo = launch.profile != Profile::Personal;
     let base = dirs::data_local_dir().ok_or("Cannot find application data directory")?;
     let dir = launch.profile.directory(&base);
-    paths::set_app_data_dir(dir.clone())?;
+    Workspace::set_app_data_dir(dir.clone()).map_err(|e| e.to_string())?;
     let day = Local::now().date_naive();
-    let db = Arc::new(
-        store::open_profile(&dir, launch.profile == Profile::Demo, day)
-            .map_err(|e| e.to_string())?,
-    );
+    let db =
+        Workspace::open(&dir, launch.profile == Profile::Demo, day).map_err(|e| e.to_string())?;
     // Check the pre-migration version observed under the profile lock.
     if board_demo && db.schema_version_at_open() == 0 {
         board::seed_board_demo(&db, day).map_err(|e| e.to_string())?;
     }
-    let backup_error = store::recovery::daily(&db).err();
-    let projects = store::load_projects(&db).map_err(|e| e.to_string())?;
-    let items = store::load(&db).map_err(|e| e.to_string())?;
+    let backup_error = db.daily().err();
+    let (items, projects) = db.read_snapshot(true).map_err(|e| e.to_string())?;
     gpui_kit::application()
         .with_assets(assets::Assets)
         .with_quit_mode(QuitMode::LastWindowClosed)

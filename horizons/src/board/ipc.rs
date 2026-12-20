@@ -1,7 +1,7 @@
 use super::*;
 use std::path::Path;
 
-type Snapshot = rusqlite::Result<(Vec<Item>, Vec<Project>)>;
+type Snapshot = Result<(Vec<Item>, Vec<Project>), horizons_core::WorkspaceError>;
 
 use horizons_ipc::Refusal;
 
@@ -40,8 +40,8 @@ impl Board {
                 let (reply, snapshot) = cx
                     .background_executor()
                     .spawn(async move {
-                        let reply = call.execute(db.clone(), demo);
-                        let snapshot = reply.changed().then(|| store::read_snapshot(&db, true));
+                        let reply = call.execute(&db, demo);
+                        let snapshot = reply.changed().then(|| db.read_snapshot(true));
                         (reply, snapshot)
                     })
                     .await;
@@ -146,7 +146,7 @@ mod tests {
     fn ipc_refresh_preserves_navigation_and_only_invalidates_effective_history() {
         let dir = tempfile::tempdir().unwrap();
         let today = today_date();
-        let db = Arc::new(store::open(dir.path(), false, today).unwrap());
+        let db = Workspace::open(dir.path(), false, today).unwrap();
         let mut app = TestAppContext::single();
         app.update(gpui_kit::init);
         let window = app.add_window(|w, cx| Board::new(db, vec![], vec![], false, w, cx));
@@ -174,8 +174,8 @@ mod tests {
                 b.finish_ipc(None, cx);
                 assert!(b.commands.can_undo());
                 assert_eq!(b.begin_ipc(true, cx), Ok(false));
-                store::commit(&b.db, Change::Priority(id, true)).unwrap();
-                b.finish_ipc(Some(store::read_snapshot(&b.db, true)), cx);
+                b.db.commit(Change::Priority(id, true)).unwrap();
+                b.finish_ipc(Some(b.db.read_snapshot(true)), cx);
                 assert!(b.item(id).priority);
                 assert!(b.page == Page::Inbox);
                 assert_eq!(b.selected, date);
@@ -183,8 +183,8 @@ mod tests {
                 assert!(!b.busy && !b.commands.can_undo());
                 b.show_completed = false;
                 assert_eq!(b.begin_ipc(true, cx), Ok(false));
-                store::commit(&b.db, Change::Complete(id, true)).unwrap();
-                b.finish_ipc(Some(store::read_snapshot(&b.db, true)), cx);
+                b.db.commit(Change::Complete(id, true)).unwrap();
+                b.finish_ipc(Some(b.db.read_snapshot(true)), cx);
                 assert!(b.selection.ids.is_empty());
             })
             .unwrap();
@@ -194,8 +194,8 @@ mod tests {
     fn ipc_protects_editors_and_allows_quit_after_failed_refresh() {
         let dir = tempfile::tempdir().unwrap();
         let today = today_date();
-        let db = Arc::new(store::open(dir.path(), true, today).unwrap());
-        let items = store::load(&db).unwrap();
+        let db = Workspace::open(dir.path(), true, today).unwrap();
+        let items = db.load().unwrap();
         let mut app = TestAppContext::single();
         app.update(gpui_kit::init);
         let window = app.add_window(|w, cx| Board::new(db, items, vec![], true, w, cx));
@@ -232,7 +232,12 @@ mod tests {
                 assert_eq!(b.begin_ipc(true, cx), Ok(false));
                 b.open(Panel::Inspect(id, None), point(px(20.), px(80.)), cx);
                 assert!(b.panel.is_none());
-                b.finish_ipc(Some(Err(rusqlite::Error::InvalidQuery)), cx);
+                b.finish_ipc(
+                    Some(Err(horizons_core::WorkspaceError::storage(
+                        "failed refresh",
+                    ))),
+                    cx,
+                );
                 assert!(b.busy && b.recovery.is_some());
                 assert_eq!(b.begin_ipc(false, cx), Err(Refusal::Recovery));
                 assert_eq!(b.begin_ipc(true, cx), Err(Refusal::Recovery));
@@ -250,7 +255,7 @@ mod tests {
         };
 
         let dir = tempfile::tempdir_in("/tmp").unwrap();
-        let db = Arc::new(store::open(dir.path(), false, today_date()).unwrap());
+        let db = Workspace::open(dir.path(), false, today_date()).unwrap();
         let mut app = TestAppContext::single();
         app.update(gpui_kit::init);
         let window = app.add_window(|w, cx| {
