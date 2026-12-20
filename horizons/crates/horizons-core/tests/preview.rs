@@ -60,6 +60,17 @@ fn request(db: &Database, operations: Value) -> MutationRequest {
     }
 }
 
+fn target(db: &Database, id: i64) -> Result<Value> {
+    let revision: i64 = db.with_connection(|c| {
+        c.query_row(
+            "SELECT revision FROM task_revisions WHERE task_id=?1",
+            [id],
+            |r| r.get(0),
+        )
+    })?;
+    Ok(json!({"id":id.to_string(),"expected_revision":revision.to_string()}))
+}
+
 #[test]
 fn preview_does_not_write_and_generated_ids_stay_symbolic() -> Result<()> {
     let (_dir, db) = fixture();
@@ -146,18 +157,11 @@ fn warnings_exclude_archived_tasks_and_redact_hidden_parents() -> Result<()> {
     let hidden = add(Some((8, None)), None)?.created.unwrap();
     let child = add(None, Some(hidden))?.created.unwrap();
     store::commit(&db, Change::Organise(8, false, true))?;
-    let rev: i64 = db.with_connection(|c| {
-        c.query_row(
-            "SELECT revision FROM task_revisions WHERE task_id=?1",
-            [child],
-            |r| r.get(0),
-        )
-    })?;
     let req = request(
         &db,
         json!([
             {"op":"create_task","title":"Meeting","schedule":{"horizon":"day","date":"2028-02-29","start":"10:30","end":"11:30"}},
-            {"op":"set_priority","target":{"id":child.to_string(),"expected_revision":rev.to_string()},"priority":true}
+            {"op":"set_priority","target":target(&db, child)?,"priority":true}
         ]),
     );
     let preview = api.preview(req.clone())?;
@@ -201,14 +205,7 @@ fn rescheduling_warns_about_discarded_fields_and_deadline_overrun() -> Result<()
     )?
     .created
     .unwrap();
-    let rev: i64 = db.with_connection(|c| {
-        c.query_row(
-            "SELECT revision FROM task_revisions WHERE task_id=?1",
-            [id],
-            |r| r.get(0),
-        )
-    })?;
-    let target = json!({"id":id.to_string(),"expected_revision":rev.to_string()});
+    let target = target(&db, id)?;
     let req = request(
         &db,
         json!([
