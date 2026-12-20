@@ -56,7 +56,17 @@ impl PreparedCommand {
     }
 
     pub(crate) fn execute_in(self, tx: &rusqlite::Transaction<'_>) -> rusqlite::Result<Committed> {
-        let (saved, update) = self.pending?.execute(tx, self.change)?;
+        self.execute_in_at(tx, None)
+    }
+
+    /// The mutation host resolves the profile's civil date once for the whole
+    /// request. Desktop commands retain SQLite's local completion date.
+    pub(crate) fn execute_in_at(
+        self,
+        tx: &rusqlite::Transaction<'_>,
+        completion_day: Option<NaiveDate>,
+    ) -> rusqlite::Result<Committed> {
+        let (saved, update) = self.pending?.execute(tx, self.change, completion_day)?;
         Ok(Committed { saved, update })
     }
 }

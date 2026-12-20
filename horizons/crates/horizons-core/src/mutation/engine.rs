@@ -1,0 +1,320 @@
+//! The caller owns the transaction, including replay checks and the final receipt.
+use super::*;
+use crate::{
+    application::{Commands, PreparedCommand},
+    domain::{Change, Horizon, Item, Project, Repeat},
+    service::TaskId,
+    store::{queries, revisions},
+};
+use chrono::{Datelike, NaiveDate};
+use rusqlite::Transaction;
+use std::collections::{HashMap, HashSet};
+
+pub(super) struct Execution {
+    pub results: Vec<OperationResult>,
+    pub inverse: Option<Change>,
+}
+
+// A request is based on one initial snapshot. Never compare a later operation
+// against a revision produced by an earlier edit in this same batch.
+fn preflight(
+    tx: &Transaction<'_>,
+    ops: &[Operation],
+    policy: &MutationPolicy,
+    items: &[Item],
+    projects: &[Project],
+) -> Result<()> {
+    let mut names = HashSet::new();
+    for (index, op) in ops.iter().enumerate() {
+        for (field, target) in [("target", op.target()), ("parent", op.parent())] {
+            let fail = |code| Error::new(code).field(field).at(index);
+            match target {
+                Some(Target::Existing {
+                    id,
+                    expected_revision,
+                }) => {
+                    if id.0 <= 0 {
+                        return Err(fail(Code::InvalidId));
+                    }
+                    if !items
+                        .iter()
+                        .any(|i| i.id == id.0 && policy.visible(i, projects))
+                    {
+                        return Err(fail(Code::TaskNotFound));
+                    }
+                    let revision =
+                        revisions::task(tx, id.0).map_err(|e| Error::from(e).at(index))?;
+                    if revision.to_string() != *expected_revision {
+                        return Err(fail(Code::RevisionConflict));
+                    }
+                }
+                Some(Target::Created { temp_ref }) if !names.contains(temp_ref.as_str()) => {
+                    return Err(fail(Code::InvalidReference));
+                }
+                _ => {}
+            }
+        }
+        if let Some(board) = op.board() {
+            let fail = |code| Error::new(code).field("project").at(index);
+            if board.id.0 <= 0 || board.column_id.is_some_and(|id| id.0 < 0) {
+                return Err(fail(Code::InvalidId));
+            }
+            let project = projects
+                .iter()
+                .find(|p| p.id == board.id.0 && policy.can_see(p))
+                .ok_or_else(|| fail(Code::ProjectNotFound))?;
+            let revision =
+                revisions::project(tx, board.id.0).map_err(|e| Error::from(e).at(index))?;
+            if revision.to_string() != board.expected_revision {
+                return Err(fail(Code::RevisionConflict));
+            }
+            if board
+                .column_id
+                .is_some_and(|id| !project.columns.iter().any(|c| c.id == id.0))
+            {
+                return Err(fail(Code::ProjectNotFound));
+            }
+        }
+        if let Operation::CreateTask {
+            reference: Some(name),
+            ..
+        } = op
+            && (name.trim().is_empty() || name.len() > 128 || !names.insert(name.as_str()))
+        {
+            return Err(Error::new(Code::InvalidReference).field("ref").at(index));
+        }
+    }
+    Ok(())
+}
+
+fn creates_occurrence(tx: &Transaction<'_>, op: &Operation, item: Option<&Item>) -> Result<bool> {
+    let (
+        Operation::SetCompletion {
+            completed: true, ..
+        },
+        Some(task),
+    ) = (op, item)
+    else {
+        return Ok(false);
+    };
+    if task.done || task.lane != Horizon::Today || task.schedule.repeat == Repeat::Off {
+        return Ok(false);
+    }
+    if tx
+        .prepare("SELECT 1 FROM placements WHERE previous=?1")?
+        .exists([task.id])?
+    {
+        return Ok(false);
+    }
+    let date = task.period.ok_or(Code::InvalidSchedule)?;
+    let anchor = task.schedule.anchor.unwrap_or(date.day());
+    task.schedule
+        .repeat
+        .next(date, anchor)
+        .ok_or(Code::InvalidSchedule)?;
+    Ok(true)
+}
+
+pub(super) fn run(
+    tx: &Transaction<'_>,
+    ops: &[Operation],
+    policy: &MutationPolicy,
+    day: NaiveDate,
+) -> Result<Execution> {
+    policy.authorize(ops)?;
+    let mut items = queries::read(tx)?;
+    let mut projects = queries::projects(tx)?;
+    preflight(tx, ops, policy, &items, &projects)?;
+    let mut commands = Commands::default();
+    let mut refs = HashMap::new();
+    let mut results = Vec::with_capacity(ops.len());
+    for (index, op) in ops.iter().enumerate() {
+        let resolve = |target: &Target| -> Result<&Item> {
+            let id = match target {
+                Target::Existing { id, .. } => id.0,
+                Target::Created { temp_ref } => {
+                    *refs.get(temp_ref).ok_or(Code::InvalidReference)?
+                }
+            };
+            items
+                .iter()
+                .find(|item| item.id == id && policy.visible(item, &projects))
+                .ok_or_else(|| Code::TaskNotFound.into())
+        };
+        let at = |e: Error| e.at(index);
+        let item = op.target().map(resolve).transpose().map_err(at)?;
+        let parent = op
+            .parent()
+            .map(resolve)
+            .transpose()
+            .map_err(at)?
+            .map(|p| p.id);
+        let occurrence = creates_occurrence(tx, op, item).map_err(at)?;
+        policy
+            .check_relationships(op, item, &items, &projects, occurrence)
+            .map_err(at)?;
+        let change = validation::translate(op, item, parent, day).map_err(at)?;
+        let revision = |id| {
+            revisions::task(tx, id)
+                .map(|v| v.to_string())
+                .map_err(|e| Error::from(e).at(index))
+        };
+        let before_revision = item.map(|i| revision(i.id)).transpose()?;
+        let committed = PreparedCommand::new(change, &items, &projects, day)
+            .execute_in_at(tx, Some(day))
+            .map_err(|e| match (op, e) {
+                (Operation::SetParent { .. }, rusqlite::Error::InvalidQuery) => {
+                    Error::new(Code::InvalidParent).field("parent").at(index)
+                }
+                (_, e) => Error::from(e).at(index),
+            })?;
+        let [outcome] = committed.outcomes() else {
+            return Err(Error::new(Code::StorageError).at(index));
+        };
+        let id = outcome
+            .created
+            .or_else(|| item.map(|i| i.id))
+            .ok_or_else(|| Error::new(Code::StorageError).at(index))?;
+        let reference = match op {
+            Operation::CreateTask {
+                reference: Some(name),
+                ..
+            } => {
+                refs.insert(name.clone(), id);
+                Some(name.clone())
+            }
+            _ => None,
+        };
+        results.push(OperationResult {
+            operation_index: index,
+            changed: outcome.changed,
+            task_id: TaskId(id),
+            before_revision,
+            after_revision: revision(id)?,
+            occurrence_revision: outcome.occurrence.map(revision).transpose()?,
+            created: outcome.created.is_some(),
+            occurrence: outcome.occurrence.map(TaskId),
+            reference,
+        });
+        commands.apply(committed, &mut items, &mut projects);
+    }
+    let inverse = commands
+        .undo_count(commands.labels().len())
+        .map(|undo| undo.change().clone());
+    Ok(Execution { results, inverse })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::store;
+
+    fn create(name: &str, parent: Option<Target>) -> Operation {
+        Operation::CreateTask {
+            title: name.into(),
+            reference: Some(name.into()),
+            parent,
+            schedule: None,
+            project: None,
+        }
+    }
+
+    fn reference(name: &str) -> Target {
+        Target::Created {
+            temp_ref: name.into(),
+        }
+    }
+
+    #[test]
+    fn generated_ids_and_completion_dates_are_resolved_before_undo() -> Result<()> {
+        let dir = tempfile::tempdir().unwrap();
+        let day = "2040-02-29".parse().unwrap();
+        let db = store::open(dir.path(), false, day).unwrap();
+        let ops = [
+            create("parent", None),
+            create("child", Some(reference("parent"))),
+            Operation::SetCompletion {
+                target: reference("child"),
+                completed: true,
+            },
+        ];
+        let execution = db.with_transaction(|tx| run(tx, &ops, &MutationPolicy::full(), day))?;
+        let items = store::load(&db)?;
+        assert_eq!(items[1].completed_on, Some(day));
+        assert_eq!(items[1].parent, Some(execution.results[0].task_id.0));
+        assert_eq!(items[0].progress, (1, 1));
+        store::commit(&db, execution.inverse.unwrap())?;
+        assert!(store::load(&db)?.is_empty());
+        Ok(())
+    }
+
+    #[test]
+    fn invalid_batch_references_and_cycles_leave_no_rows() -> Result<()> {
+        let dir = tempfile::tempdir().unwrap();
+        let day = "2040-02-29".parse().unwrap();
+        let db = store::open(dir.path(), false, day).unwrap();
+        for (ops, code, index) in [
+            (
+                vec![create("one", Some(reference("two"))), create("two", None)],
+                Code::InvalidReference,
+                0,
+            ),
+            (
+                vec![create("one", None), create("one", None)],
+                Code::InvalidReference,
+                1,
+            ),
+            (
+                vec![
+                    create("one", None),
+                    create("two", Some(reference("one"))),
+                    Operation::SetParent {
+                        target: reference("one"),
+                        parent: Some(reference("two")),
+                    },
+                ],
+                Code::InvalidParent,
+                2,
+            ),
+        ] {
+            let err = db
+                .with_transaction(|tx| run(tx, &ops, &MutationPolicy::full(), day))
+                .err()
+                .unwrap();
+            assert_eq!((err.code, err.operation_index), (code, Some(index)));
+            assert!(store::load(&db)?.is_empty());
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn same_task_batch_uses_initial_revision_and_latest_row() -> Result<()> {
+        let dir = tempfile::tempdir().unwrap();
+        let day = "2040-02-29".parse().unwrap();
+        let db = store::open(dir.path(), false, day).unwrap();
+        let policy = MutationPolicy::full();
+        let created = db.with_transaction(|tx| run(tx, &[create("task", None)], &policy, day))?;
+        let id = created.results[0].task_id;
+        let target = Target::Existing {
+            id,
+            expected_revision: db
+                .with_connection(|c| revisions::task(c, id.0))?
+                .to_string(),
+        };
+        let ops = [true, true, false].map(|priority| Operation::SetPriority {
+            target: target.clone(),
+            priority,
+        });
+        let result = db.with_transaction(|tx| run(tx, &ops, &policy, day))?;
+        assert_eq!(
+            result.results.iter().map(|r| r.changed).collect::<Vec<_>>(),
+            [true, false, true]
+        );
+        let err = db
+            .with_transaction(|tx| run(tx, &ops, &policy, day))
+            .err()
+            .unwrap();
+        assert_eq!(err.code, Code::RevisionConflict);
+        Ok(())
+    }
+}

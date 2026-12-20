@@ -25,6 +25,7 @@ impl Pending {
         self,
         tx: &Transaction<'_>,
         change: Change,
+        completion_day: Option<NaiveDate>,
     ) -> Result<(store::Saved, Update)> {
         let mut inverses = Vec::new();
         let (mut saved, label, batch) = match self {
@@ -32,7 +33,8 @@ impl Pending {
                 return Ok((store::execute_in(tx, change, true)?, Update::Pop(count)));
             }
             Self::Single(inverse, label) => {
-                let saved = store::execute_in(tx, change, true)?;
+                let saved =
+                    store::execute_in_observing(tx, change, true, completion_day, |_, _| Ok(()))?;
                 if saved.outcomes.iter().any(|o| o.changed) {
                     inverses.push(inverse);
                 }
@@ -41,10 +43,11 @@ impl Pending {
             Self::Batch(today, label) => {
                 // Capture each changed row inside the transaction. Earlier edits in
                 // this batch may have changed its title, parent, completion day, etc.
-                let saved = store::execute_in_observing(tx, change, true, |c, op| {
-                    inverses.push(batch_inverse(c, op, today)?);
-                    Ok(())
-                })?;
+                let saved =
+                    store::execute_in_observing(tx, change, true, completion_day, |c, op| {
+                        inverses.push(batch_inverse(c, op, today)?);
+                        Ok(())
+                    })?;
                 (saved, label, true)
             }
         };

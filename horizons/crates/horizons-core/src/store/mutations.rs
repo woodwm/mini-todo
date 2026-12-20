@@ -165,7 +165,7 @@ fn link(tx: &Connection, id: i64, parent: Option<i64>) -> Result<()> {
     Ok(())
 }
 
-fn complete(tx: &Connection, id: i64, done: bool) -> Result<Option<i64>> {
+fn complete(tx: &Connection, id: i64, done: bool, day: Option<NaiveDate>) -> Result<Option<i64>> {
     let changed=tx.execute("UPDATE todos SET completed=?1, updated_at=datetime('now','localtime') WHERE id=?2 AND completed<>?1",(done,id))?;
     if changed == 0 {
         return Ok(None);
@@ -176,8 +176,8 @@ fn complete(tx: &Connection, id: i64, done: bool) -> Result<Option<i64>> {
         return Ok(None);
     }
     tx.execute(
-        "INSERT OR REPLACE INTO completion_days SELECT id,date(updated_at) FROM todos WHERE id=?1",
-        [id],
+        "INSERT OR REPLACE INTO completion_days SELECT id,coalesce(?2,date(updated_at)) FROM todos WHERE id=?1",
+        (id, day.map(|d| d.to_string())),
     )?;
     let next=tx.query_row("SELECT title,period,cadence,anchor,parent FROM placements JOIN todos ON item=id
         WHERE item=?1 AND lane=0 AND cadence>0 AND removed=0 AND NOT EXISTS(SELECT 1 FROM placements WHERE previous=?1)",[id],|r|Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?,r.get::<_,usize>(2)?,r.get::<_,Option<u32>>(3)?,r.get::<_,Option<i64>>(4)?))).optional()?;
@@ -238,7 +238,7 @@ pub(super) fn commit_inner(db: &Database, change: Change, incremental: bool) -> 
 
 /// Run inside the caller's transaction so validation and mutation see the same rows.
 pub(crate) fn execute_in(tx: &Transaction<'_>, change: Change, incremental: bool) -> Result<Saved> {
-    execute_in_observing(tx, change, incremental, |_, _| Ok(()))
+    execute_in_observing(tx, change, incremental, None, |_, _| Ok(()))
 }
 
 /// Observe each effective operation before it runs, including earlier changes
@@ -247,6 +247,7 @@ pub(crate) fn execute_in_observing(
     tx: &Transaction<'_>,
     change: Change,
     incremental: bool,
+    completion_day: Option<NaiveDate>,
     mut before: impl FnMut(&Connection, &Change) -> Result<()>,
 ) -> Result<Saved> {
     // Structural operations, deletes and batches still need the full view.
@@ -367,7 +368,7 @@ pub(crate) fn execute_in_observing(
             Change::RemoveCreated(id) => remove_created(tx, id)?,
             Change::UndoOccurrence(id, next) => {
                 remove_created(tx, next)?;
-                complete(tx, id, false)?;
+                complete(tx, id, false, None)?;
             }
             Change::Delete(id) => {
                 // Keep links to already trashed children too. Two separate Undos can
@@ -486,7 +487,7 @@ pub(crate) fn execute_in_observing(
                 }
             }
             Change::Complete(id, done) => {
-                let next = complete(tx, id, done)?;
+                let next = complete(tx, id, done, completion_day)?;
                 outcome.occurrence = next;
                 if batch {
                     if let Some(next) = next {
@@ -564,7 +565,7 @@ mod tests {
                 create(),
                 Change::Complete(id, false),
             ]);
-            execute_in_observing(tx, batch, false, |c, _| {
+            execute_in_observing(tx, batch, false, None, |c, _| {
                 observations.push(read_items(c, Some(id))?[0].done);
                 Ok(())
             })

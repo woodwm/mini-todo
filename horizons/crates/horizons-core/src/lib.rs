@@ -2,6 +2,7 @@
 pub mod application;
 pub mod domain;
 pub mod execution;
+pub mod mutation;
 pub mod reader;
 pub mod service;
 pub mod store;

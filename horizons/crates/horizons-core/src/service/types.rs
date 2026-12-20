@@ -4,7 +4,7 @@ use chrono::NaiveDate;
 use serde::{Deserialize, Serialize};
 
 /// Trusted configuration. Never deserialize this from a tool request.
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
 pub struct AccessPolicy {
     pub allow_task_notes: bool,
     pub allow_archived_projects: bool,

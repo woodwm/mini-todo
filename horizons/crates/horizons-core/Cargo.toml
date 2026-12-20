@@ -7,6 +7,7 @@ publish = false
 [dependencies]
 chrono = { version = "0.4", features = ["serde"] }
 serde = { version = "1", features = ["derive"] }
+sha2 = "0.11"
 html5ever = "0.27"
 mail-parser = { version = "1.0.6", features = ["full_encoding"] }
 markup5ever_rcdom = "0.3"

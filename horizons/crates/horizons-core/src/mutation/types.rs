@@ -1,0 +1,67 @@
+use super::MutationPolicy;
+use crate::service::TaskId;
+use serde::{Deserialize, Serialize};
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum ActorKind {
+    DesktopUser,
+    WebUser,
+    Cli,
+    AiAgent,
+    Automation,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub struct Actor {
+    pub id: String,
+    pub kind: ActorKind,
+}
+
+/// Trusted host configuration, never deserialized from caller input.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ExecutionContext {
+    pub workspace_id: String,
+    pub actor: Actor,
+    pub policy: MutationPolicy,
+    pub timezone: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct OperationResult {
+    pub operation_index: usize,
+    pub changed: bool,
+    pub task_id: TaskId,
+    /// Revisions immediately around this operation. A later step in the same
+    /// request can advance the revision again, e.g. by attaching a child.
+    pub before_revision: Option<String>,
+    pub after_revision: String,
+    pub occurrence_revision: Option<String>,
+    pub created: bool,
+    pub occurrence: Option<TaskId>,
+    pub reference: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct ChangeSet {
+    pub id: String,
+    pub workspace_id: String,
+    pub actor: Actor,
+    pub created_at: chrono::DateTime<chrono::Utc>,
+    pub operations: Vec<OperationResult>,
+}
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum Status {
+    Applied,
+    Unchanged,
+    AlreadyApplied,
+    Undone,
+}
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct MutationResult {
+    pub api_version: u8,
+    pub status: Status,
+    pub change_set: ChangeSet,
+    pub replayed: bool,
+}
