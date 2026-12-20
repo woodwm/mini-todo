@@ -1024,10 +1024,10 @@ impl Board {
 #[cfg(all(test, target_os = "macos", feature = "preview"))]
 #[::core::prelude::v1::test]
 fn switching_panels_drops_unsaved_fields() {
+    let root = tempfile::tempdir().unwrap();
     let mut app = TestAppContext::single();
-    let root = std::env::temp_dir().join(format!("popup-test-{}", mini_todo_core::ids::new_id()));
     let day = today_date();
-    let db = Arc::new(store::open(&root, true, day).unwrap());
+    let db = Arc::new(store::open(root.path(), true, day).unwrap());
     let items = store::load(&db).unwrap();
     let id = items[0].id;
     let title = items[0].title.clone();
@@ -1092,7 +1092,6 @@ fn switching_panels_drops_unsaved_fields() {
         })
         .unwrap();
     app.quit();
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[cfg(all(test, target_os = "macos", feature = "preview"))]

@@ -663,8 +663,8 @@ pub(crate) fn seed_board_demo(db: &Database, day: NaiveDate) -> rusqlite::Result
 #[core::prelude::v1::test]
 fn preview_matches_created_boards() {
     let day: NaiveDate = "2027-01-03".parse().unwrap();
-    let root = std::env::temp_dir().join(format!("preview-{}", mini_todo_core::ids::new_id()));
-    let db = store::open(&root, false, day).unwrap();
+    let root = tempfile::tempdir().unwrap();
+    let db = store::open(root.path(), false, day).unwrap();
     for style in 0..STYLES.len() {
         for dated in [false, true] {
             let draft = Draft {
@@ -705,8 +705,6 @@ fn preview_matches_created_boards() {
             }
         }
     }
-    drop(db);
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[cfg(all(test, debug_assertions, target_os = "macos", feature = "preview"))]

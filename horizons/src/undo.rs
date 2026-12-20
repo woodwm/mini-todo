@@ -3,10 +3,10 @@ use crate::domain::{Step, workflow};
 
 #[::core::prelude::v1::test]
 fn history_tracks_successful_saves_and_generated_ids() {
+    let root = tempfile::tempdir().unwrap();
     let mut app = TestAppContext::single();
-    let root = std::env::temp_dir().join(format!("undo-test-{}", mini_todo_core::ids::new_id()));
     let day = today_date();
-    let db = Arc::new(store::open(&root, false, day).unwrap());
+    let db = Arc::new(store::open(root.path(), false, day).unwrap());
     app.update(gpui_kit::init);
     let window = app.add_window(|w, cx| Board::new(db, vec![], vec![], false, w, cx));
     let mut step = |action: &dyn Fn(&mut Board, &mut Context<Board>)| {
@@ -90,7 +90,6 @@ fn history_tracks_successful_saves_and_generated_ids() {
         assert!(b.projects.is_empty() && b.items.is_empty() && !b.commands.can_undo());
     });
     app.quit();
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[core::prelude::v1::test]
