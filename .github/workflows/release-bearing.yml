@@ -1,0 +1,61 @@
+name: Bearing release draft
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency: bearing-draft-${{ github.ref }}
+
+jobs:
+  draft:
+    if: github.event.created && !github.event.deleted
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: write
+    env:
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+
+      - name: Match the tag to tested main packages
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for manifest in horizons/Cargo.toml horizons/crates/bearing-cli/Cargo.toml; do
+            version=$(awk -F'"' '/^version *=/ { print $2; exit }' "$manifest")
+            if [[ -z "$version" || "$GITHUB_REF_NAME" != "v$version" ]]; then
+              echo "::error::Tag must match $manifest (v$version)"
+              exit 1
+            fi
+          done
+          test -s ".github/release-notes/$GITHUB_REF_NAME.md"
+          run=$(gh run list --workflow horizons-ci.yml --branch main --event push \
+            --commit "$(git rev-parse HEAD)" --status success --limit 1 --json databaseId --jq '.[0].databaseId // empty')
+          if [[ -z "$run" ]]; then
+            echo "::error::No successful Bearing CI push run for this exact commit on main."
+            exit 1
+          fi
+          gh run download "$run" --name bearing-release --dir packages
+          cd packages
+          sha256sum --check --strict SHA256SUMS.txt
+          for suffix in windows-x86_64.zip macos-arm64.tar.gz linux-x86_64.{deb,rpm,tar.gz}; do
+            test -s "bearing-$version-$suffix"
+          done
+          sha256sum bearing-* | diff - SHA256SUMS.txt
+          test "$(wc -l < SHA256SUMS.txt)" -eq 5
+
+      - name: Create an unpublished draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          flags=(--draft --verify-tag --title "Bearing $GITHUB_REF_NAME" --notes-file ".github/release-notes/$GITHUB_REF_NAME.md")
+          if [[ "${GITHUB_REF_NAME%%+*}" == *-* ]]; then flags+=(--prerelease); fi
+          gh release create "$GITHUB_REF_NAME" "${flags[@]}" packages/bearing-* packages/SHA256SUMS.txt

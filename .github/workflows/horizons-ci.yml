@@ -2,26 +2,29 @@ name: Bearing CI
 
 on:
   push:
-    tags: ['v*']
     branches: [main]
     paths:
       - 'horizons/**'
+      - '.github/release-notes/v*.md'
       - 'pc-gpui/Cargo.toml'
       - 'pc-gpui/crates/core/**'
       - 'pc-gpui/crates/app/src/ui/markdown/**'
       - 'shared/mini-todo-markdown/**'
       - 'shared/mini-todo-protocol/**'
       - '.github/workflows/horizons-ci.yml'
+      - '.github/workflows/release-bearing.yml'
   pull_request:
     branches: [main]
     paths:
       - 'horizons/**'
+      - '.github/release-notes/v*.md'
       - 'pc-gpui/Cargo.toml'
       - 'pc-gpui/crates/core/**'
       - 'pc-gpui/crates/app/src/ui/markdown/**'
       - 'shared/mini-todo-markdown/**'
       - 'shared/mini-todo-protocol/**'
       - '.github/workflows/horizons-ci.yml'
+      - '.github/workflows/release-bearing.yml'
   workflow_dispatch:
 
 permissions:
@@ -45,18 +48,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
-
-      - name: Verify Bearing tag
-        if: github.event_name == 'push' && github.ref_type == 'tag'
-        shell: bash
-        run: |
-          for manifest in Cargo.toml crates/bearing-cli/Cargo.toml; do
-            version=$(awk -F'"' '/^version *=/ { print $2; exit }' "$manifest")
-            if [[ -z "$version" || "$GITHUB_REF_NAME" != "v$version" ]]; then
-              echo "::error::Tag must match $manifest (v$version)"
-              exit 1
-            fi
-          done
+        with:
+          persist-credentials: false
 
       - name: Install Linux build and packaging dependencies
         if: runner.os == 'Linux'
@@ -130,24 +123,27 @@ jobs:
           otool -L "$app/Contents/MacOS/Bearing" | grep -F '/EventKit.framework/'
           codesign --verify --strict "$app"
 
-      - name: Archive tagged macOS app and CLI
-        if: github.event_name == 'push' && github.ref_type == 'tag' && runner.os == 'macOS'
+      - name: Archive macOS app and CLI
+        if: runner.os == 'macOS'
         run: |
           cd target/release
           mkdir -p ../dist
-          tar -czf "../dist/bearing-$GITHUB_REF_NAME-macos-$(uname -m).tar.gz" Bearing.app bearing
+          version=$(plutil -extract CFBundleShortVersionString raw Bearing.app/Contents/Info.plist)
+          test -n "$version"
+          test "$(uname -m)" = arm64
+          tar -czf ../dist/bearing-macos-arm64.tar.gz Bearing.app bearing
 
-      - name: Collect tagged Windows desktop and CLI
-        if: github.event_name == 'push' && github.ref_type == 'tag' && runner.os == 'Windows'
+      - name: Archive Windows desktop and CLI
+        if: runner.os == 'Windows'
         run: |
           New-Item -ItemType Directory -Force target/dist
-          Copy-Item target/release/bearing-desktop.exe,target/release/bearing.exe target/dist
+          Compress-Archive -Path target/release/bearing-desktop.exe,target/release/bearing.exe -DestinationPath target/dist/bearing-windows-x86_64.zip
 
-      - name: Save tagged builds as CI artifacts
-        if: github.event_name == 'push' && github.ref_type == 'tag' && runner.os != 'Linux'
-        uses: actions/upload-artifact@v4
+      - name: Save desktop archives
+        if: runner.os != 'Linux'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: bearing-${{ github.ref_name }}-${{ matrix.os }}
+          name: bearing-${{ matrix.os }}
           path: horizons/target/dist/*
           if-no-files-found: error
 
@@ -168,7 +164,7 @@ jobs:
       - name: Upload Linux packages
         id: packages
         if: runner.os == 'Linux'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: bearing-${{ matrix.os }}-x86_64
           path: |
@@ -219,3 +215,26 @@ jobs:
             trap - EXIT
           done
           SMOKE
+
+  packages:
+    name: Verify Bearing release packages
+    needs: [build, linux-compatibility]
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          pattern: bearing-*
+          merge-multiple: true
+          path: downloads
+      - run: bash horizons/scripts/prepare-release.sh "$PWD/downloads" "$PWD/packages"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: bearing-release
+          path: packages/*
+          if-no-files-found: error

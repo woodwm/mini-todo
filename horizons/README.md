@@ -230,21 +230,25 @@ If Bearing rejects a backup, the current workspace and Undo history remain avail
 
 ## Releases
 
-Push a tag such as `v0.1.0` from a commit containing the Bearing workflow.
-The tag must match the package versions in `Cargo.toml` and
-`crates/bearing-cli/Cargo.toml`. Update both and refresh `Cargo.lock` before
-tagging a new version.
+1. Update the version in `Cargo.toml` and `crates/bearing-cli/Cargo.toml`, refresh
+   `Cargo.lock` and write `.github/release-notes/v<version>.md` at the repository root.
+2. Push the changes to `main` and wait for Bearing CI to finish. Confirm that
+   **Verify Bearing release packages** produced the `bearing-release` artifact.
+3. Tag that exact commit. For example, from a clean, up-to-date `main` checkout, run
 
 ```sh
 git tag -a v0.1.0 -m "Bearing 0.1.0"
 git push origin refs/tags/v0.1.0
 ```
 
-After Bearing CI passes, download the Windows, macOS and Linux artifacts from
-the Actions run. Each includes the desktop app and CLI. Create the GitHub release
-manually using the existing tag and attach the packages. The macOS bundle is
-ad hoc signed and unnotarized. Mini Todo desktop and cloud use `mini-todo-v*`.
-Mobile uses `mobile-v*`.
+The **Bearing release draft** workflow checks both package versions, finds
+the successful push run for that commit on `main`, and verifies all five
+packages against `SHA256SUMS.txt`. It creates an unpublished GitHub draft.
+Suffixes such as `-rc.1` mark a draft as a prerelease. Review the files
+and notes in GitHub Releases before publishing manually.
+
+The macOS app is ad hoc signed and unnotarized. Mini Todo desktop and cloud
+use `mini-todo-v*`. Mobile uses `mobile-v*`.
 
 ## Local macOS build
 

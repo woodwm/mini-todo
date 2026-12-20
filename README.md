@@ -28,7 +28,7 @@ cargo run --locked -p bearing-cli -- --profile demo status
 
 Develop Bearing on `main`. The [Rust workspace](horizons/README.md#rust-workspace) lives in `horizons/` and uses shared code from `pc-gpui/crates/core/` and `shared/`. Bearing keeps its profiles separate from Mini Todo.
 
-Push a matching `v*` tag from `main` to build the [Bearing release packages](horizons/README.md#releases). Review the artifacts in GitHub Actions before publishing a release manually.
+Bearing CI verifies [release packages](horizons/README.md#releases) on `main`. A matching `v*` tag creates a draft from that commit’s tested packages. Publication is manual.
 
 ## Mini Todo
 
