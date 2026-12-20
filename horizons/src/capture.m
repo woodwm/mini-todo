@@ -178,10 +178,22 @@ static OSStatus pressed(EventHandlerCallRef next, EventRef event, void *unused) 
     return noErr;
 }
 
+static EventHandlerRef handler;
+static EventHotKeyRef key;
+static int active = -1;
+
+// Called on the app thread. Shutting down must not change the saved shortcut.
+void hz_capture_stop(void) {
+    if (key) UnregisterEventHotKey(key);
+    if (handler) RemoveEventHandler(handler);
+    key = NULL;
+    handler = NULL;
+    active = -1;
+    [panel orderOut:nil];
+    panel = nil;
+}
+
 int hz_shortcut(int choice) {
-    static EventHandlerRef handler;
-    static EventHotKeyRef key;
-    static int active = -1;
     NSString *pref = @"HorizonsCaptureShortcut";
     NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
     BOOL startup = choice == -1;

@@ -35,6 +35,7 @@ static EVENTS: OnceLock<async_channel::Sender<Event>> = OnceLock::new();
 unsafe extern "C" {
     fn hz_shortcut(choice: i32) -> i32;
     fn hz_capture_begin(demo: bool);
+    fn hz_capture_stop();
     fn hz_capture_board(id: i64, name: *const c_char);
     fn hz_capture_show();
     fn hz_capture_finish(error: *const c_char);
@@ -63,9 +64,21 @@ pub(crate) fn install(cx: &mut App, board: WeakEntity<Board>) {
     let (tx, rx) = async_channel::unbounded();
     EVENTS.set(tx).expect("one Horizons window");
     set_shortcut(-1);
+    cx.on_app_quit(|_| {
+        if let Some(events) = EVENTS.get() {
+            events.close();
+        }
+        // GPUI invokes the observer on the app thread before awaiting the future.
+        unsafe { hz_capture_stop() };
+        std::future::ready(())
+    })
+    .detach();
     cx.on_action(|_: &QuickCapture, _| hz_request_capture());
     cx.spawn(async move |cx| {
         while let Ok(event) = rx.recv().await {
+            if rx.is_closed() {
+                break;
+            }
             if board
                 .update(cx, |board, cx| match event {
                     Event::Open if board.recovery.is_some() => {}
