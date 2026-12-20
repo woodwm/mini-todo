@@ -480,16 +480,23 @@ impl Board {
                     .flex()
                     .items_center()
                     .justify_between()
+                    .h(px(28.))
                     .child(div().text_color(p.muted).child("Time"))
-                    .child(
-                        self.action("Clear time", p, cx, |b, w, cx| {
-                            if let Some(plan) = b.plan_mut() {
-                                plan.set_block(None, w, cx);
-                                b.error = None;
-                                cx.notify()
-                            }
-                        })
-                        .text_color(p.accent),
+                    .when(
+                        !plan.start.read(cx).value().is_empty()
+                            || !plan.end.read(cx).value().is_empty(),
+                        |s| {
+                            s.child(
+                                self.action("Clear time", p, cx, |b, w, cx| {
+                                    if let Some(plan) = b.plan_mut() {
+                                        plan.set_block(None, w, cx);
+                                        b.error = None;
+                                        cx.notify()
+                                    }
+                                })
+                                .text_color(p.accent),
+                            )
+                        },
                     ),
             )
             .child(
@@ -535,7 +542,13 @@ impl Board {
                                             .when(disabled, |s| s.opacity(0.35))
                                             .when(!disabled, |s| {
                                                 s.cursor_pointer()
-                                                    .hover(move |s| s.bg(p.ink).text_color(p.paper))
+                                                    .hover(move |s| {
+                                                        s.bg(if Some(minutes) == selected {
+                                                            p.accent
+                                                        } else {
+                                                            p.line
+                                                        })
+                                                    })
                                                     .on_click(cx.listener(move |b, _, w, cx| {
                                                         if let Some(plan) = b.plan_mut() {
                                                             plan.select_time(

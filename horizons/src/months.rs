@@ -16,8 +16,10 @@ fn year_months(date: NaiveDate) -> [NaiveDate; 12] {
 
 impl Board {
     pub(super) fn reveal_month(&self, w: &Window) {
+        // Keep January visible when the full grid fits. On short or two-column
+        // layouts scroll only far enough to reveal the selected row.
         self.month_scroll
-            .scroll_to_top_of_item(self.selected.month0() as usize / columns(w));
+            .scroll_to_item(self.selected.month0() as usize / columns(w));
     }
 
     fn month_cell(
@@ -140,7 +142,7 @@ impl Board {
                             .flex()
                             .flex_grow(1.)
                             .flex_shrink_0()
-                            .min_h(px(100.))
+                            .min_h(px(92.))
                             .children(row.iter().map(|date| self.month_cell(*date, p, cx)))
                     })),
             )

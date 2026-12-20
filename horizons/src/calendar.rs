@@ -16,6 +16,38 @@ pub(super) fn shift(date: NaiveDate, lane: Horizon, n: i32) -> NaiveDate {
     }
 }
 
+fn period_label(lane: Horizon, date: NaiveDate, today: NaiveDate) -> String {
+    match lane {
+        Horizon::Today if date.year() != today.year() => date.format("%-d %b %Y").to_string(),
+        Horizon::Week => {
+            let start = lane.start(date).unwrap();
+            let end = start + Duration::days(6);
+            if start.year() != end.year() {
+                // Keep both years readable even in a 200 px column.
+                return format!(
+                    "{}–{}\n{}–{}",
+                    start.format("%-d %b"),
+                    end.format("%-d %b"),
+                    start.year(),
+                    end.year()
+                );
+            }
+            let left = if start.month() == end.month() {
+                "%-d"
+            } else {
+                "%-d %b"
+            };
+            let right = if start.year() == today.year() {
+                "%-d %b"
+            } else {
+                "%-d %b %Y"
+            };
+            format!("{}–{}", start.format(left), end.format(right))
+        }
+        _ => lane.subtitle(date),
+    }
+}
+
 pub(super) fn relative_title(lane: Horizon, date: NaiveDate, today: NaiveDate) -> &'static str {
     let period = lane.start(date);
     if period == lane.start(today) {
@@ -106,17 +138,7 @@ impl Board {
         let date = self.periods[index];
         let now = today_date();
         let current = lane.start(date) == lane.start(now);
-        let label = if lane == Horizon::Week {
-            let start = lane.start(date).unwrap();
-            let end = start + Duration::days(6);
-            if start.month() == end.month() {
-                format!("{}–{}", start.day(), end.format("%-d %b"))
-            } else {
-                format!("{}–{}", start.format("%-d %b"), end.format("%-d %b"))
-            }
-        } else {
-            lane.subtitle(date)
-        };
+        let label = period_label(lane, date, now);
         let arrow = |step: i32| {
             div()
                 .id(("lane-step", index * 2 + usize::from(step > 0)))
@@ -150,6 +172,7 @@ impl Board {
                     .child(
                         div()
                             .id(("browse", index))
+                            .text_center()
                             .cursor_pointer()
                             .rounded_md()
                             .py_1()
@@ -454,4 +477,28 @@ fn calendar_boundaries() {
     assert_eq!(dec[4], weeks("2027-01-01".parse().unwrap())[0]);
     assert_eq!(weeks("2028-02-29".parse().unwrap()).len(), 5);
     assert_eq!(weeks("2026-03-01".parse().unwrap()).len(), 6);
+}
+
+#[core::prelude::v1::test]
+fn period_labels_keep_years_unambiguous() {
+    let today = "2026-12-31".parse().unwrap();
+    let jan = "2027-01-01".parse().unwrap();
+    assert_eq!(period_label(Horizon::Today, today, today), "Thu, 31 Dec");
+    assert_eq!(period_label(Horizon::Today, jan, today), "1 Jan 2027");
+    assert_eq!(
+        period_label(Horizon::Week, jan, today),
+        "28 Dec–3 Jan\n2026–2027"
+    );
+    assert_eq!(
+        period_label(Horizon::Week, "2027-01-04".parse().unwrap(), today),
+        "4–10 Jan 2027"
+    );
+    assert_eq!(
+        period_label(Horizon::Week, "2025-03-31".parse().unwrap(), today),
+        "31 Mar–6 Apr 2025"
+    );
+    assert_eq!(
+        period_label(Horizon::Week, "2026-12-14".parse().unwrap(), today),
+        "14–20 Dec"
+    );
 }

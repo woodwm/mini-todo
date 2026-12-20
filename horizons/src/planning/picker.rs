@@ -96,6 +96,7 @@ impl Board {
                 );
                 let cell = |date: NaiveDate| {
                     let valid = (1..=9999).contains(&date.year());
+                    let picked = lane.start(date) == selected.and_then(|d| lane.start(d));
                     div()
                         .id(("date-pick", date.num_days_from_ce() as u64))
                         .flex_1()
@@ -105,14 +106,11 @@ impl Board {
                         .when(lane.start(date) == lane.start(today), |s| {
                             s.text_color(p.accent).font_weight(FontWeight::BOLD)
                         })
-                        .when(
-                            lane.start(date) == selected.and_then(|d| lane.start(d)),
-                            |s| s.bg(p.accent).text_color(p.paper),
-                        )
+                        .when(picked, |s| s.bg(p.accent).text_color(p.paper))
                         .when(!valid, |s| s.opacity(0.3))
                         .when(valid, |s| {
                             s.cursor_pointer()
-                                .hover(move |s| s.bg(p.ink).text_color(p.paper))
+                                .hover(move |s| s.bg(if picked { p.accent } else { p.line }))
                         })
                 };
                 if matches!(lane, Horizon::Month | Horizon::Year) {
