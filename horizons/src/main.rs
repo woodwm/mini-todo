@@ -9,6 +9,7 @@ mod external;
 #[cfg(target_os = "macos")]
 mod promises;
 
+use board::launch::{Launch, Profile};
 use chrono::Local;
 use gpui_kit::*;
 use horizons_core::{application, domain, reader, store};
@@ -18,18 +19,17 @@ use std::sync::Arc;
 actions!(horizons, [Quit]);
 
 fn main() -> Result<(), String> {
-    let board_demo = std::env::args().any(|arg| arg == "--board-demo");
-    let demo = board_demo || std::env::args().any(|arg| arg == "--demo");
+    let launch = Launch::parse(std::env::args().skip(1));
+    let board_demo = launch.profile == Profile::BoardDemo;
+    let demo = launch.profile != Profile::Personal;
     let base = dirs::data_local_dir().ok_or("Cannot find application data directory")?;
-    let dir = if board_demo {
-        base.join("Horizons").join("BoardDemo")
-    } else {
-        store::profile(&base, demo)
-    };
+    let dir = launch.profile.directory(&base);
     paths::set_app_data_dir(dir.clone())?;
     let day = Local::now().date_naive();
-    let db =
-        Arc::new(store::open_profile(&dir, demo && !board_demo, day).map_err(|e| e.to_string())?);
+    let db = Arc::new(
+        store::open_profile(&dir, launch.profile == Profile::Demo, day)
+            .map_err(|e| e.to_string())?,
+    );
     // Check the pre-migration version observed under the profile lock.
     if board_demo && db.schema_version_at_open() == 0 {
         board::seed_board_demo(&db, day).map_err(|e| e.to_string())?;
@@ -61,7 +61,7 @@ fn main() -> Result<(), String> {
                 app_id: Some(id.into()),
                 window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
                     None,
-                    if cfg!(feature = "preview") && std::env::args().any(|a| a == "--narrow") {
+                    if launch.narrow {
                         size(px(560.), px(680.))
                     } else {
                         size(px(1180.), px(680.))
@@ -86,7 +86,8 @@ fn main() -> Result<(), String> {
                 // This is a single-window app. Quit while the native view is still
                 // alive so AppKit can detach its nextResponder observers safely.
                 let board = cx.new(|cx| {
-                    let mut board = board::Board::new(db, items, projects, demo, window, cx);
+                    let mut board =
+                        board::Board::from_launch(db, items, projects, launch, window, cx);
                     if !board_demo {
                         board.start_ipc(&dir, cx);
                     }
@@ -113,7 +114,7 @@ fn main() -> Result<(), String> {
                 #[cfg(target_os = "macos")]
                 board::capture::install(cx, board.downgrade());
                 #[cfg(all(target_os = "macos", feature = "preview"))]
-                if demo && std::env::args().any(|arg| arg == "--preview") {
+                if launch.render {
                     window.on_next_frame(|window, _| {
                         window.on_next_frame(|window, cx| {
                             let image = window.render_to_image().expect("render board");
