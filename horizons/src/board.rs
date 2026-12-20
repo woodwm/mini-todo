@@ -220,6 +220,7 @@ mod effects;
 mod notes;
 mod popover;
 mod rows;
+mod ui;
 mod view;
 
 pub struct Board {
@@ -244,6 +245,7 @@ pub struct Board {
     // while a task property is being edited.
     inspector: Option<Panel>,
     picker: Option<NaiveDate>,
+    typing_deadline: bool,
     move_notice: Option<(i64, Task<()>)>,
     details_width: f32,
     full: Option<(i64, details::Editor)>,
@@ -378,6 +380,7 @@ impl Board {
             panel: None,
             inspector: None,
             picker: None,
+            typing_deadline: false,
             move_notice: None,
             details_width: 440.,
             full: None,
@@ -450,6 +453,7 @@ impl Board {
         self.position = at;
         self.error = None;
         self.picker = None;
+        self.typing_deadline = false;
         self.panel = Some(panel);
         self.inline = None;
         cx.notify()

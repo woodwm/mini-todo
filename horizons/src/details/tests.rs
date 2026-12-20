@@ -432,3 +432,53 @@ fn closing_during_autosave_keeps_latest_text_and_one_undo() {
     app.run_until_parked();
     assert_eq!(store::load(&db).unwrap()[0].title, original);
 }
+
+#[cfg(all(test, target_os = "macos", feature = "preview"))]
+#[core::prelude::v1::test]
+fn deadline_toggles_calendar_and_input_without_committing_the_draft() {
+    let root = tempfile::tempdir().unwrap();
+    let day = today_date();
+    let db = Arc::new(store::open(root.path(), true, day).unwrap());
+    let items = store::load(&db).unwrap();
+    let id = items[0].id;
+    let original = items[0].deadline;
+    let mut app = TestAppContext::single();
+    app.update(gpui_kit::init);
+    let (board, cx) =
+        app.add_window_view(|w, cx| Board::new(db.clone(), items, vec![], true, w, cx));
+    let draw = |cx: &mut VisualTestContext| {
+        cx.run_until_parked();
+        cx.update(|w, cx| w.draw(cx).clear(cx));
+    };
+    cx.update(|w, cx| {
+        board.update(cx, |b, cx| {
+            b.edit_field(Field::Deadline(id), point(px(20.), px(20.)), w, cx);
+        })
+    });
+    draw(cx);
+    let today = cx.debug_bounds("date-shortcut-Today").unwrap().center();
+    cx.simulate_click(today, Modifiers::default());
+    draw(cx);
+    assert!(cx.debug_bounds("deadline-calendar").is_some());
+    cx.simulate_keystrokes("tab");
+    draw(cx);
+    assert!(cx.debug_bounds("deadline-calendar").is_none());
+    cx.update(|w, cx| {
+        let Some(Panel::Field(_, field)) = &board.read(cx).panel else {
+            panic!()
+        };
+        assert!(field.focus_handle(cx).is_focused(w));
+        assert_eq!(field.read(cx).value().as_ref(), day.to_string());
+    });
+    cx.simulate_keystrokes("tab");
+    draw(cx);
+    assert!(cx.debug_bounds("deadline-calendar").is_some());
+    let clear = cx.debug_bounds("clear-deadline").unwrap().center();
+    cx.simulate_click(clear, Modifiers::default());
+    draw(cx);
+    assert!(cx.debug_bounds("clear-deadline").is_none());
+    cx.simulate_keystrokes("escape");
+    draw(cx);
+    cx.update(|_, cx| assert!(board.read(cx).panel.is_none()));
+    assert_eq!(store::load(&db).unwrap()[0].deadline, original);
+}

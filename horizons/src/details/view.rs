@@ -1,5 +1,7 @@
 use super::*;
 
+const FLAG_ICON: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 21V4c5-4 9 4 15 0v10c-6 4-10-4-15 0"/></svg>"#;
+
 impl Board {
     fn notes_view(
         &self,
@@ -47,7 +49,8 @@ impl Board {
             })
             .child(div().flex_1())
             .child(
-                self.action(
+                ui::secondary(
+                    "toggle-notes",
                     if full {
                         if d.editing { "Done" } else { "Edit" }
                     } else if d.editing {
@@ -56,9 +59,9 @@ impl Board {
                         "Edit Markdown"
                     },
                     p,
-                    cx,
-                    Self::toggle_source,
                 )
+                .text_xs()
+                .on_click(cx.listener(|b, _, w, cx| b.toggle_source(w, cx)))
                 .text_color(p.accent),
             );
         let mut container = div()
@@ -196,24 +199,42 @@ impl Board {
             .flex_col()
             .flex_shrink_0()
             .gap_1()
-            .child(editor::property_row("When", when, p).on_click(
-                cx.listener(move |b, e: &ClickEvent, w, cx| b.open_when(id, e.position(), w, cx)),
-            ))
+            .child(
+                ui::row("when", "When", when, icon("calendar", p.muted), p).on_click(cx.listener(
+                    move |b, e: &ClickEvent, w, cx| b.open_when(id, e.position(), w, cx),
+                )),
+            )
             .when(item.schedule != Schedule::default(), |s| {
                 s.child(
                     div()
-                        .px_2()
+                        .id("schedule-summary")
+                        .cursor_pointer()
+                        .pr(px(30.))
+                        .text_right()
                         .text_xs()
                         .text_color(p.muted)
-                        .child(hours::summary(item.schedule)),
+                        .hover(move |s| s.text_color(p.accent))
+                        .child(hours::summary(item.schedule))
+                        .on_click(cx.listener(move |b, e: &ClickEvent, w, cx| {
+                            b.open_when(id, e.position(), w, cx)
+                        })),
                 )
             })
             .child(
-                editor::property_row("Deadline", deadline, p).on_click(cx.listener(
-                    move |b, e: &ClickEvent, w, cx| {
-                        b.edit_field(Field::Deadline(id), e.position(), w, cx)
-                    },
-                )),
+                ui::row(
+                    "deadline",
+                    "Deadline",
+                    deadline,
+                    svg()
+                        .data(FLAG_ICON)
+                        .size(px(16.))
+                        .text_color(p.muted)
+                        .flex_shrink_0(),
+                    p,
+                )
+                .on_click(cx.listener(move |b, e: &ClickEvent, w, cx| {
+                    b.edit_field(Field::Deadline(id), e.position(), w, cx)
+                })),
             )
             .when(has_boards || item.project.is_some(), |s| {
                 let board = item
@@ -222,11 +243,16 @@ impl Board {
                     .filter(|name| !name.is_empty())
                     .unwrap_or("No board");
                 s.child(
-                    editor::property_row("Board", board.to_owned(), p).on_click(cx.listener(
-                        move |b, e: &ClickEvent, _, cx| {
-                            b.open(Panel::Boards(Some(id)), e.position(), cx)
-                        },
-                    )),
+                    ui::row(
+                        "detail-board",
+                        "Board",
+                        board.to_owned(),
+                        icon("folder", p.muted),
+                        p,
+                    )
+                    .on_click(cx.listener(move |b, e: &ClickEvent, _, cx| {
+                        b.open(Panel::Boards(Some(id)), e.position(), cx)
+                    })),
                 )
             })
     }
@@ -253,11 +279,13 @@ impl Board {
                     .text_color(p.muted)
                     .child("Task details")
                     .child(
-                        self.action("Expand ↗", p, cx, Self::expand_document)
+                        ui::secondary("expand-document", "Expand ↗", p)
+                            .text_xs()
+                            .on_click(cx.listener(|b, _, w, cx| b.expand_document(w, cx)))
                             .text_color(p.accent),
                     ),
             )
-            .child(Input::new(&d.title).disabled(self.busy))
+            .child(ui::field(&d.title, self.busy, p))
             .child(self.task_properties(item, p, cx))
             .child(self.notes_view(item.id, d, false, p, cx))
             .child(self.tag_controls(d, p, cx))
@@ -326,11 +354,18 @@ impl Board {
             .text_sm()
             .child(self.task_properties(item, p, cx))
             .when_some(status, |s, (board, name)| {
-                s.child(row("Column", name).on_click(cx.listener(
-                    move |b, e: &ClickEvent, _, cx| {
+                s.child(
+                    ui::row(
+                        "document-column",
+                        "Column",
+                        name,
+                        icon("folder", p.muted),
+                        p,
+                    )
+                    .on_click(cx.listener(move |b, e: &ClickEvent, _, cx| {
                         b.open(Panel::MoveCard(board, id), e.position(), cx)
-                    },
-                )))
+                    })),
+                )
             })
             .child(
                 div()

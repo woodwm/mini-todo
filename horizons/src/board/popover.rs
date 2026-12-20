@@ -15,37 +15,17 @@ impl Board {
         p: Palette,
         cx: &mut Context<Self>,
     ) -> Div {
-        div()
-            .flex()
-            .justify_end()
-            .items_center()
-            .gap_2()
-            .border_t_1()
-            .border_color(p.line)
-            .pt_3()
-            .text_sm()
-            .child(
-                self.action("Cancel", p, cx, |b, w, cx| b.cancel_plan(w, cx))
-                    .text_color(p.muted),
-            )
-            .child(
-                div()
-                    .id("save-plan")
-                    .track_focus(&plan.submit)
-                    .focus(move |s| s.bg(p.ink))
-                    .cursor_pointer()
-                    .h(px(28.))
-                    .flex()
-                    .items_center()
-                    .px_3()
-                    .rounded_md()
-                    .bg(p.accent)
-                    .text_color(p.paper)
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .hover(|s| s.opacity(0.88))
-                    .child(label)
-                    .on_click(cx.listener(|b, _, _, cx| b.save(cx))),
-            )
+        ui::footer(p).child(self.cancel_button(p, cx)).child(
+            ui::primary("save-plan", label, p)
+                .track_focus(&plan.submit)
+                .focus(move |s| s.bg(p.ink))
+                .on_click(cx.listener(|b, _, _, cx| b.save(cx))),
+        )
+    }
+
+    fn cancel_button(&self, p: Palette, cx: &mut Context<Self>) -> Stateful<Div> {
+        ui::secondary("cancel-panel", "Cancel", p)
+            .on_click(cx.listener(|b, _, w, cx| b.cancel_plan(w, cx)))
     }
 
     pub(super) fn popover(
@@ -61,10 +41,16 @@ impl Board {
             self.details_width.min(max_width)
         } else if matches!(panel, Panel::Search(..)) {
             max_width.min(440.)
-        } else if matches!(panel, Panel::Task(_) | Panel::When(..)) {
+        } else if matches!(
+            panel,
+            Panel::Task(_)
+                | Panel::When(..)
+                | Panel::Field(Field::Deadline(_), _)
+                | Panel::BatchSchedule
+        ) {
             max_width.min(380.)
         } else {
-            320.
+            max_width.min(320.)
         };
         let underneath = details && self.inspector.is_some();
         let mut content = div()
@@ -108,28 +94,36 @@ impl Board {
             }
             Panel::BatchSchedule => {
                 content = content
-                    .child("Choose a day for selected tasks")
+                    .child(
+                        div()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child("Choose a day for selected tasks"),
+                    )
                     .child(self.picker(None, p, cx))
             }
             Panel::BatchDelete => {
                 content = content
                     .child(format!("Move {} tasks to Trash?", self.selection.ids.len()))
-                    .child(
-                        self.action("Move to Trash", p, cx, |b, _, cx| {
-                            b.batch(|i| Some(Change::Delete(i.id)), cx)
-                        })
-                        .text_color(p.accent),
-                    )
-                    .child(self.action("Cancel", p, cx, |b, _, cx| {
-                        b.panel = None;
-                        cx.notify()
-                    }))
+                    .child(ui::footer(p).child(self.cancel_button(p, cx)).child(
+                        ui::danger("batch-delete", "Move to Trash", p).on_click(
+                            cx.listener(|b, _, _, cx| b.batch(|i| Some(Change::Delete(i.id)), cx)),
+                        ),
+                    ))
             }
             Panel::BatchTag(ref input) => {
                 content = content
-                    .child("Add tags to selected tasks")
-                    .child(Input::new(input))
-                    .child(self.action("Apply tags", p, cx, |b, _, cx| b.apply_tags(cx)))
+                    .child(
+                        div()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child("Add tags to selected tasks"),
+                    )
+                    .child(ui::field(input, self.busy, p))
+                    .child(
+                        ui::footer(p).child(self.cancel_button(p, cx)).child(
+                            ui::primary("apply-tags", "Apply tags", p)
+                                .on_click(cx.listener(|b, _, _, cx| b.apply_tags(cx))),
+                        ),
+                    )
             }
             Panel::RestoreBackup(ref file) => {
                 content = content.child(self.confirm_restore(file, p, cx))
@@ -284,7 +278,11 @@ impl Board {
                                 div()
                                     .id("child")
                                     .cursor_pointer()
-                                    .p_2()
+                                    .h(px(28.))
+                                    .flex()
+                                    .items_center()
+                                    .px_2()
+                                    .text_sm()
                                     .rounded_md()
                                     .text_color(p.accent)
                                     .hover(move |s| s.bg(p.wash))
@@ -323,24 +321,7 @@ impl Board {
                 };
                 content = content
                     .child(div().font_weight(FontWeight::SEMIBOLD).child(title))
-                    .child(
-                        div()
-                            .border_1()
-                            .rounded_md()
-                            .border_color(
-                                if task.title.read(cx).focus_handle(cx).is_focused(window) {
-                                    p.accent
-                                } else {
-                                    p.field_border
-                                },
-                            )
-                            .child(
-                                Input::new(&task.title)
-                                    .appearance(false)
-                                    .bordered(false)
-                                    .disabled(self.busy),
-                            ),
-                    )
+                    .child(ui::field(&task.title, self.busy, p))
                     .child(self.task_plan(task, p, cx))
                     .when_some(self.error.clone(), |s, e| {
                         s.child(div().text_color(p.accent).text_xs().child(e))

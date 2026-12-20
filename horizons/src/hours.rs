@@ -104,36 +104,21 @@ impl Board {
                     .child("Repeat after completion"),
             )
             .child(
-                div()
-                    .flex()
-                    .gap_1()
-                    .bg(p.wash)
-                    .rounded_md()
-                    .p(px(3.))
-                    .children(Repeat::ALL.into_iter().map(|value| {
-                        div()
-                            .id(("repeat", value as usize))
-                            .cursor_pointer()
-                            .rounded_md()
-                            .flex_1()
-                            .text_center()
-                            .py(px(3.))
-                            .text_xs()
-                            .hover(move |s| s.text_color(p.accent))
-                            .when(task.repeat == value, |s| {
-                                s.bg(p.paper)
-                                    .text_color(p.accent)
-                                    .font_weight(FontWeight::SEMIBOLD)
-                            })
-                            .child(value.label())
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                if let Some(task) = this.plan_mut() {
-                                    task.repeat = value;
-                                    task.collapse();
-                                }
-                                cx.notify()
-                            }))
-                    })),
+                ui::segments(p).children(Repeat::ALL.into_iter().map(|value| {
+                    ui::segment(
+                        ("repeat", value as usize),
+                        value.label(),
+                        task.repeat == value,
+                        p,
+                    )
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        if let Some(task) = this.plan_mut() {
+                            task.repeat = value;
+                            task.collapse();
+                        }
+                        cx.notify()
+                    }))
+                })),
             )
     }
 

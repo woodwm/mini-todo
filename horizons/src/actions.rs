@@ -44,52 +44,88 @@ impl Board {
             Panel::Search(child, ref query) => self.search_list(query, child, p, cx),
             Panel::Boards(task) => self.boards_panel(task, p, cx),
             Panel::Field(_, ref field) => body
-                .child(div().font_weight(FontWeight::SEMIBOLD).child("Rename board"))
-                .child(Input::new(field).disabled(self.busy))
+                .gap_2()
+                .child(
+                    div()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .child("Rename board"),
+                )
+                .child(ui::field(field, self.busy, p))
                 .when_some(self.error.clone(), |s, e| {
-                    s.child(div().text_color(p.accent).child(e))
+                    s.child(div().text_xs().text_color(p.accent).child(e))
                 })
                 .child(
-                    self.action("Save", p, cx, |this, _, cx| this.save(cx))
-                        .bg(p.wash)
-                        .text_color(p.accent)
-                        .font_weight(FontWeight::SEMIBOLD),
+                    self.dialog_actions(
+                        ui::primary("rename-board", "Save", p)
+                            .on_click(cx.listener(|b, _, _, cx| b.save(cx))),
+                        p,
+                        cx,
+                    ),
                 ),
-            Panel::ConfirmMove(id, place) => body
-                .child(format!(
+            Panel::ConfirmMove(id, place) => self.confirm_action(
+                format!(
                     "Move “{}” to {}?",
                     self.item(id).title,
                     place.lane.subtitle(place.date)
-                ))
-                .child("This clears the time block and repeat rule.")
-                .child(self.action("Move", p, cx, move |this, _, cx| {
-                    this.write(this.item(id).move_to(place), cx)
-                }))
-                .child(self.cancel_action(p, cx)),
-            Panel::ConfirmBoard(id) => body
-                .child(format!("Remove “{}”?", self.project_name(id)))
-                .child("All tasks will keep their dates. Undo can restore the board during this session.")
-                .child(self.action("Delete board", p, cx, move |this, _, cx| {
-                    this.write(Change::Project(id, None), cx)
-                }))
-                .child(self.cancel_action(p, cx)),
-            Panel::ConfirmDelete(id) => body
-                .child(format!("Delete “{}”?", self.item(id).title))
-                .child("Linked steps will keep their dates and become independent.")
-                .child(self.action("Delete item", p, cx, move |this, _, cx| {
-                    this.write(Change::Delete(id), cx)
-                }))
-                .child(self.cancel_action(p, cx)),
+                ),
+                "This clears the time block and repeat rule.",
+                ui::primary("confirm-move", "Move", p).on_click(
+                    cx.listener(move |b, _, _, cx| b.write(b.item(id).move_to(place), cx)),
+                ),
+                p,
+                cx,
+            ),
+            Panel::ConfirmBoard(id) => self.confirm_action(
+                format!("Remove “{}”?", self.project_name(id)),
+                "Tasks keep their dates. You can undo this during the current session.",
+                ui::danger("delete-board", "Delete board", p).on_click(
+                    cx.listener(move |b, _, _, cx| b.write(Change::Project(id, None), cx)),
+                ),
+                p,
+                cx,
+            ),
+            Panel::ConfirmDelete(id) => self.confirm_action(
+                format!("Delete “{}”?", self.item(id).title),
+                "Linked steps will keep their dates and become independent.",
+                ui::danger("delete-item", "Delete item", p)
+                    .on_click(cx.listener(move |b, _, _, cx| b.write(Change::Delete(id), cx))),
+                p,
+                cx,
+            ),
             Panel::Menu(id) => self.task_menu(id, p, cx),
             _ => unreachable!(),
         }
     }
 
-    fn cancel_action(&self, p: Palette, cx: &mut Context<Self>) -> Stateful<Div> {
-        self.action("Cancel", p, cx, |this, _, cx| {
-            this.panel = None;
-            cx.notify()
-        })
+    pub(super) fn dialog_actions(
+        &self,
+        action: Stateful<Div>,
+        p: Palette,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        ui::footer(p)
+            .child(
+                ui::secondary("cancel-dialog", "Cancel", p)
+                    .on_click(cx.listener(|b, _, w, cx| b.cancel_plan(w, cx))),
+            )
+            .child(action)
+    }
+
+    fn confirm_action(
+        &self,
+        title: String,
+        detail: &'static str,
+        action: Stateful<Div>,
+        p: Palette,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        div()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .child(div().font_weight(FontWeight::SEMIBOLD).child(title))
+            .child(div().text_sm().text_color(p.muted).child(detail))
+            .child(self.dialog_actions(action, p, cx))
     }
 
     fn task_menu(&self, id: i64, p: Palette, cx: &mut Context<Self>) -> Div {

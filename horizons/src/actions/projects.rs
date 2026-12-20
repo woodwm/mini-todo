@@ -18,12 +18,16 @@ impl Board {
         div()
             .flex()
             .flex_col()
-            .gap_1()
-            .child(if task.is_some() {
-                "Move to board"
-            } else {
-                "Project boards"
-            })
+            .gap_2()
+            .child(
+                div()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child(if task.is_some() {
+                        "Move to board"
+                    } else {
+                        "Project boards"
+                    }),
+            )
             .child(
                 div()
                     .id("boards-list")
@@ -34,16 +38,15 @@ impl Board {
             .when_some(
                 task.filter(|id| self.item(*id).project.is_some()),
                 |s, id| {
-                    s.child(self.action("Remove from board", p, cx, move |this, _, cx| {
-                        this.write(Change::Assign(id, None), cx)
-                    }))
+                    s.child(ui::footer(p).child(
+                        ui::secondary("remove-board", "Remove from board", p).on_click(
+                            cx.listener(move |this, _, _, cx| {
+                                this.write(Change::Assign(id, None), cx)
+                            }),
+                        ),
+                    ))
                 },
             )
-            .when(task.is_none(), |s| {
-                s.child(self.action("＋ New board", p, cx, |this, w, cx| {
-                    this.new_board(String::new(), Default::default(), this.position, w, cx)
-                }))
-            })
             .when(task.is_none(), |s| {
                 s.children(self.projects.iter().filter(|b| b.archived).map(|b| {
                     let id = b.id;
@@ -58,6 +61,15 @@ impl Board {
                             this.write(Change::Organise(id, fav, false), cx)
                         }))
                 }))
+            })
+            .when(task.is_none(), |s| {
+                s.child(
+                    ui::footer(p).child(ui::primary("new-board", "New board", p).on_click(
+                        cx.listener(|this, _, w, cx| {
+                            this.new_board(String::new(), Default::default(), this.position, w, cx)
+                        }),
+                    )),
+                )
             })
             .when(
                 task.is_some()
@@ -87,7 +99,9 @@ impl Board {
                     div()
                         .id(("project", id as u64))
                         .email_drop(Destination::Board(id, None), p, cx)
-                        .p_2()
+                        .px_2()
+                        .h(px(32.))
+                        .text_sm()
                         .cursor_pointer()
                         .truncate()
                         .rounded_md()
@@ -109,6 +123,7 @@ impl Board {
                                 .child(project.name.clone()),
                         )
                         .when(project.favourite, |s| s.child("★"))
+                        .when(selected && task.is_some(), |s| s.child("✓"))
                         .drag_over::<calendar::Dragged>(move |s, _, _, _| {
                             s.bg(p.line).text_color(p.accent)
                         })

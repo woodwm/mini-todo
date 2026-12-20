@@ -63,6 +63,7 @@ impl Board {
                         calendar::shift(today, lane, i as i32)
                     };
                     self.action(label, p, cx, move |b, w, cx| b.pick_date(date, w, cx))
+                        .debug_selector(|| format!("date-shortcut-{label}"))
                         .px_1()
                         .text_color(p.accent)
                 }),

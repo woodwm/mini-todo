@@ -243,13 +243,15 @@ impl Board {
                             }
                         })),
                 )
-                .child(Input::new(&d.tags).disabled(self.busy));
+                .child(ui::field(&d.tags, self.busy, p));
         }
         let tags = display_tags(&d.tags.read(cx).value());
         let row = div().flex().flex_wrap().items_center().gap_1().text_xs();
         if tags.is_empty() {
             return row.child(
-                self.action("＋ Add tags", p, cx, Self::edit_tags)
+                ui::secondary("add-tags", "＋ Add tags", p)
+                    .text_xs()
+                    .on_click(cx.listener(|b, _, w, cx| b.edit_tags(w, cx)))
                     .text_color(p.muted),
             );
         }

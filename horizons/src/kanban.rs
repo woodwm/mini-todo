@@ -32,23 +32,12 @@ impl Board {
         .then_some(col)
     }
     pub(super) fn view_switch(&self, id: i64, p: Palette, cx: &mut Context<Self>) -> Div {
-        div().flex().p_1().rounded_md().bg(p.wash).children(
-            ["Board", "List"].into_iter().enumerate().map(|(i, label)| {
+        ui::segments(p)
+            .w(px(104.))
+            .children(["Board", "List"].into_iter().enumerate().map(|(i, label)| {
                 let list = i == 1;
-                div()
-                    .id(label)
-                    .cursor_pointer()
-                    .rounded_md()
+                ui::segment(label, label, self.lists.contains(&id) == list, p)
                     .px_2()
-                    .py_1()
-                    .text_xs()
-                    .text_color(p.muted)
-                    .when(self.lists.contains(&id) == list, |s| {
-                        s.bg(p.paper)
-                            .text_color(p.ink)
-                            .font_weight(FontWeight::SEMIBOLD)
-                    })
-                    .child(label)
                     .on_click(cx.listener(move |this, _, w, cx| {
                         if this.busy {
                             return;
@@ -62,8 +51,7 @@ impl Board {
                         this.focus.focus(w, cx);
                         cx.notify()
                     }))
-            }),
-        )
+            }))
     }
     pub(super) fn save_column(
         &mut self,
@@ -105,50 +93,95 @@ impl Board {
         edit(&mut columns, index);
         self.write(Change::Layout(id, columns, vec![]), cx)
     }
+    pub(super) fn toggle_deadline_input(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        if !self.busy
+            && let Some(Panel::Field(Field::Deadline(_), field)) = &self.panel
+        {
+            self.typing_deadline = !self.typing_deadline;
+            if self.typing_deadline {
+                field.update(cx, |f, cx| f.focus(w, cx));
+            } else {
+                self.focus.focus(w, cx);
+            }
+            self.picker = None;
+            cx.notify();
+        }
+    }
+
+    fn deadline_editor(
+        &self,
+        field: &Entity<InputState>,
+        p: Palette,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let value = field.read(cx).value();
+        let body = div().flex().flex_col().gap_1();
+        let body = if self.typing_deadline {
+            body.child(ui::field(field, self.busy, p))
+        } else {
+            let date = planning::parse_date(&value, today_date());
+            body.child(
+                self.picker(date, p, cx)
+                    .debug_selector(|| "deadline-calendar".to_string()),
+            )
+        };
+        let toggle = if self.typing_deadline {
+            "Show calendar"
+        } else {
+            "Type date…"
+        };
+        let tools = div()
+            .flex()
+            .items_center()
+            .text_xs()
+            .when(!value.is_empty(), |s| {
+                s.child(
+                    self.action("Clear deadline", p, cx, |b, w, cx| {
+                        if !b.busy
+                            && let Some(Panel::Field(Field::Deadline(_), field)) = &b.panel
+                        {
+                            field.update(cx, |f, cx| f.set_value("", w, cx));
+                            b.picker = None;
+                            b.error = None;
+                            cx.notify()
+                        }
+                    })
+                    .debug_selector(|| "clear-deadline".to_string())
+                    .text_color(p.accent),
+                )
+            })
+            .child(div().flex_1())
+            .child(
+                self.action(toggle, p, cx, Self::toggle_deadline_input)
+                    .text_color(p.muted),
+            );
+        body.child(tools)
+    }
+
     pub(super) fn column_panel(&self, panel: &Panel, p: Palette, cx: &mut Context<Self>) -> Div {
         let body = div().flex().flex_col().gap_2();
         match *panel {
-            Panel::Field(target, ref field) => body
-                .child(match target {
+            Panel::Field(target, ref field) => {
+                let deadline = matches!(target, Field::Deadline(_));
+                let title = match target {
                     Field::ColumnName(_, None) => "New column",
                     Field::Deadline(_) => "Deadline",
                     _ => "Rename column",
-                })
-                .child(Input::new(field).disabled(self.busy))
-                .when(matches!(target, Field::Deadline(_)), |s| {
-                    s.child(self.picker(
-                        planning::parse_date(&field.read(cx).value(), today_date()),
-                        p,
-                        cx,
-                    ))
-                    .child(
-                        self.action("Clear deadline", p, cx, |b, w, cx| {
-                            if let Some(Panel::Field(Field::Deadline(_), field)) = &b.panel {
-                                field.update(cx, |f, cx| f.set_value("", w, cx));
-                                b.picker = None;
-                                b.error = None;
-                                cx.notify()
-                            }
-                        })
-                        .text_color(p.accent),
-                    )
-                })
-                .when_some(self.error.clone(), |s, e| {
+                };
+                let body = body.child(div().font_weight(FontWeight::SEMIBOLD).child(title));
+                let body = if deadline {
+                    body.child(self.deadline_editor(field, p, cx))
+                } else {
+                    body.child(ui::field(field, self.busy, p))
+                };
+                let submit =
+                    ui::primary("submit-field", if deadline { "Apply" } else { "Save" }, p)
+                        .on_click(cx.listener(|b, _, _, cx| b.save(cx)));
+                body.when_some(self.error.clone(), |s, e| {
                     s.child(div().text_xs().text_color(p.accent).child(e))
                 })
-                .child(
-                    self.action(
-                        if matches!(target, Field::Deadline(_)) {
-                            "Apply"
-                        } else {
-                            "Save"
-                        },
-                        p,
-                        cx,
-                        |this, _, cx| this.save(cx),
-                    )
-                    .text_color(p.accent),
-                ),
+                .child(self.dialog_actions(submit, p, cx))
+            }
             Panel::MoveCard(board, item) => {
                 body.child("Move to column")
                     .children(self.project(board).columns.iter().map(|col| {
@@ -180,20 +213,23 @@ impl Board {
                     .iter()
                     .find(|c| c.id != col)
                     .unwrap();
-                body.child(format!("Delete “{}”?", self.column(id, col).name))
-                    .child(format!(
-                        "Its cards will move to “{}” and keep their dates.",
-                        next.name
-                    ))
-                    .child(self.action("Delete column", p, cx, move |this, _, cx| {
+                let delete = ui::danger("delete-column", "Delete column", p).on_click(cx.listener(
+                    move |this, _, _, cx| {
                         this.update_column(id, col, cx, |cols, i| {
                             cols.remove(i);
                         })
-                    }))
-                    .child(self.action("Cancel", p, cx, |this, _, cx| {
-                        this.panel = None;
-                        cx.notify()
-                    }))
+                    },
+                ));
+                body.child(
+                    div()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .child(format!("Delete “{}”?", self.column(id, col).name)),
+                )
+                .child(div().text_sm().text_color(p.muted).child(format!(
+                    "Its cards will move to “{}” and keep their dates.",
+                    next.name
+                )))
+                .child(self.dialog_actions(delete, p, cx))
             }
             Panel::ColumnMenu(id, col) => {
                 let columns = &self.project(id).columns;
@@ -510,7 +546,7 @@ impl Board {
         let add = if self.active_column(board) == Some(col) {
             div()
                 .mb_2()
-                .child(Input::new(&self.capture))
+                .child(ui::field(&self.capture, self.busy, p))
                 .into_any_element()
         } else {
             div()

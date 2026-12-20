@@ -105,7 +105,10 @@ impl Render for Board {
                 }))
             })
             .when(
-                matches!(self.panel, Some(Panel::Task(_) | Panel::When(..))),
+                matches!(
+                    self.panel,
+                    Some(Panel::Task(_) | Panel::When(..) | Panel::Field(Field::Deadline(_), _))
+                ),
                 |s| s.capture_key_down(cx.listener(Self::schedule_keys)),
             )
             .on_key_down(cx.listener(Self::keys))

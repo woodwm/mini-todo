@@ -47,12 +47,16 @@ impl Board {
             .flex()
             .flex_col()
             .gap_2()
-            .child(if child.is_some() {
-                "Choose parent"
-            } else {
-                "Search all tasks"
-            })
-            .child(Input::new(query))
+            .child(
+                div()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child(if child.is_some() {
+                        "Choose parent"
+                    } else {
+                        "Search all tasks"
+                    }),
+            )
+            .child(ui::field(query, false, p))
             .when(child.is_none(), |s| {
                 s.child(self.filter_controls(&raw, query, p, cx))
             })
@@ -122,10 +126,10 @@ impl Board {
         div()
             .flex()
             .flex_col()
-            .gap_1()
+            .gap_2()
             .text_xs()
             .child(
-                div().flex().flex_wrap().gap_1().children(
+                ui::segments(p).flex_wrap().children(
                     [
                         ("Open", "is:open"),
                         ("Done", "is:done"),
@@ -140,13 +144,9 @@ impl Board {
                         let active = raw
                             .split_whitespace()
                             .any(|v| v.eq_ignore_ascii_case(token));
-                        div()
-                            .id(token)
-                            .cursor_pointer()
-                            .rounded_md()
+                        ui::segment(token, label, active, p)
+                            .flex_none()
                             .px_2()
-                            .py_1()
-                            .child(label)
                             .on_click(cx.listener(move |_, _, w, cx| {
                                 query.update(cx, |f, cx| {
                                     let value = f.value();
@@ -172,9 +172,6 @@ impl Board {
                                 });
                                 cx.notify();
                             }))
-                            .bg(if active { p.accent } else { p.wash })
-                            .text_color(if active { p.paper } else { p.ink })
-                            .hover(move |s| s.text_color(p.accent).bg(p.line))
                     }),
                 ),
             )

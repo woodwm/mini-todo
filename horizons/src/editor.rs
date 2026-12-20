@@ -157,31 +157,6 @@ impl Plan {
     }
 }
 
-pub(super) fn property_row(label: &'static str, value: String, p: Palette) -> Stateful<Div> {
-    div()
-        .id(label)
-        .flex()
-        .items_center()
-        .gap_2()
-        .px_2()
-        .py_1()
-        .rounded_md()
-        .bg(p.wash)
-        .cursor_pointer()
-        .text_sm()
-        .hover(move |s| s.bg(p.line))
-        .child(div().text_xs().text_color(p.muted).child(label))
-        .child(
-            div()
-                .flex_1()
-                .min_w_0()
-                .truncate()
-                .text_right()
-                .child(value),
-        )
-        .child(div().text_color(p.muted).child("▾"))
-}
-
 fn input(
     value: String,
     hint: &'static str,
@@ -277,7 +252,11 @@ impl Board {
             ),
         };
         let field = input(value, hint, w, cx);
-        field.update(cx, |field, cx| field.focus(w, cx));
+        if matches!(target, Field::Deadline(_)) {
+            self.focus.focus(w, cx);
+        } else {
+            field.update(cx, |field, cx| field.focus(w, cx));
+        }
         self.open(Panel::Field(target, field), at, cx)
     }
 
@@ -438,6 +417,16 @@ impl Board {
         if self.busy || mods.platform || mods.control || mods.alt {
             return;
         }
+        if matches!(self.panel, Some(Panel::Field(Field::Deadline(_), _))) {
+            match e.keystroke.key.as_str() {
+                "tab" => self.toggle_deadline_input(w, cx),
+                "enter" if !self.typing_deadline => self.save(cx),
+                _ => return,
+            }
+            cx.stop_propagation();
+            w.prevent_default();
+            return;
+        }
         let (plan, title) = match &mut self.panel {
             Some(Panel::Task(task)) => (&mut task.plan, Some(task.title.focus_handle(cx))),
             Some(Panel::When(_, plan)) => (plan, None),
@@ -539,38 +528,10 @@ impl Board {
             ),
             Section::Repeat => ("Repeat", icon("refresh-cw", color)),
         };
-        div()
-            .id(("schedule-row", section as usize))
+        ui::row_expanded(label, label, value, symbol, p, open)
             .track_focus(&plan.rows[section as usize])
             .focus(move |s| s.bg(p.wash))
             .debug_selector(|| format!("schedule-{label}"))
-            .flex()
-            .items_center()
-            .h(px(32.))
-            .px_2()
-            .gap_2()
-            .rounded_md()
-            .cursor_pointer()
-            .when(open, |s| s.bg(p.today))
-            .hover(move |s| s.bg(p.wash))
-            .child(symbol)
-            .child(
-                div()
-                    .text_sm()
-                    .text_color(if open { p.accent } else { p.ink })
-                    .child(label),
-            )
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .truncate()
-                    .text_right()
-                    .text_sm()
-                    .text_color(color)
-                    .child(value),
-            )
-            .child(icon(if open { "chevron-up" } else { "chevron-down" }, color).size(px(14.)))
             .on_click(cx.listener(move |b, _, w, cx| b.toggle_section(section, w, cx)))
     }
 
@@ -616,48 +577,32 @@ impl Board {
         cx: &mut Context<Self>,
     ) -> Div {
         let choices = Horizon::ALL.into_iter().map(|lane| {
-            div()
-                .id(("choice", lane as usize))
-                .flex_1()
-                .text_center()
-                .py(px(3.))
-                .rounded_md()
-                .cursor_pointer()
-                .text_xs()
-                .when(plan.lane == lane, |s| {
-                    s.bg(p.paper)
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(p.accent)
-                })
-                .hover(move |s| s.text_color(p.accent))
-                .child(calendar::name(lane))
-                .on_click(cx.listener(move |b, _, w, cx| {
-                    if let Some(plan) = b.plan_mut() {
-                        plan.lane = lane;
-                        plan.typing_date = false;
-                        if lane.undated() {
-                            plan.section = None;
-                        }
-                        b.picker = None;
-                        b.error = None;
-                        b.focus.focus(w, cx);
-                        cx.notify()
+            ui::segment(
+                ("choice", lane as usize),
+                calendar::name(lane),
+                plan.lane == lane,
+                p,
+            )
+            .on_click(cx.listener(move |b, _, w, cx| {
+                if let Some(plan) = b.plan_mut() {
+                    plan.lane = lane;
+                    plan.typing_date = false;
+                    if lane.undated() {
+                        plan.section = None;
                     }
-                }))
+                    b.picker = None;
+                    b.error = None;
+                    b.focus.focus(w, cx);
+                    cx.notify()
+                }
+            }))
         });
         div()
             .flex()
             .flex_col()
             .gap_1()
             .py_1()
-            .child(
-                div()
-                    .flex()
-                    .p(px(3.))
-                    .bg(p.wash)
-                    .rounded_md()
-                    .children(choices),
-            )
+            .child(ui::segments(p).children(choices))
             .when(!plan.lane.undated() && !plan.typing_date, |s| {
                 s.child(
                     self.picker(date, p, cx)
@@ -665,7 +610,7 @@ impl Board {
                 )
             })
             .when(plan.typing_date, |s| {
-                s.child(Input::new(&plan.date).disabled(self.busy))
+                s.child(ui::field(&plan.date, self.busy, p))
             })
             .when(plan.lane == Horizon::Today, |s| {
                 let typing = plan.typing_date;
@@ -923,6 +868,7 @@ impl Board {
             {
                 Some(day)
             } else {
+                self.typing_deadline = true;
                 self.error = Some("Enter a deadline as YYYY-MM-DD".into());
                 cx.notify();
                 return;
