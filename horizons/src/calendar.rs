@@ -89,7 +89,8 @@ impl Board {
                                     return;
                                 };
                                 let d: NaiveDate =
-                                    task.date.read(cx).value().trim().parse().unwrap_or(now);
+                                    planning::parse_date(&task.date.read(cx).value(), now)
+                                        .unwrap_or(now);
                                 let date = advance(
                                     if (1..=9999).contains(&d.year()) {
                                         d

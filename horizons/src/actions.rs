@@ -351,6 +351,8 @@ impl Board {
                         this.move_task(id, Placement::new(Horizon::Inbox, today_date()), cx)
                     }))
                 })
+                .child(self.action(if item.priority {"Remove priority"}else{"Mark priority"},p,cx,move |this,_,cx|this.write(Change::Priority(id,!this.item(id).priority),cx)))
+                .child(self.action("Schedule day…",p,cx,move |this,_,cx|this.open(Panel::Schedule(id),this.position,cx)))
                 .child(self.action("Edit and schedule…", p, cx, move |this,w,cx| this.edit_task(id,this.position,w,cx)))
                 .child(self.action("Deadline…",p,cx,move |this,w,cx| this.edit_field(Field::Deadline(id),this.position,w,cx)))
                 .child(self.action(

@@ -116,7 +116,13 @@ impl Board {
                 })
                 .child(Input::new(field).disabled(self.busy))
                 .when(matches!(target, Field::Deadline(_)), |s| {
-                    s.child(
+                    s.child(self.picker(
+                        planning::parse_date(&field.read(cx).value(), today_date()),
+                        false,
+                        p,
+                        cx,
+                    ))
+                    .child(
                         div()
                             .text_xs()
                             .text_color(p.muted)

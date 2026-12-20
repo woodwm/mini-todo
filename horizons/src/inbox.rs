@@ -154,8 +154,8 @@ impl Board {
                     .rounded_md()
                     .hover(move |s| s.bg(p.wash))
                     .child("Plan…")
-                    .on_click(cx.listener(move |this, e: &ClickEvent, w, cx| {
-                        this.edit_task(id, e.position(), w, cx)
+                    .on_click(cx.listener(move |this, e: &ClickEvent, _, cx| {
+                        this.open(Panel::Schedule(id), e.position(), cx)
                     })),
             )
     }

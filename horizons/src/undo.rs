@@ -44,6 +44,17 @@ impl Board {
 
     pub(super) fn prepare_undo(&self, change: &Change) -> Pending {
         let inverse = match change {
+            Change::Priority(id, _) => Change::Priority(*id, self.item(*id).priority),
+            Change::Order(ids) => {
+                let set: std::collections::HashSet<_> = ids.iter().copied().collect();
+                Change::Order(
+                    self.items
+                        .iter()
+                        .filter(|i| set.contains(&i.id))
+                        .map(|i| i.id)
+                        .collect(),
+                )
+            }
             Change::Details(id, ..) => {
                 let item = self.item(*id);
                 Change::Details(

@@ -276,7 +276,12 @@ impl Board {
             .child(div().text_xs().text_color(p.muted).child("Plan for"))
             .child(div().flex().flex_wrap().gap_1().children(choices))
             .when(!task.lane.undated(), |s| {
-                s.child(self.date_editor(task, p, cx))
+                s.child(self.date_editor(task, p, cx)).child(self.picker(
+                    planning::parse_date(&task.date.read(cx).value(), today_date()),
+                    false,
+                    p,
+                    cx,
+                ))
             })
             .when(clears_schedule, |s| {
                 s.child(
@@ -307,7 +312,7 @@ impl Board {
         if let Some(Panel::Field(Field::Deadline(id), _)) = self.panel {
             let date = if value.is_empty() {
                 None
-            } else if let Ok(day) = value.parse::<NaiveDate>()
+            } else if let Some(day) = planning::parse_date(&value, today_date())
                 && (1..=9999).contains(&day.year())
             {
                 Some(day)
@@ -376,7 +381,7 @@ impl Board {
         let date = if task.lane.undated() {
             today_date()
         } else {
-            let Ok(date) = task.date.read(cx).value().trim().parse::<NaiveDate>() else {
+            let Some(date) = planning::parse_date(&task.date.read(cx).value(), today_date()) else {
                 self.error = Some("Use a date like 2026-12-16".into());
                 cx.notify();
                 return;

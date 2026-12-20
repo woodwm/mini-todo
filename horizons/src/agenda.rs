@@ -10,6 +10,24 @@ pub(super) fn due(item: &Item, day: NaiveDate) -> bool {
     next_date(item).is_some_and(|date| date <= day)
 }
 
+fn section(i: &Item, today: NaiveDate) -> usize {
+    if next_date(i).is_some_and(|date| date < today) {
+        0
+    } else if i.priority {
+        1
+    } else if i.schedule.block.is_some() {
+        2
+    } else {
+        3
+    }
+}
+pub(super) fn same_group(a: &Item, b: &Item, page: Page) -> bool {
+    if page == Page::Upcoming {
+        next_date(a) == next_date(b)
+    } else {
+        section(a, today_date()) == section(b, today_date()) && a.schedule.block == b.schedule.block
+    }
+}
 impl Board {
     pub(super) fn daily_page(&self, p: Palette, cx: &mut Context<Self>) -> impl IntoElement {
         let today = today_date();
@@ -31,9 +49,7 @@ impl Board {
             let group = match page {
                 Page::Completed => (0, None),
                 Page::Upcoming => (0, next_date(item)),
-                _ if next_date(item).is_some_and(|date| date < today) => (0, None),
-                _ if item.schedule.block.is_some() => (1, None),
-                _ => (2, None),
+                _ => (section(item, today), None),
             };
             groups.entry(group).or_insert_with(Vec::new).push(item);
         }
@@ -138,7 +154,7 @@ impl Board {
             let title = match page {
                 Page::Upcoming => date.unwrap().format("%a, %-d %b %Y").to_string(),
                 Page::Completed => "All completed".into(),
-                _ => ["Overdue", "Scheduled", "Today"][section].into(),
+                _ => ["Overdue", "Focus", "Scheduled", "Today"][section].into(),
             };
             body = body
                 .child(
@@ -229,8 +245,8 @@ impl Board {
                         .text_color(p.accent)
                         .text_sm()
                         .child("Plan…")
-                        .on_click(cx.listener(move |b, e: &ClickEvent, w, cx| {
-                            b.edit_task(id, e.position(), w, cx)
+                        .on_click(cx.listener(move |b, e: &ClickEvent, _, cx| {
+                            b.open(Panel::Schedule(id), e.position(), cx)
                         })),
                 )
             })

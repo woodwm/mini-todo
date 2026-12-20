@@ -90,6 +90,12 @@ Select **Day** in the editor to enter a local time range such as `09:15-10:45`. 
 
 **Repeat on completion** supports daily, weekly, monthly and yearly intervals. Each completion creates one next occurrence based on the planned date, retaining title, time, parent, board and column. Deadlines apply only to the current occurrence. Month-end schedules return to the original day when possible. Undo removes the new occurrence and reopens the old one. Reopening and completing an older occurrence again does not duplicate its successor. To stop a series, set **Off** on the latest pending occurrence.
 
+## Plan and prioritise
+
+Choose **Plan…** in Inbox, Today or Upcoming to schedule a day immediately. Use **More options…** for other periods and repeat rules. Date fields also accept today, tomorrow, weekend, next week and weekday names. Setting a deadline does not move the task.
+
+Star a task to give it priority. Today groups starred tasks under **Focus**, keeping overdue items first. Drag the dotted handle onto a task title to reorder within a list or period. Scheduled times still determine chronological order. Drag the title itself to reschedule.
+
 ## Calendar and scheduling
 
 Select **Calendar** or launch with `--calendar`. Switch between Grid, Hours, Days, Weeks and Months at the top of Calendar. All pages share the same tasks. Use the sidebar or the compact view switch at the top of a smaller window. Cmd+B toggles the sidebar on wide windows.

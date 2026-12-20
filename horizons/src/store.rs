@@ -180,6 +180,7 @@ pub struct Step {
 
 #[derive(Debug)]
 pub struct Item {
+    pub priority: bool,
     pub notes: String,
     pub tags: String,
     pub id: i64,
@@ -234,6 +235,8 @@ impl Item {
 
 #[derive(Clone)]
 pub enum Change {
+    Priority(i64, bool),
+    Order(Vec<i64>),
     Email(
         crate::email::Email,
         Placement,
@@ -359,6 +362,7 @@ pub fn open(dir: &Path, demo: bool, date: NaiveDate) -> std::result::Result<Data
             }
             tx.execute_batch("ALTER TABLE placements DROP COLUMN email_html;")?;
         }
+        tx.execute_batch("CREATE TABLE IF NOT EXISTS priorities(item INTEGER PRIMARY KEY REFERENCES todos(id) ON DELETE CASCADE);")?;
         if version < 8 {
             tx.execute_batch("INSERT INTO horizons_migrations VALUES (8);")?;
         }
@@ -424,13 +428,14 @@ fn read(c: &Connection) -> Result<Vec<Item>> {
             SELECT parent AS owner, sum(completed) AS done, count(*) AS total
             FROM placements JOIN todos ON item=id WHERE parent IS NOT NULL AND removed=0 GROUP BY parent
         )
-        SELECT id,title,lane,completed,period,parent,coalesce(done,0),coalesce(total,0),project,cadence,anchor,starts,ends,board_column,deadline,placements.notes,placements.tags
+        SELECT id,title,lane,completed,period,parent,coalesce(done,0),coalesce(total,0),project,cadence,anchor,starts,ends,board_column,deadline,placements.notes,placements.tags,EXISTS(SELECT 1 FROM priorities WHERE priorities.item=todos.id)
         FROM todos JOIN placements ON item=id LEFT JOIN progress ON owner=id WHERE removed=0
         ORDER BY sort_order,id",
     )?;
     statement
         .query_map([], |r| {
             Ok(Item {
+                priority: r.get(17)?,
                 notes: r.get(15)?,
                 tags: r.get(16)?,
                 id: r.get(0)?,
@@ -654,6 +659,18 @@ pub fn commit(db: &Database, change: Change) -> Result<Saved> {
         let mut created=None;
         let mut started=None;
         match change {
+            Change::Priority(id,flag)=>{
+                if flag {tx.execute("INSERT OR IGNORE INTO priorities(item) VALUES (?1)",[id])?;}
+                else {tx.execute("DELETE FROM priorities WHERE item=?1",[id])?;}
+            }
+            Change::Order(ids)=>{
+                // Reuse just these positions, leaving unrelated tasks in their own slots.
+                let mut read=tx.prepare("SELECT sort_order FROM todos WHERE id=?1")?;
+                let mut positions=ids.iter().map(|id|read.query_row([id], |r|r.get::<_,i64>(0))).collect::<Result<Vec<_>>>()?;
+                positions.sort_unstable();
+                let mut update=tx.prepare("UPDATE todos SET sort_order=?1 WHERE id=?2")?;
+                for (id,pos) in ids.into_iter().zip(positions){ update.execute((pos,id))?; }
+            }
             Change::Email(email, place, schedule, project) => {
                 let id = insert(tx, &email.title, place.lane, None, place.date)?;
                 tx.execute("UPDATE placements SET notes=?1 WHERE item=?2", (email.notes, id))?;

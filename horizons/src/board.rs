@@ -20,6 +20,8 @@ mod email_drop;
 mod hours;
 #[path = "inbox.rs"]
 mod inbox;
+#[path = "planning.rs"]
+mod planning;
 use email_drop::{Destination, EmailDrop};
 #[path = "kanban.rs"]
 mod kanban;
@@ -158,6 +160,7 @@ mod editor;
 use editor::{Field, TaskEditor, TaskTarget};
 
 enum Panel {
+    Schedule(i64),
     Menu(i64),
     BoardMenu(i64),
     MoveCard(i64, i64),
@@ -191,6 +194,7 @@ pub struct Board {
     demo: bool,
     sky: Arc<RenderImage>,
     panel: Option<Panel>,
+    picker: Option<NaiveDate>,
     full: Option<(i64, details::Editor)>,
     position: Point<Pixels>,
     page: Page,
@@ -304,6 +308,7 @@ impl Board {
             demo,
             sky: landscape(),
             panel: None,
+            picker: None,
             full: None,
             position: point(px(0.), px(0.)),
             #[cfg(target_os = "macos")]
@@ -353,6 +358,7 @@ impl Board {
         }
         self.position = at;
         self.error = None;
+        self.picker = None;
         self.panel = Some(panel);
         self.inline = None;
         cx.notify()
@@ -532,10 +538,24 @@ impl Board {
             .px_1()
             .rounded_md()
             .when(selected, |s| s.bg(p.wash))
+            .when(
+                !item.done
+                    && self.panel.is_none()
+                    && matches!(
+                        self.page,
+                        Page::Today
+                            | Page::Upcoming
+                            | Page::Inbox
+                            | Page::Project(_)
+                            | Page::Horizons
+                    ),
+                |el| el.child(self.row_tools(item, p, cx)),
+            )
             .child(self.tick(item, p, cx))
             .child(
                 div()
                     .id(("item", id as u64))
+                    .map(|el| self.sort_target(el, id, p, cx))
                     .flex_1()
                     .min_w_0()
                     .cursor_pointer()
@@ -552,6 +572,23 @@ impl Board {
                         cx.listener(move |this, e: &MouseDownEvent, _, cx| {
                             this.open(Panel::Menu(id), e.position, cx)
                         }),
+                    )
+                    .when_some(
+                        item.deadline.filter(|_| {
+                            !matches!(self.page, Page::Today | Page::Upcoming | Page::Completed)
+                        }),
+                        |s, day| {
+                            s.child(
+                                div()
+                                    .text_xs()
+                                    .text_color(if day <= today_date() {
+                                        p.accent
+                                    } else {
+                                        p.muted
+                                    })
+                                    .child(day.format("Due %-d %b").to_string()),
+                            )
+                        },
                     )
                     .when(item.schedule != Schedule::default(), |s| {
                         s.child(
@@ -794,6 +831,14 @@ impl Board {
             | Panel::ConfirmMove(_, _)
             | Panel::Pages => {
                 content = content.child(self.actions_panel(panel, p, cx));
+            }
+            Panel::Schedule(id) => {
+                content = content
+                    .child("Schedule day")
+                    .child(self.picker(self.item(id).period, true, p, cx))
+                    .child(self.action("More options…", p, cx, move |b, w, cx| {
+                        b.edit_task(id, b.position, w, cx)
+                    }));
             }
             Panel::Earlier(lane) => {
                 content = content.child("Earlier unfinished items").child(
