@@ -4,15 +4,24 @@ fn draw(cx: &mut VisualTestContext) {
     cx.update(|w, cx| w.draw(cx).clear(cx));
 }
 
+fn menu_window<'a>(
+    app: &'a mut TestAppContext,
+    path: &std::path::Path,
+    viewport: Size<Pixels>,
+) -> (Entity<Board>, &'a mut VisualTestContext) {
+    let db = Workspace::open(path, false, today_date()).unwrap();
+    app.update(gpui_kit::init);
+    let (board, cx) = app.add_window_view(|w, cx| Board::new(db, vec![], vec![], false, w, cx));
+    cx.simulate_resize(viewport);
+    draw(cx);
+    (board, cx)
+}
+
 #[core::prelude::v1::test]
 fn title_menu_at_minimum_size_keeps_focus_and_dispatches_commands() {
     let dir = tempfile::tempdir().unwrap();
-    let db = Workspace::open(dir.path(), false, today_date()).unwrap();
     let mut app = TestAppContext::single();
-    app.update(gpui_kit::init);
-    let (board, cx) = app.add_window_view(|w, cx| Board::new(db, vec![], vec![], false, w, cx));
-    cx.simulate_resize(size(px(480.), px(440.)));
-    draw(cx);
+    let (board, cx) = menu_window(&mut app, dir.path(), size(px(480.), px(440.)));
     let mut right = px(0.);
     for id in [
         "windows-file",
@@ -78,12 +87,8 @@ fn title_menu_at_minimum_size_keeps_focus_and_dispatches_commands() {
 #[core::prelude::v1::test]
 fn keyboard_opens_calendar_submenu_and_chooses_day() {
     let dir = tempfile::tempdir().unwrap();
-    let db = Workspace::open(dir.path(), false, today_date()).unwrap();
     let mut app = TestAppContext::single();
-    app.update(gpui_kit::init);
-    let (board, cx) = app.add_window_view(|w, cx| Board::new(db, vec![], vec![], false, w, cx));
-    cx.simulate_resize(size(px(1200.), px(720.)));
-    draw(cx);
+    let (board, cx) = menu_window(&mut app, dir.path(), size(px(1200.), px(720.)));
     cx.simulate_keystrokes("f10 right right down down down down down down right");
     draw(cx);
     assert!(cx.debug_bounds("windows-submenu").is_some());
@@ -96,12 +101,8 @@ fn keyboard_opens_calendar_submenu_and_chooses_day() {
 #[core::prelude::v1::test]
 fn title_click_dismisses_and_releasing_outside_cancels_a_command() {
     let dir = tempfile::tempdir().unwrap();
-    let db = Workspace::open(dir.path(), false, today_date()).unwrap();
     let mut app = TestAppContext::single();
-    app.update(gpui_kit::init);
-    let (board, cx) = app.add_window_view(|w, cx| Board::new(db, vec![], vec![], false, w, cx));
-    cx.simulate_resize(size(px(1200.), px(720.)));
-    draw(cx);
+    let (board, cx) = menu_window(&mut app, dir.path(), size(px(1200.), px(720.)));
     cx.simulate_keystrokes("alt-f");
     draw(cx);
     let task = cx.debug_bounds("windows-popup-0").unwrap().center();
@@ -127,12 +128,8 @@ fn title_click_dismisses_and_releasing_outside_cancels_a_command() {
 #[core::prelude::v1::test]
 fn narrow_calendar_flyout_fits_beside_the_parent_without_moving_it() {
     let dir = tempfile::tempdir().unwrap();
-    let db = Workspace::open(dir.path(), false, today_date()).unwrap();
     let mut app = TestAppContext::single();
-    app.update(gpui_kit::init);
-    let (board, cx) = app.add_window_view(|w, cx| Board::new(db, vec![], vec![], false, w, cx));
-    cx.simulate_resize(size(px(480.), px(440.)));
-    draw(cx);
+    let (board, cx) = menu_window(&mut app, dir.path(), size(px(480.), px(440.)));
     cx.simulate_keystrokes("alt-v");
     draw(cx);
     let parent = cx.debug_bounds("windows-popup").unwrap();

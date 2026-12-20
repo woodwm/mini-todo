@@ -362,16 +362,21 @@ impl Board {
 #[::core::prelude::v1::test]
 fn overdue_progress_survives_edits_and_resets_tomorrow() {
     let dir = tempfile::tempdir().unwrap();
-    let today = today_date();
-    let db = Workspace::open(dir.path(), true, today - Duration::days(1)).unwrap();
-    let rows = db.load().unwrap();
-    let item = rows
-        .iter()
-        .find(|i| i.lane == Horizon::Today && !i.done)
+    let today = NaiveDate::from_ymd_opt(2028, 2, 29).unwrap();
+    let db = Workspace::open(dir.path(), false, today).unwrap();
+    let created = db
+        .commit(Change::Create {
+            title: "Overdue".into(),
+            place: Placement::new(Horizon::Today, today - Duration::days(1)),
+            parent: None,
+            project: None,
+            schedule: Schedule::default(),
+        })
         .unwrap();
-    let id = item.id;
-    assert!(counts_today(item, today));
-    db.commit(Change::Complete(id, true)).unwrap();
+    let id = created.created.unwrap();
+    assert!(counts_today(&created.items[0], today));
+    let command = PreparedCommand::new(Change::Complete(id, true), &created.items, &[], today);
+    db.execute_at(command, today).unwrap();
     db.autosave(id, "Edited", "", "").unwrap();
     let rows = db.load().unwrap();
     let item = rows.iter().find(|i| i.id == id).unwrap();
@@ -386,8 +391,7 @@ fn overdue_progress_survives_edits_and_resets_tomorrow() {
 
 #[cfg(all(test, target_os = "macos", feature = "preview"))]
 #[::core::prelude::v1::test]
-fn upcoming_groups_show_first_dates_while_range_queries_include_overlaps() {
-    use horizons_core::service::{AccessPolicy, AgendaRequest, DateRange, QueryContext};
+fn upcoming_groups_include_inbox_deadlines_and_exclude_ongoing_spans() {
     let dir = tempfile::tempdir().unwrap();
     let day = NaiveDate::from_ymd_opt(2028, 2, 29).unwrap();
     let tomorrow = day.succ_opt().unwrap();
@@ -415,37 +419,8 @@ fn upcoming_groups_show_first_dates_while_range_queries_include_overlaps() {
         .commit(Change::Deadline(deadline, Some(tomorrow)))
         .unwrap()
         .items;
-    let api = db.queries(
-        QueryContext {
-            reference_date: day,
-            timezone: "Australia/Brisbane".into(),
-        },
-        AccessPolicy::default(),
-    );
-    let agenda = api
-        .agenda(AgendaRequest {
-            range: DateRange {
-                start: tomorrow,
-                end: tomorrow,
-            },
-            include_completed: false,
-            include_overdue: false,
-        })
-        .unwrap();
-    assert_eq!(agenda.entries.len(), 2);
-    assert!(
-        agenda
-            .entries
-            .iter()
-            .any(|entry| entry.deadline_in_range && entry.task.id.0 == deadline)
-    );
-    assert!(
-        agenda
-            .entries
-            .iter()
-            .any(|entry| entry.scheduled_in_range && entry.task.title == "In progress")
-    );
-
+    // Range matching is covered in horizons-core/tests/service_agenda.rs.
+    // This exercises the desktop's actual date grouping.
     let mut app = TestAppContext::single();
     app.update(gpui_kit::init);
     let win = app.add_window(|w, cx| Board::new(db, items, vec![], false, w, cx));

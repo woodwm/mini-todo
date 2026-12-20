@@ -1,21 +1,25 @@
 use super::*;
 
 #[::core::prelude::v1::test]
-fn tags_keep_first_spelling_and_order() {
-    assert_eq!(normalize_tags(" , , "), "");
-    assert_eq!(
-        normalize_tags(" Home, ,work, home,WORK, next week, "),
-        "Home, work, next week"
-    );
-}
-
-#[core::prelude::v1::test]
-fn hashtags_round_trip_with_one_prefix() {
-    let tags = "work, #Work, ##home, #, C#, next week";
-    let shown = display_tags(tags);
-    assert_eq!(shown, "#work, #home, #C#, #next week");
-    assert_eq!(normalize_tags(&shown), "work, home, C#, next week");
-    assert_eq!(display_tags(" #, , ##"), "");
+fn displayed_tags_preserve_first_spelling_and_round_trip_with_one_prefix() {
+    for (input, normalized, shown) in [
+        (" , , ", "", ""),
+        (" #, , ##", "", ""),
+        (
+            " Home, ,work, home,WORK, next week, ",
+            "Home, work, next week",
+            "#Home, #work, #next week",
+        ),
+        (
+            "work, #Work, ##home, #, C#, next week",
+            "work, home, C#, next week",
+            "#work, #home, #C#, #next week",
+        ),
+    ] {
+        assert_eq!(normalize_tags(input), normalized, "{input:?}");
+        assert_eq!(display_tags(input), shown, "{input:?}");
+        assert_eq!(normalize_tags(shown), normalized, "{shown:?}");
+    }
 }
 
 #[cfg(all(test, target_os = "macos", feature = "preview"))]

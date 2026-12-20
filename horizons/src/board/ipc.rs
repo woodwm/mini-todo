@@ -238,11 +238,22 @@ mod tests {
 
     #[::core::prelude::v1::test]
     fn remote_create_reaches_the_live_board() {
+        use horizons_core::mutation::MutationRequest;
         use horizons_ipc::{Mode, Request, remote};
         use std::{
             thread,
             time::{Duration, Instant},
         };
+
+        fn drive_client<T>(app: &mut TestAppContext, client: thread::JoinHandle<T>) -> T {
+            let start = Instant::now();
+            while !client.is_finished() {
+                assert!(start.elapsed() < Duration::from_secs(8), "IPC timed out");
+                app.run_until_parked();
+                thread::sleep(Duration::from_millis(5));
+            }
+            client.join().unwrap()
+        }
 
         let dir = tempfile::tempdir_in("/tmp").unwrap();
         let db = Workspace::open(dir.path(), false, today_date()).unwrap();
@@ -269,22 +280,17 @@ mod tests {
         let client = thread::spawn(move || {
             let status = remote(&path, Request::Status(true)).unwrap();
             assert_eq!(status["desktop_edits_excluded"], true);
-            let request = serde_json::from_value(serde_json::json!({
+            let request: MutationRequest = serde_json::from_value(serde_json::json!({
                 "api_version": 1, "request_id":status["request_id"], "generation":status["generation"],
                 "operations":[{"op":"create_task", "title":"From CLI"}]
             })).unwrap();
-            let error = remote(&path, Request::Mutation(Mode::Apply(None), request)).unwrap_err();
+            let error =
+                remote(&path, Request::Mutation(Mode::Apply(None), request.clone())).unwrap_err();
             assert_eq!(error.value["code"], "desktop_editing");
             assert!(!error.value.to_string().contains("Private draft"));
-            status
+            request
         });
-        let start = Instant::now();
-        while !client.is_finished() {
-            assert!(start.elapsed() < Duration::from_secs(8), "IPC timed out");
-            app.run_until_parked();
-            thread::sleep(Duration::from_millis(5));
-        }
-        let status = client.join().unwrap();
+        let request = drive_client(&mut app, client);
         window
             .update(&mut app, |b, w, cx| {
                 assert!(b.items.is_empty());
@@ -297,19 +303,9 @@ mod tests {
             .unwrap();
         let path = dir.path().to_owned();
         let client = thread::spawn(move || {
-            let request = serde_json::json!({
-                "api_version": 1, "request_id":status["request_id"], "generation":status["generation"],
-                "operations":[{"op":"create_task", "title":"From CLI"}]
-            });
             for expected in [false, true] {
-                let result = remote(
-                    &path,
-                    Request::Mutation(
-                        Mode::Apply(None),
-                        serde_json::from_value(request.clone()).unwrap(),
-                    ),
-                )
-                .unwrap();
+                let result =
+                    remote(&path, Request::Mutation(Mode::Apply(None), request.clone())).unwrap();
                 assert_eq!(
                     result["status"],
                     if expected {
@@ -321,13 +317,7 @@ mod tests {
                 assert_eq!(result["replayed"], expected);
             }
         });
-        let start = Instant::now();
-        while !client.is_finished() {
-            assert!(start.elapsed() < Duration::from_secs(8), "IPC timed out");
-            app.run_until_parked();
-            thread::sleep(Duration::from_millis(5));
-        }
-        client.join().unwrap();
+        drive_client(&mut app, client);
         window
             .update(&mut app, |b, _, cx| {
                 assert_eq!(b.items.len(), 1);
