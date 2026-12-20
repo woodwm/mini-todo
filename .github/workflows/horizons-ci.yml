@@ -88,6 +88,8 @@ jobs:
         if: runner.os == 'macOS'
         run: |
           cargo test --locked -p horizons --features preview
+          cargo test --locked -p horizons --features windows-preview
+          cargo check --locked -p horizons --no-default-features
 
       - name: Release build
         if: runner.os != 'macOS'

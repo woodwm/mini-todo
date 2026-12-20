@@ -267,6 +267,14 @@ cargo clippy --workspace --locked --all-targets -- -D warnings
 The standalone core disables the shared Markdown crate's default GUI feature.
 Use temporary profiles for tests.
 
+If your checkout is in a synced folder, you can keep Cargo build output in a local cache. Choose a directory outside the sync root. For example, in a Unix shell with a local home directory, run
+
+```sh
+CARGO_TARGET_DIR="$HOME/.cache/horizons-target" cargo test --workspace --locked
+```
+
+The override applies to this command. Use separate target directories for simultaneous builds in different worktrees. The macOS bundle script explicitly builds in `target/` and the preview renderer writes `target/preview.png` relative to its working directory.
+
 On macOS, `cargo run --locked --features preview -- --demo --preview` renders the current demo board to `target/preview.png` and exits. Add `--calendar` for the calendar and `--narrow` for a compact preview. With the preview feature and a demo profile, `--review` opens Today review and `--find` opens search. Always include `--demo` or `--board-demo` for sample data. Run the full renderer tests with `cargo test --locked -p horizons --features preview`. The `windows-preview` feature also exercises Windows menus on macOS.
 
 ## Profile ownership
@@ -357,10 +365,10 @@ to compare snapshot reads with and without 4 KiB of notes per task.
 The [mutation module](crates/horizons-core/src/mutation/mod.rs) includes a runnable
 Rust example of preview, apply, retry and undo. It shares an initialized
 `Arc<Database>` with `HorizonsService`. The library is in-process. It starts
-no server and exposes no model tools itself. A future adapter should handle
-authentication, profile selection, confirmation and refresh of any open views.
-The desktop caches its board, so avoid writing to a live desktop profile from
-another process. Use a temporary profile for development.
+no server and exposes no model tools itself. Hosts handle authentication,
+profile selection, confirmation and refresh of open views. When the desktop
+owns a profile, use the [CLI](crates/horizons-cli/README.md) to submit changes
+through its local socket. Use a temporary profile for development.
 
 ### Host configuration
 
