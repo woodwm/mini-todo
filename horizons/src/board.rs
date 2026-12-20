@@ -281,8 +281,6 @@ pub struct Board {
     items: Vec<Item>,
     projects: Vec<Project>,
     lists: std::collections::HashSet<i64>,
-    adding_card: Option<(i64, i64)>,
-    inline: Option<(Page, Placement)>,
     drafts: drafts::CaptureDrafts,
     timeline: ScrollHandle,
     pending_timeline: Option<(NaiveDate, Pixels)>,
@@ -430,8 +428,6 @@ impl Board {
             db,
             projects,
             lists: Default::default(),
-            adding_card: None,
-            inline: None,
             drafts: Default::default(),
             timeline: ScrollHandle::new(),
             pending_timeline: None,
@@ -536,7 +532,7 @@ impl Board {
         self.typing_deadline = false;
         self.selection.help = false;
         self.panel = Some(panel);
-        self.inline = None;
+        self.drafts.inline = None;
         cx.notify()
     }
     fn create_task(
@@ -602,7 +598,7 @@ impl Board {
                 self.lane_anchor = Horizon::BOARD[first.min(last_start)];
             }
         }
-        if let Some((Page::Horizons, place)) = self.inline {
+        if let Some((Page::Horizons, place)) = self.drafts.inline {
             self.lane_anchor = place.lane;
         }
         self.scroll_to_anchor(width);

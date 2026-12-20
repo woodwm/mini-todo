@@ -44,7 +44,7 @@ impl Board {
             return;
         }
         self.selection.help = false;
-        self.inline = None;
+        self.drafts.inline = None;
         let today = today_date();
         if self.page == Page::Horizons {
             self.periods.fill(today);
@@ -182,15 +182,13 @@ impl Board {
             if !self.busy()
                 && self.flush_before(cx, |b, w, cx| {
                     b.panel = None;
-                    b.inline = None;
-                    b.adding_card = None;
+                    b.drafts.close_inputs();
                     b.focus.focus(w, cx);
                     cx.notify()
                 })
             {
                 self.panel = None;
-                self.inline = None;
-                self.adding_card = None;
+                self.drafts.close_inputs();
                 self.focus.focus(w, cx);
                 cx.notify()
             }

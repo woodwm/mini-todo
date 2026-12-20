@@ -94,7 +94,7 @@ impl Board {
                     .child(self.action("Expand Today", p, cx, Self::view_today))
                     .child(self.action("Explore Horizons", p, cx, |b, w, cx| {
                         b.page = Page::Horizons;
-                        b.inline = None;
+                        b.drafts.inline = None;
                         b.focus.focus(w, cx);
                         cx.notify()
                     })),
@@ -245,8 +245,6 @@ impl Board {
         self.saved_searches.clear();
         self.selection = Default::default();
         self.lists.clear();
-        self.adding_card = None;
-        self.inline = None;
         self.drafts = Default::default();
         self.tools = Default::default();
         self.panel = None;

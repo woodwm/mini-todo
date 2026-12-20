@@ -1,7 +1,38 @@
 use super::*;
 
-pub(super) type CaptureKey = (Page, Horizon, Option<NaiveDate>, Option<i64>);
-const INBOX: CaptureKey = (Page::Inbox, Horizon::Inbox, None, None);
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub(super) struct CaptureKey {
+    page: Page,
+    lane: Horizon,
+    date: Option<NaiveDate>,
+    column: Option<i64>,
+}
+
+const INBOX: CaptureKey = CaptureKey {
+    page: Page::Inbox,
+    lane: Horizon::Inbox,
+    date: None,
+    column: None,
+};
+
+impl CaptureKey {
+    fn project(id: i64, column: Option<i64>) -> Self {
+        Self {
+            page: Page::Project(id),
+            column,
+            ..INBOX
+        }
+    }
+
+    fn today(day: NaiveDate) -> Self {
+        Self {
+            page: Page::Today,
+            lane: Horizon::Today,
+            date: Some(day),
+            column: None,
+        }
+    }
+}
 
 pub(super) enum Review {
     Browse,
@@ -11,6 +42,8 @@ pub(super) enum Review {
 
 #[derive(Default)]
 pub(super) struct CaptureDrafts {
+    pub(super) adding_card: Option<(i64, i64)>,
+    pub(super) inline: Option<(Page, Placement)>,
     active: Option<CaptureKey>,
     pending: std::collections::HashMap<CaptureKey, String>,
     saved: Option<(CaptureKey, String)>,
@@ -20,6 +53,12 @@ pub(super) struct CaptureDrafts {
 }
 
 impl CaptureDrafts {
+    // Closing the inputs leaves pending text available for draft review.
+    pub(super) fn close_inputs(&mut self) {
+        self.inline = None;
+        self.adding_card = None;
+    }
+
     fn submitted(&self, text: &str) -> bool {
         self.saved
             .as_ref()
@@ -59,18 +98,22 @@ impl CaptureDrafts {
 impl Board {
     fn capture_key(&self, day: NaiveDate) -> Option<CaptureKey> {
         match self.page {
-            Page::Project(id) if self.lists.contains(&id) => {
-                Some((self.page, Horizon::Inbox, None, None))
-            }
+            Page::Project(id) if self.lists.contains(&id) => Some(CaptureKey::project(id, None)),
             Page::Project(id) => self
                 .active_column(id)
-                .map(|col| (self.page, Horizon::Inbox, None, Some(col))),
+                .map(|col| CaptureKey::project(id, Some(col))),
             Page::Inbox => Some(INBOX),
-            Page::Today => Some((self.page, Horizon::Today, Some(day), None)),
+            Page::Today => Some(CaptureKey::today(day)),
             page => self
+                .drafts
                 .inline
                 .filter(|(active, _)| *active == page)
-                .map(|(_, place)| (page, place.lane, place.lane.start(place.date), None)),
+                .map(|(_, place)| CaptureKey {
+                    page,
+                    lane: place.lane,
+                    date: place.lane.start(place.date),
+                    column: None,
+                }),
         }
     }
 
@@ -124,7 +167,12 @@ impl Board {
     }
 
     fn destination(&self, key: CaptureKey) -> Option<String> {
-        let (page, lane, date, column) = key;
+        let CaptureKey {
+            page,
+            lane,
+            date,
+            column,
+        } = key;
         match page {
             Page::Project(id) => {
                 let board = self
@@ -171,7 +219,12 @@ impl Board {
             cx.notify();
             return;
         }
-        let (page, lane, date, column) = if self.destination(key).is_none() {
+        let CaptureKey {
+            page,
+            lane,
+            date,
+            column,
+        } = if self.destination(key).is_none() {
             if self.drafts.pending.contains_key(&INBOX) {
                 self.error = Some(
                     "Finish the existing Inbox draft before moving another draft there.".into(),
@@ -190,8 +243,7 @@ impl Board {
         self.full = None;
         self.inspector = None;
         self.panel = None;
-        self.inline = None;
-        self.adding_card = None;
+        self.drafts.close_inputs();
         self.selection = Default::default();
         let day = today_date();
         let date = date.unwrap_or(day);
@@ -201,7 +253,7 @@ impl Board {
             Page::Project(id) => {
                 if let Some(col) = column {
                     self.lists.remove(&id);
-                    self.adding_card = Some((id, col));
+                    self.drafts.adding_card = Some((id, col));
                 } else {
                     self.lists.insert(id);
                 }
@@ -213,7 +265,7 @@ impl Board {
                 } else {
                     self.open_planner(page, date, w, cx);
                 }
-                self.inline = Some((page, Placement::new(lane, date)));
+                self.drafts.inline = Some((page, Placement::new(lane, date)));
             }
         }
         self.sync_capture(day, w, cx);
@@ -379,7 +431,7 @@ mod tests {
     #[::core::prelude::v1::test]
     fn switching_destinations_preserves_only_unsaved_text() {
         let inbox = Some(INBOX);
-        let column = (Page::Project(1), Horizon::Inbox, None, Some(2));
+        let column = CaptureKey::project(1, Some(2));
         let project = Some(column);
         let mut drafts = CaptureDrafts::default();
         drafts.switch(inbox, "");
@@ -395,25 +447,17 @@ mod tests {
 
     #[::core::prelude::v1::test]
     fn submitted_column_cannot_clear_another_column_or_a_new_day() {
-        let first = (Page::Project(1), Horizon::Inbox, None, Some(0));
-        let second = (Page::Project(1), Horizon::Inbox, None, Some(1));
+        let first = CaptureKey::project(1, Some(0));
+        let second = CaptureKey::project(1, Some(1));
         let mut drafts = CaptureDrafts::default();
         drafts.switch(Some(first), "");
         drafts.switch(Some(second), "Same");
         drafts.saved(first, "Same".into());
         assert!(drafts.pending.is_empty());
         let day = today_date();
-        let today = (Page::Today, Horizon::Today, Some(day), None);
+        let today = CaptureKey::today(day);
         drafts.switch(Some(today), "Same");
-        drafts.switch(
-            Some((
-                Page::Today,
-                Horizon::Today,
-                Some(day + Duration::days(1)),
-                None,
-            )),
-            "Old day",
-        );
+        drafts.switch(Some(CaptureKey::today(day + Duration::days(1))), "Old day");
         assert_eq!(drafts.pending[&today], "Old day");
         assert_eq!(drafts.pending[&second], "Same");
         drafts.switch(None, "   ");
@@ -429,7 +473,7 @@ mod tests {
         let saved = db
             .commit(Change::Project(42, Some("Writing".into())))
             .unwrap();
-        let key = (Page::Project(42), Horizon::Inbox, None, None);
+        let key = CaptureKey::project(42, None);
         let mut app = TestAppContext::single();
         app.update(gpui_kit::init);
         let win = app.add_window(|w, cx| Board::new(db, vec![], saved.projects, false, w, cx));

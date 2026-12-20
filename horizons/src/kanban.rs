@@ -21,7 +21,7 @@ impl Board {
             .expect("visible column")
     }
     pub(super) fn active_column(&self, id: i64) -> Option<i64> {
-        let (board, col) = self.adding_card?;
+        let (board, col) = self.drafts.adding_card?;
         (board == id
             && !self.lists.contains(&id)
             && self
@@ -47,7 +47,7 @@ impl Board {
                         } else {
                             this.lists.remove(&id);
                         }
-                        this.adding_card = None;
+                        this.drafts.adding_card = None;
                         this.focus.focus(w, cx);
                         cx.notify()
                     }))
@@ -559,7 +559,7 @@ impl Board {
                     if this.busy() {
                         return;
                     }
-                    this.adding_card = Some((board, col));
+                    this.drafts.adding_card = Some((board, col));
                     this.capture.update(cx, |field, cx| field.focus(w, cx));
                     cx.notify()
                 }))

@@ -14,7 +14,7 @@ impl Board {
         self.page = Page::Inbox;
         self.sync_capture(today_date(), w, cx);
         self.panel = None;
-        self.inline = None;
+        self.drafts.inline = None;
         self.capture.update(cx, |field, cx| field.focus(w, cx));
         cx.notify();
     }
@@ -25,7 +25,7 @@ impl Board {
         }
         self.periods[Horizon::Today as usize] = today_date();
         self.page = Page::Today;
-        self.inline = None;
+        self.drafts.inline = None;
         self.focus.focus(w, cx);
         cx.notify();
     }
@@ -46,7 +46,7 @@ impl Board {
         let place = match self.page {
             Page::Today => Placement::new(Horizon::Today, today_date()),
             Page::Project(_) | Page::Inbox => Placement::new(Horizon::Inbox, today_date()),
-            page => match self.inline {
+            page => match self.drafts.inline {
                 Some((active, place)) if active == page => place,
                 _ => return,
             },
@@ -82,7 +82,7 @@ impl Board {
         p: Palette,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        if let Some((page, active)) = self.inline
+        if let Some((page, active)) = self.drafts.inline
             && page == self.page
             && active.lane == place.lane
             && active.lane.start(active.date) == place.lane.start(place.date)
@@ -107,7 +107,7 @@ impl Board {
                                 }
                                 b.focus.focus(w, cx);
                             }
-                            b.inline = None;
+                            b.drafts.inline = None;
                             cx.notify();
                         });
                     });
@@ -141,7 +141,7 @@ impl Board {
                 if this.page.is_planner() {
                     this.selected = place.date;
                 }
-                this.inline = Some((this.page, place));
+                this.drafts.inline = Some((this.page, place));
                 this.capture.update(cx, |field, cx| field.focus(w, cx));
                 cx.notify()
             }))
@@ -355,7 +355,7 @@ fn clicking_away_dismisses_inline_add_and_preserves_the_draft() {
     open("inline-add-Week-1", cx);
     cx.update(|w, cx| {
         let b = board.read(cx);
-        assert_eq!(b.inline.unwrap().1.lane, Horizon::Week);
+        assert_eq!(b.drafts.inline.unwrap().1.lane, Horizon::Week);
         assert!(b.capture.read(cx).value().is_empty());
         assert!(b.capture.read(cx).focus_handle(cx).is_focused(w));
     });
