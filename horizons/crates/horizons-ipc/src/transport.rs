@@ -26,13 +26,14 @@ fn private_dir(dir: &Path, create: bool) -> io::Result<PathBuf> {
     let ipc = dir.join(".ipc");
     for path in [dir, ipc.as_path()] {
         if create && path == ipc {
-            let mut builder = fs::DirBuilder::new();
             #[cfg(unix)]
-            {
+            let created = {
                 use std::os::unix::fs::DirBuilderExt;
-                builder.mode(0o700);
-            }
-            if let Err(e) = builder.create(&ipc)
+                fs::DirBuilder::new().mode(0o700).create(&ipc)
+            };
+            #[cfg(windows)]
+            let created = fs::create_dir(&ipc);
+            if let Err(e) = created
                 && e.kind() != ErrorKind::AlreadyExists
             {
                 return Err(e);
