@@ -9,6 +9,13 @@ cargo run --locked
 
 The first command opens a separate sample board. Quit it before running the second command to open your own board. Both save locally. On macOS the databases live under `~/Library/Application Support/Horizons/` in `Demo/data.db` and `Personal/data.db`. A demo is populated only on initial creation. Neither profile opens Mini Todo's database or starts its sync services.
 
+## Command line
+
+The [Horizons CLI](crates/horizons-cli/README.md) provides JSON queries,
+previews and atomic updates for scripts and AI tools. Build it with
+`cargo build --locked --release -p horizons-cli`. Initialize the profile in
+the desktop app and close that app before running the CLI.
+
 ## Try it
 
 Select **Draft proposal**, choose **When → Day → Today**, then **Apply**. Click its circle to complete it. Quit and reopen the demo to verify the change. Select **Write introduction** to add a subtask or **Submit manuscript** to add a subgoal. Children can be scheduled independently. Their progress updates the parent without completing it automatically.
@@ -231,7 +238,7 @@ verify both packages together.
 ```sh
 cargo test --locked -p horizons-core
 cargo test --locked --workspace
-cargo fmt -p horizons -p horizons-core --check
+cargo fmt -p horizons -p horizons-core -p horizons-cli --check
 cargo clippy --workspace --locked --all-targets -- -D warnings
 ```
 
@@ -266,7 +273,7 @@ mounts or cloud sync. Use snapshots to transfer data between devices.
 
 Use [HorizonsService](crates/horizons-core/src/service/mod.rs) from a trusted
 Rust host with an already initialized profile. The module includes a runnable
-example using a temporary demo. No CLI or network endpoint is installed.
+example using a temporary demo. The standalone CLI uses this service locally. No network endpoint is installed.
 
 Supply the local reference date and timezone in `QueryContext`. Refresh the
 date when the local day changes. The timezone labels local times and does not

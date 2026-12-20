@@ -2,7 +2,7 @@ name: Horizons CI
 
 on:
   push:
-    branches: [main, codex/horizons, codex/horizons-core, codex/horizons-service, codex/horizons-mutations, codex/horizons-profiles]
+    branches: [main, codex/horizons, codex/horizons-core, codex/horizons-service, codex/horizons-mutations, codex/horizons-profiles, codex/horizons-cli]
     paths:
       - 'horizons/**'
       - 'pc-gpui/Cargo.toml'
@@ -62,17 +62,21 @@ jobs:
           workspaces: './horizons -> target'
 
       - name: Format check
-        run: cargo fmt -p horizons -p horizons-core --check
+        run: cargo fmt -p horizons -p horizons-core -p horizons-cli --check
 
-      - name: Test core without desktop features
+      - name: Test core and CLI without desktop features
         shell: bash
         run: |
-          cargo tree --locked -p horizons-core --prefix none > "$RUNNER_TEMP/core-dependencies.txt"
+          cargo tree --locked -p horizons-cli --prefix none > "$RUNNER_TEMP/core-dependencies.txt"
           if grep -q '^gpui' "$RUNNER_TEMP/core-dependencies.txt"; then
-            echo "Standalone horizons-core must not depend on GPUI"
+            echo "The CLI and its core must stay independent of GPUI"
             exit 1
           fi
           cargo test --locked -p horizons-core
+          cargo test --locked -p horizons-cli
+
+      - name: Build release CLI
+        run: cargo build --release --locked -p horizons-cli
 
       - name: Clippy
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
