@@ -334,10 +334,13 @@ impl Board {
             Some(Panel::Field(Field::ColumnName(board, col), _)) => {
                 self.save_column(*board, *col, value, cx)
             }
-            Some(Panel::Field(Field::Rename(id), _)) => self.write(
-                Change::Edit(*id, value, self.item(*id).placement(today_date())),
-                cx,
-            ),
+            Some(Panel::Field(Field::Rename(id), _)) => {
+                let item = self.item(*id);
+                self.write(
+                    Change::Edit(*id, value, item.placement(today_date()), item.schedule),
+                    cx,
+                )
+            }
             Some(Panel::Field(Field::BoardName(id), _)) => {
                 self.save_board_name(Some(*id), value, cx)
             }
@@ -391,18 +394,11 @@ impl Board {
             };
             schedule.repeat = task.repeat;
             schedule.block = block;
-            if let TaskTarget::Edit(id) = task.target {
-                let old = self.item(id);
-                if old.period == Some(date) && old.schedule.repeat == task.repeat {
-                    schedule.anchor = old.schedule.anchor
-                }
-            }
         }
-        let change = match task.target {
-            TaskTarget::New(parent) => Change::Create(title, place, parent),
-            TaskTarget::Edit(id) => Change::Scheduled(id, title, place, schedule),
-        };
-        self.commit(change, false, schedule, cx)
+        match task.target {
+            TaskTarget::New(parent) => self.create_task(title, place, parent, schedule, cx),
+            TaskTarget::Edit(id) => self.write(self.item(id).edit(title, place, schedule), cx),
+        }
     }
 }
 

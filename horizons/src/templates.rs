@@ -569,7 +569,7 @@ pub(crate) fn seed_board_demo(db: &Database, day: NaiveDate) -> rusqlite::Result
         template: None,
         columns: store::workflow(1),
     };
-    let save = |change| store::commit(db, change, Schedule::default(), None);
+    let save = |change| store::commit(db, change);
     let result = save(Change::Start(board, starter(1), day))?;
     if let Some((_, ids)) = result.started {
         save(Change::Deadline(ids[0], Some(day + Duration::days(27))))?;
@@ -602,13 +602,8 @@ fn preview_matches_created_boards() {
                 template: None,
             };
             let id = board.id;
-            let result = store::commit(
-                &db,
-                Change::Start(board, draft.planned_steps(), day),
-                Schedule::default(),
-                None,
-            )
-            .unwrap();
+            let result =
+                store::commit(&db, Change::Start(board, draft.planned_steps(), day)).unwrap();
             let cards: Vec<_> = result
                 .items
                 .iter()

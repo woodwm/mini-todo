@@ -211,6 +211,22 @@ impl Placement {
 }
 
 impl Item {
+    // Moving a recurring task to a different day starts a new monthly anchor.
+    // Undo uses the previous schedule verbatim, including its original anchor.
+    pub fn edit(&self, title: String, place: Placement, mut schedule: Schedule) -> Change {
+        schedule.anchor =
+            if self.period == Some(place.date) && self.schedule.repeat == schedule.repeat {
+                self.schedule.anchor
+            } else {
+                None
+            };
+        Change::Edit(self.id, title, place, schedule)
+    }
+
+    pub fn move_to(&self, place: Placement) -> Change {
+        self.edit(self.title.clone(), place, self.schedule)
+    }
+
     pub fn placement(&self, fallback: NaiveDate) -> Placement {
         Placement::new(self.lane, self.period.unwrap_or(fallback))
     }
@@ -218,10 +234,16 @@ impl Item {
 
 #[derive(Clone)]
 pub enum Change {
-    Create(String, Placement, Option<i64>),
+    Create {
+        title: String,
+        place: Placement,
+        parent: Option<i64>,
+        schedule: Schedule,
+        project: Option<(i64, Option<i64>)>,
+    },
     Complete(i64, bool),
     Details(i64, String, String, String),
-    Edit(i64, String, Placement),
+    Edit(i64, String, Placement, Schedule),
     RemoveCreated(i64),
     Delete(i64),
     Restore(i64, Vec<i64>),
@@ -233,7 +255,6 @@ pub enum Change {
     Start(Project, Vec<Step>, NaiveDate),
     UndoStart(i64, Vec<i64>),
     Organise(i64, bool, bool),
-    Scheduled(i64, String, Placement, Schedule),
     UndoOccurrence(i64, i64),
 }
 
@@ -511,7 +532,20 @@ pub fn load_projects(db: &Database) -> Result<Vec<Project>> {
     db.with_connection(projects)
 }
 
-fn set_schedule(c: &Connection, id: i64, s: Schedule) -> Result<()> {
+fn update_title(c: &Connection, id: i64, title: &str) -> Result<()> {
+    c.execute(
+        "UPDATE todos SET title=?1,updated_at=datetime('now','localtime') WHERE id=?2",
+        (title, id),
+    )?;
+    Ok(())
+}
+
+fn set_schedule(c: &Connection, id: i64, lane: Horizon, schedule: Schedule) -> Result<()> {
+    let s = if lane == Horizon::Today {
+        schedule
+    } else {
+        Schedule::default()
+    };
     if s.block
         .is_some_and(|(start, end)| start >= end || end > 1440)
     {
@@ -580,21 +614,18 @@ pub struct Saved {
 }
 
 // Keep the mutation, any next occurrence and the refreshed views in one transaction.
-pub fn commit(
-    db: &Database,
-    change: Change,
-    schedule: Schedule,
-    project: Option<(i64, Option<i64>)>,
-) -> Result<Saved> {
+pub fn commit(db: &Database, change: Change) -> Result<Saved> {
     db.with_transaction(|tx|{
         let mut created=None;
         let mut started=None;
         match change {
-            Change::Create(title,Placement{lane,date},parent)=>{
-                let id=insert(tx,&title,lane,parent,date)?;
-                if lane==Horizon::Today{set_schedule(tx,id,schedule)?;}
-                assign(tx,id,project)?;
-                created=Some(id);
+            Change::Create { title, place, parent, schedule, project } => {
+                let id = insert(tx, &title, place.lane, parent, place.date)?;
+                if schedule != Schedule::default() {
+                    set_schedule(tx, id, place.lane, schedule)?;
+                }
+                assign(tx, id, project)?;
+                created = Some(id);
             }
             Change::RemoveCreated(id)=>remove_created(tx,id)?,
             Change::UndoOccurrence(id,next)=>{
@@ -659,16 +690,18 @@ pub fn commit(
                 else{tx.execute("UPDATE projects SET name=?2 WHERE id=?1",(id,name))?;}
             }
             Change::Complete(id,done)=>{created=complete(tx,id,done)?;}
-            Change::Details(id,ref title,ref notes,ref tags)=>{
-                tx.execute("UPDATE todos SET title=?1,updated_at=datetime('now','localtime') WHERE id=?2",(title,id))?;
+            Change::Details(id, title, notes, tags) => {
+                update_title(tx, id, &title)?;
                 tx.execute("UPDATE placements SET notes=?1,tags=?2 WHERE item=?3",(notes,tags,id))?;
             }
-            Change::Edit(id,ref title,place)|Change::Scheduled(id,ref title,place,_)=>{
-                tx.execute("UPDATE todos SET title=?1,updated_at=datetime('now','localtime') WHERE id=?2",(title,id))?;
-                let period=place.lane.start(place.date).map(|d|d.to_string());
-                tx.execute("UPDATE placements SET lane=?1,period=?2,anchor=CASE WHEN period=?2 THEN anchor ELSE NULL END WHERE item=?3",(place.lane as usize,period,id))?;
-                if place.lane!=Horizon::Today{set_schedule(tx,id,Schedule::default())?;}
-                else if let Change::Scheduled(_,_,_,s)=change{set_schedule(tx,id,s)?;}
+            Change::Edit(id, title, place, schedule) => {
+                update_title(tx, id, &title)?;
+                let period = place.lane.start(place.date).map(|d| d.to_string());
+                tx.execute(
+                    "UPDATE placements SET lane=?1,period=?2 WHERE item=?3",
+                    (place.lane as usize, period, id),
+                )?;
+                set_schedule(tx, id, place.lane, schedule)?;
             }
         }
         Ok(Saved{items:read(tx)?,projects:projects(tx)?,created,started})
@@ -679,9 +712,19 @@ pub fn commit(
 mod tests {
     use super::*;
     use Horizon::*;
+    fn create(title: String, place: Placement, parent: Option<i64>) -> Change {
+        Change::Create {
+            title,
+            place,
+            parent,
+            schedule: Schedule::default(),
+            project: None,
+        }
+    }
+
     fn apply(db: &Database, change: Change) -> Result<Vec<Item>> {
-        let creating = matches!(change, Change::Create(..));
-        let Saved { items, created, .. } = commit(db, change, Schedule::default(), None)?;
+        let creating = matches!(change, Change::Create { .. });
+        let Saved { items, created, .. } = commit(db, change)?;
         assert_eq!(created.is_some(), creating);
         if let Some(id) = created {
             assert_eq!(items.last().unwrap().id, id);
@@ -689,13 +732,73 @@ mod tests {
         Ok(items)
     }
     #[test]
+    fn moving_recurring_tasks_preserves_only_applicable_schedule_fields() {
+        let root = std::env::temp_dir().join(format!("move-test-{}", ids::new_id()));
+        let day: NaiveDate = "2028-02-29".parse().unwrap();
+        let db = open(&root, false, day).unwrap();
+        let place = Placement::new(Today, day);
+        let schedule = Schedule {
+            block: Some((540, 600)),
+            repeat: Repeat::Monthly,
+            anchor: Some(31),
+        };
+        let items = apply(
+            &db,
+            Change::Create {
+                title: "Review".into(),
+                place,
+                parent: None,
+                schedule,
+                project: None,
+            },
+        )
+        .unwrap();
+        let task = &items[0];
+        let renamed = apply(
+            &db,
+            task.edit(
+                "Read".into(),
+                place,
+                Schedule {
+                    anchor: None,
+                    ..schedule
+                },
+            ),
+        )
+        .unwrap();
+        assert_eq!(renamed[0].schedule, schedule);
+
+        let tomorrow = Placement::new(Today, day.succ_opt().unwrap());
+        let moved = apply(&db, renamed[0].move_to(tomorrow)).unwrap();
+        assert_eq!(
+            moved[0].schedule,
+            Schedule {
+                anchor: None,
+                ..schedule
+            }
+        );
+        let inbox = apply(&db, moved[0].move_to(Placement::new(Inbox, day))).unwrap();
+        assert_eq!(inbox[0].schedule, Schedule::default());
+        assert_eq!(inbox[0].title, "Read");
+        let restored = apply(
+            &db,
+            Change::Edit(task.id, task.title.clone(), place, schedule),
+        )
+        .unwrap();
+        assert_eq!(restored[0].schedule, schedule);
+        assert!(place.matches(&restored[0]));
+        drop(db);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
     fn details_survive_reopen_and_scheduling() {
         let root = std::env::temp_dir().join(format!("details-test-{}", ids::new_id()));
         let date = NaiveDate::from_ymd_opt(2026, 12, 21).unwrap();
         let db = open(&root, false, date).unwrap();
         let id = apply(
             &db,
-            Change::Create("Idea".into(), Placement::new(Inbox, date), None),
+            create("Idea".into(), Placement::new(Inbox, date), None),
         )
         .unwrap()[0]
             .id;
@@ -711,7 +814,12 @@ mod tests {
         assert_eq!(saved[0].lane, Inbox);
         let items = apply(
             &db,
-            Change::Edit(id, "Review".into(), Placement::new(Today, date)),
+            Change::Edit(
+                id,
+                "Review".into(),
+                Placement::new(Today, date),
+                Schedule::default(),
+            ),
         )
         .unwrap();
         assert_eq!(items[0].notes, "a\nb");
@@ -728,7 +836,7 @@ mod tests {
         let original = load(&db).unwrap();
         let parent = original.iter().find(|i| i.lane == Week).unwrap().id;
         let inbox = Placement::new(Inbox, date);
-        let items = apply(&db, Change::Create("Idea".into(), inbox, Some(parent))).unwrap();
+        let items = apply(&db, create("Idea".into(), inbox, Some(parent))).unwrap();
         let id = items.last().unwrap().id;
         drop(db);
         let db = open(&root, true, date).unwrap();
@@ -737,12 +845,20 @@ mod tests {
         assert_eq!(saved.iter().filter(|i| inbox.matches(i)).count(), 1);
         assert!(!Placement::new(Lifetime, date).matches(saved.last().unwrap()));
         let day = Placement::new(Today, date);
-        let scheduled = apply(&db, Change::Edit(id, "Idea".into(), day)).unwrap();
+        let scheduled = apply(
+            &db,
+            Change::Edit(id, "Idea".into(), day, Schedule::default()),
+        )
+        .unwrap();
         assert!(day.matches(scheduled.last().unwrap()));
         assert_eq!(scheduled.last().unwrap().parent, Some(parent));
         assert!(!scheduled.iter().any(|i| inbox.matches(i)));
         apply(&db, Change::Complete(id, true)).unwrap();
-        let back = apply(&db, Change::Edit(id, "Idea".into(), inbox)).unwrap();
+        let back = apply(
+            &db,
+            Change::Edit(id, "Idea".into(), inbox, Schedule::default()),
+        )
+        .unwrap();
         let idea = back.last().unwrap();
         assert!(inbox.matches(idea) && idea.done);
         assert_eq!(idea.id, id);
@@ -757,10 +873,17 @@ mod tests {
         let day = NaiveDate::from_ymd_opt(2027, 1, 1).unwrap();
         let db = open(&root, false, day).unwrap();
         let weekly = Placement::new(Week, day);
-        let parent = apply(&db, Change::Create("Paper".into(), weekly, None)).unwrap()[0].id;
-        let id = apply(&db, Change::Create("Review".into(), weekly, Some(parent))).unwrap()[1].id;
+        let parent = apply(&db, create("Paper".into(), weekly, None)).unwrap()[0].id;
+        let id = apply(&db, create("Review".into(), weekly, Some(parent))).unwrap()[1].id;
         assert_eq!(Week.start(day).unwrap().to_string(), "2026-12-28");
-        let edit = |lane, date| Change::Edit(id, "Read".into(), Placement::new(lane, date));
+        let edit = |lane, date| {
+            Change::Edit(
+                id,
+                "Read".into(),
+                Placement::new(lane, date),
+                Schedule::default(),
+            )
+        };
         apply(&db, edit(Today, day)).unwrap();
         let tomorrow = day.succ_opt().unwrap();
         apply(&db, edit(Today, tomorrow)).unwrap();
@@ -817,22 +940,23 @@ mod tests {
         drop(samples);
         let db = open(&personal, false, day).unwrap();
         assert!(load(&db).unwrap().is_empty());
-        let created = apply(
-            &db,
-            Change::Create("Draft".into(), Placement::new(Week, day), None),
-        )
-        .unwrap();
+        let created = apply(&db, create("Draft".into(), Placement::new(Week, day), None)).unwrap();
         let id = created[0].id;
         apply(
             &db,
-            Change::Edit(id, "Proposal".into(), Placement::new(Today, day)),
+            Change::Edit(
+                id,
+                "Proposal".into(),
+                Placement::new(Today, day),
+                Schedule::default(),
+            ),
         )
         .unwrap();
         apply(&db, Change::Complete(id, true)).unwrap();
         assert!(
             apply(
                 &db,
-                Change::Create("Invalid".into(), Placement::new(Today, day), Some(-1))
+                create("Invalid".into(), Placement::new(Today, day), Some(-1))
             )
             .is_err()
         );
@@ -862,14 +986,11 @@ mod tests {
         let day = "2027-02-01".parse().unwrap();
         let db = open(&root, false, day).unwrap();
         let add = |name: &str, lane| {
-            apply(
-                &db,
-                Change::Create(name.into(), Placement::new(lane, day), None),
-            )
-            .unwrap()
-            .last()
-            .unwrap()
-            .id
+            apply(&db, create(name.into(), Placement::new(lane, day), None))
+                .unwrap()
+                .last()
+                .unwrap()
+                .id
         };
         let (a, b, c) = (add("A", Year), add("B", Month), add("C", Today));
         apply(&db, Change::Link(b, Some(a))).unwrap();
@@ -896,15 +1017,11 @@ mod tests {
         let root = std::env::temp_dir().join(format!("blocks-{}", ids::new_id()));
         let day: NaiveDate = "2028-01-31".parse().unwrap();
         let db = open(&root, false, day).unwrap();
-        let save = |change| commit(&db, change, Schedule::default(), None).unwrap();
+        let save = |change| commit(&db, change).unwrap();
         save(Change::Project(10, Some("Work".into())));
-        let parent = save(Change::Create(
-            "Project".into(),
-            Placement::new(Year, day),
-            None,
-        ))
-        .created
-        .unwrap();
+        let parent = save(create("Project".into(), Placement::new(Year, day), None))
+            .created
+            .unwrap();
         let schedule = Schedule {
             repeat: Repeat::Monthly,
             block: Some((510, 570)),
@@ -912,9 +1029,13 @@ mod tests {
         };
         let id = commit(
             &db,
-            Change::Create("Review".into(), Placement::new(Today, day), Some(parent)),
-            schedule,
-            Some((10, None)),
+            Change::Create {
+                title: "Review".into(),
+                place: Placement::new(Today, day),
+                parent: Some(parent),
+                schedule,
+                project: Some((10, None)),
+            },
         )
         .unwrap()
         .created
@@ -961,9 +1082,13 @@ mod board_tests {
         };
         let item = commit(
             &db,
-            Change::Create("Review".into(), Placement::new(Horizon::Today, date), None),
-            schedule,
-            None,
+            Change::Create {
+                title: "Review".into(),
+                place: Placement::new(Horizon::Today, date),
+                parent: None,
+                schedule,
+                project: None,
+            },
         )
         .unwrap()
         .created
@@ -986,7 +1111,7 @@ mod board_tests {
         .unwrap();
         drop(db);
         let db = open(&root, false, date).unwrap();
-        let save = |change| commit(&db, change, Schedule::default(), None).unwrap();
+        let save = |change| commit(&db, change).unwrap();
         let mut cols = load_projects(&db).unwrap().remove(0).columns;
         assert_eq!(cols.len(), 5);
         assert_eq!(load(&db).unwrap()[0].column, Some(0));
@@ -1006,15 +1131,7 @@ mod board_tests {
         let deleted = save(Change::Layout(10, cols[1..].to_vec(), vec![]));
         assert_eq!(deleted.items[0].column, Some(1));
         save(Change::Layout(10, cols, vec![(item, 2)]));
-        assert!(
-            commit(
-                &db,
-                Change::Assign(item, Some((10, Some(99)))),
-                Schedule::default(),
-                None
-            )
-            .is_err()
-        );
+        assert!(commit(&db, Change::Assign(item, Some((10, Some(99))))).is_err());
         let next = save(Change::Complete(item, true));
         assert_eq!(next.items[1].column, Some(2));
         assert_eq!(next.items[1].deadline, None);
@@ -1059,7 +1176,7 @@ mod board_tests {
                 parent: None,
             },
         ];
-        let save = |change| commit(&db, change, Schedule::default(), None).unwrap();
+        let save = |change| commit(&db, change).unwrap();
         let template = Project {
             template: Some(steps),
             ..board(1)
@@ -1092,15 +1209,7 @@ mod board_tests {
             lane: Horizon::Inbox,
             parent: Some(9),
         };
-        assert!(
-            commit(
-                &db,
-                Change::Start(board(3), vec![invalid], date),
-                Schedule::default(),
-                None
-            )
-            .is_err()
-        );
+        assert!(commit(&db, Change::Start(board(3), vec![invalid], date)).is_err());
         assert!(load_projects(&db).unwrap().is_empty());
         assert!(load(&db).unwrap().is_empty());
         drop(db);

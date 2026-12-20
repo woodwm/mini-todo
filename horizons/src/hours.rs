@@ -160,7 +160,7 @@ impl Board {
         schedule.block = start.map(|s| (s, s + length));
         if schedule != item.schedule {
             self.write(
-                Change::Scheduled(
+                Change::Edit(
                     id,
                     item.title.clone(),
                     item.placement(self.selected),

@@ -131,7 +131,7 @@ impl Board {
             self.panel = Some(Panel::ConfirmMove(id, place));
             cx.notify();
         } else if !place.matches(item) {
-            self.write(Change::Edit(item.id, item.title.clone(), place), cx)
+            self.write(item.move_to(place), cx)
         }
     }
 

@@ -311,46 +311,59 @@ impl Board {
         self.inline = None;
         cx.notify()
     }
+    fn create_task(
+        &mut self,
+        title: String,
+        place: Placement,
+        parent: Option<i64>,
+        schedule: Schedule,
+        cx: &mut Context<Self>,
+    ) {
+        let project = if let Some(id) = parent {
+            let item = self.item(id);
+            item.project.map(|board| (board, item.column))
+        } else if let Page::Project(id) = self.page {
+            let column = if self.panel.is_none() {
+                self.active_column(id)
+            } else {
+                None
+            };
+            Some((id, column))
+        } else {
+            None
+        };
+        self.write(
+            Change::Create {
+                title,
+                place,
+                parent,
+                schedule,
+                project,
+            },
+            cx,
+        )
+    }
+
     fn write(&mut self, change: Change, cx: &mut Context<Self>) {
-        self.commit(change, false, Schedule::default(), cx)
+        self.commit(change, false, cx)
     }
     fn undo_last(&mut self, cx: &mut Context<Self>) {
         if self.panel.is_none()
             && let Some(change) = self.undo.last().cloned()
         {
-            self.commit(change, true, Schedule::default(), cx)
+            self.commit(change, true, cx)
         }
     }
-    fn commit(
-        &mut self,
-        change: Change,
-        undoing: bool,
-        schedule: Schedule,
-        cx: &mut Context<Self>,
-    ) {
+    fn commit(&mut self, change: Change, undoing: bool, cx: &mut Context<Self>) {
         if self.busy {
             return;
         }
         let capture = match &change {
-            Change::Create(title, _, None) if self.panel.is_none() => Some(title.clone()),
-            _ => None,
-        };
-        let project = match &change {
-            Change::Create(_, _, Some(id)) => {
-                self.item(*id).project.map(|b| (b, self.item(*id).column))
-            }
-            Change::Create(..) => {
-                if let Page::Project(id) = self.page {
-                    let column = if self.panel.is_none() {
-                        self.active_column(id)
-                    } else {
-                        None
-                    };
-                    Some((id, column))
-                } else {
-                    None
-                }
-            }
+            Change::Create {
+                title,
+                parent: None,
+                ..
+            } if self.panel.is_none() => Some(title.clone()),
             _ => None,
         };
         let inverse = match &change {
@@ -406,9 +419,9 @@ impl Board {
                     .map(|p| p.name.clone()),
             )),
             Change::Complete(id, _) => Some(Change::Complete(*id, self.item(*id).done)),
-            Change::Edit(id, ..) | Change::Scheduled(id, ..) => {
+            Change::Edit(id, ..) => {
                 let old = self.item(*id);
-                Some(Change::Scheduled(
+                Some(Change::Edit(
                     *id,
                     old.title.clone(),
                     old.placement(today_date()),
@@ -423,7 +436,10 @@ impl Board {
         let keep_panel =
             matches!(change, Change::Complete(..)) && !matches!(self.panel, Some(Panel::Menu(_)));
         let next = match change {
-            Change::Create(_, _, Some(parent)) => Some(Panel::Inspect(parent, None)),
+            Change::Create {
+                parent: Some(parent),
+                ..
+            } => Some(Panel::Inspect(parent, None)),
             Change::Link(id, _) | Change::Assign(id, _) if !undoing && self.panel.is_some() => {
                 Some(Panel::Inspect(id, None))
             }
@@ -436,7 +452,7 @@ impl Board {
         };
         let job = cx
             .background_executor()
-            .spawn(async move { store::commit(&db, change, schedule, project) });
+            .spawn(async move { store::commit(&db, change) });
         cx.spawn(async move |this, cx| {
             let result = job.await;
             let _ = this.update(cx, |this, cx| {

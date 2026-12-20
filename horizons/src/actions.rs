@@ -259,7 +259,7 @@ impl Board {
             Panel::ConfirmMove(id,place)=>body
                 .child(format!("Move “{}” to {}?",self.item(id).title,place.lane.subtitle(place.date)))
                 .child("This clears the time block and repeat rule.")
-                .child(self.action("Move",p,cx,move|this,_,cx|this.write(Change::Edit(id,this.item(id).title.clone(),place),cx)))
+                .child(self.action("Move",p,cx,move|this,_,cx|this.write(this.item(id).move_to(place),cx)))
                 .child(self.action("Cancel",p,cx,|this,_,cx|{this.panel=None;cx.notify()})),
             Panel::ConfirmBoard(id)=>body.child(format!("Remove “{}”?",self.project_name(id)))
                 .child("All tasks will keep their dates. Undo can restore the board during this session.")

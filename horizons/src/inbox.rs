@@ -22,7 +22,7 @@ impl Board {
                 _ => return,
             },
         };
-        self.write(Change::Create(title, place, None), cx)
+        self.create_task(title, place, None, Schedule::default(), cx)
     }
 
     pub(super) fn capture_bar(&self, p: Palette, cx: &mut Context<Self>) -> Div {
@@ -109,11 +109,8 @@ impl Board {
                         .child("Today")
                         .on_click(cx.listener(move |this, _, _, cx| {
                             this.write(
-                                Change::Edit(
-                                    id,
-                                    this.item(id).title.clone(),
-                                    Placement::new(Horizon::Today, today_date()),
-                                ),
+                                this.item(id)
+                                    .move_to(Placement::new(Horizon::Today, today_date())),
                                 cx,
                             )
                         })),
