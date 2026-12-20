@@ -634,10 +634,10 @@ fn can_link(tx: &Connection, id: i64, pid: i64) -> Result<bool> {
         ) SELECT EXISTS(SELECT 1 FROM placements WHERE item=?2 AND removed=0 AND item NOT IN descendants)",(id,pid),|r|r.get(0))
 }
 fn link(tx: &Connection, id: i64, parent: Option<i64>) -> Result<()> {
-    if let Some(pid) = parent {
-        if !can_link(tx, id, pid)? {
-            return Err(rusqlite::Error::InvalidQuery);
-        }
+    if let Some(pid) = parent
+        && !can_link(tx, id, pid)?
+    {
+        return Err(rusqlite::Error::InvalidQuery);
     }
     tx.execute(
         "UPDATE placements SET parent=?1 WHERE item=?2",

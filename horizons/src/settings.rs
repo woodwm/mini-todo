@@ -46,6 +46,13 @@ impl Board {
                     board.error = Some(format!("Backup failed: {e}"));
                 } else {
                     board.tools.backup_day = Some(day);
+                    if board
+                        .error
+                        .as_deref()
+                        .is_some_and(|e| e.starts_with("Backup failed:"))
+                    {
+                        board.error = None;
+                    }
                 }
                 if board.page == Page::Settings {
                     board.refresh_tools();
@@ -224,4 +231,41 @@ impl Board {
             .overflow_y_scroll()
             .child(div().flex().flex_col().items_center().p_5().child(body))
     }
+}
+
+#[cfg(all(test, target_os = "macos", feature = "preview"))]
+#[::core::prelude::v1::test]
+fn backup_retries_even_after_render_advanced_the_day() {
+    let dir = tempfile::tempdir().unwrap();
+    let day = today_date();
+    let db = Arc::new(store::open(dir.path(), false, day).unwrap());
+    let mut app = TestAppContext::single();
+    app.update(gpui_kit::init);
+    let win = app.add_window(|w, cx| Board::new(db.clone(), vec![], vec![], true, w, cx));
+    let path = dir.path().join("Snapshots");
+    std::fs::write(&path, "unavailable").unwrap();
+    win.update(&mut app, |b, _, cx| {
+        b.last_day = day;
+        b.tools.backup_day = Some(day - Duration::days(1));
+        b.daily_backup(cx);
+        assert!(b.tools.backing_up);
+    })
+    .unwrap();
+    app.run_until_parked();
+    std::fs::remove_file(path).unwrap();
+    win.update(&mut app, |b, _, cx| {
+        assert!(!b.tools.backing_up);
+        assert_ne!(b.tools.backup_day, Some(day));
+        b.daily_backup(cx);
+    })
+    .unwrap();
+    app.run_until_parked();
+    win.update(&mut app, |b, _, cx| {
+        assert_eq!(b.tools.backup_day, Some(day));
+        assert!(b.error.is_none());
+        b.daily_backup(cx);
+        assert!(!b.tools.backing_up);
+    })
+    .unwrap();
+    assert_eq!(data::snapshots(&db).unwrap().len(), 1);
 }
