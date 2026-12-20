@@ -47,12 +47,11 @@ jobs:
           cd packages
           sha256sum --check --strict SHA256SUMS.txt
           test -s "Bearing-$version.dmg"
-          test -s "bearing-cli-$version-macos-arm64.tar.gz"
           for suffix in windows-x86_64.zip linux-x86_64.{deb,rpm,tar.gz}; do
             test -s "bearing-$version-$suffix"
           done
           sha256sum Bearing-*.dmg bearing-* | diff - SHA256SUMS.txt
-          test "$(wc -l < SHA256SUMS.txt)" -eq 6
+          test "$(wc -l < SHA256SUMS.txt)" -eq 5
 
       - name: Create an unpublished draft
         env:

@@ -15,11 +15,14 @@ esac
 if [ "${BEARING_EVENTKIT:-1}" = 0 ]; then
     set -- "$@" --no-default-features
 fi
-cargo build --locked --target-dir target "$@"
+cargo build --locked --target-dir target -p bearing -p bearing-cli "$@"
 contents=target/$profile/Bearing.app/Contents
 mkdir -p "$contents/MacOS"
 cp "target/$profile/bearing-desktop" "$contents/MacOS/Bearing.new"
 mv "$contents/MacOS/Bearing.new" "$contents/MacOS/Bearing"
+cp "target/$profile/bearing" "$contents/MacOS/bearing-cli.new"
+mv "$contents/MacOS/bearing-cli.new" "$contents/MacOS/bearing-cli"
+codesign --force --sign - "$contents/MacOS/bearing-cli"
 version=$(awk -F'"' '/^version *=/ { print $2; exit }' Cargo.toml)
 test -n "$version"
 cat > "$contents/Info.plist" <<'PLIST'

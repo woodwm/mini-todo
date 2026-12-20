@@ -8,6 +8,9 @@ build with `cargo build --locked --release -p bearing-cli`. The executable
 is `target/release/bearing` (Windows adds `.exe`). For installation on
 your Cargo path use `cargo install --locked --path crates/bearing-cli`.
 
+On macOS, the DMG includes the CLI inside Bearing.app. See the
+[terminal setup instructions](../../README.md#terminal-access-on-macos) for the optional command shortcut.
+
 ## Start here
 
 ```sh

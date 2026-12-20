@@ -20,6 +20,24 @@ history. Rejected, unchanged and replayed requests preserve it. While an editor
 or draft is open, queries and previews use saved data and flag excluded edits.
 Finish editing or resolve [pending drafts](#pending-drafts) before applying changes.
 
+### Terminal access on macOS
+
+Move Bearing to Applications and open it. In **Settings → Command Line Tool**,
+choose **Install Command Line Tool**. This creates a link at `~/.local/bin/bearing`
+for your account. It leaves existing files and shell settings alone.
+
+Try `bearing --version` in Terminal. If zsh cannot find the command, add
+`export PATH="$HOME/.local/bin:$PATH"` to `~/.zshrc` and open a new terminal.
+For automation tools that use a different PATH, call the bundled executable directly.
+
+```sh
+/Applications/Bearing.app/Contents/MacOS/bearing-cli --profile demo status
+```
+
+Keep the app in the same folder when updating it so the link keeps working.
+To remove the shortcut, verify its target with `readlink ~/.local/bin/bearing`
+and remove just that link with `unlink ~/.local/bin/bearing`.
+
 ## Try it
 
 Select **Draft proposal**, choose **When → Day → Today**, then **Apply**. Click its circle to complete it. Quit and reopen the demo to verify the change. Select **Write introduction** to add a subtask or **Submit manuscript** to add a subgoal. Children can be scheduled independently. Their progress updates the parent without completing it automatically.
@@ -242,12 +260,12 @@ git push origin refs/tags/v0.1.0
 ```
 
 The **Bearing release draft** workflow checks both package versions, finds
-the successful push run for that commit on `main`, and verifies all six
+the successful push run for that commit on `main`, and verifies all five
 packages against `SHA256SUMS.txt`. It creates an unpublished GitHub draft.
 Suffixes such as `-rc.1` mark a draft as a prerelease. Review the files
 and notes in GitHub Releases before publishing manually.
 
-On Apple silicon, open the DMG and drag Bearing to Applications. Download the CLI separately if needed. The macOS app is ad hoc signed and unnotarized. Mini Todo desktop and cloud
+On Apple silicon, open the DMG and drag Bearing to Applications. The CLI is inside the app bundle. The macOS app is ad hoc signed and unnotarized. Mini Todo desktop and cloud
 use `mini-todo-v*`. Mobile uses `mobile-v*`.
 
 ## Local macOS build

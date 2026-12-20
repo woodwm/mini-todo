@@ -3,6 +3,8 @@ use std::path::PathBuf;
 
 #[derive(Default)]
 pub(super) struct Tools {
+    #[cfg(target_os = "macos")]
+    cli: Option<crate::cli_install::Status>,
     trash: Vec<(i64, String)>,
     files: Vec<PathBuf>,
     startup: String,
@@ -184,6 +186,10 @@ impl Board {
                 .unwrap_or_else(|| "Horizons".into());
             self.tools.daily = self.db.preference("daily").as_deref() != Some("off");
             return;
+        }
+        #[cfg(target_os = "macos")]
+        {
+            self.tools.cli = Some(crate::cli_install::Status::check(false));
         }
         let epoch = self.operations.start_refresh();
         let db = self.db.clone();
@@ -648,10 +654,33 @@ impl Board {
                                 ))
                             }),
                     );
+                    use crate::cli_install::Status;
+                    let cli = match &self.tools.cli {
+                        Some(Status::Installed) => div()
+                            .child(div().text_color(p.accent).child("✓ Installed at ~/.local/bin/bearing"))
+                            .child(div().mt_1().text_color(p.muted).child(
+                                "Try bearing --version in Terminal. If the command is missing, add this line to ~/.zshrc and open a new terminal."
+                            ))
+                            .child(div().mt_1().child(r#"export PATH="$HOME/.local/bin:$PATH""#)),
+                        Some(Status::Unavailable(message)) => div().text_color(p.muted).child(message.clone()),
+                        _ => div()
+                            .child(div().text_color(p.muted).mb_2().child(
+                                "Use Bearing in Terminal and automation tools. Creates a link at ~/.local/bin/bearing for your account."
+                            ))
+                            .child(ui::secondary("install-cli", "Install Command Line Tool", p)
+                                .text_color(p.accent).bg(p.wash)
+                                .on_click(cx.listener(|b, _, _, cx| {
+                                    b.tools.cli = Some(Status::check(true));
+                                    cx.notify();
+                                }))),
+                    };
                     body.child(div().mt_4().border_t_1().border_color(p.line))
                         .child(heading("Quick Capture"))
                         .child(div().text_color(p.muted).mb_2().child(hint))
                         .child(shortcuts)
+                        .child(div().mt_4().border_t_1().border_color(p.line))
+                        .child(heading("Command Line Tool"))
+                        .child(cli)
                 };
                 body
             })

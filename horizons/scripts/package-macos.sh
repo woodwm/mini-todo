@@ -5,8 +5,9 @@ src=${1:?release directory required}
 dist=${2:?output directory required}
 app=Bearing.app
 exe=$app/Contents/MacOS/Bearing
+cli=$app/Contents/MacOS/bearing-cli
 codesign --verify --deep --strict "$src/$app"
-for binary in "$src/$exe" "$src/bearing"; do
+for binary in "$src/$exe" "$src/$cli"; do
   test -x "$binary"
   test "$(lipo -archs "$binary")" = arm64
 done
@@ -30,9 +31,9 @@ mounted=true
 test "$(readlink "$work/mount/Applications")" = /Applications
 codesign --verify --deep --strict "$work/mount/$app"
 cmp "$src/$exe" "$work/mount/$exe"
+cmp "$src/$cli" "$work/mount/$cli"
+"$work/mount/$cli" --version
 hdiutil detach "$work/mount"
 mounted=false
 
-COPYFILE_DISABLE=1 tar -czf "$work/bearing-cli-macos-arm64.tar.gz" -C "$src" bearing
-tar -xOzf "$work/bearing-cli-macos-arm64.tar.gz" bearing | cmp - "$src/bearing"
-mv "$dmg" "$work/bearing-cli-macos-arm64.tar.gz" "$dist/"
+mv "$dmg" "$dist/"

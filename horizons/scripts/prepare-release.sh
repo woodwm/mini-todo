@@ -15,11 +15,9 @@ mkdir "$dest"
   unzip -Z1 bearing-windows-x86_64.zip | grep -Fx bearing-desktop.exe
   unzip -Z1 bearing-windows-x86_64.zip | grep -Fx bearing.exe
   test -s Bearing.dmg
-  test "$(tar -tzf bearing-cli-macos-arm64.tar.gz)" = bearing
 )
 cp "$src/bearing-windows-x86_64.zip" "$dest/bearing-$version-windows-x86_64.zip"
 cp "$src/Bearing.dmg" "$dest/Bearing-$version.dmg"
-cp "$src/bearing-cli-macos-arm64.tar.gz" "$dest/bearing-cli-$version-macos-arm64.tar.gz"
 for ext in deb rpm tar.gz; do
   cp "$src/bearing-$version-ubuntu-24.04-x86_64.$ext" "$dest/bearing-$version-linux-x86_64.$ext"
 done
