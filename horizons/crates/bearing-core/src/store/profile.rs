@@ -1,4 +1,4 @@
-//! Exclusive profile ownership for cooperating Horizons processes.
+//! Exclusive profile ownership for cooperating Bearing processes.
 use chrono::NaiveDate;
 use mini_todo_core::Database;
 use std::{
@@ -31,9 +31,9 @@ impl fmt::Display for ProfileError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Busy => f.write_str(
-                "This Horizons profile is already in use. Close the other instance and try again.",
+                "This Bearing profile is already in use. Close the other instance and try again.",
             ),
-            Self::Io(error) => write!(f, "Could not lock the Horizons profile. {error}"),
+            Self::Io(error) => write!(f, "Could not lock the Bearing profile. {error}"),
             Self::Open(message) => f.write_str(message),
         }
     }
@@ -68,7 +68,7 @@ pub fn open_profile(dir: &Path, demo: bool, date: NaiveDate) -> Result<Database,
     super::migrations::open(dir, demo, date, file).map_err(ProfileError::Open)
 }
 
-/// Open only profiles initialized by Horizons. Probe under ownership before
+/// Open only profiles initialized by Bearing. Probe under ownership before
 /// running shared migrations, so an empty or unrelated SQLite file stays intact.
 pub fn open_existing_profile(
     dir: &Path,

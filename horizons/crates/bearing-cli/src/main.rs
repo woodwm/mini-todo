@@ -58,11 +58,11 @@ fn run(cli: Cli) -> Result {
         Ok(None) if matches!(request, Request::Status(_)) => Ok(bearing_ipc::uninitialized(demo)),
         Ok(None) => Err(failure(
             "profile_not_initialized",
-            "Open this profile in Horizons first.",
+            "Open this profile in Bearing first.",
             1,
         )),
         Err(e) if e.kind() == ErrorKind::Busy => bearing_ipc::remote(&dir, request),
-        Err(e) => Err(failure(e.code(), "Unable to open the Horizons profile.", 1)),
+        Err(e) => Err(failure(e.code(), "Unable to open the Bearing profile.", 1)),
     };
     // Know both retry tokens before submitting a convenience capture, even if the reply is lost.
     if auto_generation && let Request::Mutation(_, r) = &mut request {
@@ -72,7 +72,7 @@ fn run(cli: Cli) -> Result {
             .ok_or_else(|| {
                 failure(
                     "profile_not_initialized",
-                    "Open this profile in Horizons first.",
+                    "Open this profile in Bearing first.",
                     1,
                 )
             })?

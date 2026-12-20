@@ -5,7 +5,7 @@ use super::{
 };
 use crate::domain::{Item, Placement, Project};
 use chrono::Local;
-use mini_todo_core::Database;
+use mini_todo_core::{Database, db::migrations as shared_schema};
 use rusqlite::{Connection, Result};
 use rusqlite::{
     DatabaseName, OpenFlags,
@@ -71,6 +71,11 @@ pub fn snapshots(db: &Database) -> Outcome<Vec<PathBuf>> {
 
 fn validate(c: &Connection) -> Result<()> {
     let integrity: String = c.query_row("PRAGMA quick_check", [], |r| r.get(0))?;
+    // Read directly so a missing migration table cannot be silently created.
+    let shared: i32 = c.query_row("SELECT max(version) FROM migrations", [], |r| r.get(0))?;
+    if !(1..=shared_schema::LATEST_VERSION).contains(&shared) {
+        return Err(rusqlite::Error::InvalidQuery);
+    }
     let version: i64 = c.query_row("SELECT max(version) FROM horizons_migrations", [], |r| {
         r.get(0)
     })?;
@@ -170,6 +175,8 @@ fn prepare_restore(path: &Path) -> Result<Connection> {
     let mut staging = Connection::open("")?;
     copy_database(&source, &mut staging)?;
     validate(&staging)?;
+    // Run the same shared migrations and index checks as startup on the copy.
+    shared_schema::migrate(&staging)?;
     let tx = staging.transaction()?;
     migrations::migrate(&tx, false, Local::now().date_naive())?;
     revisions::rotate(&tx)?;
@@ -217,7 +224,7 @@ pub fn restore(db: &Database, path: &Path) -> Outcome<()> {
     if !snapshots(db)?.iter().any(|p| p == path) {
         return Err("Snapshot is missing".into());
     }
-    let staging = prepare_restore(path).map_err(|e| format!("Invalid Horizons backup: {e}"))?;
+    let staging = prepare_restore(path).map_err(|e| format!("Invalid Bearing backup: {e}"))?;
     let safety = snapshot_path(db, "before restore")?;
     // Keep the profile connection locked from the safety copy through the
     // atomic SQLite replacement so no application write can fall in between.
@@ -539,25 +546,29 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let db = open(dir.path(), true, Local::now().date_naive()).unwrap();
         let generation = db.with_connection(revisions::generation).unwrap();
-        for sql in [
+        let invalid_schemas = [
+            "ALTER TABLE migrations RENAME COLUMN version TO old_version",
+            "DROP TABLE migrations",
+            "INSERT INTO migrations(version) VALUES (2147483647)",
             "INSERT INTO horizons_migrations VALUES (10)",
             "DROP TABLE mutation_receipts",
             "CREATE TABLE bad AS SELECT * FROM mutation_receipts; DROP TABLE mutation_receipts; ALTER TABLE bad RENAME TO mutation_receipts",
-        ] {
+        ];
+        for sql in invalid_schemas {
             let backup = snapshot(&db, "manual").unwrap();
             Connection::open(&backup)
                 .unwrap()
                 .execute_batch(sql)
                 .unwrap();
             let original = fs::read(&backup).unwrap();
-            assert!(restore(&db, &backup).is_err());
+            assert!(restore(&db, &backup).is_err(), "{sql}");
             assert_eq!(fs::read(&backup).unwrap(), original);
             assert_eq!(
                 db.with_connection(revisions::generation).unwrap(),
                 generation
             );
         }
-        assert_eq!(snapshots(&db).unwrap().len(), 3);
+        assert_eq!(snapshots(&db).unwrap().len(), invalid_schemas.len());
     }
 
     #[test]

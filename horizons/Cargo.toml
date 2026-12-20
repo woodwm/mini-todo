@@ -2,6 +2,10 @@
 members = ["crates/bearing-core", "crates/bearing-cli", "crates/bearing-ipc"]
 resolver = "3"
 
+# Cocoa and Metal still depend on block 0.1. Remove when GPUI drops that dependency.
+[patch.crates-io]
+block = { path = "compat/block" }
+
 [package]
 name = "bearing"
 version = "0.1.0"

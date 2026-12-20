@@ -31,7 +31,7 @@ impl Refusal {
         let (kind, message) = match self {
             Self::Busy => (
                 ErrorKind::Busy,
-                "The profile is busy. Wait for the current command or close Horizons and retry.",
+                "The profile is busy. Wait for the current command or close Bearing and retry.",
             ),
             Self::Editing => (
                 ErrorKind::Editing,
@@ -39,7 +39,7 @@ impl Refusal {
             ),
             Self::Recovery => (
                 ErrorKind::Recovery,
-                "Choose Retry reload in Horizons or restart the desktop before retrying.",
+                "Choose Retry reload in Bearing or restart the desktop before retrying.",
             ),
         };
         failure(kind.code(), message, 3)
@@ -162,7 +162,7 @@ pub fn serve(dir: &Path, dispatch: impl Fn(Call) + Send + 'static) -> io::Result
         }
         let too_large: Result = Err(failure(
             "response_too_large",
-            "Narrow the query or close Horizons and run it directly.",
+            "Narrow the query or close Bearing and run it directly.",
             1,
         ));
         serde_json::to_vec(&too_large).unwrap_or_default()

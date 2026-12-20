@@ -7,6 +7,7 @@ on:
       - 'horizons/**'
       - 'pc-gpui/Cargo.toml'
       - 'pc-gpui/crates/core/**'
+      - 'pc-gpui/crates/app/src/ui/markdown/**'
       - 'shared/mini-todo-markdown/**'
       - 'shared/mini-todo-protocol/**'
       - '.github/workflows/horizons-ci.yml'
@@ -16,6 +17,7 @@ on:
       - 'horizons/**'
       - 'pc-gpui/Cargo.toml'
       - 'pc-gpui/crates/core/**'
+      - 'pc-gpui/crates/app/src/ui/markdown/**'
       - 'shared/mini-todo-markdown/**'
       - 'shared/mini-todo-protocol/**'
       - '.github/workflows/horizons-ci.yml'
@@ -62,7 +64,7 @@ jobs:
           workspaces: './horizons -> target'
 
       - name: Format check
-        run: cargo fmt -p bearing -p bearing-core -p bearing-cli -p bearing-ipc --check
+        run: cargo fmt --all --check
 
       - name: Test core and CLI without desktop features
         shell: bash

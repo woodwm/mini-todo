@@ -252,8 +252,8 @@ fn inline_markdown(nodes: &[Node], defs: &Definitions) -> String {
     out
 }
 
-pub(super) use mini_todo_markdown::{escape_text, link_destination, link_title};
 use mini_todo_markdown::code_span;
+pub(super) use mini_todo_markdown::{escape_text, link_destination, link_title};
 
 fn write_children(nodes: &[Node], defs: &Definitions, out: &mut String) {
     for node in nodes {

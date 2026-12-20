@@ -260,7 +260,7 @@ Run these commands from `horizons/` to check the core and then all four packages
 ```sh
 cargo test --locked -p bearing-core
 cargo test --locked --workspace
-cargo fmt -p bearing -p bearing-core -p bearing-cli -p bearing-ipc --check
+cargo fmt --all --check
 cargo clippy --workspace --locked --all-targets -- -D warnings
 ```
 

@@ -21,12 +21,12 @@ pub(super) fn open(
 ) -> std::result::Result<Database, String> {
     let path = dir.join("data.db");
     // Database::open also runs shared migrations and changes journal mode. Reject
-    // newer Horizons profiles before allowing it to touch the database.
+    // newer Bearing profiles before allowing it to touch the database.
     if path.try_exists().map_err(|e| e.to_string())? {
         let found = profile_version(&path)?;
         if found > VERSION {
             return Err(format!(
-                "Horizons schema {found} is newer than supported version {VERSION}"
+                "Bearing schema {found} is newer than supported version {VERSION}"
             ));
         }
     }
