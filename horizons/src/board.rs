@@ -159,6 +159,12 @@ fn landscape() -> Arc<RenderImage> {
 mod editor;
 use editor::{Field, TaskEditor, TaskTarget};
 
+struct ResizeDetails;
+impl Render for ResizeDetails {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div()
+    }
+}
 enum Panel {
     Schedule(i64),
     Menu(i64),
@@ -195,6 +201,7 @@ pub struct Board {
     sky: Arc<RenderImage>,
     panel: Option<Panel>,
     picker: Option<NaiveDate>,
+    details_width: f32,
     full: Option<(i64, details::Editor)>,
     position: Point<Pixels>,
     page: Page,
@@ -309,6 +316,7 @@ impl Board {
             sky: landscape(),
             panel: None,
             picker: None,
+            details_width: 440.,
             full: None,
             position: point(px(0.), px(0.)),
             #[cfg(target_os = "macos")]
@@ -791,8 +799,10 @@ impl Board {
         window: &Window,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
-        let width = if matches!(panel, Panel::Inspect(..)) {
-            440.
+        let details = matches!(panel, Panel::Inspect(..));
+        let max_width = (f32::from(window.viewport_size().width) - 28.).min(780.);
+        let width = if details {
+            self.details_width.min(max_width)
         } else {
             320.
         };
@@ -812,7 +822,7 @@ impl Board {
             .shadow_lg()
             .occlude()
             .on_mouse_down_out(cx.listener(|this, _, _, cx| {
-                if !this.busy && !this.details_changed(cx) {
+                if !this.busy && this.flush_document(cx) {
                     this.panel = None;
                     cx.notify()
                 }
@@ -929,6 +939,19 @@ impl Board {
                                                     .child(self.tick(i, p, cx))
                                                     .child(
                                                         div()
+                                                            .id(("inspect-child", i.id as u64))
+                                                            .cursor_pointer()
+                                                            .hover(move |s| s.text_color(p.accent))
+                                                            .on_click(cx.listener({
+                                                                let child = i.id;
+                                                                move |b, _, _, cx| {
+                                                                    b.open(
+                                                                        Panel::Inspect(child, None),
+                                                                        b.position,
+                                                                        cx,
+                                                                    )
+                                                                }
+                                                            }))
                                                             .flex_1()
                                                             .min_w_0()
                                                             .when(i.done, |s| {
@@ -1070,6 +1093,33 @@ impl Board {
         };
         at.y -= px(20.);
 
+        if details {
+            at = point(window.viewport_size().width - px(width + 10.), px(10.));
+            content = content
+                .h(window.viewport_size().height - px(20.))
+                .relative()
+                .child(
+                    div()
+                        .id("resize-details")
+                        .absolute()
+                        .left_0()
+                        .top_0()
+                        .bottom_0()
+                        .w(px(9.))
+                        .cursor(CursorStyle::ResizeLeftRight)
+                        .hover(move |s| s.bg(p.line))
+                        .on_drag(ResizeDetails, |_, _, _, cx| cx.new(|_| ResizeDetails))
+                        .on_drag_move::<ResizeDetails>(cx.listener(
+                            move |b, event: &DragMoveEvent<ResizeDetails>, window, cx| {
+                                b.details_width = (f32::from(
+                                    window.viewport_size().width - event.event.position.x,
+                                ) - 10.)
+                                    .clamp(380., max_width.max(380.));
+                                cx.notify();
+                            },
+                        )),
+                );
+        }
         deferred(
             anchored()
                 .position(at)

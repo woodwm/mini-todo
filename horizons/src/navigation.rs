@@ -35,7 +35,7 @@ impl Board {
         }
         if key == "escape" {
             cx.stop_active_drag(w);
-            if !self.busy {
+            if !self.busy && self.flush_document(cx) {
                 self.panel = None;
                 self.inline = None;
                 self.adding_card = None;

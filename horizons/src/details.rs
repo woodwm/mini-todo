@@ -186,28 +186,16 @@ impl Board {
             return false;
         };
         let item = self.item(*id);
-        d.title.read(cx).value().as_ref() != item.title
+        d.title.read(cx).value().trim() != item.title
             || d.notes.read(cx).value().as_ref() != item.notes
-            || d.tags.read(cx).value().as_ref() != display_tags(&item.tags)
+            || normalize_tags(&d.tags.read(cx).value()) != item.tags
     }
 
     fn save_details(&mut self, cx: &mut Context<Self>) {
-        let Some(Panel::Inspect(id, Some(d))) = &self.panel else {
-            return;
-        };
-        let title = d.title.read(cx).value().trim().to_owned();
-        if title.is_empty() || !self.details_changed(cx) {
-            return;
+        if !self.busy && self.flush_document(cx) {
+            self.panel = None;
+            cx.notify();
         }
-        self.write(
-            Change::Details(
-                *id,
-                title,
-                d.notes.read(cx).value().to_string(),
-                normalize_tags(&d.tags.read(cx).value()),
-            ),
-            cx,
-        )
     }
 
     fn edit_tags(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -278,23 +266,26 @@ impl Board {
     }
 
     fn queue_save(&mut self, cx: &mut Context<Self>) {
-        let Some((_, d)) = &mut self.full else { return };
         self.error = None;
         let wait = cx
             .background_executor()
             .timer(std::time::Duration::from_millis(550));
-        d.timer = Some(cx.spawn(async move |this, cx| {
+        let timer = cx.spawn(async move |this, cx| {
             wait.await;
             let _ = this.update(cx, |b, cx| {
                 b.flush_document(cx);
                 cx.notify()
             });
-        }));
+        });
+        if let Some(editor) = self.active_editor() {
+            editor.timer = Some(timer);
+        }
     }
 
     pub(crate) fn flush_document(&mut self, cx: &mut Context<Self>) -> bool {
-        let Some((id, d)) = &mut self.full else {
-            return true;
+        let (id, d) = match (&mut self.full, &mut self.panel) {
+            (Some((id, d)), _) | (_, Some(Panel::Inspect(id, Some(d)))) => (id, d),
+            _ => return true,
         };
         if d.refresh_title {
             return true;
@@ -726,7 +717,8 @@ impl Board {
                     .justify_between()
                     .text_xs()
                     .text_color(p.muted)
-                    .child("Title")
+                    .child("Task details")
+                    .child(self.action("Close", p, cx, |b, _, cx| b.save_details(cx)))
                     .child(
                         self.action("Expand ↗", p, cx, Self::expand_document)
                             .text_color(p.accent),
@@ -741,32 +733,43 @@ impl Board {
             )
             .child(self.notes_view(item.id, d, false, p, cx))
             .child(self.tag_controls(d, p, cx))
-            .when(self.details_changed(cx), |s| {
-                s.child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .justify_between()
-                        .child(self.action("Cancel", p, cx, |this, w, cx| {
-                            if !this.busy {
-                                this.panel = None;
-                                this.focus.focus(w, cx);
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .text_xs()
+                    .child(
+                        div()
+                            .flex_1()
+                            .text_color(if self.error.is_some() {
+                                p.accent
+                            } else {
+                                p.muted
+                            })
+                            .child(self.error.clone().unwrap_or_else(|| {
+                                if self.details_changed(cx) {
+                                    "Saving…".into()
+                                } else {
+                                    "Saved locally".into()
+                                }
+                            })),
+                    )
+                    .when(self.details_changed(cx), |s| {
+                        s.child(self.action("Discard edits", p, cx, |b, w, cx| {
+                            if !b.busy {
+                                b.panel = None;
+                                b.error = None;
+                                b.focus.focus(w, cx);
                                 cx.notify()
                             }
                         }))
-                        .when(d.title.read(cx).value().trim().is_empty(), |s| {
-                            s.child("Enter a title")
-                        })
-                        .when(!d.title.read(cx).value().trim().is_empty(), |s| {
-                            s.child(
-                                self.action("Save changes", p, cx, |b, _, cx| b.save_details(cx))
-                                    .bg(p.ink)
-                                    .text_color(p.paper)
-                                    .hover(move |s| s.bg(p.accent)),
-                            )
-                        }),
-                )
-            })
+                    })
+                    .child(
+                        self.action("Done", p, cx, |b, _, cx| b.save_details(cx))
+                            .text_color(p.accent),
+                    ),
+            )
     }
 
     fn inspector(
@@ -1376,4 +1379,49 @@ fn long_email_click_and_scroll_survive_editing() {
         assert_eq!(field.read(cx).scroll_offset(), before);
         assert!(d.notes.read(cx).value().as_ref() == email.notes.replace(section, "Secxtion 310"));
     });
+}
+
+#[cfg(all(test, target_os = "macos", feature = "preview"))]
+#[core::prelude::v1::test]
+fn compact_editor_autosaves_and_guards_empty_titles() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = Arc::new(store::open(dir.path(), true, today_date()).unwrap());
+    let items = store::load(&db).unwrap();
+    let id = items[0].id;
+    let mut app = TestAppContext::single();
+    app.update(gpui_kit::init);
+    let win = app.add_window(|w, cx| Board::new(db.clone(), items, vec![], true, w, cx));
+    win.update(&mut app, |b, w, cx| {
+        b.open(Panel::Inspect(id, None), point(px(20.), px(80.)), cx);
+        b.prepare_details(w, cx);
+        b.active_editor()
+            .unwrap()
+            .title
+            .update(cx, |field, cx| field.replace_all("Updated", w, cx));
+    })
+    .unwrap();
+    app.run_until_parked();
+    app.executor()
+        .advance_clock(std::time::Duration::from_millis(650));
+    app.run_until_parked();
+    assert_eq!(store::load(&db).unwrap()[0].title, "Updated");
+    win.update(&mut app, |b, w, cx| {
+        assert_eq!(b.undo.len(), 1);
+        b.active_editor()
+            .unwrap()
+            .title
+            .update(cx, |field, cx| field.set_value("", w, cx));
+        b.save_details(cx);
+        assert!(b.panel.is_some());
+        assert!(b.error.is_some());
+        b.active_editor()
+            .unwrap()
+            .title
+            .update(cx, |field, cx| field.set_value("Finished", w, cx));
+        b.save_details(cx);
+        assert!(b.panel.is_none());
+        assert_eq!(b.undo.len(), 1);
+    })
+    .unwrap();
+    assert_eq!(store::load(&db).unwrap()[0].title, "Finished");
 }

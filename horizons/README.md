@@ -35,9 +35,9 @@ The subject becomes the title. The sender, sent date and message become one edit
 
 ## Task details
 
-Click a task for quick edits. Choose **Edit Markdown** to change the source and **Preview** to read the formatted note. **Save changes** or Return in the title or tags field saves the compact editor. Escape discards unsaved compact edits.
+Click a task for quick edits. Choose **Edit Markdown** to change the source and **Preview** to read the formatted note. The right-hand details panel autosaves while you type. Drag its left edge to resize it. Done, Escape and Return in the title or tags field save and close. Undo on the board reverses the last group of edits.
 
-Choose **Expand ↗** to work in the full Horizons window. The editor autosaves after a short pause and before leaving. Click in the notes to type at that position. **Edit** or Return in the title resumes writing in the visible part of the note. Reading and editing share the same scroll position. Inline Markdown markers appear around the caret. Use the toolbar or ⌘B and ⌘I to format text. Click outside the notes, choose **Done**, or press Escape to finish editing. Press Escape again or choose **Back** to return to your previous view. **Compact** returns to the popover. Undo while typing works in the focused field. Back on the board, Undo restores the state before the last group of consecutive autosaves.
+Choose **Expand ↗** to work in the full Horizons window. The editor autosaves after a short pause and before leaving. Click in the notes to type at that position. **Edit** or Return in the title resumes writing in the visible part of the note. Reading and editing share the same scroll position. Inline Markdown markers appear around the caret. Use the toolbar or ⌘B and ⌘I to format text. Click outside the notes, choose **Done**, or press Escape to finish editing. Press Escape again or choose **Back** to return to your previous view. **Compact** returns to the details panel. Undo while typing works in the focused field. Back on the board, Undo restores the state before the last group of consecutive autosaves.
 
 Use **Details** to show or hide scheduling, deadline, board, column, tags and subtasks. On narrow windows this opens a drawer. Tags are optional. Enter `work` or `#work` to create the same searchable `#work` tag. Repeating tasks carry notes and tags forward.
 

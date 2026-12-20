@@ -138,6 +138,9 @@ impl Board {
         {
             return Err("That board is unavailable. Choose another board.");
         }
+        if !self.flush_document(cx) {
+            return Err("Finish editing the current task in Horizons first.");
+        }
         let change = Change::Create {
             title,
             place: Placement::new(Horizon::Inbox, today_date()),
