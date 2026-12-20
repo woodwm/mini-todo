@@ -1,6 +1,6 @@
 # Horizons implementation plan • Phases 1–5
 
-**Status** — Phases 1–3 implemented. See the verification records for platform coverage.
+**Status** — Phases 1–3 and the Phase 3.5 test cleanup implemented. See the verification records for platform coverage.
 **Reviewed baseline** — `codex/horizons` at `4b1758591c899fdbea9367ad0f71aa59a11e7332`. Paths below are relative to `horizons/` unless prefixed with `../`.
 
 **Goal** — Make profile changes safe, remove proven duplication, then separate the desktop from storage while preserving planning semantics. Measure and improve performance, then refine everyday workflows and accessibility.
@@ -175,9 +175,23 @@ Baseline `aae748b` has 257 Rust test declarations across all configurations plus
 
 Four ignored cases are manual timing probes for snapshot reads, refresh, mutations and CLI workflows. The fifth is the child process for the profile-lock tests. Keep it out of the normal test runner. Its parent tests exercise normal and abrupt exit.
 
-### [ ] Consolidate overlapping scenarios and simplify fixtures
+### [x] Consolidate overlapping scenarios and simplify fixtures
 
-### [ ] Verify CI coverage and timings
+| Consolidated checks | Surviving coverage |
+|---|---|
+| Last service retains the lock | `workspace/tests.rs` verifies the live query, busy errors at both APIs and reopening after drop. Process exit tests remain separate. |
+| Stale approval | `tests/preview.rs` checks both the in-memory plan and serialized token against actor, clock, offset and workspace changes. |
+| Inbox details and placement | `store/tests.rs` reopens and schedules a child, checking its title, notes, tags and parent. |
+| Failed batch after an insert | `tests/command_validation.rs` checks rollback of new rows and edits. |
+| CLI middle-operation failure | `tests/workflow.rs` checks preview and apply on direct and IPC routes, including exit status, error index, row count and unchanged revision. |
+| Editor tags | `details/tests.rs` checks all four inputs for normalization, display and round trip. |
+| Agenda overlap | Desktop exercises actual grouping of deadlines and ongoing spans. Core `tests/service_agenda.rs` checks range inclusion. |
+
+The contention and undo suites share a fixed clock and mutation fixture. Desktop completion uses a fixed leap day. Windows menu tests share window setup while retaining separate temporary profiles. The desktop IPC test reuses one request through refusal, resolution and replay.
+
+### [x] Verify CI coverage and timings
+
+CI runs core, CLI and IPC independently of the desktop. The subsequent workspace command excludes those three packages and includes any future members. The coordinator still runs the full unfiltered workspace test locally. Keep both complete macOS preview suites. Enabling Windows menus changes the title bar, event dispatch and available layout space in shared scenarios. Test-name filters previously missed 23 preview tests.
 
 ## Phase 4 • Performance at realistic scale
 
@@ -324,7 +338,8 @@ Check wide and compact layouts, keyboard navigation, inline creation, Markdown a
 |---|---|---|---|---|
 | Phase 1 | `1cdca7c` | Workspace 179 passed, 5 ignored. Preview 93 passed. Windows preview 97 passed. No failures. | macOS 27.3 arm64, debug demo, release signing | [CI passed](https://github.com/woodwm/mini-todo/actions/runs/50620906165) on Windows, macOS and Ubuntu, including Ubuntu 26.04 package launches. |
 | Phase 2 | `a2d9f9b` | Workspace 183 passed, 5 ignored. Preview 98 passed. Windows preview 102 passed. No failures. | macOS 27.3 arm64, four demo render comparisons and release signing | [CI passed](https://github.com/woodwm/mini-todo/actions/runs/50622067352) on Windows, macOS and Ubuntu, including Ubuntu 26.04 package launches. |
-| Phase 3 | `499da27` | Workspace 192 passed, 5 ignored. Preview 102 passed. Windows preview 106 passed. No failures. | macOS 27.3 arm64, isolated demo, release signing | Native Windows and Linux checks pending CI. |
+| Phase 3 | `499da27` | Workspace 192 passed, 5 ignored. Preview 102 passed. Windows preview 106 passed. No failures. | macOS 27.3 arm64, isolated demo, release signing | [CI passed](https://github.com/woodwm/mini-todo/actions/runs/50624469939) on Windows, macOS and Ubuntu, including Ubuntu 26.04 package launches. |
+| Phase 3.5 | `ff99b2c` | Workspace 186 passed, 5 ignored. Preview 101 passed. Windows preview 105 passed. | macOS 27.3 arm64, isolated demo and release signing | Updated CI pending push. |
 | Phase 4 | Pending | Pending | Pending | |
 | Phase 5 | Pending | Pending | Pending | |
 
@@ -354,3 +369,11 @@ The workspace total excludes the nested run of the profile-lock helper. Four man
 - Desktop Agenda groups open tasks by the first upcoming date. CLI range queries also match ongoing spans and later deadlines. Tests exercise these differences and distinguish column zero from an omitted column. The domain command representation remains unchanged.
 - Separate operation, draft and editor state preserves inspector and document coexistence. Selection already had its own state. Navigation and GPUI focus stay on the board. Quick Capture releases the native hotkey on quit. Profile replacement drops pending calendar reads without changing saved selections.
 - Repeated the four Phase 2 renders in temporary homes and compared them with the pre-migration images. Both compact renders matched byte for byte. Differences in the wide renders were confined to one calendar cell and one card border and matched their hover colors. Launched the signed debug demo at both widths and checked CLI status during ownership and after quit. The first run timed out running the Swift quit helper. A precompiled AppKit helper quit each demo by PID and both runs passed. Keyboard, editor, drag, repeated completion, undo and draft recovery used automated tests. Calendar tests used sample data. Live EventKit access, global shortcut conflicts and native mail drops remain manual checks.
+
+### Phase 3.5 verification record
+
+- The cleanup reduced 257 Rust test declarations to 251 and removed 182 net lines of test code. The five ignored cases and two documentation examples are unchanged. No runtime code changed.
+- On the original revision, `cargo test --workspace --locked --no-fail-fast` intermittently failed at `crates/horizons-cli/tests/workflow.rs:236` with `WorkspaceError::Busy`. The desktop parity fixture opened a profile immediately after releasing its first handle. It now keeps the first handle. Twelve consecutive runs of `cargo test --locked -p horizons-cli --test workflow` passed without retries inside the tests.
+- On macOS the isolated suites passed 115 core and 28 CLI/IPC tests. The remaining workspace command passed 43. Their combined test names, multiplicities and ignored cases matched the full workspace run. Counting the two previews, CI runs 392 enabled test cases instead of 548, a 28.5% reduction in executions. Counts exclude the nested lock helper.
+- With the cache warm on `aae748b`, the full workspace step took 28.4 seconds locally versus 2.2 seconds excluding already tested packages. This comparison uses the same source revision and excludes compilation warm-up. Hosted end-to-end savings require a new CI run.
+- Formatting, Clippy, dependency checks, release CLI, strict app signature verification and the EventKit-disabled build passed. Both demo widths passed the isolated live CLI, quit and reopen check.
