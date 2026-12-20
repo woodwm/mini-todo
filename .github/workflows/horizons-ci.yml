@@ -80,10 +80,10 @@ jobs:
       - name: Tests
         run: cargo test --workspace --locked --no-fail-fast
 
-      - name: Calendar interaction tests
+      - name: Desktop and calendar interaction tests
         if: runner.os == 'macOS'
         run: |
-          cargo test --locked --features preview -- external hours:: board::calendars calendar_settings
+          cargo test --locked --features preview -- external hours:: board::calendars calendar_settings details:: capture undo templates
 
       - name: Release build
         if: runner.os != 'macOS'

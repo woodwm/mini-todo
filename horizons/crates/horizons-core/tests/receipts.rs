@@ -301,3 +301,48 @@ fn replay_requires_permission_for_follow_up_and_visibility_of_both_tasks() {
     assert_eq!(api.apply(complete).unwrap().change_set, result.change_set);
     assert_eq!(store::load(&db).unwrap().len(), 3);
 }
+
+#[test]
+fn editing_a_title_preserves_private_notes_and_retry_preserves_newer_work() -> Result<()> {
+    let dir = tempfile::tempdir().unwrap();
+    let db = open(dir.path());
+    let writer = service(&db, context(), ISSUED);
+    let id = writer.apply(create(&db))?.change_set.operations[0].task_id;
+    let details =
+        |title: &str| Change::Details(id.0, title.into(), "private".into(), "keep, remove".into());
+    store::commit(&db, details("Original"))?;
+    let version = reader(&db)
+        .versioned_task(GetTaskRequest {
+            id,
+            include_notes: false,
+        })
+        .unwrap();
+    let target = json!({"id":id,"expected_revision":version.revision});
+    let edit = request(
+        &db,
+        "edit",
+        json!([
+            {"op":"update_task","target":target,"title":"Edited","remove_tags":["remove"]},
+            {"op":"set_deadline","target":target,"deadline":"2028-02-29"},
+            {"op":"set_deadline","target":target,"deadline":null}
+        ]),
+    );
+    let preview = writer.preview(edit.clone())?;
+    assert!(!serde_json::to_string(&preview).unwrap().contains("private"));
+    let applied = writer.apply_preview(preview.plan)?;
+    let item = store::load(&db)?.pop().unwrap();
+    assert_eq!(item.title, "Edited");
+    assert_eq!(item.notes, "private");
+    assert_eq!(item.tags, "keep");
+    assert!(item.deadline.is_none());
+    store::commit(&db, details("Manual edit"))?;
+    let replay = writer.apply(edit)?;
+    assert!(replay.replayed);
+    assert_eq!(replay.change_set, applied.change_set);
+    assert_eq!(
+        writer.undo(&applied.change_set.id).unwrap_err().code,
+        Code::UndoConflict
+    );
+    assert_eq!(store::load(&db)?[0].title, "Manual edit");
+    Ok(())
+}
