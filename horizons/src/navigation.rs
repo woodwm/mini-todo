@@ -175,10 +175,14 @@ impl Board {
         p: Palette,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
-        let count = if page == Page::Inbox && sidebar {
-            self.inbox_count()
-        } else {
-            0
+        let count = match page {
+            Page::Inbox => self.inbox_count(),
+            Page::Today => self
+                .items
+                .iter()
+                .filter(|i| !i.done && agenda::due(i, today_date()))
+                .count(),
+            _ => 0,
         };
         div()
             .id(page.title())
@@ -196,6 +200,9 @@ impl Board {
             .when(sidebar, |s| {
                 s.mb_1().child(match page {
                     Page::Inbox => "↓",
+                    Page::Today => "☀",
+                    Page::Upcoming => "→",
+                    Page::Completed => "✓",
                     Page::Horizons => "◒",
                     Page::Calendar => "▦",
                     Page::Days => "▥",
@@ -205,13 +212,21 @@ impl Board {
                     Page::Project(_) => "▢",
                 })
             })
-            .when(page == self.page, |s| {
-                s.bg(if sidebar { p.paper } else { p.wash })
-                    .text_color(p.accent)
-                    .font_weight(FontWeight::SEMIBOLD)
+            .when(
+                page == self.page
+                    || (page == Page::Calendar && sidebar && Page::CALENDAR.contains(&self.page)),
+                |s| {
+                    s.bg(if sidebar { p.paper } else { p.wash })
+                        .text_color(p.accent)
+                        .font_weight(FontWeight::SEMIBOLD)
+                },
+            )
+            .child(if !sidebar && page == Page::Calendar {
+                "Grid"
+            } else {
+                page.title()
             })
-            .child(page.title())
-            .when(sidebar && page == Page::Inbox && count > 0, |s| {
+            .when(sidebar && count > 0, |s| {
                 s.child(div().flex_1())
                     .child(div().text_xs().text_color(p.muted).child(count.to_string()))
             })
@@ -236,21 +251,29 @@ impl Board {
                 cx.notify()
             }))
     }
+    pub(super) fn calendar_tabs(&self, p: Palette, cx: &mut Context<Self>) -> Div {
+        div().flex().justify_center().py_1().child(
+            div()
+                .flex()
+                .items_center()
+                .rounded_md()
+                .border_1()
+                .border_color(p.line)
+                .p_1()
+                .gap_2()
+                .text_sm()
+                .children(
+                    Page::CALENDAR
+                        .into_iter()
+                        .map(|page| self.page_button(page, false, p, cx)),
+                ),
+        )
+    }
     pub(super) fn sidebar(&self, p: Palette, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         div()
             .id("sidebar")
             .overflow_y_scroll()
-            .w(px(
-                if self
-                    .projects
-                    .iter()
-                    .any(|b| b.template.is_none() && !b.archived)
-                {
-                    160.
-                } else {
-                    120.
-                },
-            ))
+            .w(px(160.))
             .flex_shrink_0()
             .bg(p.wash)
             .p_2()

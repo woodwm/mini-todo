@@ -1,0 +1,238 @@
+use super::*;
+
+// A deadline can bring an otherwise unscheduled task into view without
+// changing its placement. A task with both dates appears only once.
+fn next_date(item: &Item) -> Option<NaiveDate> {
+    let scheduled = item.period.filter(|_| item.lane == Horizon::Today);
+    scheduled.into_iter().chain(item.deadline).min()
+}
+pub(super) fn due(item: &Item, day: NaiveDate) -> bool {
+    next_date(item).is_some_and(|date| date <= day)
+}
+
+impl Board {
+    pub(super) fn daily_page(&self, p: Palette, cx: &mut Context<Self>) -> impl IntoElement {
+        let today = today_date();
+        let page = self.page;
+        let mut rows: Vec<_> = self
+            .items
+            .iter()
+            .filter(|i| match page {
+                Page::Today => !i.done && due(i, today),
+                Page::Upcoming => !i.done && next_date(i).is_some_and(|date| date > today),
+                _ => i.done,
+            })
+            .collect();
+        let mut groups = std::collections::BTreeMap::new();
+        if page == Page::Today {
+            rows.sort_by_key(|i| i.schedule.block.map(|b| b.0).unwrap_or(u16::MAX));
+        }
+        for item in rows {
+            let group = match page {
+                Page::Completed => (0, None),
+                Page::Upcoming => (0, next_date(item)),
+                _ if next_date(item).is_some_and(|date| date < today) => (0, None),
+                _ if item.schedule.block.is_some() => (1, None),
+                _ => (2, None),
+            };
+            groups.entry(group).or_insert_with(Vec::new).push(item);
+        }
+        let completed: Vec<_> = self
+            .items
+            .iter()
+            .filter(|i| {
+                i.done
+                    && (i.period == Some(today) && i.lane == Horizon::Today
+                        || i.deadline == Some(today))
+            })
+            .collect();
+        let empty = groups.is_empty();
+        let planned = self
+            .items
+            .iter()
+            .filter(|i| {
+                i.period == Some(today) && i.lane == Horizon::Today || i.deadline == Some(today)
+            })
+            .count();
+        let mut body = div()
+            .w_full()
+            .max_w(px(740.))
+            .pb_6()
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .mb_3()
+                    .child(
+                        div()
+                            .font_family("Georgia")
+                            .text_size(px(30.))
+                            .child(match page {
+                                Page::Today => today.format("%A, %-d %B").to_string(),
+                                Page::Upcoming => "Upcoming".into(),
+                                _ => "Completed tasks".into(),
+                            }),
+                    )
+                    .when(page == Page::Today, |s| {
+                        s.child(
+                            self.action("Day schedule →", p, cx, move |b, w, cx| {
+                                b.open_planner(Page::Hours, today, w, cx)
+                            })
+                            .text_sm()
+                            .text_color(p.accent),
+                        )
+                    }),
+            )
+            .when(page == Page::Today && planned > 0, |s| {
+                s.child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_3()
+                        .mb_4()
+                        .child(
+                            div().flex_1().rounded_full().bg(p.line).h(px(5.)).child(
+                                div()
+                                    .h_full()
+                                    .rounded_full()
+                                    .bg(p.accent)
+                                    .w(relative(completed.len() as f32 / planned as f32)),
+                            ),
+                        )
+                        .child(div().text_xs().text_color(p.muted).child(format!(
+                            "{} of {planned} planned tasks done",
+                            completed.len()
+                        ))),
+                )
+            })
+            .when(page == Page::Today, |s| s.child(self.capture_bar(p, cx)))
+            .when(page == Page::Upcoming, |s| {
+                s.child(
+                    div()
+                        .text_sm()
+                        .text_color(p.muted)
+                        .child("Scheduled days and deadlines, grouped by the earlier date."),
+                )
+            })
+            .when(empty, |s| {
+                s.child(
+                    div()
+                        .rounded_lg()
+                        .bg(p.wash)
+                        .p_4()
+                        .mt_3()
+                        .text_color(p.muted)
+                        .child(match page {
+                            Page::Today => {
+                                "Nothing outstanding today. Add a task or plan from Inbox."
+                            }
+                            Page::Upcoming => "No future day tasks or deadlines.",
+                            _ => {
+                                "Completed tasks will appear here. Click a checkmark to reopen one."
+                            }
+                        }),
+                )
+            });
+        for ((section, date), items) in groups {
+            let title = match page {
+                Page::Upcoming => date.unwrap().format("%a, %-d %b %Y").to_string(),
+                Page::Completed => "All completed".into(),
+                _ => ["Overdue", "Scheduled", "Today"][section].into(),
+            };
+            body = body
+                .child(
+                    div()
+                        .mt_4()
+                        .mb_1()
+                        .text_sm()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(if page == Page::Today && section == 0 {
+                            p.accent
+                        } else {
+                            p.muted
+                        })
+                        .child(format!("{title}   {}", items.len())),
+                )
+                .children(items.into_iter().map(|i| self.agenda_row(i, p, cx)));
+        }
+        if page == Page::Today {
+            body = body.child(div().mt_4().text_color(p.accent).child(self.action(
+                "Plan from Inbox →",
+                p,
+                cx,
+                |b, w, cx| b.open_inbox(w, cx),
+            )));
+            if !completed.is_empty() {
+                body = body
+                    .child(
+                        div()
+                            .id("today-done")
+                            .py_3()
+                            .cursor_pointer()
+                            .text_color(p.muted)
+                            .child(format!(
+                                "{} Completed ({})",
+                                if self.show_completed { "▾" } else { "▸" },
+                                completed.len()
+                            ))
+                            .on_click(cx.listener(|b, _, _, cx| {
+                                b.show_completed = !b.show_completed;
+                                cx.notify()
+                            })),
+                    )
+                    .when(self.show_completed, |s| {
+                        s.children(completed.into_iter().map(|i| self.agenda_row(i, p, cx)))
+                    });
+            }
+        }
+        div()
+            .id(SharedString::from(format!("daily-{}", page.title())))
+            .flex_1()
+            .min_w_0()
+            .overflow_y_scroll()
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .items_center()
+                    .px_5()
+                    .pt_6()
+                    .child(body),
+            )
+    }
+
+    fn agenda_row(&self, item: &Item, p: Palette, cx: &mut Context<Self>) -> Div {
+        let id = item.id;
+        div()
+            .flex()
+            .items_center()
+            .gap_2()
+            .border_b_1()
+            .border_color(p.line)
+            .py_1()
+            .child(div().flex_1().min_w_0().child(self.row(item, p, cx)))
+            .when_some(item.deadline, |s, date| {
+                s.child(
+                    div()
+                        .text_xs()
+                        .text_color(p.accent)
+                        .child(date.format("Due %-d %b").to_string()),
+                )
+            })
+            .when(!item.done, |s| {
+                s.child(
+                    div()
+                        .id(("plan-agenda", id as u64))
+                        .cursor_pointer()
+                        .p_2()
+                        .text_color(p.accent)
+                        .text_sm()
+                        .child("Plan…")
+                        .on_click(cx.listener(move |b, e: &ClickEvent, w, cx| {
+                            b.edit_task(id, e.position(), w, cx)
+                        })),
+                )
+            })
+    }
+}

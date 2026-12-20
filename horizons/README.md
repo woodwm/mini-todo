@@ -45,9 +45,9 @@ Use **Details** to show or hide scheduling, deadline, board, column, tags and su
 
 Open **Inbox** or launch with `--inbox`. Type a task and press Return to save it without a date. Cmd+Shift+I opens a new Inbox item from any page when no popover is open. Unscheduled items stay separate from Lifetime goals.
 
-**Inbox** holds tasks you haven’t planned yet. **Today** in Horizons shows tasks scheduled for the current day. A deadline alone does not schedule a task.
+**Inbox** holds tasks you haven’t planned yet. **Today** shows day tasks, deadlines and unfinished work from earlier days. **Upcoming** groups future tasks by the earlier of their scheduled day and deadline. **Completed** lets you reopen tasks across boards. A deadline alone does not schedule a task.
 
-Choose **Move to Today** to move an item out of Inbox and onto today’s plan, or **Plan…** to choose another date or horizon. **View Today →** opens Horizons at the current day. Use **Plan from Inbox** below today’s tasks to review the remaining unplanned items. To move a day task back, right-click it and choose **Move to Inbox**. Horizons asks before clearing a time block or repeat rule. Completed Inbox tasks appear under **Completed**. The sidebar count includes only open Inbox items.
+Choose **Move to Today** to move an item out of Inbox and onto today’s plan, or **Plan…** to choose another date or horizon. **View Today →** opens the Today page. Use **Plan from Inbox** below today’s tasks to review the remaining unplanned items. To move a day task back, right-click it and choose **Move to Inbox**. Horizons asks before clearing a time block or repeat rule. Completed Inbox tasks appear under **Completed**. The sidebar count includes only open Inbox items.
 
 The first launch upgrades the local Horizons schema to version 8 in a transaction. Version 7 email copies are converted to Markdown. When edited notes differ from the message, the original email is appended below them. Plain-text notes remain in place. Existing board tasks start in the first workflow column with their dates and completion states intact. Use this build for upgraded profiles. Older versions do not understand deleted items, boards or schedules.
 
@@ -92,7 +92,7 @@ Select **Day** in the editor to enter a local time range such as `09:15-10:45`. 
 
 ## Calendar and scheduling
 
-Select **Calendar** or launch with `--calendar`. All pages share the same tasks. Use the sidebar or the compact view switch at the top of a smaller window. Cmd+B toggles the sidebar on wide windows.
+Select **Calendar** or launch with `--calendar`. Switch between Grid, Hours, Days, Weeks and Months at the top of Calendar. All pages share the same tasks. Use the sidebar or the compact view switch at the top of a smaller window. Cmd+B toggles the sidebar on wide windows.
 
 - Click an empty day, week or month area to create an item there. Click a date or **+N more** to see its full list. Use the arrow keys and Return to browse days. Escape closes a popover or cancels a drag.
 - Drag a visible task title to a day, week or month to reschedule it. To keep a goal in place and schedule one step, use **Add subtask** or **Add subgoal** instead.

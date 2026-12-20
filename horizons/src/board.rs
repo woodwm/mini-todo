@@ -3,11 +3,13 @@ use chrono::{Datelike, Duration, Local, Months, NaiveDate};
 use store::{Placement, Project, Repeat, Schedule};
 #[path = "actions.rs"]
 mod actions;
+#[path = "agenda.rs"]
+mod agenda;
+#[path = "calendar.rs"]
+mod calendar;
 #[cfg(target_os = "macos")]
 #[path = "capture.rs"]
 pub(crate) mod capture;
-#[path = "calendar.rs"]
-mod calendar;
 #[path = "days.rs"]
 mod days;
 #[path = "details.rs"]
@@ -35,6 +37,9 @@ mod weeks;
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 enum Page {
+    Today,
+    Upcoming,
+    Completed,
     Inbox,
     Horizons,
     Calendar,
@@ -46,9 +51,15 @@ enum Page {
 }
 
 impl Page {
-    const ALL: [Self; 7] = [
+    const ALL: [Self; 6] = [
         Self::Inbox,
+        Self::Today,
+        Self::Upcoming,
         Self::Horizons,
+        Self::Calendar,
+        Self::Completed,
+    ];
+    const CALENDAR: [Self; 5] = [
         Self::Calendar,
         Self::Hours,
         Self::Days,
@@ -61,6 +72,9 @@ impl Page {
     fn title(self) -> &'static str {
         match self {
             Self::Inbox => "Inbox",
+            Self::Today => "Today",
+            Self::Upcoming => "Upcoming",
+            Self::Completed => "Completed",
             Self::Horizons => "Horizons",
             Self::Calendar => "Calendar",
             Self::Days => "Days",
@@ -256,6 +270,10 @@ impl Board {
             timeline: ScrollHandle::new(),
             page: if let Some(id) = demo_board {
                 Page::Project(id)
+            } else if std::env::args().any(|a| a == "--today") {
+                Page::Today
+            } else if std::env::args().any(|a| a == "--upcoming") {
+                Page::Upcoming
             } else if std::env::args().any(|a| a == "--hours") {
                 Page::Hours
             } else if std::env::args().any(|a| a == "--inbox") {
@@ -315,7 +333,9 @@ impl Board {
             Page::Months => Horizon::Month,
             _ => Horizon::Today,
         };
-        let date = if lane.undated() {
+        let date = if self.page == Page::Upcoming {
+            today_date() + Duration::days(1)
+        } else if lane.undated() || matches!(self.page, Page::Today | Page::Completed) {
             today_date()
         } else if matches!(self.page, Page::Calendar | Page::Hours) || self.page.is_planner() {
             self.selected
@@ -1045,6 +1065,7 @@ impl Render for Board {
         let target = match self.page {
             Page::Project(id) => Some((self.page, Horizon::Inbox, None, self.active_column(id))),
             Page::Inbox => Some((self.page, Horizon::Inbox, None, None)),
+            Page::Today => Some((self.page, Horizon::Today, Some(day), None)),
             page => self
                 .inline
                 .filter(|(active, _)| *active == page)
@@ -1079,7 +1100,10 @@ impl Render for Board {
             }
         } else {
             let place = Placement::new(Horizon::Today, day);
-            let today = self.items.iter().filter(|i| place.matches(i));
+            let today = self
+                .items
+                .iter()
+                .filter(|i| place.matches(i) || i.deadline == Some(day));
             format!(
                 "{} of {} done today",
                 today.clone().filter(|i| i.done).count(),
@@ -1173,49 +1197,65 @@ impl Render for Board {
                         self.sidebar && window.viewport_size().width >= px(1120.),
                         |s| s.child(self.sidebar(p, cx)),
                     )
-                    .map(|s| {
-                        if let Page::Project(id) = self.page {
-                            s.child(self.project_page(id, p, window, cx))
-                        } else if self.page == Page::Hours {
-                            s.child(self.hours_page(p, window, cx))
-                        } else if self.page == Page::Inbox {
-                            s.child(self.inbox_page(p, window, cx))
-                        } else if self.page == Page::Months {
-                            s.child(self.months_page(p, window, cx))
-                        } else if self.page.is_planner() {
-                            s.child(self.planner_page(p, window, cx))
-                        } else if self.page == Page::Calendar {
-                            s.child(self.calendar_page(p, window, cx))
-                        } else {
-                            s.child(
-                                div()
-                                    .flex()
-                                    .flex_col()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .child(
-                                        img(self.sky.clone())
-                                            .w_full()
-                                            .h(px(108.))
-                                            .flex_shrink_0()
-                                            .object_fit(ObjectFit::Fill),
-                                    )
-                                    .child(
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .flex_1()
+                            .min_w_0()
+                            .min_h_0()
+                            .when(Page::CALENDAR.contains(&self.page), |el| {
+                                el.child(self.calendar_tabs(p, cx))
+                            })
+                            .child(div().flex().flex_1().min_h_0().min_w_0().map(|s| {
+                                if matches!(
+                                    self.page,
+                                    Page::Today | Page::Upcoming | Page::Completed
+                                ) {
+                                    s.child(self.daily_page(p, cx))
+                                } else if let Page::Project(id) = self.page {
+                                    s.child(self.project_page(id, p, window, cx))
+                                } else if self.page == Page::Hours {
+                                    s.child(self.hours_page(p, window, cx))
+                                } else if self.page == Page::Inbox {
+                                    s.child(self.inbox_page(p, window, cx))
+                                } else if self.page == Page::Months {
+                                    s.child(self.months_page(p, window, cx))
+                                } else if self.page.is_planner() {
+                                    s.child(self.planner_page(p, window, cx))
+                                } else if self.page == Page::Calendar {
+                                    s.child(self.calendar_page(p, window, cx))
+                                } else {
+                                    s.child(
                                         div()
-                                            .id("board")
                                             .flex()
+                                            .flex_col()
                                             .flex_1()
-                                            .min_h_0()
-                                            .overflow_x_scroll()
-                                            .children(
-                                                Horizon::BOARD
-                                                    .into_iter()
-                                                    .map(|lane| self.lane(lane, p, cx)),
+                                            .min_w_0()
+                                            .child(
+                                                img(self.sky.clone())
+                                                    .w_full()
+                                                    .h(px(108.))
+                                                    .flex_shrink_0()
+                                                    .object_fit(ObjectFit::Fill),
+                                            )
+                                            .child(
+                                                div()
+                                                    .id("board")
+                                                    .flex()
+                                                    .flex_1()
+                                                    .min_h_0()
+                                                    .overflow_x_scroll()
+                                                    .children(
+                                                        Horizon::BOARD
+                                                            .into_iter()
+                                                            .map(|lane| self.lane(lane, p, cx)),
+                                                    ),
                                             ),
-                                    ),
-                            )
-                        }
-                    }),
+                                    )
+                                }
+                            })),
+                    ),
             )
             .child(
                 div()

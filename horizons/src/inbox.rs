@@ -23,7 +23,7 @@ impl Board {
             return;
         }
         self.periods[Horizon::Today as usize] = today_date();
-        self.page = Page::Horizons;
+        self.page = Page::Today;
         self.inline = None;
         self.focus.focus(w, cx);
         cx.notify();
@@ -38,6 +38,7 @@ impl Board {
             return;
         }
         let place = match self.page {
+            Page::Today => Placement::new(Horizon::Today, today_date()),
             Page::Project(_) | Page::Inbox => Placement::new(Horizon::Inbox, today_date()),
             page => match self.inline {
                 Some((active, place)) if active == page => place,
@@ -300,7 +301,7 @@ fn planning_from_inbox_keeps_one_task_and_protects_schedules() {
         assert_eq!(b.items.len(), 1);
         assert!(day.matches(b.item(id)));
         b.view_today(w, cx);
-        assert!(b.page == Page::Horizons);
+        assert!(b.page == Page::Today);
         assert_eq!(b.periods[Horizon::Today as usize], today);
         b.move_task(id, inbox, cx);
     })
