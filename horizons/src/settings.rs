@@ -12,6 +12,8 @@ pub(super) struct Tools {
     pub(super) backing_up: bool,
     note: String,
     export_status: bool,
+    #[cfg(test)]
+    fail_reload: bool,
     scroll: ScrollHandle,
 }
 enum Job {
@@ -194,6 +196,8 @@ impl Board {
             self.tools.scroll.scroll_to_bottom();
         }
         let db = self.db.clone();
+        #[cfg(test)]
+        let fail_reload = std::mem::take(&mut self.tools.fail_reload);
         let task = cx.background_executor().spawn(async move {
             match job {
                 Job::Backup => {
@@ -203,6 +207,10 @@ impl Board {
                     data::export(&db).map(|dir| (format!("Exported to {}", dir.display()), None))
                 }
                 Job::Restore(file) => data::restore(&db, &file).and_then(|_| {
+                    #[cfg(test)]
+                    if fail_reload {
+                        return Err("Injected reload failure".into());
+                    }
                     let items = store::load(&db).map_err(|e| e.to_string())?;
                     let projects = store::load_projects(&db).map_err(|e| e.to_string())?;
                     Ok((
@@ -646,4 +654,45 @@ fn calendar_settings_return_to_top_on_narrow_windows() {
         connect.top() >= viewport.top() && connect.bottom() <= viewport.bottom(),
         "{connect:?} outside {viewport:?}"
     );
+}
+
+#[cfg(all(test, target_os = "macos", feature = "preview"))]
+#[::core::prelude::v1::test]
+fn failed_reload_after_restore_blocks_stale_edits() {
+    let dir = tempfile::tempdir().unwrap();
+    let today = today_date();
+    let db = Arc::new(store::open(dir.path(), false, today).unwrap());
+    data::set(&db, "daily", "off").unwrap();
+    let backup = data::snapshot(&db, "manual").unwrap();
+    let mut app = TestAppContext::single();
+    app.update(gpui_kit::init);
+    let win = app.add_window(|w, cx| Board::new(db, vec![], vec![], false, w, cx));
+    win.update(&mut app, |b, _, cx| {
+        b.create_task(
+            "Pre-restore".into(),
+            Placement::new(Horizon::Inbox, today),
+            None,
+            Schedule::default(),
+            cx,
+        );
+    })
+    .unwrap();
+    app.run_until_parked();
+    win.update(&mut app, |b, _, cx| {
+        assert_eq!(b.items.len(), 1);
+        assert!(b.commands.can_undo());
+        b.page = Page::Settings;
+        b.tools.fail_reload = true;
+        b.run_job(Job::Restore(backup), cx);
+    })
+    .unwrap();
+    app.run_until_parked();
+    win.update(&mut app, |b, _, cx| {
+        assert!(store::load(&b.db).unwrap().is_empty());
+        assert_eq!(data::snapshots(&b.db).unwrap().len(), 2);
+        assert!(b.busy && b.ipc_stale, "{}", b.tools.note);
+        assert!(b.items.is_empty() && !b.commands.can_undo());
+        assert!(b.can_quit(cx));
+    })
+    .unwrap();
 }
