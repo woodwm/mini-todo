@@ -68,6 +68,7 @@ pub(crate) fn install(cx: &mut App, board: WeakEntity<Board>) {
         while let Ok(event) = rx.recv().await {
             if board
                 .update(cx, |board, cx| match event {
+                    Event::Open if board.recovery.is_some() => {}
                     Event::Open => {
                         // AppKit copies each name before returning.
                         unsafe {

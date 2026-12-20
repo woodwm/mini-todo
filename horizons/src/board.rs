@@ -277,7 +277,8 @@ pub struct Board {
     guide: bool,
     tools: settings::Tools,
     ipc_listener: Option<horizons_ipc::Listener>,
-    ipc_stale: bool,
+    recovery: Option<settings::Recovery>,
+    refresh_epoch: u64,
     db: Arc<Database>,
     items: Vec<Item>,
     projects: Vec<Project>,
@@ -490,7 +491,8 @@ impl Board {
             #[cfg(target_os = "macos")]
             promised_email: None,
             ipc_listener: None,
-            ipc_stale: false,
+            recovery: None,
+            refresh_epoch: 0,
             busy: false,
             error: None,
         };
@@ -506,7 +508,7 @@ impl Board {
         }
         board.load_profile_preferences();
         if matches!(board.page, Page::Settings | Page::Trash) {
-            board.refresh_tools();
+            board.refresh_tools(cx);
         }
         if board.page == Page::Hours {
             board.reveal_hours()

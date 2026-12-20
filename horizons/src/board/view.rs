@@ -92,20 +92,15 @@ impl Board {
 
 impl Render for Board {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        if self.ipc_stale {
-            return div()
-                .size_full()
-                .bg(rgb(0xfffefa))
-                .text_color(rgb(0x292c36))
-                .p_6()
-                .child("Changes were saved. Restart Horizons to reload your tasks.");
-        }
-        let day = self.prepare_view(window, cx);
         let dark = matches!(
             window.appearance(),
             WindowAppearance::Dark | WindowAppearance::VibrantDark
         );
         let p = Palette::new(dark);
+        if let Some(reason) = self.recovery {
+            return self.recovery_page(reason, p, cx);
+        }
+        let day = self.prepare_view(window, cx);
         let sidebar_visible = sidebar_visible(window, self.sidebar);
         let width = content_width(window, self.sidebar);
         if self.page == Page::Horizons {

@@ -27,7 +27,7 @@ impl Board {
             return;
         }
         if matches!(page, Page::Trash | Page::Settings) {
-            self.refresh_tools();
+            self.refresh_tools(cx);
         }
         self.page = page;
         if page == Page::Hours {

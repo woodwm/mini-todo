@@ -11,12 +11,20 @@ pub(super) struct Tools {
     backup_day: Option<NaiveDate>,
     pub(super) backing_up: bool,
     note: String,
+    retrying: bool,
     export_status: bool,
     #[cfg(test)]
     fail_reload: bool,
     scroll: ScrollHandle,
 }
+#[derive(Clone, Copy)]
+pub(super) enum Recovery {
+    Restore,
+    External,
+}
+
 enum Job {
+    Retry(Recovery),
     Backup,
     Export,
     Restore(PathBuf),
@@ -124,7 +132,7 @@ impl Board {
                     }
                 }
                 if board.page == Page::Settings {
-                    board.refresh_tools();
+                    board.refresh_tools(cx);
                 }
                 cx.notify();
             });
@@ -132,12 +140,12 @@ impl Board {
         .detach();
     }
     pub(crate) fn can_quit(&mut self, cx: &mut Context<Self>) -> bool {
-        if self.busy && !self.ipc_stale {
+        if self.busy && self.recovery.is_none() {
             self.error = Some("Please wait for saving to finish, then quit again.".into());
             cx.notify();
             return false;
         }
-        if !self.ipc_stale && (!self.finish_note(cx) || !self.flush_document(cx)) {
+        if self.recovery.is_none() && (!self.finish_note(cx) || !self.flush_document(cx)) {
             return false;
         }
         // Do not start a queued write after the window has agreed to quit.
@@ -158,34 +166,164 @@ impl Board {
             && data::preference(&self.db, "guide").is_none();
     }
 
-    pub(super) fn refresh_tools(&mut self) {
-        self.tools.trash = data::trash(&self.db).unwrap_or_else(|e| {
-            self.error = Some(e.to_string());
-            vec![]
+    pub(super) fn refresh_tools(&mut self, cx: &mut Context<Self>) {
+        self.refresh_epoch += 1;
+        let epoch = self.refresh_epoch;
+        let db = self.db.clone();
+        let read = cx.background_executor().spawn(async move {
+            let trash = data::trash(&db);
+            let files = data::snapshots(&db);
+            let startup = data::preference(&db, "startup").unwrap_or_else(|| "Horizons".into());
+            let daily = data::preference(&db, "daily").as_deref() != Some("off");
+            (trash, files, startup, daily)
         });
-        self.tools.files = data::snapshots(&self.db).unwrap_or_else(|e| {
-            self.error = Some(e);
-            vec![]
-        });
-        self.tools.startup =
-            data::preference(&self.db, "startup").unwrap_or_else(|| "Horizons".into());
-        self.tools.daily = data::preference(&self.db, "daily").as_deref() != Some("off");
+        cx.spawn(async move |this, cx| {
+            let (trash, files, startup, daily) = read.await;
+            let _ = this.update(cx, |b, cx| {
+                if b.refresh_epoch != epoch {
+                    return;
+                }
+                let mut warnings = Vec::new();
+                b.tools.trash = trash.unwrap_or_else(|e| {
+                    warnings.push(format!("Could not load Trash: {e}"));
+                    vec![]
+                });
+                b.tools.files = files.unwrap_or_else(|e| {
+                    warnings.push(format!("Could not list backups: {e}"));
+                    vec![]
+                });
+                if !warnings.is_empty() {
+                    b.error = Some(warnings.join(" "));
+                }
+                b.tools.startup = startup;
+                b.tools.daily = daily;
+                if b.tools.export_status && b.page == Page::Settings {
+                    b.tools.scroll.scroll_to_bottom();
+                }
+                cx.notify();
+            });
+        })
+        .detach();
     }
     fn preference(&mut self, key: &str, value: &str, cx: &mut Context<Self>) {
         if self.busy {
             return;
         }
         self.error = data::set(&self.db, key, value).err().map(|e| e.to_string());
-        self.refresh_tools();
-        if key == "daily" && self.tools.daily {
+        self.refresh_tools(cx);
+        if key == "daily" && value != "off" && self.error.is_none() {
             self.tools.backup_day = None;
             self.daily_backup(cx);
         }
         cx.notify()
     }
+
+    pub(super) fn ensure_valid_page(&mut self) {
+        if let Page::Project(id) = self.page
+            && !self
+                .projects
+                .iter()
+                .any(|p| p.id == id && !p.archived && p.template.is_none())
+        {
+            self.page = Page::Horizons;
+        }
+    }
+
+    // Never apply a callback from a pre-replacement settings read to this profile.
+    pub(super) fn require_reload(&mut self, reason: Recovery) {
+        self.recovery = Some(reason);
+        self.busy = true;
+        self.refresh_epoch += 1;
+        self.commands.clear_history();
+        self.items.clear();
+        self.projects.clear();
+        self.period_notes.clear();
+        self.saved_searches.clear();
+        self.selection = Default::default();
+        self.lists.clear();
+        self.adding_card = None;
+        self.inline = None;
+        self.drafts = Default::default();
+        self.tools = Default::default();
+        self.panel = None;
+        self.inspector = None;
+        self.full = None;
+        self.note_editor = None;
+        self.picker = None;
+        self.typing_deadline = false;
+        self.task_drag = None;
+        self.move_notice = None;
+        #[cfg(windows_menu)]
+        {
+            self.windows_menu = None;
+        }
+    }
+
+    pub(super) fn recovery_page(
+        &mut self,
+        reason: Recovery,
+        p: Palette,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let message = match reason {
+            Recovery::Restore => "Backup restored. Your previous data is in a safety backup.",
+            Recovery::External => "External changes were saved.",
+        };
+        let actions =
+            div()
+                .flex()
+                .gap_2()
+                .when(!self.tools.retrying, |row| {
+                    row.child(ui::primary("retry-reload", "Retry reload", p).on_click(
+                        cx.listener(move |b, _, _, cx| b.run_job(Job::Retry(reason), cx)),
+                    ))
+                })
+                .child(
+                    ui::secondary("quit-reload", "Quit", p).on_click(cx.listener(|b, _, _, cx| {
+                        if b.can_quit(cx) {
+                            cx.quit();
+                        }
+                    })),
+                );
+        div()
+            .size_full()
+            .bg(p.paper)
+            .text_color(p.ink)
+            .p_6()
+            .flex()
+            .flex_col()
+            .gap_3()
+            .child(message)
+            .child("Horizons couldn’t reload the saved profile. Retry or quit and reopen Horizons.")
+            .child(actions)
+            .child(self.tools.note.clone())
+    }
+
     fn run_job(&mut self, job: Job, cx: &mut Context<Self>) {
-        if self.busy {
+        if matches!(job, Job::Retry(_)) {
+            if self.recovery.is_none() || self.tools.retrying {
+                return;
+            }
+            self.tools.retrying = true;
+        } else if self.busy {
             return;
+        }
+        if matches!(job, Job::Restore(_)) {
+            if self.tools.backing_up || cx.has_active_drag() {
+                self.error =
+                    Some("Wait for the current operation to finish, then restore again.".into());
+                cx.notify();
+                return;
+            }
+            #[cfg(target_os = "macos")]
+            if self.promised_email.is_some() {
+                self.error = Some("Finish dropping the email before restoring.".into());
+                cx.notify();
+                return;
+            }
+            if !self.finish_note(cx) || !self.flush_document(cx) {
+                return;
+            }
         }
         self.busy = true;
         self.panel = None;
@@ -199,26 +337,34 @@ impl Board {
         #[cfg(test)]
         let fail_reload = std::mem::take(&mut self.tools.fail_reload);
         let task = cx.background_executor().spawn(async move {
-            match job {
+            let reason = match job {
                 Job::Backup => {
-                    data::snapshot(&db, "manual").map(|_| ("Backup created.".to_string(), None))
+                    return data::snapshot(&db, "manual")
+                        .map(|_| ("Backup created.".to_string(), None));
                 }
                 Job::Export => {
-                    data::export(&db).map(|dir| (format!("Exported to {}", dir.display()), None))
+                    return data::export(&db)
+                        .map(|dir| (format!("Exported to {}", dir.display()), None));
                 }
-                Job::Restore(file) => data::restore(&db, &file).and_then(|_| {
-                    #[cfg(test)]
-                    if fail_reload {
-                        return Err("Injected reload failure".into());
-                    }
-                    let items = store::load(&db).map_err(|e| e.to_string())?;
-                    let projects = store::load_projects(&db).map_err(|e| e.to_string())?;
-                    Ok((
-                        "Restored. Your previous data is in a safety backup.".to_string(),
-                        Some((items, projects)),
-                    ))
-                }),
-            }
+                Job::Restore(file) => {
+                    data::restore(&db, &file)?;
+                    Recovery::Restore
+                }
+                Job::Retry(reason) => reason,
+            };
+            // Past this point the change is durable, even if reading it fails.
+            let reload = || {
+                #[cfg(test)]
+                if fail_reload {
+                    return Err("Injected reload failure".into());
+                }
+                data::reload(&db)
+            };
+            let message = match reason {
+                Recovery::Restore => "Restored. Your previous data is in a safety backup.",
+                Recovery::External => "Changes reloaded.",
+            };
+            Ok((message.to_owned(), Some((reason, reload()))))
         });
         cx.spawn(async move |this, cx| {
             let result = task.await;
@@ -226,22 +372,33 @@ impl Board {
                 b.busy = false;
                 match result {
                     Ok((message, reload)) => {
-                        if let Some((items, projects)) = reload {
-                            b.items = items;
-                            b.projects = projects;
-                            b.load_profile_preferences();
-                            b.tools.backup_day = None;
-                            b.move_notice = None;
-                            b.commands.clear_history();
-                            b.lists.clear();
-                            b.adding_card = None;
-                            b.inline = None;
+                        if let Some((reason, result)) = reload {
+                            b.require_reload(reason);
+                            match result {
+                                Ok(profile) => {
+                                    b.items = profile.items;
+                                    b.projects = profile.projects;
+                                    b.period_notes = profile.period_notes;
+                                    b.calendar_expanded = profile.calendar_expanded;
+                                    b.guide = profile.guide;
+                                    b.tools.startup = profile.startup;
+                                    b.tools.daily = profile.daily;
+                                    b.ensure_valid_page();
+                                    b.recovery = None;
+                                    b.busy = false;
+                                }
+                                Err(error) => {
+                                    b.tools.note = error;
+                                    cx.notify();
+                                    return;
+                                }
+                            }
                         }
                         b.tools.note = message;
                     }
                     Err(e) => b.tools.note = format!("Could not complete operation. {e}"),
                 }
-                b.refresh_tools();
+                b.refresh_tools(cx);
                 if b.tools.export_status && b.page == Page::Settings {
                     b.tools.scroll.scroll_to_bottom();
                 }
@@ -307,7 +464,7 @@ impl Board {
             body.child(
                 self.action("← Settings", p, cx, |b, _, cx| {
                     b.page = Page::Settings;
-                    b.refresh_tools();
+                    b.refresh_tools(cx);
                     cx.notify()
                 })
                 .text_color(p.accent),
@@ -508,7 +665,7 @@ impl Board {
                             .text_color(p.accent)
                             .on_click(cx.listener(|b, _, _, cx| {
                                 b.page = Page::Trash;
-                                b.refresh_tools();
+                                b.refresh_tools(cx);
                                 cx.notify()
                             })),
                     ),
@@ -606,8 +763,8 @@ fn export_feedback_stays_visible_after_long_backup_list() {
     cx.update(|_, cx| {
         board.update(cx, |b, cx| {
             b.page = Page::Settings;
-            b.refresh_tools();
-            assert!(b.tools.files.len() >= 15);
+            b.refresh_tools(cx);
+
             b.run_job(Job::Export, cx);
         })
     });
@@ -615,6 +772,7 @@ fn export_feedback_stays_visible_after_long_backup_list() {
     cx.update(|w, cx| {
         w.draw(cx).clear(cx);
         let b = board.read(cx);
+        assert!(b.tools.files.len() >= 15);
         assert!(b.tools.note.starts_with("Exported to "), "{}", b.tools.note);
     });
     let status = cx.debug_bounds("export-status").unwrap();
@@ -682,17 +840,59 @@ fn failed_reload_after_restore_blocks_stale_edits() {
         assert_eq!(b.items.len(), 1);
         assert!(b.commands.can_undo());
         b.page = Page::Settings;
+
+        b.run_job(Job::Restore(dir.path().join("missing.db")), cx);
+    })
+    .unwrap();
+    app.run_until_parked();
+    win.update(&mut app, |b, _, cx| {
+        assert!(b.commands.can_undo() && !b.busy);
+        assert_eq!(b.items.len(), 1);
+        assert_eq!(data::snapshots(&b.db).unwrap(), [backup.clone()]);
         b.tools.fail_reload = true;
         b.run_job(Job::Restore(backup), cx);
     })
     .unwrap();
     app.run_until_parked();
+    let generation = |b: &Board| {
+        b.db.with_connection(|c| {
+            c.query_row(
+                "SELECT generation FROM workspace_metadata WHERE id=1",
+                [],
+                |r| r.get::<_, String>(0),
+            )
+        })
+        .unwrap()
+    };
+    let (token, copies) = win
+        .update(&mut app, |b, _, cx| {
+            assert!(store::load(&b.db).unwrap().is_empty());
+            let copies = data::snapshots(&b.db).unwrap();
+            assert_eq!(copies.len(), 2);
+            assert!(b.busy && b.recovery.is_some(), "{}", b.tools.note);
+            assert!(b.items.is_empty() && !b.commands.can_undo());
+            b.tools.fail_reload = true;
+            b.run_job(Job::Retry(Recovery::Restore), cx);
+            (generation(b), copies)
+        })
+        .unwrap();
+    app.run_until_parked();
     win.update(&mut app, |b, _, cx| {
-        assert!(store::load(&b.db).unwrap().is_empty());
-        assert_eq!(data::snapshots(&b.db).unwrap().len(), 2);
-        assert!(b.busy && b.ipc_stale, "{}", b.tools.note);
+        assert!(b.busy && b.recovery.is_some());
+        b.run_job(Job::Retry(Recovery::Restore), cx);
+        b.run_job(Job::Retry(Recovery::Restore), cx);
+    })
+    .unwrap();
+    app.run_until_parked();
+    win.update(&mut app, |b, _, cx| {
+        assert!(!b.busy && b.recovery.is_none());
         assert!(b.items.is_empty() && !b.commands.can_undo());
+        assert_eq!(generation(b), token);
+        assert_eq!(data::snapshots(&b.db).unwrap(), copies);
         assert!(b.can_quit(cx));
     })
     .unwrap();
+    drop(app);
+    let db = store::open(dir.path(), false, today).unwrap();
+    assert!(store::load(&db).unwrap().is_empty());
 }

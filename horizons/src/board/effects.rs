@@ -170,14 +170,7 @@ impl Board {
         if let Some(id) = new_board {
             self.page = Page::Project(id)
         }
-        if let Page::Project(id) = self.page
-            && !self
-                .projects
-                .iter()
-                .any(|p| p.id == id && !p.archived && p.template.is_none())
-        {
-            self.page = Page::Horizons
-        }
+        self.ensure_valid_page();
 
         if on_capture.is_none() {
             self.drafts.saved = capture;
@@ -201,7 +194,7 @@ impl Board {
             self.selection.ids.clear();
         }
         if self.page == Page::Trash {
-            self.refresh_tools();
+            self.refresh_tools(cx);
         }
         if let Some((id, _)) = &self.full
             && !self.items.iter().any(|i| i.id == *id)

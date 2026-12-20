@@ -111,6 +111,10 @@ impl Board {
                 Ok((items, projects)) => {
                     self.items = items;
                     self.projects = projects;
+                    self.ensure_valid_page();
+                    if matches!(self.page, Page::Settings | Page::Trash) {
+                        self.refresh_tools(cx);
+                    }
                     if !self.selection.ids.is_empty() {
                         let visible: std::collections::HashSet<_> =
                             self.list_ids().into_iter().collect();
@@ -121,10 +125,10 @@ impl Board {
                     }
                 }
                 // The commit is durable. Block edits against the old view but allow quit.
-                Err(_) => self.ipc_stale = true,
+                Err(_) => self.require_reload(settings::Recovery::External),
             }
         }
-        self.busy = self.ipc_stale;
+        self.busy = self.recovery.is_some();
         cx.notify();
     }
 }
@@ -222,7 +226,7 @@ mod tests {
                 b.open(Panel::Inspect(id, None), point(px(20.), px(80.)), cx);
                 assert!(b.panel.is_none());
                 b.finish_ipc(Some(Err(rusqlite::Error::InvalidQuery)), cx);
-                assert!(b.busy && b.ipc_stale);
+                assert!(b.busy && b.recovery.is_some());
                 assert_eq!(b.begin_ipc(true, cx), Err(Refusal::Busy));
                 assert!(b.can_quit(cx));
             })
