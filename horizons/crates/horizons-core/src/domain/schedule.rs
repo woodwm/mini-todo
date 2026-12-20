@@ -131,6 +131,24 @@ pub struct Schedule {
 }
 
 impl Schedule {
+    /// Build a new plan. Item::edit restores the existing recurrence anchor
+    /// when the day and cadence are unchanged.
+    pub fn new(
+        place: Placement,
+        extra_days: u32,
+        block: Option<(u16, u16)>,
+        repeat: Repeat,
+    ) -> Result<Self, &'static str> {
+        let schedule = Self {
+            extra_days,
+            block,
+            repeat,
+            anchor: None,
+        };
+        schedule.validate_for(place)?;
+        Ok(schedule)
+    }
+
     pub(crate) fn valid_block(start: u16, end: u16) -> bool {
         start < end && end <= 1440
     }

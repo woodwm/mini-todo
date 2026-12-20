@@ -116,17 +116,16 @@ impl HorizonsService {
 
         // Relationships can cross boards. Never expose hidden IDs or count hidden children.
         let ids: HashSet<_> = items.iter().map(|t| t.id).collect();
-        let mut progress = HashMap::<i64, (usize, usize)>::new();
+        let mut progress = HashMap::<TaskId, Progress>::new();
         for task in &mut items {
             task.parent = task.parent.filter(|id| ids.contains(id));
             if let Some(id) = task.parent {
-                let count = progress.entry(id).or_default();
-                count.0 += usize::from(task.done);
-                count.1 += 1;
+                progress.entry(TaskId(id)).or_default().record(task.done);
             }
         }
         for task in &mut items {
-            task.progress = progress.remove(&task.id).unwrap_or_default();
+            let count = progress.remove(&TaskId(task.id)).unwrap_or_default();
+            task.progress = (count.completed, count.total);
         }
         PlanningSnapshot {
             items,

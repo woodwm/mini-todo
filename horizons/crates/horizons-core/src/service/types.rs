@@ -48,10 +48,31 @@ identifier!(TaskId, 1);
 identifier!(ProjectId, 1);
 identifier!(ColumnId, 0);
 
+/// An omitted column selects the first column in board order. Zero is an explicit ID.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Assignment {
+    pub project: ProjectId,
+    pub column: Option<ColumnId>,
+}
+
+impl Assignment {
+    /// Convert to the existing domain command representation at the point of use.
+    pub fn target(self) -> (i64, Option<i64>) {
+        (self.project.0, self.column.map(|id| id.0))
+    }
+}
+
 #[derive(Debug, Default, Clone, Copy, Serialize, PartialEq, Eq)]
 pub struct Progress {
     pub completed: usize,
     pub total: usize,
+}
+
+impl Progress {
+    pub(super) fn record(&mut self, done: bool) {
+        self.total += 1;
+        self.completed += usize::from(done);
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

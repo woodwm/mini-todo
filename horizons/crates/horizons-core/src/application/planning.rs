@@ -66,45 +66,29 @@ mod tests {
         let day = "2028-02-29".parse().unwrap();
         assert!(parse_date("0000-01-01", day).is_none());
         let place = Placement::new(Horizon::Today, day);
-        let timed = |start, end| Schedule {
-            block: Some((start, end)),
-            ..Default::default()
-        };
-        assert!(timed(1395, 1440).validate_for(place).is_ok());
-        for plan in [
-            timed(660, 660),
-            timed(540, 1441),
-            Schedule {
-                extra_days: 1,
-                ..timed(540, 660)
-            },
-            Schedule {
-                extra_days: 1,
-                repeat: Repeat::Daily,
-                ..Default::default()
-            },
+        let timed = Schedule::new(place, 0, Some((1395, 1440)), Repeat::Weekly).unwrap();
+        assert_eq!(timed.block, Some((1395, 1440)));
+        assert_eq!(timed.repeat, Repeat::Weekly);
+        assert_eq!(timed.anchor, None);
+        for (days, block, repeat) in [
+            (0, Some((660, 660)), Repeat::Off),
+            (0, Some((540, 1441)), Repeat::Off),
+            (1, Some((540, 660)), Repeat::Off),
+            (1, None, Repeat::Daily),
         ] {
-            assert!(plan.validate_for(place).is_err());
+            assert!(Schedule::new(place, days, block, repeat).is_err());
         }
-        let span = Schedule {
-            extra_days: 1,
-            ..Default::default()
-        };
-        assert!(span.validate_for(place).is_ok());
+        let span = |place| Schedule::new(place, 1, None, Repeat::Off);
+        assert!(span(place).is_ok());
         assert!(
-            span.validate_for(Placement::new(
+            span(Placement::new(
                 Horizon::Today,
                 "9999-12-31".parse().unwrap()
             ))
             .is_err()
         );
         assert!(
-            Schedule {
-                repeat: Repeat::Weekly,
-                ..Default::default()
-            }
-            .validate_for(Placement::new(Horizon::Year, day))
-            .is_err()
+            Schedule::new(Placement::new(Horizon::Year, day), 0, None, Repeat::Weekly).is_err()
         );
     }
 

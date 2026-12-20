@@ -77,7 +77,14 @@ fn project_detail_counts_visible_cards_and_preserves_column_order() {
                 place: Placement::new(Horizon::Inbox, day),
                 schedule: Schedule::default(),
                 parent: None,
-                project: Some((project, Some(n))),
+                // Column 1 was moved to the front. Omission must still differ from zero.
+                project: Some(
+                    Assignment {
+                        project: ProjectId(project),
+                        column: (n != 1).then_some(ColumnId(n)),
+                    }
+                    .target(),
+                ),
             },
         )
         .unwrap()

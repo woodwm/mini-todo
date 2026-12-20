@@ -4,6 +4,13 @@ use chrono::NaiveDate;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
+/// Direct children in board order. Callers provide their own visible rows.
+pub fn children(items: &[Item], parent: TaskId) -> impl Iterator<Item = &Item> + Clone {
+    items
+        .iter()
+        .filter(move |item| item.parent == Some(parent.0))
+}
+
 /// Ties retain board order. Dates sort earliest first with missing dates last.
 #[derive(Debug, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -291,10 +298,7 @@ impl PlanningSnapshot {
                 .map(|c| c.name.clone()),
             task: TaskSummary::from(item),
             completed_on: item.completed_on,
-            child_ids: self
-                .items
-                .iter()
-                .filter(|i| i.parent == Some(item.id))
+            child_ids: children(&self.items, TaskId(item.id))
                 .map(|i| TaskId(i.id))
                 .collect(),
             repeat: match item.schedule.repeat {

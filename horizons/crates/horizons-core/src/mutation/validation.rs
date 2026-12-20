@@ -3,7 +3,7 @@ use super::{Cadence, Code, Error, Operation, Patch, Result, When};
 use crate::{
     application::document::{normalize_tags, note_text, task_title},
     domain::{Change, Horizon, Item, Placement, Repeat, Schedule},
-    service::ApiHorizon,
+    service::{ApiHorizon, Assignment},
 };
 use chrono::NaiveDate;
 use std::collections::HashSet;
@@ -157,15 +157,9 @@ fn placement(when: &When, previous: Repeat, day: NaiveDate) -> Result<(Placement
     if repeat != Repeat::Off && !Schedule::single_day(place, extra_days) {
         return Err(schedule_error("repeat"));
     }
-    Ok((
-        place,
-        Schedule {
-            extra_days,
-            block,
-            repeat,
-            anchor: None,
-        },
-    ))
+    let schedule =
+        Schedule::new(place, extra_days, block, repeat).map_err(|_| schedule_error("schedule"))?;
+    Ok((place, schedule))
 }
 
 pub(super) fn translate(
@@ -174,7 +168,10 @@ pub(super) fn translate(
     parent: Option<i64>,
     day: NaiveDate,
 ) -> Result<Change> {
-    let assignment = op.board().map(|b| (b.id.0, b.column_id.map(|c| c.0)));
+    let assignment = op.board().map(|b| Assignment {
+        project: b.id,
+        column: b.column_id,
+    });
     if op.parent().is_some() != parent.is_some()
         || parent.is_some_and(|id| id <= 0 || item.is_some_and(|i| i.id == id))
     {
@@ -195,7 +192,7 @@ pub(super) fn translate(
             place,
             parent,
             schedule,
-            project: assignment,
+            project: assignment.map(Assignment::target),
         });
     }
     let item = item.ok_or(Code::TaskNotFound)?;
@@ -243,7 +240,7 @@ pub(super) fn translate(
             deadline.map(|d| valid_date(d, "deadline")).transpose()?,
         )),
         Operation::SetParent { .. } => Ok(Change::Link(id, parent)),
-        Operation::AssignTask { .. } => Ok(Change::Assign(id, assignment)),
+        Operation::AssignTask { .. } => Ok(Change::Assign(id, assignment.map(Assignment::target))),
         Operation::SetSchedule { schedule, .. } => {
             let (place, schedule) = placement(schedule, item.schedule.repeat, day)?;
             Ok(item.edit(item.title.clone(), place, schedule))

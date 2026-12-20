@@ -56,6 +56,8 @@ fn spans_deadlines_and_completions_match_today_and_agenda() {
     let done = create("Done", Horizon::Today, date, Schedule::default());
     store::commit(&db, Change::Complete(done, true)).unwrap();
     store::commit(&db, Change::RestoreCompletion(done, Some(date))).unwrap();
+    let desktop = store::load(&db).unwrap();
+    let workload = today_workload(&desktop, date);
     let service = HorizonsService::new(
         db,
         QueryContext {
@@ -73,6 +75,9 @@ fn spans_deadlines_and_completions_match_today_and_agenda() {
         ),
         (6, 1, 60)
     );
+    assert_eq!(workload.progress.total, today.planned_count);
+    assert_eq!(workload.progress.completed, today.completed_count);
+    assert_eq!(workload.scheduled_minutes, today.scheduled_minutes);
     assert_eq!(today.completed[0].id, TaskId(done));
     assert_eq!(today.overdue[0].title, "Late");
     assert_eq!(today.other[0].id, TaskId(span));
@@ -124,5 +129,72 @@ fn spans_deadlines_and_completions_match_today_and_agenda() {
     assert_eq!(
         service.agenda(invalid).unwrap_err(),
         ServiceError::InvalidDateRange
+    );
+}
+
+#[test]
+fn desktop_agenda_uses_the_first_date_while_cli_matches_any_date_in_range() {
+    use horizons_core::{domain::Repeat, workspace::Workspace};
+    let dir = tempfile::tempdir().unwrap();
+    let today: NaiveDate = "2028-02-29".parse().unwrap();
+    let tomorrow = today.succ_opt().unwrap();
+    let later = tomorrow.succ_opt().unwrap();
+    let ws = Workspace::open(dir.path(), false, today).unwrap();
+    let create = |title: &str, date, extra_days| {
+        let place = Placement::new(Horizon::Today, date);
+        ws.commit(Change::Create {
+            title: title.into(),
+            place,
+            parent: None,
+            project: None,
+            schedule: Schedule::new(place, extra_days, None, Repeat::Off).unwrap(),
+        })
+        .unwrap()
+        .created
+        .unwrap()
+    };
+    let span = create("In progress", today, 2);
+    let due = create("Later deadline", today, 0);
+    ws.commit(Change::Deadline(due, Some(tomorrow))).unwrap();
+    let upcoming = create("Starts tomorrow", tomorrow, 0);
+    let outside = create("Beyond range", later, 0);
+    let completed = create("Already done", tomorrow, 0);
+    ws.commit(Change::Complete(completed, true)).unwrap();
+
+    let rows = ws.load().unwrap();
+    let desktop: Vec<_> = rows
+        .iter()
+        .filter_map(|item| upcoming_date(item, today).map(|date| (item.id, date)))
+        .collect();
+    assert_eq!(desktop, [(upcoming, tomorrow), (outside, later)]);
+    let query = ws.queries(
+        QueryContext {
+            reference_date: today,
+            timezone: "UTC".into(),
+        },
+        AccessPolicy::default(),
+    );
+    let range = query
+        .agenda(AgendaRequest {
+            range: DateRange {
+                start: tomorrow,
+                end: tomorrow,
+            },
+            include_completed: false,
+            include_overdue: false,
+        })
+        .unwrap();
+    let entries: Vec<_> = range
+        .entries
+        .into_iter()
+        .map(|row| (row.task.id.0, row.scheduled_in_range, row.deadline_in_range))
+        .collect();
+    assert_eq!(
+        entries,
+        [
+            (span, true, false),
+            (due, false, true),
+            (upcoming, true, false)
+        ]
     );
 }

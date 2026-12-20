@@ -45,11 +45,6 @@ impl ProjectSummary {
     }
 }
 
-fn count(progress: &mut Progress, done: bool) {
-    progress.total += 1;
-    progress.completed += usize::from(done);
-}
-
 impl PlanningSnapshot {
     /// Follow the desktop's favourite-first board order. Archive access requires
     /// both profile permission and an explicit request.
@@ -58,10 +53,10 @@ impl PlanningSnapshot {
             return Err(ServiceError::PermissionDenied);
         }
         filter.page.validate()?;
-        let mut totals = HashMap::new();
+        let mut totals = HashMap::<_, Progress>::new();
         for task in &self.items {
             if let Some(id) = task.project {
-                count(totals.entry(id).or_default(), task.done);
+                totals.entry(id).or_default().record(task.done);
             }
         }
         let projects = self
@@ -86,15 +81,15 @@ impl PlanningSnapshot {
             .find(|p| p.id == id.0)
             .ok_or(ServiceError::ProjectNotFound(id))?;
         let mut progress = Progress::default();
-        let mut totals = HashMap::new();
+        let mut totals = HashMap::<_, Progress>::new();
         for task in self
             .items
             .iter()
             .filter(|task| task.project == Some(project.id))
         {
-            count(&mut progress, task.done);
+            progress.record(task.done);
             if let Some(column) = task.column {
-                count(totals.entry(column).or_default(), task.done);
+                totals.entry(column).or_default().record(task.done);
             }
         }
         let columns = project

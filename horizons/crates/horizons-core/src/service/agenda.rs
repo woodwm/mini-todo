@@ -1,4 +1,4 @@
-use super::{DateRange, PlanningSnapshot, Result, TaskSummary};
+use super::{DateRange, PlanningSnapshot, Progress, Result, TaskSummary};
 use crate::domain::{Horizon, Item};
 use chrono::NaiveDate;
 use serde::{Deserialize, Serialize};
@@ -9,6 +9,12 @@ pub fn next_date(item: &Item) -> Option<NaiveDate> {
     let scheduled = item.period.filter(|_| item.lane == Horizon::Today);
     scheduled.into_iter().chain(item.deadline).min()
 }
+/// Desktop Agenda lists open tasks by their earliest future date. A range
+/// query can still find a later deadline or the continuation of an active span.
+pub fn upcoming_date(item: &Item, today: NaiveDate) -> Option<NaiveDate> {
+    next_date(item).filter(|date| !item.done && *date > today)
+}
+
 pub fn due(item: &Item, day: NaiveDate) -> bool {
     next_date(item).is_some_and(|date| date <= day)
 }
@@ -21,6 +27,33 @@ pub fn counts_today(item: &Item, day: NaiveDate) -> bool {
         Some(date) => date == day && due(item, day),
         None => next_date(item) == Some(day),
     }
+}
+
+#[derive(Default, Debug, Copy, Clone, PartialEq, Eq)]
+pub struct Workload {
+    pub progress: Progress,
+    pub scheduled_minutes: u64,
+}
+
+impl Workload {
+    fn record(&mut self, item: &Item, day: NaiveDate) {
+        self.progress.record(item.done);
+        if !item.done
+            && item.scheduled_on(day)
+            && let Some((start, end)) = item.schedule.block
+        {
+            self.scheduled_minutes += u64::from(end.saturating_sub(start));
+        }
+    }
+}
+
+/// Use the rows visible to this caller, preserving desktop and agent policies.
+pub fn today_workload(items: &[Item], day: NaiveDate) -> Workload {
+    let mut workload = Workload::default();
+    for item in items.iter().filter(|item| counts_today(item, day)) {
+        workload.record(item, day);
+    }
+    workload
 }
 
 pub fn section(i: &Item, today: NaiveDate) -> usize {
@@ -94,20 +127,18 @@ impl PlanningSnapshot {
             completed: vec![],
         };
         let mut open = Vec::new();
+        let mut workload = Workload::default();
         for item in self.items.iter().filter(|i| counts_today(i, date)) {
-            overview.planned_count += 1;
+            workload.record(item, date);
             if item.done {
                 overview.completed.push(item.into());
                 continue;
             }
-            if item.scheduled_on(date)
-                && let Some((start, end)) = item.schedule.block
-            {
-                overview.scheduled_minutes += u64::from(end.saturating_sub(start));
-            }
             open.push(item);
         }
-        overview.completed_count = overview.completed.len();
+        overview.planned_count = workload.progress.total;
+        overview.completed_count = workload.progress.completed;
+        overview.scheduled_minutes = workload.scheduled_minutes;
         open.sort_by_key(|i| i.schedule.block.map_or(u16::MAX, |b| b.0));
         for item in open {
             let group = match section(item, date) {
