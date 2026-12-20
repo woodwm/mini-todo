@@ -313,7 +313,11 @@ fn inbox_details_and_parent_survive_reopening_and_rescheduling() {
     let db = open(root.path(), true, date).unwrap();
     let saved = load(&db).unwrap();
     assert_eq!(saved.len(), original.len() + 1);
-    assert_eq!(saved.iter().filter(|i| inbox.matches(i)).count(), 1);
+    let initial_count = original.iter().filter(|i| inbox.matches(i)).count();
+    assert_eq!(
+        saved.iter().filter(|i| inbox.matches(i)).count(),
+        initial_count + 1
+    );
     let saved_idea = saved.last().unwrap();
     assert_eq!(saved_idea.title, "Review");
     assert_eq!(saved_idea.lane, Inbox);
@@ -325,7 +329,10 @@ fn inbox_details_and_parent_survive_reopening_and_rescheduling() {
     assert_eq!(task.notes, "a\nb");
     assert_eq!(task.tags, "work, home");
     assert_eq!(task.parent, Some(parent));
-    assert!(!scheduled.iter().any(|i| inbox.matches(i)));
+    assert_eq!(
+        scheduled.iter().filter(|i| inbox.matches(i)).count(),
+        initial_count
+    );
     apply(&db, Change::Complete(id, true)).unwrap();
     let back = apply(
         &db,
@@ -378,7 +385,24 @@ fn isolated_round_trip() {
     let demo = profile(root.path(), true);
     let samples = open(&demo, true, day).unwrap();
     let initial = load(&samples).unwrap();
-    assert_eq!(initial.len(), 17);
+    assert_eq!(initial.len(), 22);
+    assert_eq!(initial.iter().filter(|i| i.lane == Inbox).count(), 3);
+    assert_eq!(
+        initial
+            .iter()
+            .filter(|i| i.schedule.block.is_some())
+            .count(),
+        2
+    );
+    let projects = load_projects(&samples).unwrap();
+    assert_eq!(projects.len(), 1);
+    let cards: Vec<_> = initial
+        .iter()
+        .filter(|i| i.project == Some(projects[0].id))
+        .collect();
+    assert_eq!(cards.len(), 3);
+    assert_eq!(cards.iter().filter(|i| i.period > Some(day)).count(), 2);
+    assert_eq!(cards.iter().filter(|i| i.deadline > Some(day)).count(), 1);
     let intro = initial
         .iter()
         .find(|i| i.title == "Write introduction")

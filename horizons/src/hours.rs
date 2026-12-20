@@ -890,7 +890,18 @@ fn full_width_meeting_inspects_and_accepts_only_explicit_slot_drop() {
 fn compact_day_can_expand_collapse_and_add_without_losing_the_timeline() {
     let root = tempfile::tempdir().unwrap();
     let day = today_date();
-    let db = Workspace::open(root.path(), true, day).unwrap();
+    let db = Workspace::open(root.path(), false, day).unwrap();
+    // Four untimed tasks overflow at minimum height and fit at the taller size.
+    for index in 0..4 {
+        db.commit(Change::Create {
+            title: format!("Untimed {index}"),
+            place: Placement::new(Horizon::Today, day),
+            parent: None,
+            project: None,
+            schedule: Schedule::default(),
+        })
+        .unwrap();
+    }
     let mut app = TestAppContext::single();
     app.update(gpui_kit::init);
     let (board, cx) = app.add_window_view(|w, cx| {

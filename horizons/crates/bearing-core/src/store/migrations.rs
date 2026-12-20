@@ -71,9 +71,6 @@ pub(crate) fn migrate(tx: &Transaction<'_>, demo: bool, date: NaiveDate) -> Resu
             );
             INSERT INTO horizons_migrations VALUES (1);",
         )?;
-        if demo {
-            seed(tx, date)?;
-        }
     }
     if version < 2 {
         // Preserve the five original lane numbers. Inbox is a separate undated lane.
@@ -167,6 +164,11 @@ pub(crate) fn migrate(tx: &Transaction<'_>, demo: bool, date: NaiveDate) -> Resu
     if version < 8 {
         tx.execute_batch("INSERT INTO horizons_migrations VALUES (8);")?;
     }
+    // Inbox, schedules and boards need the current schema. Seed only new demos,
+    // before deriving the initial task and project revisions.
+    if version == 0 && demo {
+        seed(tx, date)?;
+    }
     super::revisions::initialize(tx)?;
     tx.execute("INSERT INTO horizons_migrations VALUES(?1)", [VERSION])?;
     super::revisions::validate(tx)
@@ -188,13 +190,46 @@ fn seed(c: &Connection, day: NaiveDate) -> Result<()> {
     add("Draft proposal", Week, None)?;
     let run = add("Run 20 km", Week, Some(distance))?;
     let tickets = add("Book train tickets", Week, Some(kyoto))?;
-    add("Read two papers", Today, Some(intro))?;
-    add("Run 5 km", Today, Some(run))?;
+    let reading = add("Read two papers", Today, Some(intro))?;
+    let training = add("Run 5 km", Today, Some(run))?;
     add("Call Mum", Today, None)?;
     let refs = add("Collect references", Today, Some(intro))?;
     c.execute(
         "UPDATE todos SET completed=1 WHERE id IN (?1,?2)",
         (tickets, refs),
     )?;
+    add("Renew library card", Inbox, None)?;
+    add("Order printer paper", Inbox, None)?;
+    let booking = add("Confirm hotel booking", Inbox, None)?;
+    for (id, start, end) in [(reading, 540, 600), (training, 1020, 1065)] {
+        c.execute(
+            "UPDATE placements SET starts=?2, ends=?3 WHERE item=?1",
+            (id, start, end),
+        )?;
+    }
+    let future = |offset| {
+        day.checked_add_days(chrono::Days::new(offset))
+            .ok_or(rusqlite::Error::InvalidQuery)
+    };
+    let route = insert(c, "Choose a walking route", Today, Some(kyoto), future(1)?)?;
+    let map = insert(c, "Download offline maps", Today, Some(kyoto), future(2)?)?;
+    c.execute(
+        "UPDATE placements SET deadline=?2 WHERE item=?1",
+        (booking, future(3)?.to_string()),
+    )?;
+
+    c.execute(
+        "INSERT INTO projects(name,style) VALUES('Kyoto trip',5)",
+        [],
+    )?;
+    let board = c.last_insert_rowid();
+    let columns = workflow(5);
+    write_columns(c, board, &columns)?;
+    for (task, column) in [(route, 0), (map, 0), (booking, 1)] {
+        c.execute(
+            "UPDATE placements SET project=?2, board_column=?3 WHERE item=?1",
+            (task, board, columns[column].id),
+        )?;
+    }
     Ok(())
 }
