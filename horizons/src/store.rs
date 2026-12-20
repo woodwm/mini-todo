@@ -255,6 +255,7 @@ pub enum Change {
         project: Option<(i64, Option<i64>)>,
     },
     Complete(i64, bool),
+    RestoreCompletion(i64, Option<NaiveDate>),
     Details(i64, String, String, String),
     Edit(i64, String, Placement, Schedule),
     RemoveCreated(i64),
@@ -429,6 +430,16 @@ fn seed(c: &Connection, day: NaiveDate) -> Result<()> {
 }
 
 fn read(c: &Connection) -> Result<Vec<Item>> {
+    read_items(c, None)
+}
+
+fn read_items(c: &Connection, only: Option<i64>) -> Result<Vec<Item>> {
+    // Keep both sides of the progress join indexed for single-task edits.
+    let (children, tasks) = if only.is_some() {
+        ("parent=?1", "AND item=?1")
+    } else {
+        ("parent IS NOT NULL", "")
+    };
     // Snapshots created before completion tracking have no dates to report.
     let completion = if c
         .prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='completion_days'")?
@@ -441,14 +452,14 @@ fn read(c: &Connection) -> Result<Vec<Item>> {
     let mut statement = c.prepare(&format!(
         "WITH progress AS (
             SELECT parent AS owner, sum(completed) AS done, count(*) AS total
-            FROM placements JOIN todos ON item=id WHERE parent IS NOT NULL AND removed=0 GROUP BY parent
+            FROM placements JOIN todos ON item=id WHERE {children} AND removed=0 GROUP BY parent
         )
         SELECT id,title,lane,completed,period,parent,coalesce(done,0),coalesce(total,0),project,cadence,anchor,starts,ends,board_column,deadline,placements.notes,placements.tags,EXISTS(SELECT 1 FROM priorities WHERE priorities.item=todos.id),{completion}
-        FROM todos JOIN placements ON item=id LEFT JOIN progress ON owner=id WHERE removed=0
+        FROM todos JOIN placements ON item=id LEFT JOIN progress ON owner=id WHERE removed=0 {tasks}
         ORDER BY sort_order,id",
     ))?;
     statement
-        .query_map([], |r| {
+        .query_map(rusqlite::params_from_iter(only), |r| {
             Ok(Item {
                 priority: r.get(17)?,
                 completed_on: r
@@ -677,6 +688,7 @@ fn complete(tx: &Connection, id: i64, done: bool) -> Result<Option<i64>> {
 }
 
 pub struct Saved {
+    incremental: bool,
     pub occurrences: std::collections::HashMap<i64, i64>,
     pub items: Vec<Item>,
     pub projects: Vec<Project>,
@@ -684,9 +696,54 @@ pub struct Saved {
     pub started: Option<(i64, Vec<i64>)>,
 }
 
-// Keep the mutation, any next occurrence and the refreshed views in one transaction.
+impl Saved {
+    pub fn update(self, items: &mut Vec<Item>, projects: &mut Vec<Project>) {
+        if !self.incremental {
+            *items = self.items;
+            *projects = self.projects;
+            return;
+        }
+        for item in self.items {
+            if let Some(old) = items.iter_mut().find(|old| old.id == item.id) {
+                *old = item;
+            } else {
+                // New tasks and repeat occurrences are inserted at max(sort_order)+1.
+                items.push(item);
+            }
+        }
+    }
+}
+
 pub fn commit(db: &Database, change: Change) -> Result<Saved> {
+    commit_inner(db, change, false)
+}
+
+pub fn commit_for_board(db: &Database, change: Change) -> Result<Saved> {
+    commit_inner(db, change, true)
+}
+
+// Keep the mutation, any next occurrence and the refreshed views in one transaction.
+fn commit_inner(db: &Database, change: Change, incremental: bool) -> Result<Saved> {
+    // Structural operations, deletes and batches still need the full view.
+    let mut refresh = match &change {
+        Change::Priority(id, _)
+        | Change::Details(id, ..)
+        | Change::Edit(id, ..)
+        | Change::Deadline(id, _)
+        | Change::Assign(id, _) => Some(vec![*id]),
+        Change::Complete(id, _) | Change::RestoreCompletion(id, _) => Some(vec![*id]),
+        Change::Create { parent, .. } => Some(parent.iter().copied().collect()),
+        Change::Email(..) => Some(vec![]),
+        _ => None,
+    }
+    .filter(|_| incremental);
     db.with_transaction(|tx|{
+        if let Some(ids) = &mut refresh
+            && let Change::Complete(id,_) | Change::RestoreCompletion(id,_) = &change
+            && let Some(parent) = tx.query_row("SELECT parent FROM placements WHERE item=?1",[id],|r| r.get::<_,Option<i64>>(0))?
+        {
+            ids.push(parent);
+        }
         let mut created=None;
         let mut started=None;
         let mut occurrences=std::collections::HashMap::new();
@@ -801,6 +858,14 @@ pub fn commit(db: &Database, change: Change) -> Result<Saved> {
                 if inserted==1{write_columns(tx,id,&workflow(0))?;}
                 else{tx.execute("UPDATE projects SET name=?2 WHERE id=?1",(id,name))?;}
             }
+            Change::RestoreCompletion(id,day)=>{
+                // Undoing a reopen is not a new completion. Older profiles may
+                // have no recorded day, and a repeat must not fire here.
+                tx.execute("UPDATE todos SET completed=1 WHERE id=?1", [id])?;
+                if let Some(day) = day {
+                    tx.execute("INSERT OR REPLACE INTO completion_days(task,day) VALUES(?1,?2)", (id,day.to_string()))?;
+                }
+            }
             Change::Complete(id,done)=>{
                 let next=complete(tx,id,done)?;
                 if batch {
@@ -821,7 +886,19 @@ pub fn commit(db: &Database, change: Change) -> Result<Saved> {
             }
         }
         }
-        Ok(Saved{occurrences,items:read(tx)?,projects:projects(tx)?,created,started})
+        let incremental = refresh.is_some();
+        let (items,projects) = if let Some(mut ids) = refresh {
+            ids.extend(created);
+            let mut items = Vec::with_capacity(ids.len());
+            for id in ids {
+                let row = read_items(tx,Some(id))?.pop().ok_or(rusqlite::Error::QueryReturnedNoRows)?;
+                items.push(row);
+            }
+            (items,Vec::new())
+        } else {
+            (read(tx)?,projects(tx)?)
+        };
+        Ok(Saved{incremental,occurrences,items,projects,created,started})
     })
 }
 
@@ -829,6 +906,93 @@ pub fn commit(db: &Database, change: Change) -> Result<Saved> {
 mod tests {
     use super::*;
     use Horizon::*;
+    // cargo test --locked measure_task_refresh -- --ignored --nocapture
+    #[test]
+    #[ignore = "local SQLite performance comparison"]
+    fn measure_task_refresh() {
+        let dir = std::env::temp_dir().join(format!("hz-measure-{}", ids::new_id()));
+        let day = "2026-12-20".parse().unwrap();
+        let db = open(&dir, false, day).unwrap();
+        for count in [1000, 10000] {
+            db.with_transaction(|tx| -> Result<()> {
+                let mut insert =
+                    tx.prepare("INSERT INTO todos(id,title,sort_order) VALUES(?1,'Test task',?1)")?;
+                let mut place =
+                    tx.prepare("INSERT INTO placements(item,lane,notes) VALUES(?1,5,?2)")?;
+                let notes = "x".repeat(4096);
+                let start =
+                    tx.query_row("SELECT count(*) FROM todos", [], |r| r.get::<_, i64>(0))?;
+                for id in start + 1..=count {
+                    insert.execute([id])?;
+                    place.execute((id, &notes))?;
+                }
+                Ok(())
+            })
+            .unwrap();
+            let mut items = load(&db).unwrap();
+            let mut projects = load_projects(&db).unwrap();
+            for incremental in [false, true] {
+                let mut times = vec![];
+                for n in 0..11 {
+                    let t = std::time::Instant::now();
+                    commit_inner(&db, Change::Priority(count, n % 2 == 0), incremental)
+                        .unwrap()
+                        .update(&mut items, &mut projects);
+                    times.push(t.elapsed());
+                }
+                times.sort_unstable();
+                eprintln!(
+                    "{count} tasks, incremental={incremental}, median {:?}",
+                    times[5]
+                );
+            }
+        }
+        drop(db);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn incremental_commit_refreshes_only_changed_rows_and_direct_progress() {
+        let day = "2026-12-20".parse().unwrap();
+        let dir = std::env::temp_dir().join(format!("hz-incremental-{}", ids::new_id()));
+        let db = open(&dir, true, day).unwrap();
+        let mut items = load(&db).unwrap();
+        let mut projects = load_projects(&db).unwrap();
+        let parent = items[0].id;
+        let saved = commit_for_board(
+            &db,
+            Change::Create {
+                title: "Repeat".into(),
+                place: Placement::new(Today, day),
+                parent: Some(parent),
+                schedule: Schedule {
+                    repeat: Repeat::Daily,
+                    ..Default::default()
+                },
+                project: None,
+            },
+        )
+        .unwrap();
+        let child = saved.created.unwrap();
+        assert_eq!(saved.items.len(), 2);
+        saved.update(&mut items, &mut projects);
+        let saved = commit_for_board(&db, Change::Complete(child, true)).unwrap();
+        assert_eq!(saved.items.len(), 3);
+        saved.update(&mut items, &mut projects);
+        let saved = commit_for_board(&db, Change::Priority(child, true)).unwrap();
+        assert_eq!(saved.items.len(), 1);
+        saved.update(&mut items, &mut projects);
+        let expected = load(&db).unwrap();
+        assert_eq!(items.len(), expected.len());
+        for (a, b) in items.iter().zip(expected) {
+            assert_eq!(
+                (a.id, a.done, a.progress, a.priority),
+                (b.id, b.done, b.progress, b.priority)
+            );
+        }
+        drop(db);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
     fn create(title: String, place: Placement, parent: Option<i64>) -> Change {
         Change::Create {
             title,

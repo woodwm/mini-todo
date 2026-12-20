@@ -6,6 +6,25 @@ use gpui_kit::component::input::{Textarea, TextareaState};
 use gpui_kit::component::scroll::ScrollableElement;
 use live::Live;
 
+// The debounce worker and an immediate navigation/quit flush may meet
+// at the same snapshot. Only one of them can write it.
+struct DocumentSave {
+    id: i64,
+    title: String,
+    notes: String,
+    tags: String,
+    result: std::sync::OnceLock<Result<(), String>>,
+}
+
+impl DocumentSave {
+    fn persist(&self, db: &Database) -> &Result<(), String> {
+        self.result.get_or_init(|| {
+            store::autosave(db, self.id, &self.title, &self.notes, &self.tags)
+                .map_err(|e| format!("Save failed: {e}"))
+        })
+    }
+}
+
 pub(super) struct Editor {
     title: Entity<InputState>,
     notes: Entity<TextareaState>,
@@ -16,6 +35,7 @@ pub(super) struct Editor {
     live: Option<Live>,
     sidebar: Option<bool>,
     timer: Option<Task<()>>,
+    saving: Option<Arc<DocumentSave>>,
     undo_slot: Option<usize>,
     origin: Point<Pixels>,
 }
@@ -166,6 +186,7 @@ impl Board {
             live: None,
             sidebar: None,
             timer: None,
+            saving: None,
             undo_slot: None,
             origin: self.position,
             refresh_title: false,
@@ -273,8 +294,7 @@ impl Board {
         let timer = cx.spawn(async move |this, cx| {
             wait.await;
             let _ = this.update(cx, |b, cx| {
-                b.flush_document(cx);
-                cx.notify()
+                b.start_autosave(cx);
             });
         });
         if let Some(editor) = self.active_editor() {
@@ -282,49 +302,109 @@ impl Board {
         }
     }
 
+    fn start_autosave(&mut self, cx: &mut Context<Self>) {
+        if self.active_editor().is_some_and(|d| d.saving.is_some()) {
+            // A newer edit arrived during a slow write. Retry with the latest text.
+            self.queue_save(cx);
+            return;
+        }
+        let Ok(Some(snapshot)) = self.document_snapshot(cx) else {
+            return;
+        };
+        let save = Arc::new(snapshot);
+        self.active_editor().unwrap().saving = Some(save.clone());
+        let db = self.db.clone();
+        let job = cx.background_executor().spawn(async move {
+            let _ = save.persist(&db);
+            save
+        });
+        cx.spawn(async move |this, cx| {
+            let save = job.await;
+            let _ = this.update(cx, |board, cx| {
+                // An explicit flush may already have consumed this exact write.
+                if board
+                    .active_editor()
+                    .and_then(|d| d.saving.as_ref())
+                    .is_some_and(|current| Arc::ptr_eq(current, &save))
+                {
+                    board.active_editor().unwrap().saving = None;
+                    board.finish_save(&save, cx);
+                }
+            });
+        })
+        .detach();
+    }
+
     pub(crate) fn flush_document(&mut self, cx: &mut Context<Self>) -> bool {
-        let (id, d) = match (&mut self.full, &mut self.panel) {
-            (Some((id, d)), _) => (id, d),
-            (_, Some(Panel::Inspect(id, Some(d)))) => (id, d.as_mut()),
-            _ => return true,
+        // Finish any earlier snapshot before reading the newest fields, even
+        // when the user reverted to the original text during the write.
+        if let Some(save) = self.active_editor().and_then(|d| d.saving.take())
+            && !self.finish_save(&save, cx)
+        {
+            return false;
+        }
+        match self.document_snapshot(cx) {
+            Ok(Some(save)) => self.finish_save(&save, cx),
+            Ok(None) => true,
+            Err(()) => false,
+        }
+    }
+
+    fn document_snapshot(&mut self, cx: &mut Context<Self>) -> Result<Option<DocumentSave>, ()> {
+        let (id, d) = match (&self.full, &self.panel) {
+            (Some((id, d)), _) => (*id, d),
+            (_, Some(Panel::Inspect(id, Some(d)))) => (*id, d.as_ref()),
+            _ => return Ok(None),
         };
         if d.refresh_title {
-            return true;
+            return Ok(None);
         }
-        let id = *id;
         let title = d.title.read(cx).value().trim().to_owned();
         if title.is_empty() {
             self.error = Some("Enter a title to save".into());
             cx.notify();
-            return false;
+            return Err(());
         }
         let notes = d.notes.read(cx).value().to_string();
         let tags = normalize_tags(&d.tags.read(cx).value());
-        let item = self.items.iter_mut().find(|i| i.id == id).unwrap();
-        if (item.title.as_str(), item.notes.as_str(), item.tags.as_str())
-            == (title.as_str(), notes.as_str(), tags.as_str())
-        {
-            return true;
+        let item = self.item(id);
+        if item.title == title && item.notes == notes && item.tags == tags {
+            return Ok(None);
         }
-        if let Err(err) = store::autosave(&self.db, id, &title, &notes, &tags) {
-            self.error = Some(format!("Save failed: {err}"));
-            cx.notify();
+        Ok(Some(DocumentSave {
+            id,
+            title,
+            notes,
+            tags,
+            result: Default::default(),
+        }))
+    }
+
+    fn finish_save(&mut self, save: &DocumentSave, cx: &mut Context<Self>) -> bool {
+        cx.notify();
+        if let Err(err) = save.persist(&self.db) {
+            self.error = Some(err.clone());
             return false;
         }
-        if d.undo_slot != Some(self.undo.len()) {
+        let history_len = self.undo.len();
+        let d = self.active_editor().unwrap();
+        let push = d.undo_slot != Some(history_len);
+        if push {
+            d.undo_slot = Some(history_len + 1);
+        }
+        let item = self.items.iter_mut().find(|i| i.id == save.id).unwrap();
+        if push {
             self.undo.push(Change::Details(
-                id,
+                save.id,
                 item.title.clone(),
                 item.notes.clone(),
                 item.tags.clone(),
             ));
-            d.undo_slot = Some(self.undo.len());
         }
-        item.title = title;
-        item.notes = notes;
-        item.tags = tags;
+        item.title.clone_from(&save.title);
+        item.notes.clone_from(&save.notes);
+        item.tags.clone_from(&save.tags);
         self.error = None;
-        cx.notify();
         true
     }
 
@@ -793,7 +873,7 @@ impl Board {
             .child(self.tag_controls(d, p, cx))
             .when_some(self.error.clone(), |s, message| {
                 s.child(div().text_xs().text_color(p.accent).child(message))
-                    .when(self.details_changed(cx), |s| {
+                    .when(self.details_changed(cx) && d.saving.is_none(), |s| {
                         s.child(
                             self.action("Discard unsaved changes", p, cx, |b, w, cx| {
                                 if !b.busy {
@@ -1453,4 +1533,37 @@ fn task_without_board_keeps_edits_and_independent_deadline() {
     assert_eq!(saved[0].deadline, Some(today));
     assert_eq!(saved[0].project, None);
     assert!(inbox.matches(&saved[0]));
+}
+
+#[cfg(all(test, target_os = "macos", feature = "preview"))]
+#[core::prelude::v1::test]
+fn closing_during_autosave_keeps_latest_text_and_one_undo() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = Arc::new(store::open(dir.path(), true, today_date()).unwrap());
+    let items = store::load(&db).unwrap();
+    let id = items[0].id;
+    let original = items[0].title.clone();
+    let mut app = TestAppContext::single();
+    app.update(gpui_kit::init);
+    let win = app.add_window(|w, cx| Board::new(db.clone(), items, vec![], true, w, cx));
+    win.update(&mut app, |b, w, cx| {
+        b.open(Panel::Inspect(id, None), point(px(10.), px(10.)), cx);
+        b.prepare_details(w, cx);
+        let title = b.active_editor().unwrap().title.clone();
+        title.update(cx, |f, cx| f.set_value("In flight", w, cx));
+        b.start_autosave(cx);
+        title.update(cx, |f, cx| f.set_value("Latest", w, cx));
+        b.save_details(cx);
+        assert!(b.panel.is_none());
+    })
+    .unwrap();
+    app.run_until_parked();
+    assert_eq!(store::load(&db).unwrap()[0].title, "Latest");
+    win.update(&mut app, |b, _, cx| {
+        assert_eq!(b.undo.len(), 1);
+        b.undo_last(cx);
+    })
+    .unwrap();
+    app.run_until_parked();
+    assert_eq!(store::load(&db).unwrap()[0].title, original);
 }

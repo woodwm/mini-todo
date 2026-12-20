@@ -132,6 +132,14 @@ impl Board {
         }
         self.flush_document(cx)
     }
+    pub(super) fn load_profile_preferences(&mut self) {
+        self.calendar_expanded =
+            data::preference(&self.db, "calendar_expanded").as_deref() != Some("off");
+        self.guide = self.items.is_empty()
+            && self.projects.is_empty()
+            && data::preference(&self.db, "guide").is_none();
+    }
+
     pub(super) fn refresh_tools(&mut self) {
         self.tools.trash = data::trash(&self.db).unwrap_or_else(|e| {
             self.error = Some(e.to_string());
@@ -193,6 +201,9 @@ impl Board {
                         if let Some((items, projects)) = reload {
                             b.items = items;
                             b.projects = projects;
+                            b.load_profile_preferences();
+                            b.tools.backup_day = None;
+                            b.move_notice = None;
                             b.undo.clear();
                             b.lists.clear();
                             b.adding_card = None;
@@ -341,4 +352,27 @@ fn backup_retries_even_after_render_advanced_the_day() {
     win.update(&mut app, |b, _, _| assert!(b.error.is_none()))
         .unwrap();
     assert_eq!(data::snapshots(&db).unwrap().len(), 1);
+}
+
+#[cfg(all(test, target_os = "macos", feature = "preview"))]
+#[core::prelude::v1::test]
+fn restore_reloads_live_preferences() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = Arc::new(store::open(dir.path(), false, today_date()).unwrap());
+    data::set(&db, "calendar_expanded", "off").unwrap();
+    let backup = data::snapshot(&db, "manual").unwrap();
+    data::set(&db, "calendar_expanded", "on").unwrap();
+    data::set(&db, "guide", "seen").unwrap();
+    let mut app = TestAppContext::single();
+    app.update(gpui_kit::init);
+    let win = app.add_window(|w, cx| Board::new(db, vec![], vec![], false, w, cx));
+    win.update(&mut app, |b, _, cx| {
+        assert!(b.calendar_expanded && !b.guide);
+        b.page = Page::Settings;
+        b.run_job(Job::Restore(backup), cx);
+    })
+    .unwrap();
+    app.run_until_parked();
+    win.update(&mut app, |b, _, _| assert!(!b.calendar_expanded && b.guide))
+        .unwrap();
 }

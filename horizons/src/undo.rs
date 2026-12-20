@@ -122,7 +122,14 @@ impl Board {
                     .find(|p| p.id == *id)
                     .map(|p| p.name.clone()),
             ),
-            Change::Complete(id, _) => Change::Complete(*id, self.item(*id).done),
+            Change::Complete(id, _) => {
+                let item = self.item(*id);
+                if item.done {
+                    Change::RestoreCompletion(*id, item.completed_on)
+                } else {
+                    Change::Complete(*id, false)
+                }
+            }
             Change::Edit(id, ..) => {
                 let old = self.item(*id);
                 Change::Edit(
@@ -135,7 +142,10 @@ impl Board {
             Change::Email(..) | Change::Create { .. } | Change::Start(..) => {
                 return Pending::Generated;
             }
-            Change::RemoveCreated(_) | Change::UndoOccurrence(..) | Change::UndoStart(..) => {
+            Change::RestoreCompletion(..)
+            | Change::RemoveCreated(_)
+            | Change::UndoOccurrence(..)
+            | Change::UndoStart(..) => {
                 unreachable!("only undo can submit a saved inverse")
             }
         };
@@ -233,4 +243,53 @@ fn history_tracks_successful_saves_and_generated_ids() {
     });
     app.quit();
     std::fs::remove_dir_all(root).unwrap();
+}
+
+#[cfg(all(test, target_os = "macos", feature = "preview"))]
+#[core::prelude::v1::test]
+fn undo_reopen_preserves_history_without_firing_a_repeat() {
+    let dir = tempfile::tempdir().unwrap();
+    let day = today_date();
+    let db = Arc::new(store::open(dir.path(), true, day).unwrap());
+    let mut app = TestAppContext::single();
+    app.update(gpui_kit::init);
+    let win = app
+        .add_window(|w, cx| Board::new(db.clone(), store::load(&db).unwrap(), vec![], true, w, cx));
+    let id = store::load(&db).unwrap()[0].id;
+    store::commit(&db, Change::Complete(id, true)).unwrap();
+    for previous in [Some(day - Duration::days(1)), None] {
+        db.with_connection(|c| {
+            c.execute("DELETE FROM completion_days WHERE task=?1", [id])?;
+            if let Some(date) = previous {
+                c.execute(
+                    "INSERT INTO completion_days VALUES(?1,?2)",
+                    (id, date.to_string()),
+                )?;
+            }
+            c.execute(
+                "UPDATE placements SET lane=0,period=?1,cadence=1 WHERE item=?2",
+                (day.to_string(), id),
+            )?;
+            Ok(())
+        })
+        .unwrap();
+        let before = store::load(&db).unwrap();
+        let count = before.len();
+        win.update(&mut app, |b, _, cx| {
+            b.items = before;
+            b.write(Change::Complete(id, false), cx);
+        })
+        .unwrap();
+        app.run_until_parked();
+        win.update(&mut app, |b, _, cx| {
+            assert!(!b.item(id).done);
+            b.undo_last(cx)
+        })
+        .unwrap();
+        app.run_until_parked();
+        let after = store::load(&db).unwrap();
+        assert_eq!(after.len(), count);
+        assert!(after[0].done);
+        assert_eq!(after[0].completed_on, previous);
+    }
 }

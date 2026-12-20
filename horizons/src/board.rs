@@ -297,13 +297,10 @@ impl Board {
         };
         let startup = store::recovery::preference(&db, "startup");
         let mut board = Self {
-            calendar_expanded: store::recovery::preference(&db, "calendar_expanded").as_deref()
-                != Some("off"),
+            calendar_expanded: true,
             saved_searches: vec![],
             selection: Default::default(),
-            guide: items.is_empty()
-                && projects.is_empty()
-                && store::recovery::preference(&db, "guide").is_none(),
+            guide: false,
             tools: Default::default(),
             db,
             projects,
@@ -377,6 +374,7 @@ impl Board {
         if demo && std::env::args().any(|a| a == "--find") {
             board.search(None, point(px(80.), px(80.)), window, cx);
         }
+        board.load_profile_preferences();
         if matches!(board.page, Page::Settings | Page::Trash) {
             board.refresh_tools();
         }
@@ -522,7 +520,7 @@ impl Board {
         };
         let job = cx
             .background_executor()
-            .spawn(async move { store::commit(&db, change) });
+            .spawn(async move { store::commit_for_board(&db, change) });
         cx.spawn(async move |this, cx| {
             let result = job.await;
             let _ = this.update(cx, |this, cx| {
@@ -530,7 +528,7 @@ impl Board {
                 match result {
                     Ok(mut saved) => {
                         pending.apply(&mut this.undo, &mut saved);
-                        this.projects = saved.projects;
+                        saved.update(&mut this.items, &mut this.projects);
                         if let Some(id) = new_board {
                             this.page = Page::Project(id)
                         }
@@ -546,7 +544,6 @@ impl Board {
                         if on_capture.is_none() {
                             this.captured = capture;
                         }
-                        this.items = saved.items;
                         this.move_notice = moved.map(|id| {
                             let timer = cx
                                 .background_executor()
