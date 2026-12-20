@@ -65,7 +65,7 @@ fn refresh_preserves_schedule_draft_and_month_end_undo() {
     app.update(gpui_kit::init);
     let win = app.add_window(|w, cx| {
         let mut b = Board::new(db.clone(), store::load(&db).unwrap(), vec![], true, w, cx);
-        b.page = Page::Hours;
+        b.page = Page::Day;
         b.selected = day;
         b
     });
@@ -161,7 +161,7 @@ fn demo_calendars_require_selection_and_disconnect_clears_session() {
     app.update(gpui_kit::init);
     let (board, cx) = app.add_window_view(|w, cx| {
         let mut b = Board::new(db.clone(), store::load(&db).unwrap(), vec![], true, w, cx);
-        b.page = Page::Hours;
+        b.page = Page::Day;
         b.selected = day;
         b
     });
@@ -186,7 +186,7 @@ fn demo_calendars_require_selection_and_disconnect_clears_session() {
         let c = &board.read(cx).external;
         assert_eq!(c.selected, ["sample-work"]);
         assert!(c.events(day).is_empty());
-        board.update(cx, |b, cx| b.navigate_to(Page::Hours, w, cx));
+        board.update(cx, |b, cx| b.navigate_to(Page::Day, w, cx));
     });
     click(cx, "calendar-options");
     click(cx, "calendar-visibility-0");

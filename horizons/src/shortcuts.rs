@@ -125,7 +125,7 @@ impl Board {
                         .child(row(Page::Inbox.title(), &[cmd, "1"]))
                         .child(row(Page::Today.title(), &[cmd, "2"]))
                         .child(row(Page::Horizons.title(), &[cmd, "3"]))
-                        .child(row(Page::Calendar.title(), &[cmd, "4"]))
+                        .child(row(Page::CalendarGrid.title(), &[cmd, "4"]))
                         .child(row(Page::Completed.title(), &[cmd, "5"]))
                         .child(row("Go to Today", &[cmd, "T"]))
                 },

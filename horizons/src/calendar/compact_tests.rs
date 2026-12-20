@@ -22,7 +22,7 @@ fn compact_month_selection_add_and_resize_share_one_date() {
     let (board, cx) = app.add_window_view(|w, cx| {
         let mut b = Board::new(db.clone(), vec![], vec![], false, w, cx);
         b.guide = false;
-        b.page = Page::Calendar;
+        b.page = Page::CalendarGrid;
         b.selected = day;
         b
     });
@@ -117,7 +117,7 @@ fn compact_range_continuation_drags_from_selected_date() {
     app.update(gpui_kit::init);
     let (board, cx) = app.add_window_view(|w, cx| {
         let mut b = Board::new(db.clone(), store::load(&db).unwrap(), vec![], false, w, cx);
-        b.page = Page::Calendar;
+        b.page = Page::CalendarGrid;
         b.selected = start;
         b
     });

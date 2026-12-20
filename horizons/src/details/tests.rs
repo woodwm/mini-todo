@@ -31,7 +31,7 @@ fn full_editor_autosaves_and_returns_to_original_view() {
     app.update(gpui_kit::init);
     let win = app.add_window(|w, cx| Board::new(db.clone(), items, vec![], false, w, cx));
     win.update(&mut app, |b, w, cx| {
-        b.page = Page::Calendar;
+        b.page = Page::CalendarGrid;
         b.open(Panel::Inspect(id, None), point(px(60.), px(90.)), cx);
         b.prepare_details(w, cx);
         b.expand_document(w, cx);
@@ -85,7 +85,7 @@ fn full_editor_autosaves_and_returns_to_original_view() {
         assert_eq!(b.commands.labels().len(), 1);
         b.expand_document(w, cx);
         b.leave_document(false, w, cx);
-        assert!(b.full.is_none() && b.page == Page::Calendar);
+        assert!(b.full.is_none() && b.page == Page::CalendarGrid);
         b.undo_last(cx);
     })
     .unwrap();

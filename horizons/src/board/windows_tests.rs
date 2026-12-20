@@ -89,7 +89,7 @@ fn keyboard_opens_calendar_submenu_and_chooses_day() {
     assert!(cx.debug_bounds("windows-submenu").is_some());
     cx.simulate_keystrokes("enter");
     draw(cx);
-    cx.update(|_, cx| assert!(board.read(cx).page == Page::Hours));
+    cx.update(|_, cx| assert!(board.read(cx).page == Page::Day));
     assert!(cx.debug_bounds("windows-popup").is_none());
 }
 
@@ -145,6 +145,6 @@ fn narrow_calendar_flyout_fits_beside_the_parent_without_moving_it() {
     let week = cx.debug_bounds("windows-submenu-1").unwrap().center();
     cx.simulate_click(week, Modifiers::default());
     draw(cx);
-    cx.update(|_, cx| assert!(board.read(cx).page == Page::Days));
+    cx.update(|_, cx| assert!(board.read(cx).page == Page::Week));
     assert!(cx.debug_bounds("windows-popup").is_none());
 }

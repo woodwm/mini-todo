@@ -156,7 +156,7 @@ fn inline_note_preserves_navigation_and_undo() {
         board.update(cx, |b, cx| {
             b.guide = false;
             b.selected = day;
-            b.page = Page::Weeks;
+            b.page = Page::Month;
             cx.notify();
         })
     });
@@ -196,7 +196,7 @@ fn inline_note_preserves_navigation_and_undo() {
     draw(cx);
     let key = Placement::new(Horizon::Week, day);
     assert_eq!(store::load_period_notes(&db).unwrap()[&key], "w1");
-    cx.update(|_, cx| assert!(board.read(cx).page == Page::Weeks));
+    cx.update(|_, cx| assert!(board.read(cx).page == Page::Month));
     click("note-text-Week-2026-02-23", cx);
     type_text("", cx);
     cx.simulate_keystrokes("enter");

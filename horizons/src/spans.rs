@@ -229,7 +229,7 @@ fn schedule_and_resize_a_week_span() {
     let (board, cx) = app.add_window_view(|w, cx| {
         let mut b = Board::new(db.clone(), store::load(&db).unwrap(), vec![], false, w, cx);
         b.selected = day;
-        b.page = Page::Days;
+        b.page = Page::Week;
         b
     });
     cx.simulate_resize(size(px(1230.), px(820.)));
@@ -308,7 +308,7 @@ fn schedule_and_resize_a_week_span() {
     check(2, 5);
     cx.update(|_, cx| {
         board.update(cx, |b, cx| {
-            b.page = Page::Calendar;
+            b.page = Page::CalendarGrid;
             cx.notify()
         })
     });
@@ -335,7 +335,7 @@ fn schedule_and_resize_a_week_span() {
     check(3, 6);
     cx.update(|_, cx| {
         board.update(cx, |b, cx| {
-            b.page = Page::Days;
+            b.page = Page::Week;
             cx.notify()
         })
     });

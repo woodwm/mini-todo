@@ -72,15 +72,15 @@ enum Page {
     Trash,
     Settings,
     Today,
-    Upcoming,
+    Agenda,
     Completed,
     Inbox,
     Horizons,
-    Calendar,
-    Days,
-    Weeks,
-    Months,
-    Hours,
+    CalendarGrid,
+    Week,
+    Month,
+    Year,
+    Day,
     Project(i64),
 }
 
@@ -115,40 +115,34 @@ fn visible_lanes(width: f32) -> usize {
 }
 
 impl Page {
-    const PRIMARY: [Self; 4] = [Self::Inbox, Self::Today, Self::Horizons, Self::Calendar];
-    const CALENDAR: [Self; 5] = [
-        Self::Hours,
-        Self::Days,
-        Self::Weeks,
-        Self::Months,
-        Self::Upcoming,
-    ];
+    const PRIMARY: [Self; 4] = [Self::Inbox, Self::Today, Self::Horizons, Self::CalendarGrid];
+    const CALENDAR: [Self; 5] = [Self::Day, Self::Week, Self::Month, Self::Year, Self::Agenda];
     const UTILITIES: [Self; 2] = [Self::Completed, Self::Settings];
 
     fn parent(self) -> Self {
         match self {
             Self::Trash => Self::Settings,
-            page if Self::CALENDAR.contains(&page) => Self::Calendar,
+            page if Self::CALENDAR.contains(&page) => Self::CalendarGrid,
             page => page,
         }
     }
     fn is_planner(self) -> bool {
-        matches!(self, Self::Days | Self::Weeks | Self::Months)
+        matches!(self, Self::Week | Self::Month | Self::Year)
     }
     fn title(self) -> &'static str {
         match self {
             Self::Inbox => "Inbox",
             Self::Today => "Today focus",
-            Self::Upcoming => "Agenda",
+            Self::Agenda => "Agenda",
             Self::Completed => "Completed",
             Self::Trash => "Trash",
             Self::Settings => "Settings",
             Self::Horizons => "Horizons",
-            Self::Calendar => "Calendar",
-            Self::Days => "Week",
-            Self::Weeks => "Month",
-            Self::Months => "Year",
-            Self::Hours => "Day",
+            Self::CalendarGrid => "Calendar",
+            Self::Week => "Week",
+            Self::Month => "Month",
+            Self::Year => "Year",
+            Self::Day => "Day",
             Self::Project(_) => "Project board",
         }
     }
@@ -393,7 +387,7 @@ impl Board {
                 if this
                     .update(cx, |board, cx| {
                         board.daily_backup(cx);
-                        if board.page == Page::Hours || board.last_day != today_date() {
+                        if board.page == Page::Day || board.last_day != today_date() {
                             cx.notify()
                         }
                     })
@@ -409,7 +403,7 @@ impl Board {
             cx.observe_window_activation(window, |b, w, cx| {
                 if w.is_window_active()
                     && b.external.visible
-                    && matches!(b.page, Page::Hours | Page::Settings)
+                    && matches!(b.page, Page::Day | Page::Settings)
                 {
                     b.calendar_reader.refresh = true;
                     cx.notify();
@@ -494,9 +488,9 @@ impl Board {
         if matches!(board.page, Page::Settings | Page::Trash) {
             board.refresh_tools(cx);
         }
-        if board.page == Page::Hours {
+        if board.page == Page::Day {
             board.reveal_hours()
-        } else if board.page == Page::Months {
+        } else if board.page == Page::Year {
             board.reveal_month(window)
         } else if board.page.is_planner() {
             board.reveal_period();
@@ -512,15 +506,15 @@ impl Board {
     fn new_item(&mut self, at: Point<Pixels>, w: &mut Window, cx: &mut Context<Self>) {
         let lane = match self.page {
             Page::Inbox | Page::Project(_) | Page::Settings | Page::Trash => Horizon::Inbox,
-            Page::Weeks => Horizon::Week,
-            Page::Months => Horizon::Month,
+            Page::Month => Horizon::Week,
+            Page::Year => Horizon::Month,
             _ => Horizon::Today,
         };
-        let date = if self.page == Page::Upcoming {
+        let date = if self.page == Page::Agenda {
             today_date() + Duration::days(1)
         } else if lane.undated() || matches!(self.page, Page::Today | Page::Completed) {
             today_date()
-        } else if matches!(self.page, Page::Calendar | Page::Hours) || self.page.is_planner() {
+        } else if matches!(self.page, Page::CalendarGrid | Page::Day) || self.page.is_planner() {
             self.selected
         } else {
             self.periods[lane as usize]

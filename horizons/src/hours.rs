@@ -185,7 +185,7 @@ impl Board {
         let Some((day, initial)) = self.pending_timeline else {
             return;
         };
-        if self.page != Page::Hours || self.selected != day || !self.external.visible {
+        if self.page != Page::Day || self.selected != day || !self.external.visible {
             self.pending_timeline = None;
             return;
         }
@@ -796,7 +796,7 @@ fn full_width_meeting_inspects_and_accepts_only_explicit_slot_drop() {
     app.update(gpui_kit::init);
     let (board, cx) = app.add_window_view(|w, cx| {
         let mut b = Board::new(db.clone(), store::load(&db).unwrap(), vec![], true, w, cx);
-        b.page = Page::Hours;
+        b.page = Page::Day;
         b.selected = day;
         let mut data = crate::external::demo(day);
         data.events = vec![Event {
@@ -901,7 +901,7 @@ fn compact_day_can_expand_collapse_and_add_without_losing_the_timeline() {
     app.update(gpui_kit::init);
     let (board, cx) = app.add_window_view(|w, cx| {
         let mut b = Board::new(db.clone(), store::load(&db).unwrap(), vec![], true, w, cx);
-        b.page = Page::Hours;
+        b.page = Page::Day;
         b
     });
     let draw = |cx: &mut VisualTestContext| cx.update(|w, cx| w.draw(cx).clear(cx));
@@ -942,7 +942,7 @@ fn initial_calendar_events_reveal_once_and_respect_manual_scrolling() {
     board.update_in(cx, |b, w, cx| {
         b.external.visible = true;
         b.external.selected = vec!["sample-home".into()];
-        b.open_planner(Page::Hours, day, w, cx);
+        b.open_planner(Page::Day, day, w, cx);
         assert_eq!(b.timeline.offset().y, px(-7. * HOUR));
     });
     draw(cx);
@@ -961,7 +961,7 @@ fn initial_calendar_events_reveal_once_and_respect_manual_scrolling() {
             "background refresh moved the timeline"
         );
         let next = day.succ_opt().unwrap();
-        b.open_planner(Page::Hours, next, w, cx);
+        b.open_planner(Page::Day, next, w, cx);
         let ticket = b.external.begin(next);
         b.timeline.set_offset(manual);
         b.external.apply(ticket, Ok(crate::external::demo(next)));

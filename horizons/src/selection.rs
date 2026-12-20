@@ -52,7 +52,7 @@ impl Board {
                 rows.sort_by_key(|i| i.done);
                 rows.into_iter().map(|i| i.id).collect()
             }
-            Page::Upcoming | Page::Today | Page::Completed => {
+            Page::Agenda | Page::Today | Page::Completed => {
                 let mut ids: Vec<_> = self
                     .groups(today)
                     .into_values()

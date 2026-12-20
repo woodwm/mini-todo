@@ -111,7 +111,7 @@ impl MenuState {
     }
 
     fn checked(self, page: Page) -> bool {
-        if page == Page::Calendar {
+        if page == Page::CalendarGrid {
             self.page.parent() == page
         } else {
             self.page == page
@@ -171,15 +171,15 @@ impl MenuState {
                 view(Page::Inbox, M::action("Inbox", Inbox)),
                 view(Page::Today, M::action(Page::Today.title(), TodayFocus)),
                 view(Page::Horizons, M::action("Horizons", Horizons)),
-                view(Page::Calendar, M::action("Calendar", Calendar)),
+                view(Page::CalendarGrid, M::action("Calendar", Calendar)),
                 view(Page::Completed, M::action("Completed", Completed)),
                 M::Separator,
                 M::submenu(Menu::new("Calendar View").items([
-                    view(Page::Hours, M::action("Day", Day)),
-                    view(Page::Days, M::action("Week", Week)),
-                    view(Page::Weeks, M::action("Month", Month)),
-                    view(Page::Months, M::action("Year", Year)),
-                    view(Page::Upcoming, M::action("Agenda", Agenda)),
+                    view(Page::Day, M::action("Day", Day)),
+                    view(Page::Week, M::action("Week", Week)),
+                    view(Page::Month, M::action("Month", Month)),
+                    view(Page::Year, M::action("Year", Year)),
+                    view(Page::Agenda, M::action("Agenda", Agenda)),
                 ])),
                 M::Separator,
                 M::action("Go to Today", GoToToday),
@@ -298,13 +298,13 @@ impl Board {
         navigate!(Inbox, Inbox);
         navigate!(TodayFocus, Today);
         navigate!(Horizons, Horizons);
-        navigate!(Calendar, Calendar);
+        navigate!(Calendar, CalendarGrid);
         navigate!(Completed, Completed);
-        navigate!(Day, Hours);
-        navigate!(Week, Days);
-        navigate!(Month, Weeks);
-        navigate!(Year, Months);
-        navigate!(Agenda, Upcoming);
+        navigate!(Day, Day);
+        navigate!(Week, Week);
+        navigate!(Month, Month);
+        navigate!(Year, Year);
+        navigate!(Agenda, Agenda);
         root.on_action(cx.listener(|b, _: &NewTask, w, cx| b.start_task(w, cx)))
             .on_action(cx.listener(|b, _: &NewInboxTask, w, cx| b.start_inbox_task(w, cx)))
             .on_action(cx.listener(|b, _: &SearchTasks, w, cx| b.start_search(w, cx)))
@@ -329,7 +329,7 @@ impl Board {
 #[core::prelude::v1::test]
 fn menu_labels_and_checks_follow_the_active_view() {
     let menus = MenuState {
-        page: Page::Weeks,
+        page: Page::Month,
         sidebar: false,
         shortcut: "Off",
     }
@@ -363,7 +363,7 @@ fn menu_labels_and_checks_follow_the_active_view() {
 #[core::prelude::v1::test]
 fn windows_layout_respects_action_availability_and_calendar_selection() {
     let state = MenuState {
-        page: Page::Weeks,
+        page: Page::Month,
         sidebar: true,
         #[cfg(target_os = "macos")]
         shortcut: "Off",
@@ -440,7 +440,7 @@ fn menu_and_shortcuts_preserve_drafts_and_respect_editor_focus() {
     for (key, page) in [
         ("2", Page::Today),
         ("3", Page::Horizons),
-        ("4", Page::Calendar),
+        ("4", Page::CalendarGrid),
         ("5", Page::Completed),
         (",", Page::Settings),
     ] {
@@ -451,7 +451,7 @@ fn menu_and_shortcuts_preserve_drafts_and_respect_editor_focus() {
     cx.dispatch_action(Month);
     draw(cx);
     cx.update(|w, cx| {
-        assert!(board.read(cx).page == Page::Weeks);
+        assert!(board.read(cx).page == Page::Month);
         assert!(w.is_action_available(&GoToToday, cx));
         board.update(cx, |b, _| b.selected = day - Duration::days(100));
     });

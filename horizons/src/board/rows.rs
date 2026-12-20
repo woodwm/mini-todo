@@ -49,7 +49,7 @@ impl Board {
                     && matches!(
                         self.page,
                         Page::Today
-                            | Page::Upcoming
+                            | Page::Agenda
                             | Page::Inbox
                             | Page::Project(_)
                             | Page::Horizons
@@ -103,7 +103,7 @@ impl Board {
                         ))
                     })
                     .when(self.panel.is_none(), |s| {
-                        if self.page == Page::Calendar {
+                        if self.page == Page::CalendarGrid {
                             let offset = item
                                 .day_range()
                                 .map_or(Duration::zero(), |(start, _)| self.selected - start);
@@ -114,11 +114,11 @@ impl Board {
                     })
                     .when(
                         item.schedule.extra_days == 0
-                            && !(self.page == Page::Calendar && self.panel.is_none())
+                            && !(self.page == Page::CalendarGrid && self.panel.is_none())
                             && ((self.page != Page::Horizons
                                 && !self.page.is_planner()
                                 && item.period != current
-                                && !(self.page == Page::Upcoming
+                                && !(self.page == Page::Agenda
                                     && item.lane == Horizon::Today
                                     && item
                                         .deadline
@@ -267,10 +267,10 @@ impl Board {
                                                 .hover(move |s| s.text_color(p.accent))
                                                 .on_click(cx.listener(move |this, _, w, cx| {
                                                     let page = match lane {
-                                                        Horizon::Today => Page::Hours,
-                                                        Horizon::Year => Page::Months,
-                                                        Horizon::Month => Page::Weeks,
-                                                        _ => Page::Days,
+                                                        Horizon::Today => Page::Day,
+                                                        Horizon::Year => Page::Year,
+                                                        Horizon::Month => Page::Month,
+                                                        _ => Page::Week,
                                                     };
                                                     this.open_planner(page, date, w, cx)
                                                 }))

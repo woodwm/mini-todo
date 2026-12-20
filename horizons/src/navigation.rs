@@ -3,7 +3,7 @@ use super::*;
 #[cfg(any(target_os = "windows", target_os = "macos"))]
 impl Page {
     pub(super) fn can_go_to_today(self) -> bool {
-        matches!(self, Self::Horizons | Self::Calendar | Self::Hours) || self.is_planner()
+        matches!(self, Self::Horizons | Self::CalendarGrid | Self::Day) || self.is_planner()
     }
 }
 
@@ -30,7 +30,7 @@ impl Board {
             self.refresh_tools(cx);
         }
         self.page = page;
-        if page == Page::Hours {
+        if page == Page::Day {
             self.reveal_hours()
         }
         self.panel = None;
@@ -70,9 +70,9 @@ impl Board {
         self.page = page;
         self.panel = None;
         self.selected = date;
-        if page == Page::Hours {
+        if page == Page::Day {
             self.reveal_hours()
-        } else if page == Page::Months {
+        } else if page == Page::Year {
             self.reveal_month(w)
         } else {
             self.reveal_period()
@@ -133,7 +133,7 @@ impl Board {
             cx.stop_propagation();
             return;
         }
-        if self.page == Page::Hours
+        if self.page == Page::Day
             && self.panel.is_none()
             && self.full.is_none()
             && !cx.has_active_drag()
@@ -230,14 +230,14 @@ impl Board {
             return;
         } else if self.list_keys(key, w, cx) {
             cx.stop_propagation();
-        } else if self.page == Page::Hours {
+        } else if self.page == Page::Day {
             match key {
                 "left" => self.selected -= Duration::days(1),
                 "right" => self.selected += Duration::days(1),
                 _ => return,
             }
             self.reveal_hours()
-        } else if self.page == Page::Months {
+        } else if self.page == Page::Year {
             let stride = months::columns(content_width(w, self.sidebar)) as i32;
             let step = match key {
                 "left" => -1,
@@ -245,25 +245,25 @@ impl Board {
                 "up" => -stride,
                 "down" => stride,
                 "enter" => {
-                    self.open_planner(Page::Weeks, self.selected, w, cx);
+                    self.open_planner(Page::Month, self.selected, w, cx);
                     return;
                 }
                 _ => return,
             };
             self.selected = calendar::shift(self.selected, Horizon::Month, step);
             self.reveal_month(w);
-        } else if self.page == Page::Weeks {
+        } else if self.page == Page::Month {
             match key {
                 "left" | "up" => self.selected -= Duration::weeks(1),
                 "right" | "down" => self.selected += Duration::weeks(1),
                 "enter" => {
-                    self.open_planner(Page::Days, self.selected, w, cx);
+                    self.open_planner(Page::Week, self.selected, w, cx);
                     return;
                 }
                 _ => return,
             }
             self.reveal_period();
-        } else if matches!(self.page, Page::Calendar | Page::Days) {
+        } else if matches!(self.page, Page::CalendarGrid | Page::Week) {
             let days = match key {
                 "left" => -1,
                 "right" => 1,
@@ -280,7 +280,7 @@ impl Board {
                 _ => return,
             };
             self.selected += Duration::days(days);
-            if self.page == Page::Days {
+            if self.page == Page::Week {
                 self.reveal_period()
             }
         }
@@ -368,7 +368,7 @@ impl Board {
                         Page::Inbox => "inbox",
                         Page::Today => "sun",
                         Page::Horizons => "layout-dashboard",
-                        Page::Calendar => "calendar",
+                        Page::CalendarGrid => "calendar",
                         Page::Completed => "circle-check",
                         Page::Settings => "settings",
                         _ => "folder",
@@ -380,7 +380,7 @@ impl Board {
                 page == self.page
                     || (sidebar
                         && page == self.page.parent()
-                        && (page != Page::Calendar || !self.calendar_expanded)),
+                        && (page != Page::CalendarGrid || !self.calendar_expanded)),
                 |s| {
                     s.bg(if sidebar { p.paper } else { p.today })
                         .text_color(p.accent)
@@ -450,7 +450,7 @@ impl Board {
                     .flex()
                     .items_center()
                     .child(div().flex_1().child(button))
-                    .when(page == Page::Calendar, |s| {
+                    .when(page == Page::CalendarGrid, |s| {
                         s.child(
                             div()
                                 .id("calendar-disclosure")
@@ -598,7 +598,7 @@ fn navigation_groups_planning_scales_and_secondary_views() {
     assert!(
         Page::CALENDAR
             .iter()
-            .all(|page| page.parent() == Page::Calendar)
+            .all(|page| page.parent() == Page::CalendarGrid)
     );
     assert!(Page::Today.parent() == Page::Today);
     assert!(Page::Trash.parent() == Page::Settings);
@@ -618,11 +618,11 @@ fn go_to_today_preserves_scale_and_only_moves_the_active_view() {
     win.update(&mut app, |b, w, cx| {
         b.periods.fill(other);
         for page in [
-            Page::Calendar,
-            Page::Hours,
-            Page::Days,
-            Page::Weeks,
-            Page::Months,
+            Page::CalendarGrid,
+            Page::Day,
+            Page::Week,
+            Page::Month,
+            Page::Year,
         ] {
             b.selected = other;
             b.navigate_to(page, w, cx);
@@ -632,9 +632,9 @@ fn go_to_today_preserves_scale_and_only_moves_the_active_view() {
             assert_eq!(b.periods, [other; 5]);
         }
         b.selected = other;
-        b.navigate_to(Page::Upcoming, w, cx);
+        b.navigate_to(Page::Agenda, w, cx);
         b.go_to_today(w, cx);
-        assert!(b.page == Page::Upcoming);
+        assert!(b.page == Page::Agenda);
         assert_eq!(b.selected, other);
 
         b.navigate_to(Page::Horizons, w, cx);
