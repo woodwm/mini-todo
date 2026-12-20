@@ -5,6 +5,8 @@ struct SaveEffects {
     moved: Option<i64>,
     capture: Option<(drafts::CaptureKey, String)>,
     keep_panel: bool,
+    deleted_index: Option<usize>,
+    reordered: Option<i64>,
     inspect: Option<i64>,
     new_board: Option<i64>,
 }
@@ -150,10 +152,21 @@ impl Board {
             Change::Start(b, ..) if b.template.is_none() => Some(b.id),
             _ => None,
         };
+        let deleted_index = match change {
+            Change::Delete(id) if !command.is_undo() => {
+                self.list_ids().iter().position(|row| row == id)
+            }
+            _ => None,
+        };
         SaveEffects {
             moved,
             capture,
             keep_panel,
+            deleted_index,
+            reordered: match (change, self.selection.ids.as_slice()) {
+                (Change::Order(ids), [id]) if ids.contains(id) => Some(*id),
+                _ => None,
+            },
             inspect,
             new_board,
         }
@@ -169,6 +182,8 @@ impl Board {
             moved,
             capture,
             keep_panel,
+            deleted_index,
+            reordered,
             inspect,
             new_board,
         } = effects;
@@ -199,6 +214,16 @@ impl Board {
         });
         if on_capture.is_none() {
             self.selection.ids.clear();
+            if let Some(id) = reordered {
+                self.selection.ids.push(id);
+                self.selection.reveal.set(Some(id));
+            } else if let Some(index) = deleted_index {
+                let rows = self.list_ids();
+                if let Some(&next) = rows.get(index).or_else(|| rows.last()) {
+                    self.selection.ids.push(next);
+                    self.selection.reveal.set(Some(next));
+                }
+            }
         }
         if self.page == Page::Trash {
             self.refresh_tools(cx);

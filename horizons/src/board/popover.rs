@@ -55,6 +55,13 @@ impl Board {
         let underneath = details && self.editors.inspector.is_some();
         let mut content = div()
             .id(if details { "task-inspector" } else { "popover" })
+            .debug_selector(move || {
+                if details {
+                    "details-panel".into()
+                } else {
+                    "property-panel".into()
+                }
+            })
             .max_h(workspace_size(window).height - px(24.))
             .overflow_y_scroll()
             .w(px(width))
@@ -71,8 +78,12 @@ impl Board {
             .rounded_xl()
             .shadow_lg()
             .occlude()
-            .on_mouse_down_out(cx.listener(move |this, event: &MouseDownEvent, _, cx| {
+            .on_mouse_down_out(cx.listener(move |this, event: &MouseDownEvent, w, cx| {
                 if this.menu_click(event) {
+                    return;
+                }
+                if details && !underneath {
+                    this.close_details(w, cx);
                     return;
                 }
                 if !underneath
@@ -361,12 +372,15 @@ impl Board {
         at.y -= px(20.);
 
         if details {
+            // Leave the toolbar and footer accessible even with a long note.
+            let top = px(60.);
+            let bottom = px(48.);
             at = point(
                 window.viewport_size().width - px(width + 10.),
-                title_height() + px(10.),
+                title_height() + top,
             );
             content = content
-                .h(workspace_size(window).height - px(20.))
+                .h((workspace_size(window).height - top - bottom).max(px(1.)))
                 .relative()
                 .child(
                     div()

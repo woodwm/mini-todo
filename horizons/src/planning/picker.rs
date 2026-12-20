@@ -1,7 +1,12 @@
 use super::*;
 
 impl Board {
-    pub(super) fn pick_date(&mut self, date: NaiveDate, w: &mut Window, cx: &mut Context<Self>) {
+    pub(in crate::board) fn pick_date(
+        &mut self,
+        date: NaiveDate,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if self.busy() {
             return;
         }

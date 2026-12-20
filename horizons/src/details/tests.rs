@@ -443,6 +443,43 @@ fn task_without_board_keeps_edits_and_independent_deadline() {
     assert_eq!(saved[0].deadline, Some(today));
     assert_eq!(saved[0].project, None);
     assert!(inbox.matches(&saved[0]));
+
+    // A scheduling command separates text undo groups even when the
+    // inspector remains open and keeps the same input entities.
+    let tomorrow = today + Duration::days(1);
+    win.update(&mut app, |b, w, cx| {
+        b.open_when(saved[0].id, at, w, cx);
+        b.plan_mut().unwrap().lane = Horizon::Today;
+        b.pick_date(tomorrow, w, cx);
+        b.save(cx);
+    })
+    .unwrap();
+    app.run_until_parked();
+    win.update(&mut app, |b, w, cx| {
+        b.prepare_details(w, cx);
+        b.active_editor()
+            .unwrap()
+            .notes
+            .update(cx, |f, cx| f.set_value("New note", w, cx));
+        b.close_details(w, cx);
+    })
+    .unwrap();
+    app.run_until_parked();
+    assert_eq!(db.load().unwrap()[0].notes, "New note");
+    for (title, deadline, lane) in [
+        ("Final title", Some(today), Horizon::Today),
+        ("Final title", Some(today), Horizon::Inbox),
+        ("Final title", None, Horizon::Inbox),
+        ("Draft", None, Horizon::Inbox),
+    ] {
+        win.update(&mut app, |b, _, cx| b.undo_last(cx)).unwrap();
+        app.run_until_parked();
+        let restored = &db.load().unwrap()[0];
+        assert_eq!(restored.title, title);
+        assert_eq!(restored.deadline, deadline);
+        assert_eq!(restored.lane, lane);
+        assert!(restored.notes.is_empty());
+    }
 }
 
 #[cfg(all(test, target_os = "macos", feature = "preview"))]
@@ -650,4 +687,103 @@ fn closing_five_documents_releases_input_entities() {
             .iter()
             .all(|i| i.title == format!("Edited {}", i.id))
     );
+}
+
+#[cfg(all(test, target_os = "macos", feature = "preview"))]
+#[core::prelude::v1::test]
+fn closing_inspector_cancels_picker_and_flushes_only_text() {
+    let dir = tempfile::tempdir().unwrap();
+    let today = today_date();
+    let db = Workspace::open(dir.path(), true, today).unwrap();
+    let items = db.load().unwrap();
+    let task = items
+        .iter()
+        .find(|i| !i.done && i.lane == Horizon::Today)
+        .unwrap();
+    let (id, deadline, old) = (task.id, task.deadline, task.title.clone());
+    let mut app = TestAppContext::single();
+    app.update(gpui_kit::init);
+    let win = app.add_window(|w, cx| Board::new(db.clone(), items, vec![], true, w, cx));
+    win.update(&mut app, |b, w, cx| {
+        b.page = Page::Today;
+        b.selection.page = Some(Page::Today);
+        let at = point(px(20.), px(80.));
+        b.open(Panel::Inspect(id, None), at, cx);
+        b.prepare_details(w, cx);
+        let title = b.active_editor().unwrap().title.clone();
+        b.edit_field(Field::Deadline(id), at, w, cx);
+        let Some(Panel::Field(_, date)) = &b.editors.panel else {
+            panic!()
+        };
+        date.update(cx, |f, cx| f.set_value(today.to_string(), w, cx));
+        title.update(cx, |f, cx| f.set_value("Saved text", w, cx));
+        b.close_details(w, cx);
+    })
+    .unwrap();
+    app.run_until_parked();
+    win.update(&mut app, |b, _, cx| {
+        assert!(b.editors.inspector.is_none() && b.editors.panel.is_none());
+        assert_eq!(b.item(id).deadline, deadline);
+        assert_eq!(b.item(id).title, "Saved text");
+        assert_eq!(b.selection.ids, vec![id]);
+        b.undo_last(cx);
+    })
+    .unwrap();
+    app.run_until_parked();
+    assert_eq!(
+        db.load()
+            .unwrap()
+            .iter()
+            .find(|i| i.id == id)
+            .unwrap()
+            .title,
+        old
+    );
+}
+
+#[cfg(all(test, target_os = "macos", feature = "preview"))]
+#[core::prelude::v1::test]
+fn inspector_discard_keeps_saved_title_and_delete_reveals_neighbor() {
+    let root = tempfile::tempdir().unwrap();
+    let db = Workspace::open(root.path(), true, today_date()).unwrap();
+    let items = db.load().unwrap();
+    let mut app = TestAppContext::single();
+    app.update(gpui_kit::init);
+    let win = app.add_window(|w, cx| Board::new(db.clone(), items, vec![], true, w, cx));
+    let (first, next) = win
+        .update(&mut app, |b, w, cx| {
+            b.page = Page::Today;
+            b.selection.page = Some(Page::Today);
+            let ids = b.list_ids();
+            b.open(Panel::Inspect(ids[0], None), point(px(20.), px(80.)), cx);
+            b.prepare_details(w, cx);
+            b.active_editor()
+                .unwrap()
+                .title
+                .update(cx, |f, cx| f.set_value("Saved title", w, cx));
+            b.start_autosave(cx);
+            (ids[0], ids[1])
+        })
+        .unwrap();
+    app.run_until_parked();
+    win.update(&mut app, |b, w, cx| {
+        b.active_editor()
+            .unwrap()
+            .title
+            .update(cx, |f, cx| f.set_value("", w, cx));
+        b.close_details(w, cx);
+        assert!(b.error.is_some());
+        assert!(b.editors.panel.is_some());
+        b.dismiss_details(cx);
+        assert_eq!(b.item(first).title, "Saved title");
+        assert_eq!(b.commands.labels().len(), 1);
+        b.write(Change::Delete(first), cx);
+    })
+    .unwrap();
+    app.run_until_parked();
+    win.update(&mut app, |b, _, _| {
+        assert_eq!(b.selection.ids, vec![next]);
+        assert!(!b.list_ids().contains(&first));
+    })
+    .unwrap();
 }

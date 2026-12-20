@@ -193,7 +193,7 @@ impl Board {
         let when = planning::item_when(item, today_date());
         let deadline = item
             .deadline
-            .map(|day| day.format("%a, %-d %b %Y").to_string())
+            .map(|day| planning::day_label(day, today_date()))
             .unwrap_or_else(|| "Add deadline".into());
         let has_boards = self
             .projects
@@ -286,7 +286,10 @@ impl Board {
                     .text_xs()
                     .text_color(p.muted)
                     .child("Task details")
-                    .child(self.priority_action(item, p, cx).text_color(p.ink))
+                    .child(
+                        self.action("Close", p, cx, Self::close_details)
+                            .text_color(p.ink),
+                    )
                     .child(
                         ui::secondary("expand-document", "Expand ↗", p)
                             .text_xs()
@@ -294,6 +297,25 @@ impl Board {
                             .text_color(p.accent),
                     ),
             )
+            .child({
+                let (id, done) = (item.id, item.done);
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .justify_between()
+                    .text_xs()
+                    .child(self.action(
+                        if done { "Reopen" } else { "Complete" },
+                        p,
+                        cx,
+                        move |b, _, cx| b.write(Change::Complete(id, !done), cx),
+                    ))
+                    .child(self.priority_action(item, p, cx))
+                    .child(self.action("Delete…", p, cx, move |b, w, cx| {
+                        b.focus.focus(w, cx);
+                        b.open(Panel::ConfirmDelete(id), b.position, cx)
+                    }))
+            })
             .child(ui::field(&d.title, self.busy(), p))
             .child(self.task_properties(item, p, cx))
             .child(self.notes_view(item.id, d, false, p, cx))
@@ -302,15 +324,33 @@ impl Board {
                 s.child(div().text_xs().text_color(p.accent).child(message))
                     .when(self.details_changed(cx) && !d.session.is_saving(), |s| {
                         s.child(
-                            self.action("Discard unsaved changes", p, cx, |b, w, cx| {
-                                if !b.busy() {
-                                    b.editors.panel = None;
-                                    b.error = None;
-                                    b.focus.focus(w, cx);
-                                    cx.notify()
-                                }
-                            })
-                            .text_xs(),
+                            div()
+                                .flex()
+                                .flex_wrap()
+                                .text_xs()
+                                .child(self.action("Retry", p, cx, |b, _, cx| {
+                                    b.flush_before(cx, |_, _, _| {});
+                                }))
+                                .child(self.action("Keep editing", p, cx, |b, w, cx| {
+                                    if !b.busy() {
+                                        b.error = None;
+                                        if let Some(d) = b.active_editor() {
+                                            d.title.update(cx, |f, cx| f.focus(w, cx));
+                                        }
+                                        cx.notify();
+                                    }
+                                }))
+                                .child(self.action(
+                                    "Discard unsaved changes",
+                                    p,
+                                    cx,
+                                    |b, w, cx| {
+                                        if !b.busy() && !b.document_saving() {
+                                            b.focus.focus(w, cx);
+                                            b.dismiss_details(cx);
+                                        }
+                                    },
+                                )),
                         )
                     })
             })

@@ -157,7 +157,7 @@ impl Board {
                             this.flush_before(cx, |_, _, _| {});
                         }
                     }
-                    InputEvent::PressEnter { .. } => this.save_details(cx),
+                    InputEvent::PressEnter { .. } => this.close_details(w, cx),
                     _ => {}
                 }
                 cx.notify()
@@ -205,10 +205,42 @@ impl Board {
             || crate::application::document::tags_changed(&item.tags, &d.tags.read(cx).value())
     }
 
-    fn save_details(&mut self, cx: &mut Context<Self>) {
-        if self.flush_before(cx, |b, _, cx| b.save_details(cx)) {
-            self.editors.panel = None;
+    pub(super) fn close_details(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        if self.busy() {
+            return;
+        }
+        // A property picker has its own unsubmitted draft. Restore the underlying
+        // editor before looking for text that still needs to be flushed.
+        if self.editors.inspector.is_some() {
+            self.cancel_plan(w, cx);
+            self.editors.restore_inspector();
+        }
+        if !matches!(self.editors.panel, Some(Panel::Inspect(..))) {
+            return;
+        }
+        if self.error.is_some() && self.details_changed(cx) && !self.document_saving() {
             cx.notify();
+            return;
+        }
+        self.focus.focus(w, cx);
+        self.save_details(cx);
+    }
+
+    fn dismiss_details(&mut self, cx: &mut Context<Self>) {
+        if let Some(Panel::Inspect(id, _)) = self.editors.panel
+            && self.list_ids().contains(&id)
+        {
+            self.selection.ids = vec![id];
+            self.selection.reveal.set(Some(id));
+        }
+        self.editors.panel = None;
+        self.error = None;
+        cx.notify();
+    }
+
+    fn save_details(&mut self, cx: &mut Context<Self>) {
+        if self.flush_before(cx, |b, _, cx| b.dismiss_details(cx)) {
+            self.dismiss_details(cx);
         }
     }
 
