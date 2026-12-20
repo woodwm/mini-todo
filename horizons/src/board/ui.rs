@@ -1,8 +1,19 @@
 use super::*;
 
+// Shared focus treatment uses an inset colour change without shifting layout.
+pub(super) fn keyboard_control(control: Stateful<Div>, p: Palette) -> Stateful<Div> {
+    control.tab_index(0).focus_visible(move |s| {
+        s.bg(p.accent)
+            .text_color(p.paper)
+            .border_1()
+            .border_color(p.ink)
+    })
+}
+
 fn button(id: impl Into<ElementId>) -> Stateful<Div> {
     div()
         .id(id)
+        .role(Role::Button)
         .flex()
         .items_center()
         .justify_center()
@@ -15,11 +26,11 @@ fn button(id: impl Into<ElementId>) -> Stateful<Div> {
 }
 
 pub(super) fn primary(id: impl Into<ElementId>, label: &'static str, p: Palette) -> Stateful<Div> {
-    primary_button(id, p).child(label)
+    primary_button(id, p).aria_label(label).child(label)
 }
 
 pub(super) fn primary_button(id: impl Into<ElementId>, p: Palette) -> Stateful<Div> {
-    button(id)
+    keyboard_control(button(id), p)
         .px_3()
         .bg(p.accent)
         .text_color(p.paper)
@@ -32,7 +43,8 @@ pub(super) fn secondary(
     label: &'static str,
     p: Palette,
 ) -> Stateful<Div> {
-    button(id)
+    keyboard_control(button(id), p)
+        .aria_label(label)
         .child(label)
         .text_color(p.muted)
         .hover(move |s| s.bg(p.wash).text_color(p.ink))
@@ -44,7 +56,8 @@ pub(super) fn danger(id: impl Into<ElementId>, label: &'static str, p: Palette) 
     } else {
         rgb(0xff939a)
     };
-    button(id)
+    keyboard_control(button(id), p)
+        .aria_label(label)
         .child(label)
         .text_color(red)
         .bg(red.opacity(0.09))
@@ -100,6 +113,8 @@ pub(super) fn task_title(item: &Item, p: Palette) -> Div {
     div().flex().items_start().gap_1().child(title).child(
         div()
             .id(("priority", id as u64))
+            .role(Role::Label)
+            .aria_label("Priority")
             .debug_selector(|| "task-priority".into())
             .flex_shrink_0()
             .pt(px(3.))
@@ -129,6 +144,9 @@ pub(super) fn row_expanded(
     let color = if open { p.accent } else { p.muted };
     div()
         .id(id)
+        .role(Role::Button)
+        .map(|el| keyboard_control(el, p))
+        .aria_label(format!("{label}: {value}"))
         .flex()
         .items_center()
         .h(px(32.))
