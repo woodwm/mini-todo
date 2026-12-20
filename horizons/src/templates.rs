@@ -3,14 +3,10 @@ use gpui_kit::component::scroll::{Scrollbar, ScrollbarMode};
 
 const COLUMN_GAP: Pixels = px(12.);
 const MIN_COLUMN_WIDTH: Pixels = px(186.);
-const DIALOG_INSET: Pixels = px(32.);
-
-fn chooser_width(viewport: Pixels, columns: usize) -> Pixels {
-    let preferred =
-        px(198.) * columns as f32 + COLUMN_GAP * columns.saturating_sub(1) as f32 + DIALOG_INSET;
-    (viewport - DIALOG_INSET).min(preferred.max(px(860.)))
-}
+#[path = "templates/layout.rs"]
+mod layout;
 use crate::domain::{Column, Step, workflow};
+use layout::ChooserLayout;
 
 const STYLES: [(&str, u32); 6] = [
     ("▢", 0x888888),
@@ -106,6 +102,16 @@ fn starter(style: usize) -> Vec<Step> {
 }
 
 impl Draft {
+    fn selected_template(&self) -> Option<usize> {
+        // A fresh draft defaults to Blank. A copied board has a source but no selection.
+        if self.saving_template {
+            None
+        } else {
+            self.selected
+                .or_else(|| self.source.is_empty().then_some(0))
+        }
+    }
+
     fn layout(&self) -> Vec<Column> {
         if self.columns.is_empty() {
             workflow(self.style)
@@ -276,7 +282,7 @@ impl Board {
         ui::segments(p)
             .id("templates")
             .flex_wrap()
-            .max_h(px(72.))
+            .max_h(px(62.))
             .flex_shrink_0()
             .overflow_y_scroll()
             .children(
@@ -284,11 +290,11 @@ impl Board {
                     .chain(saved)
                     .enumerate()
                     .map(|(index, (label, style, id))| {
-                        let selected = draft.selected == Some(index)
-                            || (index == 0 && draft.source.is_empty());
+                        let selected = draft.selected_template() == Some(index);
                         let (icon, color) = STYLES[style % STYLES.len()];
                         div()
                             .id(("template", index))
+                            .debug_selector(move || format!("template-{index}"))
                             .flex()
                             .items_center()
                             .gap_1()
@@ -299,11 +305,7 @@ impl Board {
                             .rounded_md()
                             .cursor_pointer()
                             .hover(move |s| s.text_color(p.accent))
-                            .when(selected, |s| {
-                                s.bg(p.paper)
-                                    .text_color(p.accent)
-                                    .font_weight(FontWeight::SEMIBOLD)
-                            })
+                            .when(selected, |s| s.bg(p.paper).text_color(p.accent))
                             .child(div().text_color(rgb(color)).child(icon))
                             .child(div().min_w_0().truncate().child(label.clone()))
                             .on_click(cx.listener(move |this, _, _, cx| {
@@ -338,20 +340,18 @@ impl Board {
 
     fn board_preview(&self, draft: &Draft, columns: &[Column], width: Pixels, p: Palette) -> Div {
         let items = draft.preview(today_date());
-        let count = columns.len().max(1) as f32;
-        let gaps = COLUMN_GAP * (count - 1.);
-        let card_width = ((width - gaps) / count).clamp(MIN_COLUMN_WIDTH, px(290.));
-        let overflow = width < MIN_COLUMN_WIDTH * count + gaps;
-        let empty_hint = div()
-            .flex_1()
-            .min_w(px(125.))
-            .p_3()
-            .text_color(p.muted)
-            .child("Start with one empty column. You can rename it and add more after creation.");
+        // Give the hint its own slot beside the real column in a blank preview.
+        let blank = draft.selected_template() == Some(0);
+        let slots = if blank { 2 } else { columns.len().max(1) } as f32;
+        let gaps = COLUMN_GAP * (slots - 1.);
+        let card_width = ((width - gaps) / slots).clamp(MIN_COLUMN_WIDTH, px(290.));
+        let overflow = width < MIN_COLUMN_WIDTH * slots + gaps;
         let grid = div()
             .id(("preview", draft.selected.unwrap_or(usize::MAX)))
+            .debug_selector(|| "board-preview".into())
             .size_full()
             .flex()
+            .when(blank && !overflow, |s| s.justify_center())
             .gap(COLUMN_GAP)
             .track_scroll(&draft.preview_scroll)
             .when(overflow, |s| s.pb_3())
@@ -393,8 +393,39 @@ impl Board {
                         .children(cards.map(|item| self.preview_card(item, &items, p))),
                 )
             }))
-            .when(items.is_empty() && columns.len() == 1, |s| {
-                s.child(empty_hint)
+            .when(blank, |s| {
+                let roomy = width >= px(640.);
+                let hint = div()
+                    .id("blank-board-hint")
+                    .min_h_0()
+                    .overflow_y_scroll()
+                    .text_sm()
+                    .text_color(p.muted)
+                    .when(roomy, |s| {
+                        s.child(
+                            div()
+                                .mb_2()
+                                .text_color(p.ink)
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .child("Start with a blank board"),
+                        )
+                    })
+                    .child(if roomy {
+                        "After creating the board, you can rename this column, add more columns and create tasks."
+                    } else {
+                        "You can rename this column and add more after creating the board."
+                    });
+                s.child(
+                    div()
+                        .w(card_width)
+                        .flex_shrink_0()
+                        .h_full()
+                        .flex()
+                        .flex_col()
+                        .justify_center()
+                        .px_2()
+                        .child(hint),
+                )
             });
         div()
             .relative()
@@ -421,12 +452,10 @@ impl Board {
         w: &Window,
         cx: &mut Context<Self>,
     ) -> Div {
-        let view = workspace_size(w);
         let columns = draft.layout();
-        let width = chooser_width(view.width, columns.len());
-        let height = (view.height - px(32.)).min(px(476.));
-
         let saving = draft.saving_template;
+        let layout = ChooserLayout::new(workspace_size(w), saving);
+        let width = layout.width;
         let heading = if saving {
             "Save as template"
         } else {
@@ -445,23 +474,36 @@ impl Board {
             total,
             if total == 1 { "" } else { "s" }
         );
+        let stacked = layout.compact && !layout.short;
         let header = div()
             .flex()
-            .items_center()
-            .gap_3()
             .flex_shrink_0()
-            .child(div().font_weight(FontWeight::SEMIBOLD).child(heading))
-            .child(div().flex_1())
-            .when(saving, |s| {
-                s.child(div().text_xs().text_color(p.muted).child("Template name"))
-            })
+            .when(stacked, |s| s.flex_col().gap_1())
+            .when(!stacked, |s| s.items_center().gap_3())
             .child(
                 div()
-                    .w((width * 0.55).min(px(380.)))
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .when(!stacked, |s| s.flex_1())
+                    .child(div().font_weight(FontWeight::SEMIBOLD).child(heading))
+                    .when(saving, |s| {
+                        s.child(div().text_xs().text_color(p.muted).child("Template name"))
+                    }),
+            )
+            .child(
+                div()
+                    .min_w_0()
+                    .when(stacked, |s| s.w_full())
+                    .when(!stacked, |s| {
+                        let fraction = if saving && layout.short { 0.4 } else { 0.55 };
+                        s.w((width * fraction).min(px(380.)))
+                    })
                     .child(ui::field(field, self.busy, p)),
             );
         let footer = ui::footer(p)
             .flex_shrink_0()
+            .when(layout.short, |s| s.pt_1())
             .when(
                 !saving && draft.steps.iter().any(|step| !step.lane.undated()),
                 |s| {
@@ -483,6 +525,9 @@ impl Board {
                                 }
                             },
                         )
+                        .flex()
+                        .items_center()
+                        .h(px(28.))
                         .text_xs(),
                     )
                 },
@@ -502,13 +547,14 @@ impl Board {
                     },
                     p,
                 )
+                .debug_selector(|| "create-board".into())
                 .on_click(cx.listener(|this, _, _, cx| this.save(cx))),
             );
         div()
             .absolute()
             .inset_0()
             .occlude()
-            .bg(rgba(0x17192266))
+            .when(!layout.compact, |s| s.bg(rgba(0x17192266)))
             .flex()
             .justify_center()
             .items_center()
@@ -516,14 +562,14 @@ impl Board {
                 div()
                     .id("board-chooser")
                     .w(width)
-                    .h(height)
+                    .h(layout.height)
+                    .debug_selector(|| "board-chooser".into())
                     .bg(p.paper)
-                    .rounded_xl()
-                    .shadow_lg()
-                    .p_4()
+                    .when(!layout.compact, |s| s.rounded_xl().shadow_lg())
+                    .p(layout.padding)
                     .flex()
                     .flex_col()
-                    .gap_3()
+                    .gap(if layout.short { px(6.) } else { px(12.) })
                     .child(header)
                     .when(!saving, |s| s.child(self.template_options(draft, p, cx)))
                     .child(
@@ -536,12 +582,21 @@ impl Board {
                             .child(div().font_weight(FontWeight::SEMIBOLD).child("Preview"))
                             .child(div().min_w_0().truncate().child(caption))
                             .when(!saving && total > 0 && !draft.dated, |s| {
-                                s.child(div().flex_1()).child("Unscheduled in Inbox")
+                                s.child(div().flex_1())
+                                    .child(div().flex_shrink_0().child("Unscheduled in Inbox"))
                             }),
                     )
-                    .child(self.board_preview(draft, &columns, width - DIALOG_INSET, p))
+                    .child(self.board_preview(draft, &columns, width - layout.padding * 2., p))
                     .when_some(self.error.clone(), |s, e| {
-                        s.child(div().text_color(p.accent).text_xs().child(e))
+                        s.child(
+                            div()
+                                .id("board-chooser-error")
+                                .max_h(px(40.))
+                                .overflow_y_scroll()
+                                .text_color(p.accent)
+                                .text_xs()
+                                .child(e),
+                        )
                     })
                     .child(footer),
             )
@@ -549,12 +604,22 @@ impl Board {
 }
 
 #[core::prelude::v1::test]
-fn chooser_fits_research_columns_when_space_allows() {
-    let count = workflow(1).len();
-    let required = MIN_COLUMN_WIDTH * count as f32 + COLUMN_GAP * (count - 1) as f32;
-    assert!(chooser_width(px(1180.), count) - DIALOG_INSET >= required);
-    assert_eq!(chooser_width(px(560.), count), px(528.));
-    assert_eq!(chooser_width(px(1180.), 1), px(860.));
+fn only_the_builtin_blank_template_gets_blank_guidance() {
+    let mut draft = Draft::default();
+    assert_eq!(draft.selected_template(), Some(0));
+
+    draft.columns = workflow(0);
+    draft.source = "Blank".into();
+    draft.selected = Some(0);
+    assert_eq!(draft.selected_template(), Some(0));
+
+    // Even a saved template named Blank can have one empty column.
+    draft.selected = Some(STYLES.len());
+    assert_eq!(draft.selected_template(), Some(STYLES.len()));
+    draft.selected = None;
+    assert_eq!(draft.selected_template(), None);
+    draft.saving_template = true;
+    assert_eq!(draft.selected_template(), None);
 }
 
 #[core::prelude::v1::test]
@@ -642,4 +707,103 @@ fn preview_matches_created_boards() {
     }
     drop(db);
     std::fs::remove_dir_all(root).unwrap();
+}
+
+#[cfg(all(test, debug_assertions, target_os = "macos", feature = "preview"))]
+#[::core::prelude::v1::test]
+fn switching_templates_keeps_chooser_and_actions_in_place() {
+    let root = tempfile::tempdir().unwrap();
+    let db = Arc::new(store::open(root.path(), false, today_date()).unwrap());
+    let mut app = TestAppContext::single();
+    app.update(gpui_kit::init);
+    let custom = Project {
+        id: 99,
+        name: "Custom".into(),
+        style: 1,
+        favourite: false,
+        archived: false,
+        template: Some(starter(1)),
+        columns: (1..=10)
+            .map(|id| Column {
+                id,
+                name: format!("Column {id}"),
+                color: 0,
+                collapsed: false,
+            })
+            .collect(),
+    };
+    let (board, cx) =
+        app.add_window_view(|w, cx| Board::new(db, vec![], vec![custom], true, w, cx));
+    board.update_in(cx, |b, w, cx| {
+        b.new_board("Draft name".into(), Draft::default(), b.position, w, cx)
+    });
+    let draw = |cx: &mut VisualTestContext| cx.update(|w, cx| w.draw(cx).clear(cx));
+    let bounds = |cx: &mut VisualTestContext| {
+        ["board-chooser", "board-preview", "create-board"]
+            .map(|name| cx.debug_bounds(name).unwrap())
+    };
+    for (width, height) in [
+        (1440., 900.),
+        (800., 600.),
+        (799., 600.),
+        (480., 440.),
+        (1280., 480.),
+    ] {
+        cx.simulate_resize(size(px(width), px(height)));
+        draw(cx);
+        let initial = bounds(cx);
+        let view = size(px(width), px(height) - title_height());
+        let layout = ChooserLayout::new(view, false);
+        assert_eq!(initial[0].size, size(layout.width, layout.height));
+        assert!(initial[1].size.height >= px(100.));
+        assert!(initial[2].bottom() <= px(height) && initial[2].right() <= px(width));
+        for index in [1, 2, 3, 4, 5, 6, 0] {
+            let at = cx
+                .debug_bounds(
+                    [
+                        "template-0",
+                        "template-1",
+                        "template-2",
+                        "template-3",
+                        "template-4",
+                        "template-5",
+                        "template-6",
+                    ][index],
+                )
+                .unwrap()
+                .center();
+            cx.simulate_click(at, Modifiers::default());
+            draw(cx);
+            cx.update(|_, cx| {
+                let Some(Panel::NewBoard(field, draft)) = &board.read(cx).panel else {
+                    panic!()
+                };
+                assert_eq!(draft.selected, Some(index));
+                assert_eq!(field.read(cx).value().as_ref(), "Draft name");
+            });
+            assert_eq!(bounds(cx), initial, "template {index} at {width}x{height}");
+        }
+    }
+
+    board.update_in(cx, |b, w, cx| {
+        let draft = Draft {
+            saving_template: true,
+            ..Default::default()
+        };
+        b.new_board("Template".into(), draft, b.position, w, cx);
+    });
+    for (width, height) in [(480., 440.), (1440., 900.)] {
+        cx.simulate_resize(size(px(width), px(height)));
+        draw(cx);
+        let [dialog, _, save] = bounds(cx);
+        assert!(save.bottom() <= dialog.bottom() && save.right() <= dialog.right());
+        assert_eq!(
+            dialog.size.height,
+            if width == 480. {
+                px(height) - title_height()
+            } else {
+                px(560.)
+            }
+        );
+    }
 }
