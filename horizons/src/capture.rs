@@ -113,9 +113,7 @@ impl Board {
         project: Option<i64>,
         cx: &mut Context<Self>,
     ) -> Result<(), &'static str> {
-        if title.is_empty() {
-            return Err("Enter a task title.");
-        }
+        let title = crate::application::document::task_title(&title)?.to_owned();
         if self.busy {
             return Err("Horizons is saving. Try again in a moment.");
         }
@@ -154,9 +152,11 @@ fn capture_preserves_drafts_and_can_be_undone() {
     win.update(&mut app, |b, w, cx| {
         b.capture.update(cx, |f, cx| f.set_value("Draft", w, cx));
         b.search(None, point(px(50.), px(50.)), w, cx);
-        assert!(b.quick_capture("".into(), None, cx).is_err());
+        for invalid in ["", "　 ", "a\0b"] {
+            assert!(b.quick_capture(invalid.into(), None, cx).is_err());
+        }
         assert!(b.quick_capture("Task".into(), Some(88), cx).is_err());
-        b.quick_capture("Report #work".into(), Some(42), cx)
+        b.quick_capture("　Report 日本語　".into(), Some(42), cx)
             .unwrap();
         assert!(b.quick_capture("Duplicate".into(), None, cx).is_err());
     })
@@ -166,6 +166,7 @@ fn capture_preserves_drafts_and_can_be_undone() {
         assert!(matches!(b.panel, Some(Panel::Search(..))));
         assert_eq!(b.capture.read(cx).value().as_ref(), "Draft");
         assert_eq!(b.items.len(), 1);
+        assert_eq!(b.items[0].title, "Report 日本語");
         assert_eq!(b.items[0].project, Some(42));
         assert_eq!(b.items[0].column, Some(b.projects[0].columns[0].id));
         assert_eq!(b.items[0].lane, Horizon::Inbox);
