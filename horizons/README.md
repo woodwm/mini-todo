@@ -13,6 +13,20 @@ The first command opens a separate sample board. Quit it before running the seco
 
 Select **Draft proposal**, choose **Edit**, select **Day** and **Current**, and save. Click its circle to complete it. Quit and reopen the demo to verify the change. Select **Write introduction** to add a subtask or **Submit manuscript** to add a subgoal. Children can be scheduled independently. Their progress updates the parent without completing it automatically.
 
+New profiles show a short guide. Dismiss it at any time and reopen it from **Settings → Show getting started**. Select **Shortcuts** in the footer for keyboard help.
+
+## Task lists and bulk actions
+
+In Inbox, Today, Upcoming and Completed, press Escape to leave the input field. Use ↑ and ↓ to select a task, Return to open it, Space to toggle completion, P to toggle priority or S to schedule it.
+
+Cmd-click task titles to select several tasks. Shift-click to select a range in the displayed order. The toolbar lets you schedule tasks for a day, complete open tasks, add comma-separated tags or move tasks to Trash. Escape clears the selection. One Undo reverses the entire action, including follow-up tasks created by repeating schedules.
+
+## Plan and review
+
+Open **Today → Plan & review** for overdue tasks, Inbox items and unfinished weekly goals through the current week. Choose a suggested date or **Schedule…**. Moving a weekly goal to next week keeps it a weekly goal. Scheduling it for a day turns it into a day task. Changing the plan leaves deadlines unchanged, so an overdue deadline can keep a rescheduled task in the review.
+
+Today's workload adds the lengths of open time blocks scheduled for today. Overlapping blocks count separately.
+
 ## Quick capture
 
 On macOS, press **Option+Space** from any app while Horizons is running, or choose **Horizons → Quick Capture…**. Type a title and press Return to save to Inbox. Optionally pick a board to also put the task in its first column. Escape discards the draft. The floating panel uses the open Horizons profile and leaves your current editor and inline drafts in place.
@@ -26,6 +40,10 @@ Choose **＋ Add** in a Horizons, Days, Weeks or Months column and press Return 
 ## Search
 
 Press **Cmd/Ctrl+F** on the board or choose **Search**. Select a saved tag in the sidebar to search for it. Each word can match a different part of the task. For example, `report review #work` finds a task titled “Report” with “review” in its notes and a saved or inline `#work` tag. Tag matching ignores case and distinguishes `#work` from `#workshop`. Escape closes search.
+
+Combine text and tags with filter buttons or type a query such as `report #work is:open is:starred board:design when:upcoming`. Each `board:` term matches part of the board name. Use `is:done` for completed work. Date filters accept `when:today`, `when:overdue`, `when:upcoming` or an exact day such as `when:2027-01-15` for a scheduled date or deadline.
+
+Choose **Save search** to keep the query in this profile. Clear the search field to see saved queries. Select one to run it, then choose **Remove saved search** to forget it.
 
 ## Create a task from email
 
@@ -47,7 +65,7 @@ Open **Inbox** or launch with `--inbox`. Type a task and press Return to save it
 
 **Inbox** holds tasks you haven’t planned yet. **Today** shows day tasks, deadlines and unfinished work from earlier days. **Upcoming** groups future tasks by the earlier of their scheduled day and deadline. **Completed** lets you reopen tasks across boards. A deadline alone does not schedule a task.
 
-Choose **Move to Today** to move an item out of Inbox and onto today’s plan, or **Plan…** to choose another date or horizon. **View Today →** opens the Today page. Use **Plan from Inbox** below today’s tasks to review the remaining unplanned items. To move a day task back, right-click it and choose **Move to Inbox**. Horizons asks before clearing a time block or repeat rule. Completed Inbox tasks appear under **Completed**. The sidebar count includes only open Inbox items.
+Choose **Today** to move an item out of Inbox and onto today’s plan, or **Schedule…** to choose another date or horizon. **View Today →** opens the Today page. Use **Plan from Inbox** below today’s tasks to review the remaining unplanned items. To move a day task back, right-click it and choose **Move to Inbox**. Horizons asks before clearing a time block or repeat rule. Completed Inbox tasks appear under **Completed**. The sidebar count includes only open Inbox items.
 
 The first launch upgrades the local Horizons schema to version 8 in a transaction. Version 7 email copies are converted to Markdown. When edited notes differ from the message, the original email is appended below them. Plain-text notes remain in place. Existing board tasks start in the first workflow column with their dates and completion states intact. Use this build for upgraded profiles. Older versions do not understand deleted items, boards or schedules.
 
@@ -92,7 +110,7 @@ Select **Day** in the editor to enter a local time range such as `09:15-10:45`. 
 
 ## Plan and prioritise
 
-Choose **Plan…** in Inbox or **Schedule…** in Today or Upcoming to schedule a day immediately. Use **More options…** for other periods and repeat rules. Date fields also accept today, tomorrow, weekend, next week and weekday names. Setting a deadline does not move the task.
+Choose **Schedule…** in Inbox, Today or Upcoming to schedule a day immediately. Use **More options…** for other periods and repeat rules. Date fields also accept today, tomorrow, weekend, next week and weekday names. Setting a deadline does not move the task.
 
 Today counts open overdue tasks and keeps them in progress when you finish them that day.
 

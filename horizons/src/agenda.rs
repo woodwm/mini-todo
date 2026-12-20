@@ -129,17 +129,26 @@ impl Board {
                         )
                     }),
             )
-            .when(page==Page::Today,|s|{
-                let minutes:u32=self.items.iter().filter(|i|!i.done && i.lane==Horizon::Today && i.period==Some(today)).filter_map(|i|i.schedule.block).map(|(a,b)|b.saturating_sub(a) as u32).sum();
+            .when(page == Page::Today, |s| {
+                let minutes: u32 = self.items.iter()
+                    .filter(|i| !i.done && i.lane == Horizon::Today && i.period == Some(today))
+                    .filter_map(|i| i.schedule.block)
+                    .map(|(a,b)| u32::from(b.saturating_sub(a)))
+                    .sum();
+                let workload = format!("{} open today · {}h {:02}m scheduled", planned - completed.len(), minutes / 60, minutes % 60);
+                let label = if review { "Back to Today" } else { "Plan & review →" };
+                let toggle = self.action(label, p, cx, |b,w,cx| {
+                    b.selection.review = !b.selection.review;
+                    b.selection.ids.clear();
+                    b.selection.scroll.set_offset(Default::default());
+                    b.focus.focus(w,cx);
+                    cx.notify()
+                });
                 s.child(div().flex().flex_wrap().items_center().justify_between().mb_2().text_sm()
-                 .child(div().text_color(p.muted).child(format!("{} open today · {}h {:02}m scheduled",planned-completed.len(),minutes/60,minutes%60)))
-                 .child(self.action(if review{"Back to Today"}else{"Plan & review →"},p,cx,|b,_,cx|{
-                     b.selection.review=!b.selection.review;
-                     b.selection.ids.clear();
-                     b.selection.scroll.set_offset(Default::default());
-                     cx.notify()
-                 }).text_color(p.accent)))
-                .when(review,|s|s.child(div().text_sm().text_color(p.muted).child("Reschedule unfinished tasks, sort Inbox and review weekly goals. Deadlines stay fixed when you change the plan.")))
+                    .child(div().text_color(p.muted).child(workload))
+                    .child(toggle.text_color(p.accent)))
+                    .when(review, |s| s.child(div().text_sm().text_color(p.muted)
+                        .child("Reschedule unfinished tasks, sort Inbox and review weekly goals. Deadlines stay fixed when you change the plan.")))
             })
             .when(!review && page == Page::Today && planned > 0, |s| {
                 s.child(
@@ -242,6 +251,7 @@ impl Board {
                                 completed.len()
                             ))
                             .on_click(cx.listener(|b, _, _, cx| {
+                                b.selection.ids.clear();
                                 b.show_completed = !b.show_completed;
                                 cx.notify()
                             })),

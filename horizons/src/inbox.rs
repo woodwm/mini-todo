@@ -173,6 +173,7 @@ impl Board {
                         .text_color(p.muted)
                         .child(format!("{marker} Completed ({completed})"))
                         .on_click(cx.listener(|this, _, _, cx| {
+                            this.selection.ids.clear();
                             this.show_completed = !this.show_completed;
                             cx.notify()
                         })),

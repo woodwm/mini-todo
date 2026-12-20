@@ -223,9 +223,14 @@ impl Board {
             .child(self.action("Schedule…", p, cx, move |b, _, cx| {
                 b.open(Panel::BatchSchedule, at, cx)
             }))
-            .child(self.action("Complete", p, cx, |b, _, cx| {
-                b.batch(|i| (!i.done).then_some(Change::Complete(i.id, true)), cx)
-            }))
+            .when(
+                self.selection.ids.iter().any(|id| !self.item(*id).done),
+                |s| {
+                    s.child(self.action("Complete", p, cx, |b, _, cx| {
+                        b.batch(|i| (!i.done).then_some(Change::Complete(i.id, true)), cx)
+                    }))
+                },
+            )
             .child(self.action("Tag…", p, cx, move |b, w, cx| {
                 let field =
                     cx.new(|cx| InputState::new(w, cx).placeholder("Tags, separated by commas"));
