@@ -153,19 +153,18 @@ fn picker_previews_cancels_and_confirms_a_range() {
     let (board, cx) = app.add_window_view(|w, cx| Board::new(db, items, vec![], true, w, cx));
     cx.simulate_resize(size(px(480.), px(440.)));
     let place = Placement::new(Horizon::Week, day).period_start();
-    board.update(cx, |b, cx| {
+    board.update(cx, |b, _| {
         for change in [
             Change::Priority(id, true),
             Change::PeriodNote(place, String::new(), "Planning".into()),
             Change::Complete(id, true),
         ] {
             let op = PreparedCommand::new(change, &b.items, &b.projects, day);
-            if matches!(op.change(), Change::PeriodNote(..)) {
-                assert!(b.commit_note(op, cx));
-            } else {
-                b.commands
-                    .apply(op.execute(&b.db).unwrap(), &mut b.items, &mut b.projects);
+            if let Change::PeriodNote(key, _, text) = op.change() {
+                b.period_notes.insert(*key, text.clone());
             }
+            b.commands
+                .apply(op.execute(&b.db).unwrap(), &mut b.items, &mut b.projects);
         }
     });
     let draw = |cx: &mut VisualTestContext| cx.update(|w, cx| w.draw(cx).clear(cx));

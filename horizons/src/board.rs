@@ -258,6 +258,7 @@ mod effects;
 #[cfg(all(test, target_os = "macos", feature = "preview"))]
 #[path = "external_tests.rs"]
 mod external_tests;
+mod flush;
 mod history;
 mod ipc;
 mod notes;
@@ -267,6 +268,8 @@ mod ui;
 mod view;
 
 pub struct Board {
+    window: AnyWindowHandle,
+    continuation: Option<flush::Continuation>,
     external: crate::external::Calendar,
     #[cfg(all(target_os = "macos", feature = "eventkit"))]
     calendar_reader: calendars::Native,
@@ -407,6 +410,8 @@ impl Board {
         }
         let startup = store::recovery::preference(&db, "startup");
         let mut board = Self {
+            window: window.window_handle(),
+            continuation: None,
             external: crate::external::Calendar::with_selection(crate::calendar_preferences::load(
                 demo,
             )),
@@ -544,9 +549,9 @@ impl Board {
         self.add_at(Placement::new(lane, date), at, w, cx)
     }
     fn open(&mut self, panel: Panel, at: Point<Pixels>, cx: &mut Context<Self>) {
-        if self.busy || !self.flush_document(cx) {
+        let Some(panel) = self.flush_with(cx, panel, move |b, _, cx, p| b.open(p, at, cx)) else {
             return;
-        }
+        };
         if let Some((_, d)) = &mut self.full {
             d.refresh_title = true;
         }

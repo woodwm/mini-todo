@@ -13,7 +13,7 @@ impl Board {
     }
 
     fn edit_note(&mut self, place: Placement, w: &mut Window, cx: &mut Context<Self>) {
-        if self.busy || !self.finish_note(cx) || !self.flush_document(cx) {
+        if !self.flush_before(cx, move |b, w, cx| b.edit_note(place, w, cx)) {
             return;
         }
         let place = place.period_start();
@@ -36,12 +36,14 @@ impl Board {
             }
             match event {
                 InputEvent::PressEnter { .. } => {
-                    if b.finish_note(cx) {
+                    if b.flush_before(cx, |b, w, cx| b.focus.focus(w, cx)) {
                         b.focus.focus(w, cx);
                     }
                 }
                 InputEvent::Blur => {
-                    b.finish_note(cx);
+                    if !b.busy {
+                        b.flush_before(cx, |_, _, _| {});
+                    }
                 }
                 _ => {}
             }
@@ -50,54 +52,6 @@ impl Board {
         field.update(cx, |input, cx| input.focus(w, cx));
         self.note_editor = Some((place, field));
         cx.notify();
-    }
-
-    pub(super) fn finish_note(&mut self, cx: &mut Context<Self>) -> bool {
-        let Some((place, field)) = &self.note_editor else {
-            return true;
-        };
-        let old = self.period_notes.get(place).cloned().unwrap_or_default();
-        let new = field.read(cx).value().trim().replace(['\r', '\n'], " ");
-        if old != new {
-            let command = PreparedCommand::new(
-                Change::PeriodNote(*place, old, new),
-                &self.items,
-                &self.projects,
-                today_date(),
-            );
-            if !self.commit_note(command, cx) {
-                return false;
-            }
-        }
-        self.note_editor = None;
-        cx.notify();
-        true
-    }
-
-    // Finish the small write before the outside click navigates or starts another action.
-    pub(super) fn commit_note(&mut self, command: PreparedCommand, cx: &mut Context<Self>) -> bool {
-        let Change::PeriodNote(place, _, text) = command.change() else {
-            unreachable!()
-        };
-        let (key, text) = (place.period_start(), text.clone());
-        cx.notify();
-        match command.execute(&self.db) {
-            Ok(saved) => {
-                self.commands
-                    .apply(saved, &mut self.items, &mut self.projects);
-                if text.is_empty() {
-                    self.period_notes.remove(&key);
-                } else {
-                    self.period_notes.insert(key, text);
-                }
-                self.error = None;
-                true
-            }
-            Err(e) => {
-                self.error = Some(format!("Could not save note: {e}"));
-                false
-            }
-        }
     }
 
     pub(super) fn note_pencil(&self, place: Placement, p: Palette, cx: &mut Context<Self>) -> Div {
@@ -154,8 +108,8 @@ impl Board {
                         if b.menu_click(event) {
                             return;
                         }
-                        if b.editing_note(place).is_some() && !b.finish_note(cx) {
-                            cx.stop_propagation();
+                        if b.editing_note(place).is_some() && !b.busy {
+                            b.flush_before(cx, |_, _, _| {});
                         }
                     }))
                     .child(
@@ -233,6 +187,7 @@ fn inline_note_preserves_navigation_and_undo() {
     };
     cx.simulate_keystrokes("w 1");
     cx.simulate_keystrokes("enter");
+    draw(cx);
     cx.update(|_, cx| {
         assert!(
             board.read(cx).note_editor.is_none(),

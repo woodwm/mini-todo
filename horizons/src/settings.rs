@@ -145,7 +145,13 @@ impl Board {
             cx.notify();
             return false;
         }
-        if self.recovery.is_none() && (!self.finish_note(cx) || !self.flush_document(cx)) {
+        if self.recovery.is_none()
+            && !self.flush_before(cx, |b, _, cx| {
+                if b.can_quit(cx) {
+                    cx.quit();
+                }
+            })
+        {
             return false;
         }
         // Do not start a queued write after the window has agreed to quit.
@@ -308,7 +314,7 @@ impl Board {
         } else if self.busy {
             return;
         }
-        if matches!(job, Job::Restore(_)) {
+        let job = if matches!(job, Job::Restore(_)) {
             if self.tools.backing_up || cx.has_active_drag() {
                 self.error =
                     Some("Wait for the current operation to finish, then restore again.".into());
@@ -321,10 +327,13 @@ impl Board {
                 cx.notify();
                 return;
             }
-            if !self.finish_note(cx) || !self.flush_document(cx) {
+            let Some(job) = self.flush_with(cx, job, |b, _, cx, job| b.run_job(job, cx)) else {
                 return;
-            }
-        }
+            };
+            job
+        } else {
+            job
+        };
         self.busy = true;
         self.panel = None;
         self.error = None;

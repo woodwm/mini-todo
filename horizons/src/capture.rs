@@ -127,7 +127,7 @@ impl Board {
         {
             return Err("That board is unavailable. Choose another board.");
         }
-        if !self.flush_document(cx) {
+        if !self.flush_before(cx, |_, _, _| {}) {
             return Err("Finish editing the current task in Horizons first.");
         }
         let change = Change::Create {

@@ -158,7 +158,7 @@ impl Board {
                         if heading {
                             this.start_live(w, cx);
                         } else {
-                            this.flush_document(cx);
+                            this.flush_before(cx, |_, _, _| {});
                         }
                     }
                     InputEvent::PressEnter { .. } => this.save_details(cx),
@@ -210,7 +210,7 @@ impl Board {
     }
 
     fn save_details(&mut self, cx: &mut Context<Self>) {
-        if !self.busy && self.flush_document(cx) {
+        if self.flush_before(cx, |b, _, cx| b.save_details(cx)) {
             self.panel = None;
             cx.notify();
         }
@@ -296,6 +296,9 @@ impl Board {
     }
 
     fn start_autosave(&mut self, cx: &mut Context<Self>) {
+        if self.continuation.is_some() {
+            return;
+        }
         if self.active_editor().is_some_and(|d| d.session.is_saving()) {
             // A newer edit arrived during a slow write. Retry with the latest text.
             self.queue_save(cx);
@@ -325,19 +328,17 @@ impl Board {
         .detach();
     }
 
-    pub(crate) fn flush_document(&mut self, cx: &mut Context<Self>) -> bool {
-        // Finish any earlier snapshot before reading the newest fields, even
-        // when the user reverted to the original text during the write.
-        if let Some(save) = self.active_editor().and_then(|d| d.session.take_pending())
-            && !self.finish_save(&save, cx)
-        {
-            return false;
+    pub(super) fn take_document_save(
+        &mut self,
+        cx: &mut Context<Self>,
+    ) -> Result<Option<Arc<DocumentSave>>, ()> {
+        if let Some(editor) = self.active_editor() {
+            editor.timer = None;
+            if let Some(save) = editor.session.take_pending() {
+                return Ok(Some(save));
+            }
         }
-        match self.document_snapshot(cx) {
-            Ok(Some(save)) => self.finish_save(&save, cx),
-            Ok(None) => true,
-            Err(()) => false,
-        }
+        self.document_snapshot(cx).map(|save| save.map(Arc::new))
     }
 
     fn document_snapshot(&mut self, cx: &mut Context<Self>) -> Result<Option<DocumentSave>, ()> {
@@ -361,7 +362,7 @@ impl Board {
         })
     }
 
-    fn finish_save(&mut self, save: &DocumentSave, cx: &mut Context<Self>) -> bool {
+    pub(super) fn finish_save(&mut self, save: &DocumentSave, cx: &mut Context<Self>) -> bool {
         cx.notify();
         let editor = Editor::active(&mut self.full, &mut self.panel).expect("active editor");
         self.error = editor
@@ -385,7 +386,7 @@ impl Board {
     }
 
     pub(super) fn leave_document(&mut self, compact: bool, w: &mut Window, cx: &mut Context<Self>) {
-        if self.busy || !self.flush_document(cx) {
+        if !self.flush_before(cx, move |b, w, cx| b.leave_document(compact, w, cx)) {
             return;
         }
         if let Some((id, mut d)) = self.full.take() {

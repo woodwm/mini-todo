@@ -75,7 +75,13 @@ impl Board {
                 if this.menu_click(event) {
                     return;
                 }
-                if !underneath && !this.busy && this.flush_document(cx) {
+                if !underneath
+                    && !this.busy
+                    && this.flush_before(cx, |b, _, cx| {
+                        b.panel = None;
+                        cx.notify()
+                    })
+                {
                     this.panel = None;
                     cx.notify()
                 }

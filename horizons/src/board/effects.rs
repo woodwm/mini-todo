@@ -11,7 +11,9 @@ struct SaveEffects {
 
 impl Board {
     pub(super) fn write(&mut self, change: Change, cx: &mut Context<Self>) {
-        if !self.busy && self.flush_document(cx) {
+        if let Some(change) =
+            self.flush_with(cx, change, |b, _, cx, change| b.submit(change, None, cx))
+        {
             self.submit(change, None, cx);
         }
     }
@@ -31,11 +33,7 @@ impl Board {
             && self.panel.is_none()
             && let Some(command) = self.commands.undo()
         {
-            if matches!(command.change(), Change::PeriodNote(..)) {
-                self.commit_note(command, cx);
-            } else {
-                self.dispatch(command, None, cx);
-            }
+            self.dispatch(command, None, cx);
         }
     }
 

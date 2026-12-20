@@ -9,7 +9,7 @@ impl Page {
 
 impl Board {
     pub(super) fn navigate_to(&mut self, page: Page, w: &mut Window, cx: &mut Context<Self>) {
-        if self.busy {
+        if !self.flush_before(cx, move |b, w, cx| b.navigate_to(page, w, cx)) {
             return;
         }
         self.selection.help = false;
@@ -64,7 +64,7 @@ impl Board {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.busy {
+        if !self.flush_before(cx, move |b, w, cx| b.open_planner(page, date, w, cx)) {
             return;
         }
         self.page = page;
@@ -168,7 +168,15 @@ impl Board {
                 self.selection.ids.clear();
             }
             cx.stop_active_drag(w);
-            if !self.busy && self.flush_document(cx) {
+            if !self.busy
+                && self.flush_before(cx, |b, w, cx| {
+                    b.panel = None;
+                    b.inline = None;
+                    b.adding_card = None;
+                    b.focus.focus(w, cx);
+                    cx.notify()
+                })
+            {
                 self.panel = None;
                 self.inline = None;
                 self.adding_card = None;

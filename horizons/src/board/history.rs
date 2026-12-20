@@ -6,7 +6,7 @@ impl Board {
             || self.panel.is_some()
             || self.full.is_some()
             || !self.commands.can_undo()
-            || !self.finish_note(cx)
+            || !self.flush_before(cx, Self::show_history)
         {
             return;
         }

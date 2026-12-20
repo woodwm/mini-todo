@@ -70,6 +70,11 @@ fn full_editor_autosaves_and_returns_to_original_view() {
             field.set_value("Title before schedule", w, cx)
         });
         b.open_when(id, point(px(20.), px(20.)), w, cx);
+        assert!(b.busy);
+    })
+    .unwrap();
+    app.run_until_parked();
+    win.update(&mut app, |b, w, cx| {
         assert!(matches!(b.panel, Some(Panel::When(..))));
         assert_eq!(b.item(id).title, "Title before schedule");
         b.panel = None;
@@ -326,7 +331,12 @@ fn compact_editor_autosaves_and_guards_empty_titles() {
             .title
             .update(cx, |field, cx| field.set_value("Finished", w, cx));
         b.save_details(cx);
-        assert!(b.panel.is_none());
+        assert!(b.busy && b.panel.is_some());
+    })
+    .unwrap();
+    app.run_until_parked();
+    win.update(&mut app, |b, _, _| {
+        assert!(!b.busy && b.panel.is_none());
     })
     .unwrap();
     assert_eq!(store::load(&db).unwrap()[0].title, "Finished");
@@ -366,6 +376,11 @@ fn task_without_board_keeps_edits_and_independent_deadline() {
             .title
             .update(cx, |f, cx| f.set_value("Final title", w, cx));
         b.edit_field(Field::Deadline(id), at, w, cx);
+        assert!(b.busy);
+    })
+    .unwrap();
+    app.run_until_parked();
+    win.update(&mut app, |b, w, cx| {
         let Some(Panel::Field(_, input)) = &b.panel else {
             panic!()
         };
@@ -419,7 +434,12 @@ fn closing_during_autosave_keeps_latest_text_and_one_undo() {
         b.start_autosave(cx);
         title.update(cx, |f, cx| f.set_value("Latest", w, cx));
         b.save_details(cx);
-        assert!(b.panel.is_none());
+        assert!(b.busy && b.panel.is_some());
+    })
+    .unwrap();
+    app.run_until_parked();
+    win.update(&mut app, |b, _, _| {
+        assert!(!b.busy && b.panel.is_none());
     })
     .unwrap();
     app.run_until_parked();
@@ -481,4 +501,71 @@ fn deadline_toggles_calendar_and_input_without_committing_the_draft() {
     draw(cx);
     cx.update(|_, cx| assert!(board.read(cx).panel.is_none()));
     assert_eq!(store::load(&db).unwrap()[0].deadline, original);
+}
+
+#[cfg(all(target_os = "macos", feature = "preview"))]
+#[::core::prelude::v1::test]
+fn flush_and_tools_return_while_the_profile_is_locked() {
+    use std::time::{Duration, Instant};
+    let root = tempfile::tempdir().unwrap();
+    let day = today_date();
+    let db = Arc::new(store::open(root.path(), true, day).unwrap());
+    let items = store::load(&db).unwrap();
+    let id = items[0].id;
+    let mut app = TestAppContext::single();
+    app.update(gpui_kit::init);
+    let win = app.add_window(|w, cx| Board::new(db.clone(), items, vec![], true, w, cx));
+    let trace = |label: &str, action: &mut dyn FnMut()| {
+        let db = db.clone();
+        let (tx, rx) = std::sync::mpsc::channel();
+        // The timeout releases a blocked UI in case a synchronous read or
+        // write is reintroduced. Successful runs never wait for a timer.
+        let (release, unlocked) = std::sync::mpsc::channel();
+        let thread = std::thread::spawn(move || {
+            db.with_connection(|_| {
+                tx.send(()).unwrap();
+                unlocked
+                    .recv_timeout(Duration::from_secs(5))
+                    .expect("UI blocked on profile access");
+                Ok(())
+            })
+            .unwrap()
+        });
+        rx.recv().unwrap();
+        let start = Instant::now();
+        action();
+        eprintln!("trace {label} {:?}", start.elapsed());
+        release.send(()).unwrap();
+        thread.join().unwrap();
+    };
+    win.update(&mut app, |b, w, cx| {
+        b.open(Panel::Inspect(id, None), point(px(0.), px(0.)), cx);
+        b.prepare_details(w, cx);
+        b.active_editor()
+            .unwrap()
+            .title
+            .update(cx, |f, cx| f.set_value("Trace", w, cx));
+        trace("document", &mut || b.save_details(cx));
+    })
+    .unwrap();
+    app.run_until_parked();
+    win.update(&mut app, |b, w, cx| {
+        let field = cx.new(|cx| InputState::new(w, cx).default_value("Trace"));
+        b.note_editor = Some((Placement::new(Horizon::Week, day).period_start(), field));
+        trace("note", &mut || {
+            b.flush_before(cx, |_, _, _| {});
+        });
+    })
+    .unwrap();
+    app.run_until_parked();
+    win.update(&mut app, |b, _, cx| {
+        trace("tools", &mut || b.refresh_tools(cx))
+    })
+    .unwrap();
+    app.run_until_parked();
+    assert_eq!(store::load(&db).unwrap()[0].title, "Trace");
+    assert_eq!(
+        store::load_period_notes(&db).unwrap()[&Placement::new(Horizon::Week, day).period_start()],
+        "Trace"
+    );
 }
