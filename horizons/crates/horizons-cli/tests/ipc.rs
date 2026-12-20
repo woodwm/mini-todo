@@ -17,7 +17,6 @@ use std::{
 #[test]
 fn desktop_and_standalone_commands_share_receipts_and_preview_guards() {
     let p = Profile::new();
-    let dir = Workspace::profile(p.root.path(), false);
     let status = p.ok(&["status", "--new-request-id"]);
     let capture = [
         "task",
@@ -41,11 +40,11 @@ fn desktop_and_standalone_commands_share_receipts_and_preview_guards() {
     .unwrap();
     let standalone = p.ok(&["preview", "--file", "ipc.json"]);
 
-    let db = Arc::new(Workspace::open(&dir, false, chrono::Local::now().date_naive()).unwrap());
+    let db = Arc::new(p.open());
     let owner = Arc::downgrade(&db);
     let changes = Arc::new(AtomicUsize::new(0));
     let observed = changes.clone();
-    let listener = serve(&dir, move |call| {
+    let listener = serve(&p.dir(), move |call| {
         let reply = call.execute(&owner.upgrade().unwrap(), false);
         if reply.changed() {
             observed.fetch_add(1, Ordering::SeqCst);
@@ -105,12 +104,11 @@ fn editing_blocks_writes_without_leaking_notes_or_crossing_profiles() {
     let id = created["change_set"]["operations"][0]["task_id"]
         .as_str()
         .unwrap();
-    let dir = Workspace::profile(p.root.path(), false);
-    let db = Arc::new(Workspace::open(&dir, false, day).unwrap());
+    let db = Arc::new(p.open_at(day));
     db.autosave(id.parse().unwrap(), "Personal task", "privatecontents", "")
         .unwrap();
     let owner = Arc::downgrade(&db);
-    let _listener = serve(&dir, move |call| {
+    let _listener = serve(&p.dir(), move |call| {
         if call.is_write() {
             call.editing()
         } else {
@@ -140,7 +138,6 @@ fn editing_blocks_writes_without_leaking_notes_or_crossing_profiles() {
 #[test]
 fn saved_preview_and_refused_apply_can_resume_after_draft_resolution() {
     let p = Profile::new();
-    let dir = Workspace::profile(p.root.path(), false);
     let status = p.ok(&["status", "--new-request-id"]);
     let request = json!({
         "api_version":1, "generation":status["generation"], "request_id":status["request_id"],
@@ -160,9 +157,9 @@ fn saved_preview_and_refused_apply_can_resume_after_draft_resolution() {
     // Control the desktop decision independently of the real socket and CLI.
     let state = Arc::new(Mutex::new(Some(Refusal::Editing)));
     let desktop = state.clone();
-    let db = Arc::new(Workspace::open(&dir, false, chrono::Local::now().date_naive()).unwrap());
+    let db = Arc::new(p.open());
     let owner = Arc::downgrade(&db);
-    let _listener = serve(&dir, move |call| {
+    let _listener = serve(&p.dir(), move |call| {
         let reason = *desktop.lock().unwrap();
         match reason {
             Some(Refusal::Editing) if !call.is_write() => call
@@ -206,12 +203,11 @@ fn saved_preview_and_refused_apply_can_resume_after_draft_resolution() {
 #[test]
 fn busy_desktop_rejects_commands_without_a_second_writer() {
     let p = Profile::new();
-    let dir = Workspace::profile(p.root.path(), false);
     let status = p.ok(&["status", "--new-request-id"]);
-    let db = Workspace::open(&dir, false, chrono::Local::now().date_naive()).unwrap();
+    let db = p.open();
     let calls = Arc::new(AtomicUsize::new(0));
     let observed = calls.clone();
-    let _listener = serve(&dir, move |call| {
+    let _listener = serve(&p.dir(), move |call| {
         assert!(call.is_write());
         observed.fetch_add(1, Ordering::SeqCst);
         call.busy();
@@ -236,13 +232,10 @@ fn busy_desktop_rejects_commands_without_a_second_writer() {
 
 #[test]
 fn lost_reply_returns_the_identity_for_a_safe_retry() {
-    let p = Profile {
-        root: tempfile::tempdir().unwrap(),
-    };
-    let dir = Workspace::profile(p.root.path(), false);
-    let db = Arc::new(Workspace::open(&dir, false, chrono::Local::now().date_naive()).unwrap());
+    let p = Profile::uninitialized();
+    let db = Arc::new(p.open());
     let owner = Arc::downgrade(&db);
-    let listener = serve(&dir, move |call| {
+    let listener = serve(&p.dir(), move |call| {
         let reply = call.execute(&owner.upgrade().unwrap(), false);
         // Simulate a lost response after commit, but allow generation discovery.
         if !reply.changed() {

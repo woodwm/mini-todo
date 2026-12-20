@@ -24,7 +24,7 @@ fn help_and_errors_do_not_create_profiles() {
         assert_eq!(p.err(args, 1)["code"], "profile_not_initialized");
     }
     assert!(!p.root.path().join("Horizons").exists());
-    let dir = Workspace::profile(p.root.path(), false);
+    let dir = p.dir();
     fs::create_dir_all(&dir).unwrap();
     let file = dir.join("data.db");
     fs::write(&file, []).unwrap();
@@ -36,8 +36,7 @@ fn help_and_errors_do_not_create_profiles() {
 fn desktop_ownership_and_profile_isolation() {
     let p = Profile::uninitialized();
     let day = chrono::Local::now().date_naive();
-    let personal = Workspace::profile(p.root.path(), false);
-    let db = Workspace::open(&personal, false, day).unwrap();
+    let db = p.open_at(day);
     Workspace::open(&Workspace::profile(p.root.path(), true), true, day).unwrap();
     assert_eq!(
         p.ok(&["--profile", "demo", "--pretty", "status"])["profile"],
@@ -56,7 +55,7 @@ fn desktop_ownership_and_profile_isolation() {
     drop(db);
     let title = "论文 🦀 \"$HOME\" ';& | <输出>";
     p.ok(&["task", "create", title]);
-    let db = Workspace::open(&personal, false, day).unwrap();
+    let db = p.open_at(day);
     assert_eq!(db.load().unwrap()[0].title, title);
     let backups = db.snapshots().unwrap();
     assert_eq!(backups.len(), 1);
@@ -68,7 +67,6 @@ fn desktop_ownership_and_profile_isolation() {
 fn restart_after_restore_rejects_receipts_from_the_old_generation() {
     let p = Profile::new();
     let day = chrono::Local::now().date_naive();
-    let dir = Workspace::profile(p.root.path(), false);
     let status = p.ok(&["status", "--new-request-id"]);
     let create = [
         "task",
@@ -80,11 +78,11 @@ fn restart_after_restore_rejects_receipts_from_the_old_generation() {
         status["request_id"].as_str().unwrap(),
     ];
     p.ok(&create);
-    let db = Workspace::open(&dir, false, day).unwrap();
+    let db = p.open_at(day);
     let backup = db.snapshot("manual").unwrap();
     drop(db);
     p.ok(&["task", "create", "After snapshot"]);
-    let db = Workspace::open(&dir, false, day).unwrap();
+    let db = p.open_at(day);
     db.restore(&backup).unwrap();
     drop(db);
 
@@ -120,7 +118,7 @@ fn lost_response_replays_even_when_backup_storage_is_unavailable() {
             .unwrap()
             .success()
     );
-    let dir = Workspace::profile(p.root.path(), false);
+    let dir = p.dir();
     fs::rename(dir.join("Snapshots"), dir.join("old")).unwrap();
     fs::write(dir.join("Snapshots"), "unavailable").unwrap();
     assert_eq!(p.ok(&args)["replayed"], true);
@@ -129,7 +127,7 @@ fn lost_response_replays_even_when_backup_storage_is_unavailable() {
         "backup_failed"
     );
     assert_eq!(p.ok(&["task", "list"])["total"], 1);
-    let db = Workspace::open(&dir, false, chrono::Local::now().date_naive()).unwrap();
+    let db = p.open();
     db.set("daily", "off").unwrap();
     drop(db);
     p.ok(&["task", "create", "new"]);
@@ -143,7 +141,7 @@ fn interrupted_batch_can_be_retried_without_partial_or_duplicate_tasks() {
     use std::time::{Duration, Instant};
     let p = Profile::new();
     let status = p.ok(&["status", "--new-request-id"]);
-    let dir = Workspace::profile(p.root.path(), false);
+    let dir = p.dir();
     let snapshots = dir.join("Snapshots");
     assert!(!snapshots.exists());
     let operations: Vec<_> = (0..100)

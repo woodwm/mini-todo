@@ -3,10 +3,7 @@
 mod common;
 
 use common::Profile;
-use horizons_core::{
-    Workspace,
-    domain::{Change, Horizon, Placement, Schedule},
-};
+use horizons_core::domain::{Change, Horizon, Placement, Schedule};
 use serde_json::json;
 
 const BOARD: i64 = 9_007_199_254_740_993;
@@ -15,7 +12,7 @@ const BOARD: i64 = 9_007_199_254_740_993;
 // invoking the CLI. The child spans leap day and the board ID exceeds 2^53.
 fn seed(p: &Profile) -> (String, String) {
     let day = "2000-02-28".parse().unwrap();
-    let db = Workspace::open(&Workspace::profile(p.root.path(), false), false, day).unwrap();
+    let db = p.open_at(day);
     let save = |change| db.commit(change).unwrap();
     save(Change::Project(BOARD, Some("Research".into())));
     let create = |title: &str, lane, parent, extra_days| {
