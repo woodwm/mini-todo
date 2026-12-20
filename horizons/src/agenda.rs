@@ -386,8 +386,7 @@ fn overdue_progress_survives_edits_and_resets_tomorrow() {
 
 #[cfg(all(test, target_os = "macos", feature = "preview"))]
 #[::core::prelude::v1::test]
-fn upcoming_groups_show_first_dates_while_range_queries_include_overlaps() {
-    use horizons_core::service::{AccessPolicy, AgendaRequest, DateRange, QueryContext};
+fn upcoming_groups_include_inbox_deadlines_and_exclude_ongoing_spans() {
     let dir = tempfile::tempdir().unwrap();
     let day = NaiveDate::from_ymd_opt(2028, 2, 29).unwrap();
     let tomorrow = day.succ_opt().unwrap();
@@ -415,37 +414,8 @@ fn upcoming_groups_show_first_dates_while_range_queries_include_overlaps() {
         .commit(Change::Deadline(deadline, Some(tomorrow)))
         .unwrap()
         .items;
-    let api = db.queries(
-        QueryContext {
-            reference_date: day,
-            timezone: "Australia/Brisbane".into(),
-        },
-        AccessPolicy::default(),
-    );
-    let agenda = api
-        .agenda(AgendaRequest {
-            range: DateRange {
-                start: tomorrow,
-                end: tomorrow,
-            },
-            include_completed: false,
-            include_overdue: false,
-        })
-        .unwrap();
-    assert_eq!(agenda.entries.len(), 2);
-    assert!(
-        agenda
-            .entries
-            .iter()
-            .any(|entry| entry.deadline_in_range && entry.task.id.0 == deadline)
-    );
-    assert!(
-        agenda
-            .entries
-            .iter()
-            .any(|entry| entry.scheduled_in_range && entry.task.title == "In progress")
-    );
-
+    // Range matching is covered in horizons-core/tests/service_agenda.rs.
+    // This exercises the desktop's actual date grouping.
     let mut app = TestAppContext::single();
     app.update(gpui_kit::init);
     let win = app.add_window(|w, cx| Board::new(db, items, vec![], false, w, cx));
