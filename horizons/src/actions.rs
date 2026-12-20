@@ -64,8 +64,14 @@ impl Board {
             .child(label)
             .on_click(cx.listener(move |this, _, w, cx| run(this, w, cx)))
     }
-    fn search_list(&self, child: Option<i64>, p: Palette, cx: &mut Context<Self>) -> Div {
-        let filter = self.query.read(cx).value().to_lowercase();
+    fn search_list(
+        &self,
+        query: &Entity<InputState>,
+        child: Option<i64>,
+        p: Palette,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let filter = query.read(cx).value().to_lowercase();
         let banned = child
             .map(|id| excluded(&self.items, id))
             .unwrap_or_default();
@@ -73,7 +79,10 @@ impl Board {
             .items
             .iter()
             .filter(|item| {
-                !banned.contains(&item.id) && item.title.to_lowercase().contains(filter.trim())
+                !banned.contains(&item.id)
+                    && [&item.title, &item.tags, &item.notes]
+                        .iter()
+                        .any(|text| text.to_lowercase().contains(filter.trim()))
             })
             .collect();
         results.sort_by_key(|i| i.done);
@@ -87,7 +96,7 @@ impl Board {
             } else {
                 "Search all tasks"
             })
-            .child(Input::new(&self.query))
+            .child(Input::new(query))
             .child(div().text_xs().text_color(p.muted).child(if count > 100 {
                 format!("Showing 100 of {count} · refine your search")
             } else {
@@ -99,7 +108,7 @@ impl Board {
                     .max_h(px(250.))
                     .overflow_y_scroll()
                     .children(results.into_iter().take(100).map(|item| {
-                        let (id, lane) = (item.id, item.lane);
+                        let id = item.id;
                         let when = self.item_details(item);
                         div()
                             .id(("result", id as u64))
@@ -113,11 +122,11 @@ impl Board {
                                     .child(item.title.clone()),
                             )
                             .child(div().text_color(p.muted).text_xs().child(when))
-                            .on_click(cx.listener(move |this, _, w, cx| {
+                            .on_click(cx.listener(move |this, _, _, cx| {
                                 if let Some(child) = child {
                                     this.write(Change::Link(child, Some(id)), cx)
                                 } else {
-                                    this.open(Panel::Inspect(id), lane, this.position, w, cx)
+                                    this.open(Panel::Inspect(id, None), this.position, cx)
                                 }
                             }))
                     })),
@@ -191,10 +200,10 @@ impl Board {
         )
     }
 
-    pub(super) fn actions_panel(&self, panel: Panel, p: Palette, cx: &mut Context<Self>) -> Div {
+    pub(super) fn actions_panel(&self, panel: &Panel, p: Palette, cx: &mut Context<Self>) -> Div {
         let body = div().flex().flex_col().gap_1();
-        match panel {
-            Panel::MoveCard(..)|Panel::ColumnMenu(..)|Panel::ColumnName(..)|Panel::RemoveColumn(..)|Panel::Deadline(_)=>self.column_panel(panel,p,cx),
+        match *panel {
+            Panel::MoveCard(..)|Panel::ColumnMenu(..)|Panel::Field(Field::ColumnName(..)|Field::Deadline(_),_)|Panel::RemoveColumn(..)=>self.column_panel(panel,p,cx),
             Panel::BoardMenu(id)=>self.board_menu(id,p,cx),
             Panel::Pages => body
                 .children(
@@ -202,10 +211,10 @@ impl Board {
                         .into_iter()
                         .map(|page| self.page_button(page, true, p, cx)),
                 )
-                .child(self.action("Boards…", p, cx, |this, w, cx| {
-                    this.open(Panel::Boards(None), Horizon::Inbox, this.position, w, cx)
+                .child(self.action("Boards…", p, cx, |this, _, cx| {
+                    this.open(Panel::Boards(None),this.position,cx)
                 })),
-            Panel::Search(child) => self.search_list(child, p, cx),
+            Panel::Search(child,ref query) => self.search_list(query,child, p, cx),
             Panel::Boards(task) => body
                 .child(if task.is_some() {
                     "Move to board"
@@ -226,7 +235,7 @@ impl Board {
                 })
                 .when(task.is_none(), |s| {
                     s.child(self.action("＋ New board", p, cx, |this, w, cx| {
-                        this.open(Panel::BoardName(None), Horizon::Inbox, this.position, w, cx)
+                        this.new_board(String::new(),Default::default(), this.position, w, cx)
                     }))
                 })
                 .when(task.is_none(),|s|s.children(self.projects.iter().filter(|b|b.archived).map(|b|{
@@ -236,9 +245,9 @@ impl Board {
                 .when(task.is_some() && !self.projects.iter().any(|b|!b.archived&&b.template.is_none()), |s| {
                     s.child("Create a board from Boards first.")
                 }),
-            Panel::BoardName(Some(_)) | Panel::Rename(_) => body
-                .child(div().font_weight(FontWeight::SEMIBOLD).child(if matches!(panel,Panel::Rename(_)){"Rename item"}else{"Rename board"}))
-                .child(Input::new(&self.input))
+            Panel::Field(target,ref field) => body
+                .child(div().font_weight(FontWeight::SEMIBOLD).child(if matches!(target,Field::Rename(_)){"Rename item"}else{"Rename board"}))
+                .child(Input::new(field).disabled(self.busy))
                 .when_some(self.error.clone(), |s, e|s.child(div().text_color(p.accent).child(e)))
                 .child(self.action("Save",p,cx,|this,_,cx|this.save(cx)).bg(p.wash).text_color(p.accent).font_weight(FontWeight::SEMIBOLD)),
             Panel::ConfirmMove(id,place)=>body
@@ -264,11 +273,6 @@ impl Board {
                 let item = self.item(id);
                 let lane = item.lane;
                 let done = item.done;
-                let next = move |panel| {
-                    move |this: &mut Self, w: &mut Window, cx: &mut Context<Self>| {
-                        this.open(panel, lane, this.position, w, cx)
-                    }
-                };
                 body.child(
                     div()
                         .text_xs()
@@ -276,7 +280,7 @@ impl Board {
                         .truncate()
                         .child(item.title.clone()),
                 )
-                .child(self.action("Rename", p, cx, next(Panel::Rename(id))))
+                .child(self.action("Rename", p, cx, move |this,w,cx| this.edit_field(Field::Rename(id),this.position,w,cx)))
                 .child(self.action(
                     if matches!(lane, Horizon::Today | Horizon::Week | Horizon::Inbox) {
                         "Add subtask"
@@ -286,16 +290,11 @@ impl Board {
                     p,
                     cx,
                     move |this, w, cx| {
-                        let child = if lane == Horizon::Inbox {
-                            lane
-                        } else {
-                            Horizon::BOARD[(lane as usize).saturating_sub(1)]
-                        };
-                        this.open(Panel::New(Some(id)), child, this.position, w, cx)
+                        this.add_child(id,w,cx)
                     },
                 ))
-                .child(self.action("Edit and schedule…", p, cx, next(Panel::Edit(id))))
-                .child(self.action("Deadline…",p,cx,next(Panel::Deadline(id))))
+                .child(self.action("Edit and schedule…", p, cx, move |this,w,cx| this.edit_task(id,this.position,w,cx)))
+                .child(self.action("Deadline…",p,cx,move |this,w,cx| this.edit_field(Field::Deadline(id),this.position,w,cx)))
                 .child(self.action(
                     if done { "Reopen" } else { "Complete" },
                     p,
@@ -310,20 +309,20 @@ impl Board {
                     },
                     p,
                     cx,
-                    next(Panel::Search(Some(id))),
+                    move |this,w,cx| this.search(Some(id),this.position,w,cx),
                 ))
                 .when(item.parent.is_some(), |s| {
                     s.child(self.action("Unlink parent", p, cx, move |this, _, cx| {
                         this.write(Change::Link(id, None), cx)
                     }))
                 })
-                .when_some(item.project.filter(|id|self.projects.iter().any(|b|b.id==*id)),|s,board|s.child(self.action("Move to column…",p,cx,next(Panel::MoveCard(board,id)))))
-                .child(self.action("Move to board…", p, cx, next(Panel::Boards(Some(id)))))
+                .when_some(item.project.filter(|id|self.projects.iter().any(|b|b.id==*id)),|s,board|s.child(self.action("Move to column…",p,cx,move |this,_,cx| this.open(Panel::MoveCard(board,id),this.position,cx))))
+                .child(self.action("Move to board…", p, cx, move |this,_,cx| this.open(Panel::Boards(Some(id)),this.position,cx)))
                 .child(self.action(
                     "Delete…",
                     p,
                     cx,
-                    next(Panel::ConfirmDelete(id)),
+                    move |this,_,cx| this.open(Panel::ConfirmDelete(id),this.position,cx),
                 ))
             }
             _ => unreachable!(),
@@ -356,9 +355,8 @@ impl Board {
             .when(!self.lists.contains(&id), |s| {
                 s.child(
                     self.action("＋ Column", p, cx, move |this, w, cx| {
-                        this.open(
-                            Panel::ColumnName(id, None),
-                            Horizon::Inbox,
+                        this.edit_field(
+                            Field::ColumnName(id, None),
                             point(w.viewport_size().width - px(280.), px(95.)),
                             w,
                             cx,
@@ -379,9 +377,7 @@ impl Board {
                 move |this, w, cx| {
                     this.open(
                         Panel::BoardMenu(id),
-                        Horizon::Inbox,
                         point(w.viewport_size().width - px(90.), px(95.)),
-                        w,
                         cx,
                     )
                 },

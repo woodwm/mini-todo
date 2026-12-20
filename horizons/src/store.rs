@@ -180,6 +180,8 @@ pub struct Step {
 
 #[derive(Debug)]
 pub struct Item {
+    pub notes: String,
+    pub tags: String,
     pub id: i64,
     pub title: String,
     pub lane: Horizon,
@@ -218,6 +220,7 @@ impl Item {
 pub enum Change {
     Create(String, Placement, Option<i64>),
     Complete(i64, bool),
+    Details(i64, String, String, String),
     Edit(i64, String, Placement),
     RemoveCreated(i64),
     Delete(i64),
@@ -313,6 +316,11 @@ pub fn open(dir: &Path, demo: bool, date: NaiveDate) -> std::result::Result<Data
             let boards=tx.prepare("SELECT id,style FROM projects")?.query_map([],|r|Ok((r.get::<_,i64>(0)?,r.get::<_,usize>(1)?)))?.collect::<Result<Vec<_>>>()?;
             for (id,style) in boards{write_columns(tx,id,&workflow(style))?;}
         }
+        if version < 6 {
+            tx.execute_batch("ALTER TABLE placements ADD COLUMN notes TEXT NOT NULL DEFAULT '';
+                ALTER TABLE placements ADD COLUMN tags TEXT NOT NULL DEFAULT '';
+                INSERT INTO horizons_migrations VALUES(6);")?;
+        }
         Ok(())
     })
     .map_err(|e| e.to_string())?;
@@ -375,13 +383,15 @@ fn read(c: &Connection) -> Result<Vec<Item>> {
             SELECT parent AS owner, sum(completed) AS done, count(*) AS total
             FROM placements JOIN todos ON item=id WHERE parent IS NOT NULL AND removed=0 GROUP BY parent
         )
-        SELECT id,title,lane,completed,period,parent,coalesce(done,0),coalesce(total,0),project,cadence,anchor,starts,ends,board_column,deadline
+        SELECT id,title,lane,completed,period,parent,coalesce(done,0),coalesce(total,0),project,cadence,anchor,starts,ends,board_column,deadline,placements.notes,placements.tags
         FROM todos JOIN placements ON item=id LEFT JOIN progress ON owner=id WHERE removed=0
         ORDER BY sort_order,id",
     )?;
     statement
         .query_map([], |r| {
             Ok(Item {
+                notes: r.get(15)?,
+                tags: r.get(16)?,
                 id: r.get(0)?,
                 title: r.get(1)?,
                 lane: Horizon::ALL[r.get::<_, usize>(2)?],
@@ -558,7 +568,7 @@ fn complete(tx: &Connection, id: i64, done: bool) -> Result<Option<i64>> {
         return Ok(None);
     };
     let child = insert(tx, &title, Horizon::Today, parent, date)?;
-    tx.execute("UPDATE placements SET (project,board_column,cadence,starts,ends)=(SELECT project,board_column,cadence,starts,ends FROM placements WHERE item=?1),anchor=?2,previous=?1 WHERE item=?3",(id,anchor,child))?;
+    tx.execute("UPDATE placements SET (project,board_column,cadence,starts,ends,notes,tags)=(SELECT project,board_column,cadence,starts,ends,notes,tags FROM placements WHERE item=?1),anchor=?2,previous=?1 WHERE item=?3",(id,anchor,child))?;
     Ok(Some(child))
 }
 
@@ -649,6 +659,10 @@ pub fn commit(
                 else{tx.execute("UPDATE projects SET name=?2 WHERE id=?1",(id,name))?;}
             }
             Change::Complete(id,done)=>{created=complete(tx,id,done)?;}
+            Change::Details(id,ref title,ref notes,ref tags)=>{
+                tx.execute("UPDATE todos SET title=?1,updated_at=datetime('now','localtime') WHERE id=?2",(title,id))?;
+                tx.execute("UPDATE placements SET notes=?1,tags=?2 WHERE item=?3",(notes,tags,id))?;
+            }
             Change::Edit(id,ref title,place)|Change::Scheduled(id,ref title,place,_)=>{
                 tx.execute("UPDATE todos SET title=?1,updated_at=datetime('now','localtime') WHERE id=?2",(title,id))?;
                 let period=place.lane.start(place.date).map(|d|d.to_string());
@@ -674,6 +688,38 @@ mod tests {
         }
         Ok(items)
     }
+    #[test]
+    fn details_survive_reopen_and_scheduling() {
+        let root = std::env::temp_dir().join(format!("details-test-{}", ids::new_id()));
+        let date = NaiveDate::from_ymd_opt(2026, 12, 21).unwrap();
+        let db = open(&root, false, date).unwrap();
+        let id = apply(
+            &db,
+            Change::Create("Idea".into(), Placement::new(Inbox, date), None),
+        )
+        .unwrap()[0]
+            .id;
+        apply(
+            &db,
+            Change::Details(id, "Review".into(), "a\nb".into(), "work, home".into()),
+        )
+        .unwrap();
+        drop(db);
+        let db = open(&root, false, date).unwrap();
+        let saved = load(&db).unwrap();
+        assert_eq!(saved[0].title, "Review");
+        assert_eq!(saved[0].lane, Inbox);
+        let items = apply(
+            &db,
+            Change::Edit(id, "Review".into(), Placement::new(Today, date)),
+        )
+        .unwrap();
+        assert_eq!(items[0].notes, "a\nb");
+        assert_eq!(items[0].tags, "work, home");
+        drop(db);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
     #[test]
     fn inbox_round_trip_and_scheduling() {
         let root = std::env::temp_dir().join(format!("inbox-test-{}", ids::new_id()));
@@ -929,7 +975,9 @@ mod board_tests {
                 ALTER TABLE placements DROP COLUMN board_column;
                 ALTER TABLE placements DROP COLUMN deadline;
                 ALTER TABLE template_steps DROP COLUMN board_column;
-                DELETE FROM horizons_migrations WHERE version=5;
+                ALTER TABLE placements DROP COLUMN notes;
+                ALTER TABLE placements DROP COLUMN tags;
+                DELETE FROM horizons_migrations WHERE version>=5;
                 INSERT INTO projects(id,name,style) VALUES (10,'Research',1);
                 UPDATE placements SET project=10;",
             )?;

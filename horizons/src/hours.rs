@@ -87,7 +87,12 @@ fn layout(mut blocks: Vec<(i64, u16, u16)>) -> Vec<Block> {
 }
 
 impl Board {
-    pub(super) fn schedule_editor(&self, p: Palette, cx: &mut Context<Self>) -> Div {
+    pub(super) fn schedule_editor(
+        &self,
+        task: &TaskEditor,
+        p: Palette,
+        cx: &mut Context<Self>,
+    ) -> Div {
         div()
             .flex()
             .flex_col()
@@ -98,7 +103,7 @@ impl Board {
                     .text_color(p.muted)
                     .child("Time · optional, 24-hour clock"),
             )
-            .child(Input::new(&self.time).disabled(self.busy))
+            .child(Input::new(&task.time).disabled(self.busy))
             .child(
                 div()
                     .text_xs()
@@ -119,10 +124,12 @@ impl Board {
                             .py_1()
                             .text_size(px(11.))
                             .bg(p.wash)
-                            .when(self.repeat == value, |s| s.bg(p.ink).text_color(p.paper))
+                            .when(task.repeat == value, |s| s.bg(p.ink).text_color(p.paper))
                             .child(value.label())
                             .on_click(cx.listener(move |this, _, _, cx| {
-                                this.repeat = value;
+                                if let Some(Panel::Task(task)) = &mut this.panel {
+                                    task.repeat = value;
+                                }
                                 cx.notify()
                             }))
                     })),
@@ -181,14 +188,14 @@ impl Board {
                 cx.listener(move |this, d: &Dragged, _, cx| this.set_hour(d.0, Some(start), cx)),
             )
             .on_click(cx.listener(move |this, e: &ClickEvent, w, cx| {
-                if this.busy {
-                    return;
-                }
-                this.open(Panel::New(None), Horizon::Today, e.position(), w, cx);
-                this.expanded = true;
-                this.time.update(cx, |t, cx| {
-                    t.set_value(range((start, (start + 60).min(1440))), w, cx)
-                })
+                this.open_task(
+                    TaskTarget::New(None),
+                    Placement::new(Horizon::Today, this.selected),
+                    Some((start, (start + 60).min(1440))),
+                    e.position(),
+                    w,
+                    cx,
+                )
             }))
     }
     fn block(&self, b: Block, p: Palette, cx: &mut Context<Self>) -> impl IntoElement + use<> {
@@ -226,12 +233,12 @@ impl Board {
                     })
                     .on_mouse_down(
                         MouseButton::Right,
-                        cx.listener(move |this, e: &MouseDownEvent, w, cx| {
-                            this.open(Panel::Menu(id), Horizon::Today, e.position, w, cx)
+                        cx.listener(move |this, e: &MouseDownEvent, _, cx| {
+                            this.open(Panel::Menu(id), e.position, cx)
                         }),
                     )
-                    .on_click(cx.listener(move |this, e: &ClickEvent, w, cx| {
-                        this.open(Panel::Inspect(id), Horizon::Today, e.position(), w, cx)
+                    .on_click(cx.listener(move |this, e: &ClickEvent, _, cx| {
+                        this.open(Panel::Inspect(id, None), e.position(), cx)
                     }))
                     .child(
                         div()

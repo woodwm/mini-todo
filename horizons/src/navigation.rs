@@ -49,9 +49,8 @@ impl Board {
                     return;
                 }
                 "i" if e.keystroke.modifiers.shift => {
-                    self.open(
-                        Panel::New(None),
-                        Horizon::Inbox,
+                    self.add_at(
+                        Placement::new(Horizon::Inbox, today_date()),
                         point(px(80.), px(80.)),
                         w,
                         cx,
@@ -59,13 +58,7 @@ impl Board {
                     return;
                 }
                 "f" => {
-                    self.open(
-                        Panel::Search(None),
-                        Horizon::Inbox,
-                        point(px(80.), px(70.)),
-                        w,
-                        cx,
-                    );
+                    self.search(None, point(px(80.), px(70.)), w, cx);
                     return;
                 }
                 "b" => self.sidebar = !self.sidebar,
@@ -116,9 +109,7 @@ impl Board {
                 "enter" => {
                     self.open(
                         Panel::List(Placement::new(Horizon::Today, self.selected)),
-                        Horizon::Today,
                         point(px(100.), px(100.)),
-                        w,
                         cx,
                     );
                     return;
@@ -165,8 +156,8 @@ impl Board {
                         .rounded_md()
                         .bg(p.wash)
                         .child(format!("{} ▾", self.page.title()))
-                        .on_click(cx.listener(|this, e: &ClickEvent, w, cx| {
-                            this.open(Panel::Pages, Horizon::Inbox, e.position(), w, cx)
+                        .on_click(cx.listener(|this, e: &ClickEvent, _, cx| {
+                            this.open(Panel::Pages, e.position(), cx)
                         })),
                 )
             })
@@ -272,7 +263,7 @@ impl Board {
                     .text_color(p.muted)
                     .child("BOARDS   ＋")
                     .on_click(cx.listener(|this, e: &ClickEvent, w, cx| {
-                        this.open(Panel::BoardName(None), Horizon::Inbox, e.position(), w, cx)
+                        this.new_board(String::new(), Default::default(), e.position(), w, cx)
                     })),
             )
             .child(self.project_links(None, p, cx))
@@ -285,8 +276,8 @@ impl Board {
                         .text_xs()
                         .text_color(p.muted)
                         .child("Archived…")
-                        .on_click(cx.listener(|this, e: &ClickEvent, w, cx| {
-                            this.open(Panel::Boards(None), Horizon::Inbox, e.position(), w, cx)
+                        .on_click(cx.listener(|this, e: &ClickEvent, _, cx| {
+                            this.open(Panel::Boards(None), e.position(), cx)
                         })),
                 )
             })

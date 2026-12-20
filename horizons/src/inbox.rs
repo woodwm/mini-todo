@@ -130,7 +130,7 @@ impl Board {
                     .hover(move |s| s.bg(p.wash))
                     .child("Plan…")
                     .on_click(cx.listener(move |this, e: &ClickEvent, w, cx| {
-                        this.open(Panel::Edit(id), Horizon::Inbox, e.position(), w, cx)
+                        this.edit_task(id, e.position(), w, cx)
                     })),
             )
     }

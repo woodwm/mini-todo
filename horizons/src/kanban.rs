@@ -105,17 +105,17 @@ impl Board {
         edit(&mut columns, index);
         self.write(Change::Layout(id, columns, vec![]), cx)
     }
-    pub(super) fn column_panel(&self, panel: Panel, p: Palette, cx: &mut Context<Self>) -> Div {
+    pub(super) fn column_panel(&self, panel: &Panel, p: Palette, cx: &mut Context<Self>) -> Div {
         let body = div().flex().flex_col().gap_2();
-        match panel {
-            Panel::ColumnName(_, _) | Panel::Deadline(_) => body
-                .child(match panel {
-                    Panel::ColumnName(_, None) => "New column",
-                    Panel::Deadline(_) => "Deadline · YYYY-MM-DD",
+        match *panel {
+            Panel::Field(target, ref field) => body
+                .child(match target {
+                    Field::ColumnName(_, None) => "New column",
+                    Field::Deadline(_) => "Deadline · YYYY-MM-DD",
                     _ => "Rename column",
                 })
-                .child(Input::new(&self.input).disabled(self.busy))
-                .when(matches!(panel, Panel::Deadline(_)), |s| {
+                .child(Input::new(field).disabled(self.busy))
+                .when(matches!(target, Field::Deadline(_)), |s| {
                     s.child(
                         div()
                             .text_xs()
@@ -221,13 +221,7 @@ impl Board {
                     },
                 ))
                 .child(self.action("Rename column", p, cx, move |this, w, cx| {
-                    this.open(
-                        Panel::ColumnName(id, Some(col)),
-                        Horizon::Inbox,
-                        this.position,
-                        w,
-                        cx,
-                    )
+                    this.edit_field(Field::ColumnName(id, Some(col)), this.position, w, cx)
                 }))
                 .when(index > 0, |s| {
                     s.child(self.action("Move left", p, cx, move |this, _, cx| {
@@ -254,14 +248,8 @@ impl Board {
                     },
                 ))
                 .when(columns.len() > 1, |s| {
-                    s.child(self.action("Delete column…", p, cx, move |this, w, cx| {
-                        this.open(
-                            Panel::RemoveColumn(id, col),
-                            Horizon::Inbox,
-                            this.position,
-                            w,
-                            cx,
-                        )
+                    s.child(self.action("Delete column…", p, cx, move |this, _, cx| {
+                        this.open(Panel::RemoveColumn(id, col), this.position, cx)
                     }))
                 })
             }
@@ -383,18 +371,18 @@ impl Board {
             })
     }
     fn card(&self, item: &Item, p: Palette, cx: &mut Context<Self>) -> Stateful<Div> {
-        let (id, lane) = (item.id, item.lane);
+        let id = item.id;
         self.card_face(item, &self.items, self.tick(item, p, cx), p)
             .cursor_pointer()
             .hover(move |s| s.border_color(p.muted))
             .on_mouse_down(
                 MouseButton::Right,
-                cx.listener(move |this, e: &MouseDownEvent, w, cx| {
-                    this.open(Panel::Menu(id), lane, e.position, w, cx)
+                cx.listener(move |this, e: &MouseDownEvent, _, cx| {
+                    this.open(Panel::Menu(id), e.position, cx)
                 }),
             )
-            .on_click(cx.listener(move |this, e: &ClickEvent, w, cx| {
-                this.open(Panel::Inspect(id), lane, e.position(), w, cx)
+            .on_click(cx.listener(move |this, e: &ClickEvent, _, cx| {
+                this.open(Panel::Inspect(id, None), e.position(), cx)
             }))
             .on_drag(Dragged(id, item.title.clone()), |drag, _, _, cx| {
                 cx.new(|_| drag.clone())
@@ -475,14 +463,8 @@ impl Board {
                     .rounded_md()
                     .hover(move |s| s.bg(p.line))
                     .child("•••")
-                    .on_click(cx.listener(move |this, e: &ClickEvent, w, cx| {
-                        this.open(
-                            Panel::ColumnMenu(board, col),
-                            Horizon::Inbox,
-                            e.position(),
-                            w,
-                            cx,
-                        )
+                    .on_click(cx.listener(move |this, e: &ClickEvent, _, cx| {
+                        this.open(Panel::ColumnMenu(board, col), e.position(), cx)
                     })),
             );
         let stack = div()

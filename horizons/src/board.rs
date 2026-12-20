@@ -7,6 +7,8 @@ mod actions;
 mod calendar;
 #[path = "days.rs"]
 mod days;
+#[path = "details.rs"]
+mod details;
 #[path = "hours.rs"]
 mod hours;
 #[path = "inbox.rs"]
@@ -123,28 +125,28 @@ fn landscape() -> Arc<RenderImage> {
     Arc::new(RenderImage::new([image::Frame::new(buffer)]))
 }
 
-#[derive(Clone, Copy)]
+#[path = "editor.rs"]
+mod editor;
+use editor::{Field, TaskEditor, TaskTarget};
+
 enum Panel {
     Menu(i64),
     BoardMenu(i64),
     MoveCard(i64, i64),
     ColumnMenu(i64, i64),
-    ColumnName(i64, Option<i64>),
+    Field(Field, Entity<InputState>),
     RemoveColumn(i64, i64),
-    Deadline(i64),
-    Search(Option<i64>),
+    Search(Option<i64>, Entity<InputState>),
     Boards(Option<i64>),
-    BoardName(Option<i64>),
+    NewBoard(Entity<InputState>, templates::Draft),
     ConfirmDelete(i64),
     ConfirmBoard(i64),
     ConfirmMove(i64, Placement),
-    Rename(i64),
     Pages,
     Earlier(Horizon),
     List(Placement),
-    Inspect(i64),
-    New(Option<i64>),
-    Edit(i64),
+    Inspect(i64, Option<details::Editor>),
+    Task(TaskEditor),
 }
 
 type CaptureKey = (Page, Horizon, Option<NaiveDate>, Option<i64>);
@@ -152,22 +154,16 @@ pub struct Board {
     db: Arc<Database>,
     items: Vec<Item>,
     projects: Vec<Project>,
-    draft: templates::Draft,
     lists: std::collections::HashSet<i64>,
     adding_card: Option<(i64, i64)>,
-    expanded: bool,
     inline: Option<(Page, Placement)>,
     capture_key: Option<CaptureKey>,
     drafts: std::collections::HashMap<CaptureKey, String>,
-    query: Entity<InputState>,
-    time: Entity<InputState>,
-    repeat: Repeat,
     timeline: ScrollHandle,
     demo: bool,
     sky: Arc<RenderImage>,
     panel: Option<Panel>,
     position: Point<Pixels>,
-    lane: Horizon,
     page: Page,
     capture: Entity<InputState>,
     captured: Option<String>,
@@ -178,10 +174,8 @@ pub struct Board {
     month_scroll: ScrollHandle,
     periods: [NaiveDate; 5],
     last_day: NaiveDate,
-    date_input: Entity<InputState>,
     focus: FocusHandle,
     undo: Vec<Change>,
-    input: Entity<InputState>,
     busy: bool,
     error: Option<String>,
 }
@@ -195,34 +189,10 @@ impl Board {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        let input = cx.new(|cx| InputState::new(window, cx).placeholder("Enter a title…"));
-        cx.subscribe_in(&input, window, |this, _, event: &InputEvent, _, cx| {
-            if matches!(event, InputEvent::PressEnter { .. }) {
-                this.save(cx)
-            }
-        })
-        .detach();
-        let date_input = cx.new(|cx| InputState::new(window, cx).placeholder("YYYY-MM-DD"));
-        cx.subscribe_in(&date_input, window, |this, _, event: &InputEvent, _, cx| {
-            if matches!(event, InputEvent::PressEnter { .. }) {
-                this.save(cx)
-            }
-        })
-        .detach();
         let capture = cx.new(|cx| InputState::new(window, cx).placeholder("Add a task or idea…"));
         cx.subscribe_in(&capture, window, |this, _, event: &InputEvent, _, cx| {
             if matches!(event, InputEvent::PressEnter { .. }) {
                 this.capture_item(cx)
-            }
-        })
-        .detach();
-        let query = cx.new(|cx| InputState::new(window, cx).placeholder("Search tasks and goals…"));
-        cx.subscribe_in(&query, window, |_, _, _: &InputEvent, _, cx| cx.notify())
-            .detach();
-        let time = cx.new(|cx| InputState::new(window, cx).placeholder("09:00-10:00"));
-        cx.subscribe_in(&time, window, |this, _, event: &InputEvent, _, cx| {
-            if matches!(event, InputEvent::PressEnter { .. }) {
-                this.save(cx)
             }
         })
         .detach();
@@ -258,16 +228,11 @@ impl Board {
         let board = Self {
             db,
             projects,
-            draft: Default::default(),
             lists: Default::default(),
             adding_card: None,
-            expanded: false,
             inline: None,
             capture_key: None,
             drafts: Default::default(),
-            query,
-            time,
-            repeat: Repeat::Off,
             timeline: ScrollHandle::new(),
             page: if let Some(id) = demo_board {
                 Page::Project(id)
@@ -295,7 +260,6 @@ impl Board {
             month_scroll: ScrollHandle::new(),
             periods: [now; 5],
             last_day: now,
-            date_input,
             focus,
             undo: Vec::new(),
             items,
@@ -303,8 +267,6 @@ impl Board {
             sky: landscape(),
             panel: None,
             position: point(px(0.), px(0.)),
-            lane: Horizon::Today,
-            input,
             busy: false,
             error: None,
         };
@@ -330,227 +292,24 @@ impl Board {
             Page::Months => Horizon::Month,
             _ => Horizon::Today,
         };
-        self.open(Panel::New(None), lane, at, w, cx)
-    }
-    fn add_at(
-        &mut self,
-        place: Placement,
-        at: Point<Pixels>,
-        w: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        if self.busy {
-            return;
-        }
-        self.open(Panel::New(None), place.lane, at, w, cx);
-        self.date_input.update(cx, |field, cx| {
-            field.set_value(place.date.to_string(), w, cx)
-        });
-    }
-    fn open(
-        &mut self,
-        panel: Panel,
-        lane: Horizon,
-        at: Point<Pixels>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        if self.busy {
-            return;
-        }
-        let now = today_date();
-        let date = match panel {
-            Panel::Inspect(id) | Panel::Edit(id) => self.item(id).period.unwrap_or(now),
-            Panel::New(Some(id)) => {
-                let parent = self.item(id);
-                if Placement::new(parent.lane, now).matches(parent) {
-                    now
-                } else {
-                    parent.period.unwrap_or(now)
-                }
-            }
-            Panel::Earlier(_)
-            | Panel::MoveCard(..)
-            | Panel::ColumnMenu(..)
-            | Panel::ColumnName(..)
-            | Panel::Deadline(_)
-            | Panel::RemoveColumn(..)
-            | Panel::BoardMenu(_)
-            | Panel::Menu(_)
-            | Panel::Search(_)
-            | Panel::Boards(_)
-            | Panel::BoardName(_)
-            | Panel::Pages
-            | Panel::ConfirmDelete(_)
-            | Panel::ConfirmBoard(_)
-            | Panel::ConfirmMove(_, _)
-            | Panel::Rename(_) => now,
-            Panel::List(place) => place.date,
-            Panel::New(None) if lane == Horizon::Inbox => now,
-            Panel::New(None)
-                if matches!(self.page, Page::Calendar | Page::Hours) || self.page.is_planner() =>
-            {
-                self.selected
-            }
-            Panel::New(None) => self.periods[lane as usize],
+        let date = if lane.undated() {
+            today_date()
+        } else if matches!(self.page, Page::Calendar | Page::Hours) || self.page.is_planner() {
+            self.selected
+        } else {
+            self.periods[lane as usize]
         };
-        self.date_input.update(cx, |field, cx| {
-            field.set_value(date.to_string(), window, cx)
-        });
+        self.add_at(Placement::new(lane, date), at, w, cx)
+    }
+    fn open(&mut self, panel: Panel, at: Point<Pixels>, cx: &mut Context<Self>) {
+        if self.busy {
+            return;
+        }
         self.position = at;
-        self.lane = lane;
         self.error = None;
         self.panel = Some(panel);
         self.inline = None;
-        self.expanded = matches!(panel, Panel::Edit(_));
-        if matches!(panel, Panel::BoardName(None)) {
-            self.draft = Default::default();
-        }
-        if matches!(panel, Panel::Search(_)) {
-            self.query.update(cx, |q, cx| {
-                q.set_value("", window, cx);
-                q.focus(window, cx)
-            });
-        }
-        if matches!(
-            panel,
-            Panel::New(_)
-                | Panel::Edit(_)
-                | Panel::Rename(_)
-                | Panel::BoardName(_)
-                | Panel::ColumnName(..)
-                | Panel::Deadline(_)
-        ) {
-            let schedule = if let Panel::Edit(id) = panel {
-                self.item(id).schedule
-            } else {
-                Schedule::default()
-            };
-            self.repeat = schedule.repeat;
-            self.time.update(cx, |t, cx| {
-                t.set_value(
-                    schedule.block.map(hours::range).unwrap_or_default(),
-                    window,
-                    cx,
-                )
-            });
-            let title = match panel {
-                Panel::ColumnName(board, Some(col)) => self.column(board, col).name.clone(),
-                Panel::Deadline(id) => self
-                    .item(id)
-                    .deadline
-                    .map(|d| d.to_string())
-                    .unwrap_or_default(),
-                Panel::BoardName(Some(id)) => self.project_name(id).to_owned(),
-                Panel::Rename(id) | Panel::Edit(id) => self.item(id).title.clone(),
-                _ => String::new(),
-            };
-            self.input.update(cx, |input, cx| {
-                input.set_value(title, window, cx);
-                input.focus(window, cx)
-            });
-        }
         cx.notify()
-    }
-    fn save(&mut self, cx: &mut Context<Self>) {
-        let title = self.input.read(cx).value().trim().to_owned();
-        if let Some(Panel::Deadline(id)) = self.panel {
-            let date = if title.is_empty() {
-                None
-            } else if let Ok(day) = title.parse::<NaiveDate>()
-                && (1..=9999).contains(&day.year())
-            {
-                Some(day)
-            } else {
-                self.error = Some("Enter a deadline as YYYY-MM-DD".into());
-                cx.notify();
-                return;
-            };
-            self.write(Change::Deadline(id, date), cx);
-            return;
-        }
-        if title.is_empty() {
-            self.error = Some(
-                if matches!(self.panel, Some(Panel::BoardName(_))) {
-                    "Enter a name"
-                } else {
-                    "Enter a title"
-                }
-                .into(),
-            );
-            cx.notify();
-            return;
-        }
-        match self.panel {
-            Some(Panel::ColumnName(board, col)) => {
-                self.save_column(board, col, title, cx);
-                return;
-            }
-            Some(Panel::BoardName(project)) => {
-                if self
-                    .projects
-                    .iter()
-                    .any(|p| Some(p.id) != project && p.name.to_lowercase() == title.to_lowercase())
-                {
-                    self.error = Some("This board name is in use".into());
-                    cx.notify();
-                    return;
-                }
-                if let Some(id) = project {
-                    self.write(Change::Project(id, Some(title)), cx)
-                } else {
-                    self.start_board(title, cx)
-                }
-                return;
-            }
-            Some(Panel::Rename(id)) => {
-                self.write(
-                    Change::Edit(id, title, self.item(id).placement(today_date())),
-                    cx,
-                );
-                return;
-            }
-            Some(Panel::New(_) | Panel::Edit(_)) => {}
-            _ => return,
-        }
-        let date = if self.lane.undated() {
-            today_date()
-        } else {
-            let Ok(date) = self.date_input.read(cx).value().trim().parse::<NaiveDate>() else {
-                self.error = Some("Use a date like 2026-12-16".into());
-                cx.notify();
-                return;
-            };
-            if !(1..=9999).contains(&date.year()) {
-                self.error = Some("Use a year from 0001 to 9999".into());
-                cx.notify();
-                return;
-            }
-            date
-        };
-        let place = Placement::new(self.lane, date);
-        let mut schedule = Schedule::default();
-        if self.lane == Horizon::Today {
-            let Ok(block) = hours::parse_range(self.time.read(cx).value().trim()) else {
-                self.error = Some("Enter a time range like 09:00-10:30 or leave it blank.".into());
-                cx.notify();
-                return;
-            };
-            schedule.repeat = self.repeat;
-            schedule.block = block;
-            if let Some(Panel::Edit(id)) = self.panel {
-                let old = self.item(id);
-                if old.period == Some(date) && old.schedule.repeat == self.repeat {
-                    schedule.anchor = old.schedule.anchor
-                }
-            }
-        }
-        let change = match self.panel {
-            Some(Panel::New(parent)) => Change::Create(title, place, parent),
-            Some(Panel::Edit(id)) => Change::Scheduled(id, title, place, schedule),
-            _ => return,
-        };
-        self.commit(change, false, schedule, cx)
     }
     fn write(&mut self, change: Change, cx: &mut Context<Self>) {
         self.commit(change, false, Schedule::default(), cx)
@@ -595,6 +354,15 @@ impl Board {
             _ => None,
         };
         let inverse = match &change {
+            Change::Details(id, ..) => {
+                let item = self.item(*id);
+                Some(Change::Details(
+                    *id,
+                    item.title.clone(),
+                    item.notes.clone(),
+                    item.tags.clone(),
+                ))
+            }
             Change::Organise(id, ..) => self
                 .projects
                 .iter()
@@ -652,11 +420,12 @@ impl Board {
         self.busy = true;
         self.error = None;
         let db = self.db.clone();
+        let keep_panel =
+            matches!(change, Change::Complete(..)) && !matches!(self.panel, Some(Panel::Menu(_)));
         let next = match change {
-            Change::Create(_, _, Some(parent)) => Some(Panel::Inspect(parent)),
-            Change::Complete(..) if !matches!(self.panel, Some(Panel::Menu(_))) => self.panel,
+            Change::Create(_, _, Some(parent)) => Some(Panel::Inspect(parent, None)),
             Change::Link(id, _) | Change::Assign(id, _) if !undoing && self.panel.is_some() => {
-                Some(Panel::Inspect(id))
+                Some(Panel::Inspect(id, None))
             }
             _ => None,
         };
@@ -707,7 +476,9 @@ impl Board {
                         }
                         this.captured = capture;
                         this.items = items;
-                        this.panel = next;
+                        if !keep_panel {
+                            this.panel = next;
+                        }
                     }
                     Err(err) => this.error = Some(format!("Save failed: {err}")),
                 }
@@ -750,7 +521,7 @@ impl Board {
         let (id, lane) = (item.id, item.lane);
         let (done, total) = item.progress;
         let current = lane.start(today_date());
-        let selected = matches!(self.panel,Some(Panel::Inspect(i)|Panel::Edit(i)) if i==id);
+        let selected = matches!(self.panel,Some(Panel::Inspect(i,_)|Panel::Task(TaskEditor {target:TaskTarget::Edit(i),..})) if i==id);
         div()
             .flex()
             .items_start()
@@ -776,8 +547,8 @@ impl Board {
                     )
                     .on_mouse_down(
                         MouseButton::Right,
-                        cx.listener(move |this, e: &MouseDownEvent, w, cx| {
-                            this.open(Panel::Menu(id), lane, e.position, w, cx)
+                        cx.listener(move |this, e: &MouseDownEvent, _, cx| {
+                            this.open(Panel::Menu(id), e.position, cx)
                         }),
                     )
                     .when(item.schedule != Schedule::default(), |s| {
@@ -842,8 +613,8 @@ impl Board {
                                 .child(format!("{done} of {total}")),
                         )
                     })
-                    .on_click(cx.listener(move |this, e: &ClickEvent, w, cx| {
-                        this.open(Panel::Inspect(id), lane, e.position(), w, cx)
+                    .on_click(cx.listener(move |this, e: &ClickEvent, _, cx| {
+                        this.open(Panel::Inspect(id, None), e.position(), cx)
                     })),
             )
     }
@@ -935,8 +706,8 @@ impl Board {
                                     .cursor_pointer()
                                     .p_2()
                                     .child(format!("Review earlier ({earlier})"))
-                                    .on_click(cx.listener(move |this, e: &ClickEvent, w, cx| {
-                                        this.open(Panel::Earlier(lane), lane, e.position(), w, cx)
+                                    .on_click(cx.listener(move |this, e: &ClickEvent, _, cx| {
+                                        this.open(Panel::Earlier(lane), e.position(), cx)
                                     })),
                             )
                         },
@@ -955,16 +726,21 @@ impl Board {
     }
     fn popover(
         &self,
-        panel: Panel,
+        panel: &Panel,
         p: Palette,
         window: &Window,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
+        let width = if matches!(panel, Panel::Inspect(..)) {
+            400.
+        } else {
+            320.
+        };
         let mut content = div()
             .id("popover")
             .max_h(window.viewport_size().height - px(24.))
             .overflow_y_scroll()
-            .w(px(320.))
+            .w(px(width))
             .p_4()
             .flex()
             .flex_col()
@@ -976,23 +752,20 @@ impl Board {
             .shadow_lg()
             .occlude()
             .on_mouse_down_out(cx.listener(|this, _, _, cx| {
-                if !this.busy {
+                if !this.busy && !this.details_changed(cx) {
                     this.panel = None;
                     cx.notify()
                 }
             }));
-        match panel {
+        match *panel {
             Panel::MoveCard(..)
             | Panel::ColumnMenu(..)
-            | Panel::ColumnName(..)
-            | Panel::Deadline(_)
+            | Panel::Field(..)
             | Panel::RemoveColumn(..)
             | Panel::BoardMenu(_)
             | Panel::Menu(_)
-            | Panel::Search(_)
+            | Panel::Search(..)
             | Panel::Boards(_)
-            | Panel::BoardName(_)
-            | Panel::Rename(_)
             | Panel::ConfirmDelete(_)
             | Panel::ConfirmBoard(_)
             | Panel::ConfirmMove(_, _)
@@ -1045,17 +818,14 @@ impl Board {
                             })),
                     );
             }
-            Panel::Inspect(id) => {
+            Panel::NewBoard(..) => unreachable!("board chooser renders separately"),
+            Panel::Inspect(_, None) => unreachable!("details are prepared before rendering"),
+            Panel::Inspect(id, Some(ref editor)) => {
                 let item = self.item(id);
                 let lane = item.lane;
-                let child = if lane == Horizon::Inbox {
-                    lane
-                } else {
-                    Horizon::BOARD[(lane as usize).saturating_sub(1)]
-                };
                 if let Some(parent) = item.parent {
                     let parent = self.item(parent);
-                    let (pid, pl) = (parent.id, parent.lane);
+                    let pid = parent.id;
                     content = content.child(
                         div()
                             .id("parent")
@@ -1063,107 +833,108 @@ impl Board {
                             .text_color(p.muted)
                             .text_xs()
                             .child(format!("↳ {}", parent.title))
-                            .on_click(cx.listener(move |this, _, w, cx| {
-                                this.open(Panel::Inspect(pid), pl, this.position, w, cx)
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                if !this.details_changed(cx) {
+                                    this.open(Panel::Inspect(pid, None), this.position, cx)
+                                }
                             })),
                     );
                 }
-                content = content
-                    .child(
-                        div()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_size(px(17.))
-                            .child(item.title.clone()),
-                    )
-                    .child(
-                        div()
-                            .text_xs()
-                            .text_color(p.muted)
-                            .child(self.item_details(item)),
-                    )
-                    .child(
-                        div()
-                            .id("children")
-                            .max_h(px(150.))
-                            .overflow_y_scroll()
-                            .children(self.items.iter().filter(|i| i.parent == Some(id)).map(
-                                |i| {
+                content = content.child(self.detail_fields(editor, item, p, cx));
+                if !self.details_changed(cx) {
+                    content = content
+                        .when(item.progress.1 > 0, |s| {
+                            s.child(
+                                div()
+                                    .id("children")
+                                    .max_h(px(150.))
+                                    .overflow_y_scroll()
+                                    .children(
+                                        self.items.iter().filter(|i| i.parent == Some(id)).map(
+                                            |i| {
+                                                div()
+                                                    .flex()
+                                                    .items_center()
+                                                    .gap_1()
+                                                    .py_1()
+                                                    .child(self.tick(i, p, cx))
+                                                    .child(
+                                                        div()
+                                                            .flex_1()
+                                                            .min_w_0()
+                                                            .when(i.done, |s| {
+                                                                s.line_through().text_color(p.muted)
+                                                            })
+                                                            .child(i.title.clone()),
+                                                    )
+                                                    .child(
+                                                        div().text_xs().text_color(p.muted).child(
+                                                            i.lane.subtitle(
+                                                                i.period.unwrap_or_else(today_date),
+                                                            ),
+                                                        ),
+                                                    )
+                                            },
+                                        ),
+                                    ),
+                            )
+                        })
+                        .child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .justify_between()
+                                .child(
                                     div()
-                                        .flex()
-                                        .items_center()
-                                        .gap_1()
-                                        .py_1()
-                                        .child(self.tick(i, p, cx))
+                                        .id("child")
+                                        .cursor_pointer()
+                                        .p_2()
+                                        .rounded_md()
+                                        .text_color(p.accent)
+                                        .hover(move |s| s.bg(p.wash))
                                         .child(
-                                            div()
-                                                .flex_1()
-                                                .min_w_0()
-                                                .when(i.done, |s| {
-                                                    s.line_through().text_color(p.muted)
-                                                })
-                                                .child(i.title.clone()),
+                                            if matches!(
+                                                lane,
+                                                Horizon::Today | Horizon::Week | Horizon::Inbox
+                                            ) {
+                                                "＋ Add subtask"
+                                            } else {
+                                                "＋ Add subgoal"
+                                            },
                                         )
-                                        .child(div().text_xs().text_color(p.muted).child(
-                                            i.lane.subtitle(i.period.unwrap_or_else(today_date)),
-                                        ))
-                                },
-                            )),
-                    )
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .justify_between()
-                            .child(
-                                div()
-                                    .id("child")
-                                    .cursor_pointer()
-                                    .p_2()
-                                    .rounded_md()
-                                    .text_color(p.accent)
-                                    .hover(move |s| s.bg(p.wash))
-                                    .child(
-                                        if matches!(
-                                            lane,
-                                            Horizon::Today | Horizon::Week | Horizon::Inbox
-                                        ) {
-                                            "＋ Add subtask"
-                                        } else {
-                                            "＋ Add subgoal"
-                                        },
-                                    )
-                                    .on_click(cx.listener(move |this, _, w, cx| {
-                                        this.open(Panel::New(Some(id)), child, this.position, w, cx)
-                                    })),
-                            )
-                            .child(
-                                div()
-                                    .id("more-actions")
-                                    .cursor_pointer()
-                                    .p_2()
-                                    .child("More…")
-                                    .on_click(cx.listener(move |this, _, w, cx| {
-                                        this.open(Panel::Menu(id), lane, this.position, w, cx)
-                                    })),
-                            )
-                            .child(
-                                div()
-                                    .id("edit")
-                                    .cursor_pointer()
-                                    .p_2()
-                                    .bg(p.wash)
-                                    .rounded_md()
-                                    .child("Edit")
-                                    .on_click(cx.listener(move |this, _, w, cx| {
-                                        this.open(Panel::Edit(id), lane, this.position, w, cx)
-                                    })),
-                            ),
-                    );
+                                        .on_click(cx.listener(move |this, _, w, cx| {
+                                            this.add_child(id, w, cx)
+                                        })),
+                                )
+                                .child(
+                                    div()
+                                        .id("more-actions")
+                                        .cursor_pointer()
+                                        .p_2()
+                                        .child("More…")
+                                        .on_click(cx.listener(move |this, _, _, cx| {
+                                            this.open(Panel::Menu(id), this.position, cx)
+                                        })),
+                                )
+                                .child(
+                                    div()
+                                        .id("edit")
+                                        .cursor_pointer()
+                                        .p_2()
+                                        .bg(p.wash)
+                                        .rounded_md()
+                                        .child("Schedule…")
+                                        .on_click(cx.listener(move |this, _, w, cx| {
+                                            this.edit_task(id, this.position, w, cx)
+                                        })),
+                                ),
+                        );
+                }
             }
-            Panel::New(_) | Panel::Edit(_) => {
-                let title = match panel {
-                    Panel::Edit(_) => "Edit item",
-                    Panel::New(Some(id)) => {
+            Panel::Task(ref task) => {
+                let title = match task.target {
+                    TaskTarget::Edit(_) => "Edit item",
+                    TaskTarget::New(Some(id)) => {
                         if matches!(
                             self.item(id).lane,
                             Horizon::Today | Horizon::Week | Horizon::Inbox
@@ -1175,78 +946,44 @@ impl Board {
                     }
                     _ => "New item",
                 };
-                content =
-                    content
-                        .child(div().font_weight(FontWeight::SEMIBOLD).child(title))
-                        .child(Input::new(&self.input).disabled(self.busy))
-                        .when(!self.expanded,|s|{
-                            let mut label=calendar::name(self.lane).to_string();
-                            if !self.lane.undated(){label.push_str(&format!(" · {}",self.date_input.read(cx).value()));}
-                            let project=match panel {
-                                Panel::New(Some(id))=>self.item(id).project,
-                                _=>if let Page::Project(id)=self.page{Some(id)}else{None},
-                            };
-                            if let Some(id)=project {label.push_str(&format!(" · {}",self.project_name(id)));}
-                            s.child(div().id("expand").cursor_pointer().rounded_md().bg(p.wash).p_2().text_xs().text_color(p.accent).flex().gap_2().child(div().flex_1().min_w_0().truncate().child(label)).child("Plan… ▾")
-                            .on_click(cx.listener(|this,_,_,cx|{this.expanded=true;cx.notify()})))
-                        })
-                        .when(self.expanded,|s|s.child(div().text_xs().text_color(p.muted).child("Plan for"))
-                        .child(div().flex().flex_wrap().gap_1().children(
-                            Horizon::ALL.into_iter().map(|lane| {
+                content = content
+                    .child(div().font_weight(FontWeight::SEMIBOLD).child(title))
+                    .child(Input::new(&task.title).disabled(self.busy))
+                    .child(self.task_plan(task, p, cx))
+                    .when_some(self.error.clone(), |s, e| {
+                        s.child(div().text_color(p.accent).text_xs().child(e))
+                    })
+                    .child(
+                        div()
+                            .flex()
+                            .justify_end()
+                            .gap_2()
+                            .child(
                                 div()
-                                    .id(("choice", lane as usize))
-                                    .px_1().py_2()
-                                    .rounded_md()
+                                    .id("cancel")
                                     .cursor_pointer()
-                                    .text_size(px(12.))
-                                    .bg(p.wash)
-                                    .when(self.lane == lane, |s| s.bg(p.ink).text_color(p.paper))
-                                    .child(calendar::name(lane))
-                                    .on_click(cx.listener(move |this, _, _, cx| {
-                                        this.lane = lane;
-                                        cx.notify()
-                                    }))
-                            }),
-                        ))
-                        .when(!self.lane.undated(), |s| s.child(self.date_editor(p, cx)))
-                        .when(matches!(panel,Panel::Edit(id) if self.lane!=Horizon::Today && self.item(id).schedule!=Schedule::default()),|s|s.child(div().text_xs().text_color(p.accent).child("Moving off a day clears the time and repeat rule.")))
-                        .when(self.lane == Horizon::Today, |s| {
-                            s.child(self.schedule_editor(p, cx))
-                        }))
-                        .when_some(self.error.clone(), |s, e| {
-                            s.child(div().text_color(p.accent).text_xs().child(e))
-                        })
-                        .child(
-                            div()
-                                .flex()
-                                .justify_end()
-                                .gap_2()
-                                .child(
-                                    div()
-                                        .id("cancel")
-                                        .cursor_pointer()
-                                        .p_2()
-                                        .child("Cancel")
-                                        .on_click(cx.listener(|this, _, _, cx| {
-                                            if !this.busy {
-                                                this.panel = None;
-                                                cx.notify()
-                                            }
-                                        })),
-                                )
-                                .child(
-                                    div()
-                                        .id("save")
-                                        .cursor_pointer()
-                                        .px_4()
-                                        .py_2()
-                                        .rounded_md()
-                                        .bg(p.ink)
-                                        .text_color(p.paper)
-                                        .child("Save")
-                                        .on_click(cx.listener(|this, _, _, cx| this.save(cx))),
-                                ),
-                        );
+                                    .p_2()
+                                    .child("Cancel")
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        if !this.busy {
+                                            this.panel = None;
+                                            cx.notify()
+                                        }
+                                    })),
+                            )
+                            .child(
+                                div()
+                                    .id("save")
+                                    .cursor_pointer()
+                                    .px_4()
+                                    .py_2()
+                                    .rounded_md()
+                                    .bg(p.ink)
+                                    .text_color(p.paper)
+                                    .child("Save")
+                                    .on_click(cx.listener(|this, _, _, cx| this.save(cx))),
+                            ),
+                    );
             }
         }
         let mut at = if matches!(panel, Panel::ConfirmMove(..)) {
@@ -1257,8 +994,8 @@ impl Board {
         } else {
             self.position
         };
-        at.x += if at.x + px(340.) > window.viewport_size().width {
-            px(-330.)
+        at.x += if at.x + px(width + 20.) > window.viewport_size().width {
+            px(-width - 10.)
         } else {
             px(10.)
         };
@@ -1275,6 +1012,7 @@ impl Board {
 
 impl Render for Board {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.prepare_details(window, cx);
         let dark = matches!(
             window.appearance(),
             WindowAppearance::Dark | WindowAppearance::VibrantDark
@@ -1384,7 +1122,7 @@ impl Render for Board {
                             .p_1()
                             .child("Search")
                             .on_click(cx.listener(|this, e: &ClickEvent, w, cx| {
-                                this.open(Panel::Search(None), Horizon::Inbox, e.position(), w, cx)
+                                this.search(None, e.position(), w, cx)
                             })),
                     )
                     .child(
@@ -1484,14 +1222,19 @@ impl Render for Board {
                     .child(self.error.clone().unwrap_or_else(|| {
                         if self.busy {
                             "Saving…".into()
+                        } else if self.details_changed(cx) {
+                            "Unsaved changes".into()
                         } else {
                             "Saved locally".into()
                         }
                     })),
             )
-            .when_some(self.panel, |s, panel| {
-                if matches!(panel, Panel::BoardName(None)) {
-                    s.child(self.chooser(p, window, cx))
+            .when(self.details_changed(cx), |s| {
+                s.child(div().absolute().inset_0().occlude())
+            })
+            .when_some(self.panel.as_ref(), |s, panel| {
+                if let Panel::NewBoard(name, draft) = panel {
+                    s.child(self.chooser(name, draft, p, window, cx))
                 } else {
                     s.child(self.popover(panel, p, window, cx))
                 }

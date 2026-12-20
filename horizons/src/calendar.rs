@@ -85,22 +85,20 @@ impl Board {
                                 this.focus.focus(w, cx)
                             }
                             6 => {
-                                let d: NaiveDate = this
-                                    .date_input
-                                    .read(cx)
-                                    .value()
-                                    .trim()
-                                    .parse()
-                                    .unwrap_or(now);
+                                let Some(Panel::Task(task)) = &this.panel else {
+                                    return;
+                                };
+                                let d: NaiveDate =
+                                    task.date.read(cx).value().trim().parse().unwrap_or(now);
                                 let date = advance(
                                     if (1..=9999).contains(&d.year()) {
                                         d
                                     } else {
                                         now
                                     },
-                                    this.lane,
+                                    task.lane,
                                 );
-                                this.date_input.update(cx, |field, cx| {
+                                task.date.update(cx, |field, cx| {
                                     field.set_value(date.to_string(), w, cx)
                                 });
                             }
@@ -114,7 +112,7 @@ impl Board {
     pub(super) fn period_controls(&self, lane: Horizon, p: Palette, cx: &mut Context<Self>) -> Div {
         self.controls(lane as usize, p, cx)
     }
-    pub(super) fn date_editor(&self, p: Palette, cx: &mut Context<Self>) -> Div {
+    pub(super) fn date_editor(&self, task: &TaskEditor, p: Palette, cx: &mut Context<Self>) -> Div {
         div()
             .flex()
             .items_center()
@@ -122,7 +120,7 @@ impl Board {
             .child(
                 div()
                     .flex_1()
-                    .child(Input::new(&self.date_input).disabled(self.busy)),
+                    .child(Input::new(&task.date).disabled(self.busy)),
             )
             .child(self.controls(6, p, cx))
     }
@@ -223,7 +221,7 @@ impl Board {
                                         cx,
                                     )
                                 } else {
-                                    this.open(Panel::List(place), lane, e.position(), w, cx)
+                                    this.open(Panel::List(place), e.position(), cx)
                                 }
                             })),
                     )
@@ -255,16 +253,16 @@ impl Board {
                             })
                             .on_mouse_down(
                                 MouseButton::Right,
-                                cx.listener(move |this, e: &MouseDownEvent, w, cx| {
-                                    this.open(Panel::Menu(id), lane, e.position, w, cx)
+                                cx.listener(move |this, e: &MouseDownEvent, _, cx| {
+                                    this.open(Panel::Menu(id), e.position, cx)
                                 }),
                             )
                             .on_drag(Dragged(id, item.title.clone()), |d, _, _, cx| {
                                 cx.new(|_| d.clone())
                             })
-                            .on_click(cx.listener(move |this, e: &ClickEvent, w, cx| {
+                            .on_click(cx.listener(move |this, e: &ClickEvent, _, cx| {
                                 cx.stop_propagation();
-                                this.open(Panel::Inspect(id), lane, e.position(), w, cx)
+                                this.open(Panel::Inspect(id, None), e.position(), cx)
                             })),
                     )
             }))
@@ -277,9 +275,9 @@ impl Board {
                         .text_xs()
                         .text_color(p.accent)
                         .child(format!("+{} more", count - limit))
-                        .on_click(cx.listener(move |this, e: &ClickEvent, w, cx| {
+                        .on_click(cx.listener(move |this, e: &ClickEvent, _, cx| {
                             cx.stop_propagation();
-                            this.open(Panel::List(place), lane, e.position(), w, cx)
+                            this.open(Panel::List(place), e.position(), cx)
                         })),
                 )
             })

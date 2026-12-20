@@ -121,6 +121,8 @@ impl Draft {
             .into_iter()
             .enumerate()
             .map(|(index, step)| Item {
+                notes: String::new(),
+                tags: String::new(),
                 id: index as i64,
                 title: step.title,
                 lane: step.lane,
@@ -149,15 +151,18 @@ impl Board {
     }
 
     pub(super) fn start_board(&mut self, title: String, cx: &mut Context<Self>) {
-        let mut steps = self.draft.planned_steps();
+        let Some(Panel::NewBoard(_, draft)) = &self.panel else {
+            return;
+        };
+        let mut steps = draft.planned_steps();
         let board = Project {
             id: mini_todo_core::ids::new_id(),
             name: title,
-            style: self.draft.style,
-            columns: self.draft.layout(),
+            style: draft.style,
+            columns: draft.layout(),
             archived: false,
             favourite: false,
-            template: if self.draft.saving_template {
+            template: if draft.saving_template {
                 Some(std::mem::take(&mut steps))
             } else {
                 None
@@ -167,7 +172,6 @@ impl Board {
     }
 
     fn copy_board(&mut self, id: i64, template: bool, w: &mut Window, cx: &mut Context<Self>) {
-        self.open(Panel::BoardName(None), Horizon::Inbox, self.position, w, cx);
         let items: Vec<_> = self
             .items
             .iter()
@@ -178,7 +182,7 @@ impl Board {
             .enumerate()
             .map(|(i, item)| (item.id, i))
             .collect();
-        self.draft = Draft {
+        let draft = Draft {
             style: self.projects.iter().find(|b| b.id == id).unwrap().style,
             source: self.project_name(id).to_owned(),
             columns: self.project(id).columns.clone(),
@@ -200,8 +204,7 @@ impl Board {
             self.project_name(id),
             if template { "template" } else { "copy" }
         );
-        self.input
-            .update(cx, |field, cx| field.set_value(name, w, cx));
+        self.new_board(name, draft, self.position, w, cx);
     }
 
     pub(super) fn board_menu(&self, id: i64, p: Palette, cx: &mut Context<Self>) -> Div {
@@ -212,13 +215,7 @@ impl Board {
             .flex_col()
             .gap_1()
             .child(self.action("Rename board", p, cx, move |this, w, cx| {
-                this.open(
-                    Panel::BoardName(Some(id)),
-                    Horizon::Inbox,
-                    this.position,
-                    w,
-                    cx,
-                )
+                this.edit_field(Field::BoardName(id), this.position, w, cx)
             }))
             .child(self.action(
                 if fav { "Remove favourite" } else { "Favourite" },
@@ -244,18 +241,12 @@ impl Board {
                 cx,
                 move |this, _, cx| this.write(Change::Organise(id, fav, !archived), cx),
             ))
-            .child(self.action("Delete board", p, cx, move |this, w, cx| {
-                this.open(
-                    Panel::ConfirmBoard(id),
-                    Horizon::Inbox,
-                    this.position,
-                    w,
-                    cx,
-                )
+            .child(self.action("Delete board", p, cx, move |this, _, cx| {
+                this.open(Panel::ConfirmBoard(id), this.position, cx)
             }))
     }
 
-    fn template_options(&self, p: Palette, cx: &mut Context<Self>) -> Stateful<Div> {
+    fn template_options(&self, draft: &Draft, p: Palette, cx: &mut Context<Self>) -> Stateful<Div> {
         let builtins = [
             "Blank", "Research", "Launch", "Learning", "Personal", "Travel",
         ]
@@ -280,8 +271,8 @@ impl Board {
                     .chain(saved)
                     .enumerate()
                     .map(|(index, (label, style, id))| {
-                        let selected = self.draft.selected == Some(index)
-                            || (index == 0 && self.draft.source.is_empty());
+                        let selected = draft.selected == Some(index)
+                            || (index == 0 && draft.source.is_empty());
                         let (icon, color) = STYLES[style % STYLES.len()];
                         div()
                             .id(("template", index))
@@ -303,7 +294,7 @@ impl Board {
                                     return;
                                 }
                                 let saved = id.map(|id| this.project(id));
-                                this.draft = Draft {
+                                let chosen = Draft {
                                     style,
                                     source: label.clone(),
                                     selected: Some(index),
@@ -313,17 +304,29 @@ impl Board {
                                     steps: saved
                                         .and_then(|b| b.template.clone())
                                         .unwrap_or_else(|| starter(style)),
-                                    dated: this.draft.dated,
+
                                     ..Default::default()
                                 };
+                                if let Some(Panel::NewBoard(_, draft)) = &mut this.panel {
+                                    *draft = Draft {
+                                        dated: draft.dated,
+                                        ..chosen
+                                    };
+                                }
                                 cx.notify()
                             }))
                     }),
             )
     }
 
-    fn board_preview(&self, columns: &[store::Column], width: Pixels, p: Palette) -> Stateful<Div> {
-        let items = self.draft.preview(today_date());
+    fn board_preview(
+        &self,
+        draft: &Draft,
+        columns: &[store::Column],
+        width: Pixels,
+        p: Palette,
+    ) -> Stateful<Div> {
+        let items = draft.preview(today_date());
         let count = columns.len() as f32;
         let card_width = ((width - px(12.) * (count - 1.)) / count).clamp(px(186.), px(290.));
         let empty_hint = div()
@@ -333,7 +336,7 @@ impl Board {
             .text_color(p.muted)
             .child("Start with one empty column. You can rename it and add more after creation.");
         div()
-            .id(("preview", self.draft.selected.unwrap_or(usize::MAX)))
+            .id(("preview", draft.selected.unwrap_or(usize::MAX)))
             .flex_1()
             .min_h_0()
             .flex()
@@ -381,11 +384,18 @@ impl Board {
             })
     }
 
-    pub(super) fn chooser(&self, p: Palette, w: &Window, cx: &mut Context<Self>) -> Div {
+    pub(super) fn chooser(
+        &self,
+        field: &Entity<InputState>,
+        draft: &Draft,
+        p: Palette,
+        w: &Window,
+        cx: &mut Context<Self>,
+    ) -> Div {
         let view = w.viewport_size();
         let width = (view.width - px(32.)).min(px(1180.));
         let height = (view.height - px(32.)).min(px(850.));
-        let draft = &self.draft;
+
         let saving = draft.saving_template;
         let columns = draft.layout();
         let name = if saving {
@@ -428,7 +438,7 @@ impl Board {
             .child(
                 div()
                     .w((width * 0.45).min(px(380.)))
-                    .child(Input::new(&self.input).disabled(self.busy)),
+                    .child(Input::new(field).disabled(self.busy)),
             );
         let footer = div()
             .flex()
@@ -449,7 +459,9 @@ impl Board {
                             cx,
                             |this, _, cx| {
                                 if !this.busy {
-                                    this.draft.dated = !this.draft.dated;
+                                    if let Some(Panel::NewBoard(_, draft)) = &mut this.panel {
+                                        draft.dated = !draft.dated;
+                                    }
                                     cx.notify()
                                 }
                             },
@@ -505,7 +517,7 @@ impl Board {
                     .flex_col()
                     .gap_3()
                     .child(header)
-                    .when(!saving, |s| s.child(self.template_options(p, cx)))
+                    .when(!saving, |s| s.child(self.template_options(draft, p, cx)))
                     .child(
                         div()
                             .flex()
@@ -519,7 +531,7 @@ impl Board {
                                 s.child(div().flex_1()).child("Unscheduled in Inbox")
                             }),
                     )
-                    .child(self.board_preview(&columns, width - px(32.), p))
+                    .child(self.board_preview(draft, &columns, width - px(32.), p))
                     .when_some(self.error.clone(), |s, e| {
                         s.child(div().text_color(p.accent).text_xs().child(e))
                     })
