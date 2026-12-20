@@ -11,7 +11,7 @@ name: Mobile CI
 
 on:
   push:
-    branches: [main, 'claude/**']
+    branches: [mini-todo, 'claude/**']
     paths:
       - 'mobile/**'
       - 'pc-gpui/crates/core/**'
@@ -19,7 +19,7 @@ on:
       - 'shared/**'
       - '.github/workflows/mobile-ci.yml'
   pull_request:
-    branches: [main]
+    branches: [mini-todo]
     paths:
       - 'mobile/**'
       - 'pc-gpui/crates/core/**'
