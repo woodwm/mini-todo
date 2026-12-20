@@ -34,10 +34,15 @@ impl Board {
         if self.busy || self.panel.is_some() {
             return;
         }
-        let title = self.capture.read(cx).value().trim().to_owned();
-        if title.is_empty() {
-            return;
-        }
+        let text = self.capture.read(cx).value();
+        let title = match crate::application::document::task_title(&text) {
+            Ok(title) => title.to_owned(),
+            Err(message) => {
+                self.error = Some(message.into());
+                cx.notify();
+                return;
+            }
+        };
         let place = match self.page {
             Page::Today => Placement::new(Horizon::Today, today_date()),
             Page::Project(_) | Page::Inbox => Placement::new(Horizon::Inbox, today_date()),

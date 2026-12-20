@@ -204,9 +204,9 @@ impl Board {
             return false;
         };
         let item = self.item(*id);
-        d.title.read(cx).value().trim() != item.title
+        d.title.read(cx).value().trim() != item.title.trim()
             || d.notes.read(cx).value().as_ref() != item.notes
-            || normalize_tags(&d.tags.read(cx).value()) != item.tags
+            || crate::application::document::tags_changed(&item.tags, &d.tags.read(cx).value())
     }
 
     fn save_details(&mut self, cx: &mut Context<Self>) {

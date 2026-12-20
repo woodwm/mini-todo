@@ -86,16 +86,10 @@ impl Plan {
             }
             schedule.extra_days = self.extra_days;
             schedule.repeat = self.repeat;
-            if self.extra_days > 0 {
-                if schedule.block.is_some() || self.repeat != Repeat::Off {
-                    return Err("Remove the time and repeat rule before adding an end date.");
-                }
-                if !schedule.valid_span(date) {
-                    return Err("Choose an earlier date.");
-                }
-            }
         }
-        Ok((Placement::new(self.lane, date), schedule))
+        let place = Placement::new(self.lane, date);
+        schedule.validate_for(place)?;
+        Ok((place, schedule))
     }
 
     pub(super) fn collapse(&mut self) {
@@ -956,9 +950,7 @@ impl Board {
         if let Some(Panel::Field(Field::Deadline(id), _)) = self.panel {
             let date = if value.is_empty() {
                 None
-            } else if let Some(day) = planning::parse_date(&value, today_date())
-                && (1..=9999).contains(&day.year())
-            {
+            } else if let Some(day) = planning::parse_date(&value, today_date()) {
                 Some(day)
             } else {
                 self.typing_deadline = true;
@@ -969,18 +961,18 @@ impl Board {
             self.write(Change::Deadline(id, date), cx);
             return;
         }
-        if value.is_empty() {
-            self.error = Some(
-                if matches!(
-                    self.panel,
-                    Some(Panel::NewBoard(..) | Panel::Field(Field::BoardName(_), _))
-                ) {
-                    "Enter a name"
-                } else {
-                    "Enter a title"
+        if matches!(self.panel, Some(Panel::Task(_))) {
+            match crate::application::document::task_title(&value) {
+                Ok(title) => self.save_task(title.to_owned(), cx),
+                Err(message) => {
+                    self.error = Some(message.into());
+                    cx.notify();
                 }
-                .into(),
-            );
+            }
+            return;
+        }
+        if value.is_empty() {
+            self.error = Some("Enter a name".into());
             cx.notify();
             return;
         }
@@ -992,7 +984,6 @@ impl Board {
                 self.save_board_name(Some(*id), value, cx)
             }
             Some(Panel::NewBoard(..)) => self.save_board_name(None, value, cx),
-            Some(Panel::Task(_)) => self.save_task(value, cx),
             _ => {}
         }
     }
@@ -1286,4 +1277,32 @@ fn new_task_keyboard_skips_hidden_schedule_controls() {
     assert_eq!(items[0].period, Some(today_date() + Duration::days(1)));
     assert_eq!(items[0].schedule.block, Some((540, 600)));
     assert_eq!(items[0].schedule.repeat, Repeat::Daily);
+}
+
+#[cfg(all(test, target_os = "macos", feature = "preview"))]
+#[::core::prelude::v1::test]
+fn task_editor_applies_shared_schedule_checks() {
+    let dir = tempfile::tempdir().unwrap();
+    let today = today_date();
+    let db = Arc::new(store::open(dir.path(), false, today).unwrap());
+    let mut app = TestAppContext::single();
+    app.update(gpui_kit::init);
+    let win = app.add_window(|w, cx| Board::new(db, vec![], vec![], false, w, cx));
+    win.update(&mut app, |_, w, cx| {
+        let place = Placement::new(Horizon::Today, today);
+        let mut plan = Plan::new(place, Schedule::default(), w, cx);
+        plan.extra_days = 1;
+        plan.repeat = Repeat::Daily;
+        assert!(plan.read(cx).is_err());
+        plan.repeat = Repeat::Off;
+        assert_eq!(plan.read(cx).unwrap().1.extra_days, 1);
+        plan.date
+            .update(cx, |field, cx| field.set_value("9999-12-31", w, cx));
+        assert!(plan.read(cx).is_err());
+        plan.extra_days = 0;
+        plan.date
+            .update(cx, |field, cx| field.set_value("0000-01-01", w, cx));
+        assert!(plan.read(cx).is_err());
+    })
+    .unwrap();
 }
