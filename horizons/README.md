@@ -9,6 +9,15 @@ cargo run --locked
 
 The first command opens a separate sample board. Quit it before running the second command to open your own board. Both save locally. On macOS the databases live under `~/Library/Application Support/Horizons/` in `Demo/data.db` and `Personal/data.db`. A demo is populated only on initial creation. Neither profile opens Mini Todo's database or starts its sync services.
 
+## Command line
+
+The [Horizons CLI](crates/horizons-cli/README.md) provides JSON queries,
+previews and atomic updates for scripts and AI tools. Build it with
+`cargo build --locked --release -p horizons-cli`. Initialize the profile in
+the desktop app. Leave it running for live updates or close it to work directly
+with the profile. **A change made through the CLI clears the open board's Undo
+history.** Finish any edits before applying changes.
+
 ## Try it
 
 Select **Draft proposal**, choose **When → Day → Today**, then **Apply**. Click its circle to complete it. Quit and reopen the demo to verify the change. Select **Write introduction** to add a subtask or **Submit manuscript** to add a subgoal. Children can be scheduled independently. Their progress updates the parent without completing it automatically.
@@ -104,7 +113,7 @@ Open **Inbox** or launch with `--inbox`. Type a task and press Return to save it
 
 Choose **Today** to move an item out of Inbox and onto today’s plan, or **When** to choose another date. **Expand Today ↗** opens the same focus view as the Today column in Horizons. Choose **← Horizons** to return to the five columns. Use **Plan from Inbox** below today’s tasks to review the remaining unplanned items. To move a day task back, right-click it and choose **When → Inbox → Apply**. A warning appears if the move will clear a time block or repeat rule. Completed Inbox tasks appear under **Completed**. The sidebar count includes only open Inbox items.
 
-The first launch upgrades the local Horizons schema to version 8 in a transaction. Version 7 email copies are converted to Markdown. When edited notes differ from the message, the original email is appended below them. Plain-text notes remain in place. Existing board tasks start in the first workflow column with their dates and completion states intact. Use this build for upgraded profiles. Older versions do not understand deleted items, boards or schedules.
+The first launch upgrades the local Horizons schema to version 9 in a transaction. Version 9 tracks revisions and request receipts. Restoring a version 8 or 9 snapshot upgrades a private copy and invalidates previous mutation requests. Version 7 email copies are converted to Markdown. When edited notes differ from the message, the original email is appended below them. Plain-text notes remain in place. Existing board tasks start in the first workflow column with their dates and completion states intact. Use this build for upgraded profiles. Older versions do not understand deleted items, boards or schedules.
 
 ## Organising tasks
 
@@ -218,12 +227,231 @@ open target/debug/Horizons.app --args --demo
 
 This creates a local, ad hoc signed development app. Opening the app without arguments uses the personal profile.
 
-## Checks
+## Rust workspace
+
+The root package builds the Horizons desktop app. The `horizons-core` library in
+`crates/horizons-core` owns the task and project models, command and undo logic,
+document saves, Markdown conversion, SQLite migrations and recovery. The desktop
+retains the windows, calendar integration and native build steps.
+
+Run these commands from `horizons/` to test the library independently and then
+verify both packages together.
 
 ```sh
-cargo fmt --check
-cargo test --locked
-cargo clippy --locked --all-targets --no-deps
+cargo test --locked -p horizons-core
+cargo test --locked --workspace
+cargo fmt -p horizons -p horizons-core -p horizons-cli --check
+cargo clippy --workspace --locked --all-targets -- -D warnings
 ```
 
+The standalone core disables the shared Markdown crate's default GUI feature.
+Use temporary profiles for tests.
+
 On macOS, `cargo run --locked --features preview -- --demo --preview` renders the current demo board to `target/preview.png` and exits. Add `--calendar` for the calendar and `--narrow` for a compact preview. Only the preview build enables GPUI's renderer test support.
+
+## Profile ownership
+
+One Horizons process owns a given local profile at a time. Personal, Demo
+and BoardDemo are independent. A second launch for the same profile exits
+before opening a window. If you launched from a desktop icon, the startup
+error may only be visible in the console. Close the first instance and retry.
+After an unexpected exit you can reopen the profile normally.
+Leave the empty `.horizons.lock` file in place. Deleting it while Horizons
+is open can let two processes claim the same profile.
+
+Use `store::open_profile(dir, demo, day)` in new hosts. It acquires a
+nonblocking OS lock before inspecting or migrating the database. Match
+`ProfileError::Busy` or use `error.code()` for `profile_busy`. Other opening
+errors return `storage_error`. The existing `store::open` uses the same lock
+and returns string errors for compatibility. Share one `Arc<Database>` among
+services and background jobs. Closing the last handle releases ownership.
+
+This coordinates cooperating builds on a local filesystem. Older releases
+and raw SQLite connections can bypass it. Keep the database and its lock
+together in one directory and avoid sharing the live file via links, network
+mounts or cloud sync. Use snapshots to transfer data between devices.
+
+## Read-only planning service
+
+Use [HorizonsService](crates/horizons-core/src/service/mod.rs) from a trusted
+Rust host with an already initialized profile. The module includes a runnable
+example using a temporary demo. The standalone CLI uses this service locally. No network endpoint is installed.
+
+Supply the local reference date and timezone in `QueryContext`. Refresh the
+date when the local day changes. The timezone labels local times and does not
+convert them. Each service call reads fresh data. Use `service.snapshot()?`
+to run several queries against the same committed state, even if the desktop
+saves again. Reads use one deferred SQLite transaction and release the connection
+before filtering. Discard snapshots when changing profiles or permissions.
+
+| Method | What it returns |
+| --- | --- |
+| `list_tasks` | Tasks matching all filters, in board order unless sorted. Date ranges are inclusive. Scheduled dates match any overlapping span. Period filters match the period start. |
+| `get_task` | One task, its direct child IDs, parent and board information, recurrence and optional notes. |
+| `search_tasks` | Desktop search syntax, including `board:research is:open when:today`. Open tasks come first. Invalid `when:` values match nothing. |
+| `list_projects`, `get_project` | Board and column progress across visible tasks. Column IDs are local to a board. |
+| `today` | Desktop Today groups and counts. Completed work follows the desktop's due-date and completion rules. |
+| `agenda` | One entry per task with an overlapping day placement or deadline in range. Completed tasks and overdue tasks outside the range are opt-in. |
+| `context` | A compact task map and groups of IDs. Use this for bounded model input. |
+
+### Privacy and response size
+
+The host sets `AccessPolicy`. Never accept it from tool arguments. Defaults
+exclude archived boards, their tasks and all task notes. Reading or searching
+notes requires both host permission and `include_notes: true`. A reusable
+snapshot loads notes if permitted, so keep it local. Summaries and planning
+context omit notes. Titles can still contain private information. Period
+notes and external calendar events are outside this API.
+
+With archive access enabled, task queries can include archived work.
+Project lists additionally require `include_archived: true`. Deleted boards
+leave their tasks unassigned. Hidden parents and children do not contribute
+links or progress. Templates are excluded.
+
+Serialize `Response::from(result)` for a versioned envelope with `api_version`
+set to 1 and either `data` or `error`. IDs are decimal strings. Dates use
+YYYY-MM-DD and blocks use HH:MM with 24:00 allowed at the end. List and
+search pages default to 25 items and accept 1–100. Page a single snapshot
+to avoid skipping tasks during concurrent edits.
+
+A weekly context request can be deserialized from this JSON.
+
+```json
+{"scope":"week","budget":{"max_tasks":25,"max_text_chars":2000}}
+```
+
+Scopes are `today`, `week` (Monday start), `month`, `year` and
+`{"project":"123"}`. Date scopes include overlapping goals, open Inbox and
+overdue work. Their completion count covers all recorded completions in the
+period, including unscheduled work. Project scope counts all completions
+on that board. Group totals precede truncation. Each open task appears once
+in the map and can belong to multiple groups. A title can be shortened when
+`truncated` is true. The budget caps tasks at 200 and combined title length
+at 20,000 Unicode scalar values. It does not limit JSON bytes or model tokens.
+
+Run `cargo test --locked -p horizons-core --lib measure_snapshot_read -- --ignored --nocapture`
+to compare snapshot reads with and without 4 KiB of notes per task.
+
+## Task mutations for trusted hosts
+
+The [mutation module](crates/horizons-core/src/mutation/mod.rs) includes a runnable
+Rust example of preview, apply, retry and undo. It shares an initialized
+`Arc<Database>` with `HorizonsService`. The library is in-process. It starts
+no server and exposes no model tools itself. A future adapter should handle
+authentication, profile selection, confirmation and refresh of any open views.
+The desktop caches its board, so avoid writing to a live desktop profile from
+another process. Use a temporary profile for development.
+
+### Host configuration
+
+Construct one `MutationService` per workspace and authorized actor session.
+Choose the actual database on the host. A workspace ID scopes receipts and
+does not partition the database. Replace the session when permissions change.
+Supply an actor ID and kind, a timezone label and a trusted `Clock` that returns
+the correct offset for that zone. `LocalClock` uses the system timezone.
+Never derive these settings from tool arguments.
+
+| MutationPolicy | Grants |
+|---|---|
+| default | No writes |
+| capture() | One Inbox task with a title |
+| planner() | Single task creation, edits, scheduling, board assignment and completion |
+| full() | Also permits batches, parent changes and session undo |
+
+All presets hide archived boards and deny notes by default. Note edits need
+`allow_edit`, `allow_note_writes` and `read.allow_task_notes`. Recurrence creation
+checks permissions for the generated task, including inherited links. Keep
+the read and write policies consistent. Titles, tags and references can be
+sensitive too. Avoid logging requests, previews or serialized responses.
+
+### Version 1 requests
+
+Use `MutationRequest::from_json` for wire input. Replace the sample generation
+with `HorizonsService::generation()` and generate a fresh request ID on the host.
+This batch creates a parent and a scheduled child, then gives the child a deadline.
+
+```json
+{
+  "api_version": 1,
+  "generation": "replace-with-current-generation",
+  "request_id": "1797724800-draft_v1",
+  "operations": [
+    {"op":"create_task","title":"Prepare proposal","ref":"proposal"},
+    {"op":"create_task","title":"Collect figures","ref":"figures",
+     "parent":{"temp_ref":"proposal"},
+     "schedule":{"horizon":"day","date":"2028-01-31","start":"09:00","end":"10:30"}},
+    {"op":"set_deadline","target":{"temp_ref":"figures"},"deadline":"2028-02-01"}
+  ]
+}
+```
+
+The byte limit is 1 MiB. The batch limit is the smaller of 100 and the host
+limit. Steps run in order in one immediate transaction. References are unique,
+nonblank strings up to 128 bytes and point only to earlier creates. For an
+existing target or parent use `{"id":"42","expected_revision":"15"}` from
+`versioned_task`. For a board use `{"id":"7","expected_revision":"3","column_id":"0"}`
+from `versioned_project`. The column is optional. IDs and tokens are strings.
+Use the same initial revisions throughout a batch and match the generation.
+Refresh after conflicts, including changes to a board or parent.
+
+| Operation | Fields in addition to op |
+|---|---|
+| create_task | title and optional ref, parent, project, schedule |
+| update_task | target and at least one edit to title, notes, add_tags or remove_tags |
+| set_priority | target and boolean priority |
+| set_completion | target and boolean completed |
+| set_schedule | target and schedule |
+| set_recurrence | target and repeat |
+| set_deadline | target and deadline date or null |
+| assign_task | target and project or null |
+| set_parent | target and parent or null |
+
+Omitted patch fields retain their values. Null clears notes. Titles are
+nonblank and at most 1,000 characters. Notes allow 64 KiB. Add or remove
+tags using arrays of up to 100 strings. Dates use YYYY-MM-DD. Day, week,
+month and year take a date. Inbox and lifetime omit it. Use lowercase horizon
+names. A day schedule accepts an inclusive end_date or a start/end pair in
+HH:MM, including 24:00 as an exclusive end. A schedule replaces placement,
+span and time. An omitted repeat preserves eligible recurrence on a single
+day. Moving away from day clears recurrence. Multi-day tasks cannot repeat.
+Repeat values are off, daily, weekly, monthly and yearly. Deadlines remain
+independent of placement.
+
+### Confirmation, retries and recovery
+
+1. Call `preview(request)` for a private SQLite simulation. Show the net
+   task summaries and warnings. Generated IDs remain symbolic. A changed flag
+   records any effective step even when two steps cancel. The preview never
+   returns note bodies. Duplicate and time conflict checks consider visible
+   tasks only. Calendar events are outside this interface.
+2. Keep the opaque prepared plan on the host and consume it with
+   `apply_preview(plan)` after approval. A changed context, planning counter,
+   local date, offset or profile generation invalidates approval. An unrelated
+   edit can require another preview. Hosts that permit direct edits may call
+   `apply(request)` without preview.
+3. The result contains an actor-scoped change set, operation indices,
+   effective changes, task IDs, per-step revisions and generated occurrences.
+   Later steps can advance earlier tokens. Read fresh revisions for new work.
+   Serialize failures with `ErrorResponse::from(error)`. A busy database is
+   retryable. An invalid step rolls back the batch and its receipt.
+4. Retry the identical typed request with `apply` after a lost response.
+   Request IDs use Unix seconds, a dash and a unique 1–128 character nonce
+   of ASCII letters, digits, underscores or dashes. Future and 30-day-old
+   requests are rejected. Successful receipts survive restart, store a
+   digest and result metadata without titles, tags, notes or reference text,
+   and are pruned on subsequent successful writes. Reuse with different
+   content fails. Replay rechecks permissions and returns historical results.
+5. `undo(&change_set.id)` reverses the latest effective batch in that
+   service session. Up to 100 inverses stay in memory. Changes to guarded
+   records can prevent undo. A retry after undo reports undone. Unchanged
+   batches have receipts and consume no history slot.
+6. Schema 9 adds revisions and receipts. Opening an older supported profile
+   migrates it. Newer profiles are rejected. Restore with exclusive access.
+   Horizons checks and upgrades a copy of the snapshot, keeps a safety copy
+   of the live database and changes generation on restore. Discard old
+   plans, requests and sessions. The original snapshot stays intact.
+
+For local timing and database growth run
+`cargo test --release --locked -p horizons-core --test performance -- --ignored --nocapture`.
+The benchmark uses temporary profiles with 100, 1,000 and 10,000 tasks
+and 4 KiB of notes per task. Preview copies the database into memory.

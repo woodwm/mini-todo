@@ -77,7 +77,7 @@ fn full_editor_autosaves_and_returns_to_original_view() {
         b.leave_document(true, w, cx);
         assert!(matches!(b.panel, Some(Panel::Inspect(_, Some(_)))));
         assert_eq!(b.item(id).notes, "Final draft");
-        assert_eq!(b.commands.history_len(), 1);
+        assert_eq!(b.commands.labels().len(), 1);
         b.expand_document(w, cx);
         b.leave_document(false, w, cx);
         assert!(b.full.is_none() && b.page == Page::Calendar);
@@ -425,7 +425,7 @@ fn closing_during_autosave_keeps_latest_text_and_one_undo() {
     app.run_until_parked();
     assert_eq!(store::load(&db).unwrap()[0].title, "Latest");
     win.update(&mut app, |b, _, cx| {
-        assert_eq!(b.commands.history_len(), 1);
+        assert_eq!(b.commands.labels().len(), 1);
         b.undo_last(cx);
     })
     .unwrap();

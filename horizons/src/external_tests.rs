@@ -104,7 +104,7 @@ fn refresh_preserves_schedule_draft_and_month_end_undo() {
                 b.plan_mut().unwrap().date.read(cx).value().as_ref(),
                 "2028-02-02"
             );
-            assert_eq!(b.commands.history_len(), 0);
+            assert_eq!(b.commands.labels().len(), 0);
             assert_eq!(format!("{:?}", b.items), before);
             b.cancel_plan(w, cx);
         });
@@ -122,7 +122,7 @@ fn refresh_preserves_schedule_draft_and_month_end_undo() {
         }
         assert_eq!(writes(&db), count);
         step(&|b, _, cx| {
-            assert_eq!(b.commands.history_len(), 1);
+            assert_eq!(b.commands.labels().len(), 1);
             assert_eq!(b.items.len(), 3);
             assert!(b.item(id).done);
             let next = b
@@ -145,6 +145,7 @@ fn refresh_preserves_schedule_draft_and_month_end_undo() {
         assert_eq!(format!("{:?}", store::load(&db).unwrap()), before);
     }
     app.quit();
+    drop(app);
     drop(db);
     let reopened = store::open(root.path(), false, day).unwrap();
     assert_eq!(format!("{:?}", store::load(&reopened).unwrap()), before);

@@ -3,6 +3,9 @@ pub(super) use crate::application::document::normalize_tags;
 use crate::application::document::{DocumentSave, DocumentSession};
 #[path = "live.rs"]
 mod live;
+#[cfg(all(test, target_os = "macos", feature = "preview"))]
+#[path = "details/mutation_tests.rs"]
+mod mutation_tests;
 #[cfg(test)]
 #[path = "details/tests.rs"]
 mod tests;

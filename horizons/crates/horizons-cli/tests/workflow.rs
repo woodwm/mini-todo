@@ -1,0 +1,204 @@
+#![cfg(debug_assertions)]
+
+mod common;
+
+use common::Profile;
+use horizons_core::store;
+use serde_json::{Value, json};
+use std::{fs, time::Instant};
+
+// Each Profile invocation starts a fresh process. Reuse the exact serialized
+// request so a retry tests the persisted receipt, not in-process state.
+fn plan(p: &Profile, operations: Vec<Value>) {
+    let status = p.ok(&["status", "--new-request-id"]);
+    let request = json!({
+        "api_version": 1,
+        "request_id": status["request_id"],
+        "generation": status["generation"],
+        "operations": operations,
+    });
+    fs::write(
+        p.root.path().join("plan.json"),
+        serde_json::to_vec(&request).unwrap(),
+    )
+    .unwrap();
+}
+
+fn guarded_apply(p: &Profile, preview: &Value) -> Value {
+    let args = [
+        "apply",
+        "--file",
+        "plan.json",
+        "--expect-preview",
+        preview["preview_token"].as_str().unwrap(),
+    ];
+    let result = p.ok(&args);
+    assert_eq!(result["status"], "applied");
+    let again = p.ok(&args);
+    assert_eq!(again["status"], "already_applied");
+    assert_eq!(again["change_set"], result["change_set"]);
+    result
+}
+
+#[test]
+fn plan_twenty_subtasks_reschedule_and_complete_a_monthly_task_once() {
+    let p = Profile::new();
+    let mut ops = vec![json!({"op":"create_task","title":"Research","ref":"root"})];
+    for i in 1..=20 {
+        ops.push(json!({
+            "op":"create_task","title":format!("Review {i}"),
+            "parent":{"temp_ref":"root"}
+        }));
+    }
+    plan(&p, ops);
+    let preview = p.ok(&["preview", "--file", "plan.json"]);
+    let changes = preview["changes"].as_array().unwrap();
+    assert_eq!(changes.len(), 21);
+    for child in &changes[1..] {
+        assert_eq!(child["after"]["parent"], changes[0]["target"]);
+    }
+    assert_eq!(p.ok(&["task", "list"])["total"], 0);
+    let created = guarded_apply(&p, &preview);
+    let ops = &created["change_set"]["operations"];
+    let parent = ops[0]["task_id"].as_str().unwrap();
+    let child = ops[1]["task_id"].as_str().unwrap();
+    assert_eq!(p.ok(&["task", "list", "--parent", parent])["total"], 20);
+    let target = json!({"id":child,"expected_revision":ops[1]["after_revision"]});
+    plan(
+        &p,
+        vec![
+            json!({"op":"set_schedule","target":target,
+            "schedule":{"horizon":"day","date":"2028-01-31","repeat":"monthly"}}),
+            json!({"op":"set_deadline","target":target,"deadline":"2028-02-10"}),
+        ],
+    );
+    let preview = p.ok(&["preview", "--file", "plan.json"]);
+    assert_eq!(preview["changes"][0]["after"]["repeat"], "monthly");
+    guarded_apply(&p, &preview);
+
+    let current = p.ok(&["task", "get", child]);
+    let target = json!({"id":child,"expected_revision":current["revision"]});
+    plan(
+        &p,
+        vec![json!({"op":"set_schedule","target":target,
+        "schedule":{"horizon":"day","date":"2028-02-29"}})],
+    );
+    let preview = p.ok(&["preview", "--file", "plan.json"]);
+    assert!(
+        preview["warnings"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|w| w["kind"] == "scheduled_after_deadline")
+    );
+    guarded_apply(&p, &preview);
+    let current = p.ok(&["task", "get", child]);
+    assert_eq!(current["task"]["deadline"], "2028-02-10");
+    assert_eq!(current["repeat"], "monthly");
+    let status = p.ok(&["status", "--new-request-id"]);
+    let complete = [
+        "task",
+        "complete",
+        child,
+        "--generation",
+        current["generation"].as_str().unwrap(),
+        "--revision",
+        current["revision"].as_str().unwrap(),
+        "--request-id",
+        status["request_id"].as_str().unwrap(),
+    ];
+    let done = p.ok(&complete);
+    assert_eq!(p.ok(&complete)["change_set"], done["change_set"]);
+    let next = done["change_set"]["operations"][0]["occurrence"]
+        .as_str()
+        .unwrap();
+    let next_task = p.ok(&["task", "get", next]);
+    assert_eq!(next_task["task"]["parent_id"], parent);
+    assert_eq!(next_task["task"]["scheduled_start"], "2028-03-29");
+    assert_eq!(
+        p.ok(&["task", "get", parent])["task"]["progress"],
+        json!({"completed":1,"total":21})
+    );
+    assert_eq!(p.ok(&["task", "list"])["total"], 22);
+}
+
+#[test]
+fn invalid_middle_operation_rolls_back_prior_edits_and_revisions() {
+    let p = Profile::new();
+    let created = p.ok(&["task", "create", "Unchanged"]);
+    let id = created["change_set"]["operations"][0]["task_id"]
+        .as_str()
+        .unwrap();
+    let before = p.ok(&["task", "get", id]);
+    let target = json!({"id":id,"expected_revision":before["revision"]});
+    plan(
+        &p,
+        vec![
+            json!({"op":"set_priority","target":target,"priority":true}),
+            json!({"op":"set_schedule","target":target,
+            "schedule":{"horizon":"day","date":"2028-02-29","start":"11:00","end":"09:00"}}),
+            json!({"op":"create_task","title":"Never committed"}),
+        ],
+    );
+    for command in ["preview", "apply"] {
+        let error = p.err(&[command, "--file", "plan.json"], 2);
+        assert_eq!(error["code"], "invalid_schedule");
+        assert_eq!(error["operation_index"], 1);
+        assert_eq!(p.ok(&["task", "get", id]), before);
+        assert_eq!(p.ok(&["task", "list"])["total"], 1);
+    }
+}
+
+// cargo test -p horizons-cli --test workflow -- --ignored --nocapture
+#[test]
+#[ignore = "manual process timing, including profile open and JSON output"]
+fn measure_cli_context_and_batch_preview() {
+    for count in [100, 1_000, 10_000] {
+        let p = Profile::uninitialized();
+        let dir = store::profile(p.root.path(), false);
+        let db = store::open(&dir, false, chrono::Local::now().date_naive()).unwrap();
+        let operations = db.with_connection(|c| {
+            let tx = c.unchecked_transaction()?;
+            {
+                let mut add = tx.prepare("INSERT INTO todos(id,title,sort_order) VALUES(?1,'Task '||?1,?1)")?;
+                let mut place = tx.prepare("INSERT INTO placements(item,lane,notes) VALUES(?1,5,?2)")?;
+                let notes = "x".repeat(4096);
+                for id in 1..=count {
+                    add.execute([id])?;
+                    place.execute((id,&notes))?;
+                }
+            }
+            tx.commit()?;
+            let mut tasks = c.prepare("SELECT task_id,revision FROM task_revisions ORDER BY task_id LIMIT 100")?;
+            tasks.query_map([],|row|{
+                let id:i64=row.get(0)?;
+                let revision:i64=row.get(1)?;
+                Ok(json!({"op":"set_schedule","target":{"id":id.to_string(),"expected_revision":revision.to_string()},
+                    "schedule":{"horizon":"day","date":"2028-03-01"}}))
+            })?.collect::<Result<Vec<_>,_>>()
+        }).unwrap();
+        drop(db);
+        plan(&p, operations);
+        for args in [
+            ["context", "--scope", "week"],
+            ["preview", "--file", "plan.json"],
+        ] {
+            let mut samples = Vec::new();
+            for _ in 0..3 {
+                let start = Instant::now();
+                let result = p.ok(&args);
+                samples.push(start.elapsed());
+                if args[0] == "context" {
+                    assert_eq!(result["total"], count);
+                } else {
+                    assert_eq!(result["changes"].as_array().unwrap().len(), 100);
+                }
+            }
+            samples.sort_unstable();
+            eprintln!(
+                "{count} tasks with 4 KiB notes, {args:?}, median over 3 processes {:?}",
+                samples[1]
+            );
+        }
+    }
+}

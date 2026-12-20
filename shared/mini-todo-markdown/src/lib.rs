@@ -1,10 +1,12 @@
 //! Common Markdown parsing, source escaping and GPUI rendering for both desktop apps.
+#[cfg(feature = "gui")]
 use gpui_kit::{ElementId, SharedString, base::TextView};
 
 pub fn parse(text: &str) -> Option<markdown::mdast::Node> {
     markdown::to_mdast(text, &markdown::ParseOptions::gfm()).ok()
 }
 
+#[cfg(feature = "gui")]
 /// Callers provide link handling and image policies for their own storage.
 pub fn view(id: impl Into<ElementId>, text: impl Into<SharedString>) -> TextView {
     TextView::markdown(id, text)

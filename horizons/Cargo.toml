@@ -1,3 +1,7 @@
+[workspace]
+members = ["crates/horizons-core", "crates/horizons-cli", "crates/horizons-ipc"]
+resolver = "3"
+
 [package]
 name = "horizons"
 version = "0.1.0"
@@ -5,10 +9,11 @@ edition = "2024"
 publish = false
 
 [dependencies]
+async-channel = "2"
 markdown = "1"
 mini-todo-markdown = { path = "../shared/mini-todo-markdown" }
-html5ever = "0.27"
-markup5ever_rcdom = "0.3"
+horizons-ipc = { path = "crates/horizons-ipc" }
+horizons-core = { path = "crates/horizons-core" }
 url = "2"
 gpui-kit = "=0.7.3"
 mini-todo-core = { path = "../pc-gpui/crates/core", default-features = false }
@@ -34,7 +39,6 @@ preview = ["dep:gpui-pre-macos"]
 windows-preview = ["preview"]
 
 [target.'cfg(target_os = "macos")'.dependencies]
-async-channel = "2"
 gpui-pre-macos = { version = "=0.3.9", features = ["test-support"], optional = true }
 raw-window-handle = "0.6"
 tempfile = "3"

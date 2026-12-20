@@ -92,6 +92,14 @@ impl Board {
 
 impl Render for Board {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if self.ipc_stale {
+            return div()
+                .size_full()
+                .bg(rgb(0xfffefa))
+                .text_color(rgb(0x292c36))
+                .p_6()
+                .child("Changes were saved. Restart Horizons to reload your tasks.");
+        }
         let day = self.prepare_view(window, cx);
         let dark = matches!(
             window.appearance(),
