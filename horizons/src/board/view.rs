@@ -95,6 +95,14 @@ impl Render for Board {
         };
         div()
             .track_focus(&self.focus)
+            .when(self.selection.help, |s| {
+                s.capture_key_down(cx.listener(|b, e: &KeyDownEvent, _, cx| {
+                    if e.keystroke.key == "escape" {
+                        cx.stop_propagation();
+                        b.dismiss_shortcuts(cx);
+                    }
+                }))
+            })
             .on_key_down(cx.listener(Self::keys))
             .relative()
             .size_full()
@@ -167,7 +175,6 @@ impl Render for Board {
                 !self.selection.ids.is_empty() && self.panel.is_none(),
                 |s| s.child(self.batch_bar(p, cx)),
             )
-            .when(self.selection.help, |s| s.child(self.shortcut_help(p, cx)))
             .when(self.guide && self.panel.is_none() && !self.busy, |s| {
                 s.child(self.start_guide(p, cx))
             })
@@ -290,10 +297,14 @@ impl Render for Board {
                         s.child(div().flex_1().min_w_0().text_color(p.accent).child(error))
                     })
                     .when(self.busy, |s| s.child("Saving…"))
-                    .child(self.action("Shortcuts", p, cx, |b, _, cx| {
-                        b.selection.help = !b.selection.help;
-                        cx.notify()
-                    })),
+                    .child(
+                        self.action("Shortcuts", p, cx, |b, _, cx| {
+                            b.selection.help = !b.selection.help;
+                            cx.notify()
+                        })
+                        .debug_selector(|| "shortcuts-button".into())
+                        .on_mouse_down(MouseButton::Left, |_, w, _| w.prevent_default()),
+                    ),
             )
             .when(
                 self.page == Page::Horizons
@@ -342,6 +353,9 @@ impl Render for Board {
                     })
                 },
             )
+            .when(self.selection.help, |s| {
+                s.child(self.shortcut_help(p, window, cx))
+            })
             .when_some(self.full.as_ref(), |s, (id, d)| {
                 s.child(self.document(self.item(*id), d, p, window, cx))
             })

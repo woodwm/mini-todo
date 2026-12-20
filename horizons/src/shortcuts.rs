@@ -1,0 +1,179 @@
+use super::*;
+
+impl Board {
+    pub(super) fn dismiss_shortcuts(&mut self, cx: &mut Context<Self>) {
+        self.selection.help = false;
+        cx.notify();
+    }
+
+    pub(super) fn shortcut_help(&self, p: Palette, window: &Window, cx: &mut Context<Self>) -> Div {
+        let size = window.viewport_size();
+        let cmd = if cfg!(target_os = "macos") {
+            "⌘"
+        } else {
+            "Ctrl"
+        };
+        let row = |label: &'static str, keys: &[&'static str]| {
+            div()
+                .flex()
+                .items_center()
+                .gap_1()
+                .py_1()
+                .child(div().flex_1().child(label))
+                .children(keys.iter().map(|&key| {
+                    div()
+                        .rounded_md()
+                        .border_1()
+                        .border_color(p.line)
+                        .bg(p.wash)
+                        .min_w(px(24.))
+                        .px_1()
+                        .text_center()
+                        .text_xs()
+                        .child(key)
+                }))
+        };
+        let heading = |label: &'static str| {
+            div()
+                .mt_3()
+                .mb_1()
+                .text_xs()
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(p.muted)
+                .child(label)
+        };
+        let card = div()
+            .id("shortcut-help")
+            .debug_selector(|| "shortcut-help".into())
+            .absolute()
+            .right(px(16.))
+            .bottom(px(44.))
+            .w(px(336.).min(size.width - px(32.)))
+            .max_h(size.height - px(56.))
+            .overflow_y_scroll()
+            .occlude()
+            .bg(p.paper)
+            .rounded_lg()
+            .border_1()
+            .border_color(p.line)
+            .shadow_lg()
+            .p_4()
+            .text_sm()
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .child(
+                        div()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child("Keyboard shortcuts"),
+                    )
+                    .child(
+                        self.action("×", p, cx, |b, _, cx| b.dismiss_shortcuts(cx))
+                            .text_lg()
+                            .tooltip(planning::hint("Close shortcuts · Esc")),
+                    ),
+            )
+            .child(heading("General"))
+            .child(row("New task", &[cmd, "N"]))
+            .child(row("New Inbox task", &[cmd, "Shift", "I"]))
+            .child(row("Search", &[cmd, "F"]))
+            .child(row("Undo", &[cmd, "Z"]))
+            .child(row("Toggle sidebar", &[cmd, "B"]))
+            .child(row("Toggle shortcuts", &["?"]))
+            .child(heading("Task lists"))
+            .child(div().text_xs().text_color(p.muted).mb_1().child(
+                "Inbox, Today, Agenda and Completed. Press Esc to leave the input field first.",
+            ))
+            .child(row("Navigate", &["↑", "↓"]))
+            .child(row("Open task", &["Enter"]))
+            .child(row("Toggle completion", &["Space"]))
+            .child(row("Toggle priority", &["P"]))
+            .child(row("Schedule", &["S"]))
+            .child(row("Select multiple", &[cmd, "Click"]))
+            .child(row("Select range", &["Shift", "Click"]));
+        div()
+            .absolute()
+            .inset_0()
+            .on_mouse_down(MouseButton::Left, |_, w, _| w.prevent_default())
+            .child(
+                div()
+                    .id("dismiss-shortcuts")
+                    .absolute()
+                    .inset_0()
+                    .occlude()
+                    .on_click(cx.listener(|b, _, _, cx| b.dismiss_shortcuts(cx))),
+            )
+            .child(card.with_animation(
+                "shortcut-fade",
+                Animation::new(std::time::Duration::from_millis(120)),
+                |card, progress| card.opacity(progress),
+            ))
+    }
+}
+
+#[cfg(all(test, target_os = "macos", feature = "preview"))]
+#[::core::prelude::v1::test]
+fn shortcuts_preserve_layout_selection_and_draft() {
+    let root = tempfile::tempdir().unwrap();
+    let day = today_date();
+    let db = Arc::new(store::open(root.path(), true, day).unwrap());
+    let items = store::load(&db).unwrap();
+    let id = items[0].id;
+    let mut app = TestAppContext::single();
+    app.update(gpui_kit::init);
+    let (board, cx) = app.add_window_view(|w, cx| Board::new(db, items, vec![], true, w, cx));
+    let draw = |cx: &mut VisualTestContext| cx.update(|w, cx| w.draw(cx).clear(cx));
+    draw(cx);
+    cx.update(|w, cx| {
+        board.update(cx, |b, cx| {
+            b.selection.ids = vec![id];
+            b.inline = Some((b.page, Placement::new(Horizon::Today, day)));
+            b.sync_capture(day, w, cx);
+            b.capture.update(cx, |f, cx| {
+                f.set_value("Draft", w, cx);
+                f.focus(w, cx);
+            });
+        })
+    });
+    draw(cx);
+    let button = cx.debug_bounds("shortcuts-button").unwrap();
+    cx.simulate_click(button.center(), Modifiers::default());
+    draw(cx);
+    assert_eq!(cx.debug_bounds("shortcuts-button"), Some(button));
+    let card = cx.debug_bounds("shortcut-help").unwrap();
+    assert!(card.bottom() <= button.top());
+    cx.simulate_click(card.center(), Modifiers::default());
+    draw(cx);
+    assert!(cx.debug_bounds("shortcut-help").is_some());
+    cx.simulate_keystrokes("escape");
+    draw(cx);
+    assert!(cx.debug_bounds("shortcut-help").is_none());
+    cx.update(|w, cx| {
+        let b = board.read(cx);
+        assert_eq!(b.selection.ids, vec![id]);
+        assert!(b.inline.is_some());
+        assert_eq!(b.capture.read(cx).value().as_ref(), "Draft");
+        assert!(b.capture.read(cx).focus_handle(cx).is_focused(w));
+    });
+    for target in [button.center(), point(px(10.), px(70.))] {
+        cx.simulate_click(button.center(), Modifiers::default());
+        draw(cx);
+        assert!(cx.debug_bounds("shortcut-help").is_some());
+        cx.simulate_click(target, Modifiers::default());
+        draw(cx);
+        assert!(cx.debug_bounds("shortcut-help").is_none());
+    }
+    cx.update(|w, cx| board.read(cx).focus.clone().focus(w, cx));
+    for visible in [true, false] {
+        cx.simulate_keystrokes("?");
+        draw(cx);
+        assert_eq!(cx.debug_bounds("shortcut-help").is_some(), visible);
+    }
+    let sidebar = cx.update(|_, cx| board.read(cx).sidebar);
+    cx.simulate_keystrokes("? cmd-b");
+    draw(cx);
+    assert!(cx.debug_bounds("shortcut-help").is_none());
+    cx.update(|_, cx| assert_eq!(board.read(cx).sidebar, !sidebar));
+}

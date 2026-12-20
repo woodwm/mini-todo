@@ -76,11 +76,6 @@ impl Board {
         if self.busy {
             return false;
         }
-        if key == "?" {
-            self.selection.help = !self.selection.help;
-            cx.notify();
-            return true;
-        }
         if !matches!(key, "down" | "up" | "enter" | "space" | "p" | "s") {
             return false;
         }
@@ -121,15 +116,6 @@ impl Board {
         }
         true
     }
-    pub(super) fn shortcut_help(&self, p: Palette, cx: &mut Context<Self>) -> Div {
-        div().bg(p.today).px_4().py_2().text_sm()
-          .child(div().flex().items_center().justify_between().child("Keyboard shortcuts").child(self.action("Hide shortcuts",p,cx,|b,_,cx|{b.selection.help=false;cx.notify()})))
-          .child("⌘N  New task    ·    ⌘⇧I  Inbox task    ·    ⌘F  Search    ·    ⌘Z  Undo")
-          .child(div().text_color(p.muted).child("In task lists, press Esc to leave typing. Use ↑ ↓ to select, Return to open, Space to toggle completion, P for priority and S to open When. ⌘-click titles to select several, or Shift-click for a range."))
-    }
-}
-
-impl Board {
     pub(super) fn select_row(
         &mut self,
         id: i64,

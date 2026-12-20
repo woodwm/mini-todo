@@ -40,7 +40,6 @@ impl Board {
             }
             if self.panel.is_none() {
                 self.selection.ids.clear();
-                self.selection.help = false;
             }
             cx.stop_active_drag(w);
             if !self.busy && self.flush_document(cx) {
@@ -56,7 +55,17 @@ impl Board {
             return;
         }
         let typing = self.capture.read(cx).focus_handle(cx).is_focused(w);
-        if e.keystroke.modifiers.platform || e.keystroke.modifiers.control {
+        let command = e.keystroke.modifiers.platform || e.keystroke.modifiers.control;
+        if !command && !typing && (key == "?" || (key == "/" && e.keystroke.modifiers.shift)) {
+            self.selection.help = !self.selection.help;
+            cx.stop_propagation();
+            cx.notify();
+            return;
+        }
+        if self.selection.help && (command || !typing) {
+            self.dismiss_shortcuts(cx);
+        }
+        if command {
             match key {
                 "n" => {
                     self.new_item(point(w.viewport_size().width - px(35.), px(65.)), w, cx);

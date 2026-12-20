@@ -27,6 +27,8 @@ mod planning;
 mod selection;
 #[path = "settings.rs"]
 mod settings;
+#[path = "shortcuts.rs"]
+mod shortcuts;
 use email_drop::{Destination, EmailDrop};
 #[path = "kanban.rs"]
 mod kanban;
