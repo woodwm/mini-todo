@@ -1107,16 +1107,6 @@ impl Board {
                                 )
                                 .child(
                                     div()
-                                        .id("more-actions")
-                                        .cursor_pointer()
-                                        .p_2()
-                                        .child("More…")
-                                        .on_click(cx.listener(move |this, _, _, cx| {
-                                            this.open(Panel::Menu(id), this.position, cx)
-                                        })),
-                                )
-                                .child(
-                                    div()
                                         .id("edit")
                                         .cursor_pointer()
                                         .p_2()

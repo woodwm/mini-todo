@@ -597,7 +597,9 @@ impl Board {
             .min_w_0()
             .gap_2()
             .child(toolbar)
-            .when(full, |s| s.flex_1().min_h_0());
+            .flex_1()
+            .when(full, |s| s.min_h_0())
+            .when(!full, |s| s.min_h(px(172.)));
         if full && let Some(live) = &d.live {
             container = container
                 .capture_action(cx.listener(|b, _: &gpui_kit::base::input::Undo, w, cx| {
@@ -664,7 +666,12 @@ impl Board {
                         ),
                 );
         } else if d.editing {
-            container = container.child(Textarea::new(&d.notes).disabled(self.busy).h(px(132.)));
+            container = container.child(
+                div()
+                    .flex_1()
+                    .min_h_0()
+                    .child(Textarea::new(&d.notes).disabled(self.busy).h(relative(1.))),
+            );
         } else {
             let view =
                 mini_todo_markdown::view(("notes-preview", id as u64), d.notes.read(cx).value())
@@ -685,15 +692,19 @@ impl Board {
                     });
             container = container.child(
                 div()
-                    .id(("notes-scroll", id as u64))
-                    .max_h(px(190.))
-                    .min_h(px(56.))
+                    .flex_1()
+                    .min_h_0()
                     .border_1()
                     .border_color(p.line)
                     .rounded_md()
-                    .p_2()
-                    .child(view)
-                    .overflow_y_scrollbar(),
+                    .child(
+                        div()
+                            .id(("notes-scroll", id as u64))
+                            .size_full()
+                            .p_2()
+                            .child(view)
+                            .overflow_y_scrollbar(),
+                    ),
             );
         }
         container
@@ -710,6 +721,7 @@ impl Board {
             .flex()
             .flex_col()
             .gap_2()
+            .flex_grow(1.)
             .flex_shrink_0()
             .child(
                 div()

@@ -72,7 +72,7 @@ The first launch upgrades the local Horizons schema to version 8 in a transactio
 ## Organising tasks
 
 - Drag a task title between Horizons columns to place it in the destination column’s displayed period. The original item and its links are preserved. Click a dated column heading to open Hours, Days, Weeks or Months.
-- Right-click a title or open **More…** in its details. Rename, edit, complete, add a child or delete the item. Deleting a parent leaves its immediate children independent. Undo restores their links. Deleted tasks are hidden locally and retained in the database.
+- Right-click a task title to rename, edit, complete, add a child or delete the item. Deleting a parent leaves its immediate children independent. Undo restores their links. Deleted tasks are hidden locally and retained in the database.
 - Choose **Link to parent…** or **Change parent…** to find an existing parent. You can also unlink it. Parent changes preserve placement. The picker excludes the task and its descendants.
 - **Search** or Cmd+F finds titles, notes and tags across all periods, including completed items and Inbox. Results show up to 100 matches. Select one to open details.
 
