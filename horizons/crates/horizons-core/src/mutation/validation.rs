@@ -1,11 +1,11 @@
 //! Translate an authorized operation against the current transaction's item.
 use super::{Cadence, Code, Error, Operation, Patch, Result, When};
 use crate::{
-    application::document::normalize_tags,
+    application::document::{normalize_tags, note_text, task_title},
     domain::{Change, Horizon, Item, Placement, Repeat, Schedule},
     service::ApiHorizon,
 };
-use chrono::{Datelike, NaiveDate};
+use chrono::NaiveDate;
 use std::collections::HashSet;
 
 fn patch_error(field: &'static str) -> Error {
@@ -13,8 +13,8 @@ fn patch_error(field: &'static str) -> Error {
 }
 
 fn title(value: &str) -> Result<String> {
-    let text = value.trim();
-    if text.is_empty() || text.chars().count() > 1000 || text.contains('\0') {
+    let text = task_title(value).map_err(|_| patch_error("title"))?;
+    if text.chars().count() > 1000 {
         return Err(patch_error("title"));
     }
     Ok(text.to_owned())
@@ -75,7 +75,7 @@ fn schedule_error(field: &'static str) -> Error {
 }
 
 fn valid_date(date: NaiveDate, field: &'static str) -> Result<NaiveDate> {
-    if !(1..=9999).contains(&date.year()) {
+    if !Placement::valid_date(date) {
         return Err(schedule_error(field));
     }
     Ok(date)
@@ -142,7 +142,7 @@ fn placement(when: &When, previous: Repeat, day: NaiveDate) -> Result<(Placement
         (Some(start), Some(end)) if extra_days == 0 => {
             let start = minutes(start, "start")?;
             let end = minutes(end, "end")?;
-            if start >= end {
+            if !Schedule::valid_block(start, end) {
                 return Err(schedule_error("end"));
             }
             Some((start, end))
@@ -154,7 +154,7 @@ fn placement(when: &When, previous: Repeat, day: NaiveDate) -> Result<(Placement
     } else {
         Repeat::Off
     });
-    if extra_days != 0 && repeat != Repeat::Off {
+    if repeat != Repeat::Off && !Schedule::single_day(place, extra_days) {
         return Err(schedule_error("repeat"));
     }
     Ok((
@@ -224,7 +224,9 @@ pub(super) fn translate(
             let notes = match notes {
                 Patch::Unchanged => item.notes.clone(),
                 Patch::Clear => String::new(),
-                Patch::Set(s) if s.len() <= 64 * 1024 && !s.contains('\0') => s.clone(),
+                Patch::Set(s) if s.len() <= 64 * 1024 => {
+                    note_text(s).map_err(|_| patch_error("notes"))?.to_owned()
+                }
                 Patch::Set(_) => return Err(patch_error("notes")),
             };
             Ok(Change::Details(
@@ -248,7 +250,7 @@ pub(super) fn translate(
         }
         Operation::SetRecurrence { repeat, .. } => {
             if *repeat != Cadence::Off
-                && (item.lane != Horizon::Today || item.schedule.extra_days > 0)
+                && !Schedule::single_day(item.placement(day), item.schedule.extra_days)
             {
                 return Err(schedule_error("repeat"));
             }
@@ -334,6 +336,30 @@ mod tests {
             json!({"op":"update_task","add_tags":["one,two"]}),
             json!({"op":"update_task","add_tags":["one"],"remove_tags":["#One"]}),
             json!({"op":"update_task","add_tags":vec!["a";101]}),
+        ] {
+            assert_eq!(edit(&item, patch).err().unwrap().code, Code::InvalidPatch);
+        }
+    }
+
+    #[test]
+    fn patch_and_document_agree_on_unicode_and_preserving_untouched_fields() {
+        let mut item = task();
+        item.tags = " #Work, work,  资料 ".into();
+        item.title = format!("  {} ", "世".repeat(1100));
+        let change = edit(&item, json!({"op":"update_task","notes":"After"})).unwrap();
+        assert!(
+            matches!(change, Change::Details(_, t, n, tags) if t == item.title && n == "After" && tags == item.tags)
+        );
+        assert_eq!(title("　新しい　").unwrap(), "新しい");
+        assert_eq!(
+            tags("", &[" #Été".into(), "été".into(), "#资料 ".into()], &[]).unwrap(),
+            "Été, 资料"
+        );
+        for patch in [
+            json!({"op":"update_task","title":"　 "}),
+            json!({"op":"update_task","title":"a\0b"}),
+            json!({"op":"update_task","notes":"a\0b"}),
+            json!({"op":"update_task","add_tags":["a\0b"]}),
         ] {
             assert_eq!(edit(&item, patch).err().unwrap().code, Code::InvalidPatch);
         }

@@ -178,3 +178,58 @@ fn stale_board_and_pre_restore_generation_cannot_create_tasks() {
     );
     assert!(store::load(&db).unwrap().is_empty());
 }
+
+#[test]
+fn local_and_external_commands_agree_on_board_columns_and_parent_cycles() {
+    use horizons_core::service::ColumnId;
+    let dir = tempfile::tempdir().unwrap();
+    let day = "2028-02-29".parse().unwrap();
+    let db = Arc::new(store::open(dir.path(), false, day).unwrap());
+    let (reader, writer) = api(&db);
+    store::commit(&db, Change::Project(42, Some("Board".into()))).unwrap();
+    let make = |name| {
+        writer
+            .apply(request(&reader, name, create(None)))
+            .unwrap()
+            .change_set
+            .operations[0]
+            .task_id
+    };
+    let parent = make("parent");
+    let child = make("child");
+    store::commit(&db, Change::Link(child.0, Some(parent.0))).unwrap();
+    assert!(store::commit(&db, Change::Link(parent.0, Some(child.0))).is_err());
+    let cycle = Operation::SetParent {
+        target: target(&reader, parent),
+        parent: Some(target(&reader, child)),
+    };
+    assert_eq!(
+        writer
+            .apply(request(&reader, "cycle", cycle))
+            .unwrap_err()
+            .code,
+        Code::InvalidParent
+    );
+    let assign = |column| Operation::AssignTask {
+        target: target(&reader, parent),
+        project: Some(Board {
+            id: ProjectId(42),
+            expected_revision: reader.versioned_project(ProjectId(42)).unwrap().revision,
+            column_id: Some(ColumnId(column)),
+        }),
+    };
+    assert!(store::commit(&db, Change::Assign(child.0, Some((42, Some(999))))).is_err());
+    assert_eq!(
+        writer
+            .apply(request(&reader, "missing", assign(999)))
+            .unwrap_err()
+            .code,
+        Code::ProjectNotFound
+    );
+    store::commit(&db, Change::Assign(child.0, Some((42, Some(0))))).unwrap();
+    writer.apply(request(&reader, "valid", assign(0))).unwrap();
+    for item in store::load(&db).unwrap() {
+        assert_eq!((item.project, item.column), (Some(42), Some(0)));
+        assert_eq!(item.parent, (item.id == child.0).then_some(parent.0));
+    }
+}
