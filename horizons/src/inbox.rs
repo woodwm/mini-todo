@@ -145,43 +145,44 @@ impl Board {
             );
         let capture = self.capture_bar(p, cx);
         let marker = if self.show_completed { "▾" } else { "▸" };
-        let list = div()
-            .id("inbox-items")
-            .flex_1()
-            .min_h_0()
-            .track_scroll(&self.selection.scroll)
-            .overflow_y_scroll()
-            .pb_4()
-            .when(count == 0, |s| {
-                s.child(div().rounded_lg().bg(p.wash).p_4().mt_3()
+        let list =
+            div()
+                .id("inbox-items")
+                .flex_1()
+                .min_h_0()
+                .track_scroll(&self.selection.scroll)
+                .overflow_y_scroll()
+                .pb_4()
+                .when(count == 0, |s| {
+                    s.child(div().rounded_lg().bg(p.wash).p_4().mt_3()
                         .text_color(p.muted).child(
-                    "Inbox is clear. Type above or drop an email here to capture your next task.",
+                    "Your inbox is clear. Type above or drop an email here to add a task.",
                 ))
-            })
-            .children(
-                items
-                    .clone()
-                    .filter(|i| !i.done)
-                    .map(|i| self.agenda_row(i, p, cx)),
-            )
-            .when(completed > 0, |s| {
-                s.child(
-                    div()
-                        .id("completed")
-                        .cursor_pointer()
-                        .py_3()
-                        .text_color(p.muted)
-                        .child(format!("{marker} Completed ({completed})"))
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.selection.ids.clear();
-                            this.show_completed = !this.show_completed;
-                            cx.notify()
-                        })),
+                })
+                .children(
+                    items
+                        .clone()
+                        .filter(|i| !i.done)
+                        .map(|i| self.agenda_row(i, p, cx)),
                 )
-            })
-            .when(self.show_completed, |s| {
-                s.children(items.filter(|i| i.done).map(|i| self.agenda_row(i, p, cx)))
-            });
+                .when(completed > 0, |s| {
+                    s.child(
+                        div()
+                            .id("completed")
+                            .cursor_pointer()
+                            .py_3()
+                            .text_color(p.muted)
+                            .child(format!("{marker} Completed ({completed})"))
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.selection.ids.clear();
+                                this.show_completed = !this.show_completed;
+                                cx.notify()
+                            })),
+                    )
+                })
+                .when(self.show_completed, |s| {
+                    s.children(items.filter(|i| i.done).map(|i| self.agenda_row(i, p, cx)))
+                });
         div()
             .id("email-inbox")
             .email_drop(Destination::Inbox, p, cx)
@@ -210,7 +211,7 @@ impl Board {
                             .text_sm()
                             .text_color(p.muted)
                             .mb_4()
-                            .child("Keep tasks here until you decide when to work on them."),
+                            .child("Capture ideas here and decide when to work on them later."),
                     )
                     .child(capture)
                     .child(list)
@@ -219,7 +220,7 @@ impl Board {
                             .py_3()
                             .text_xs()
                             .text_color(p.muted)
-                            .child("Quick capture from any page   ⌘ ⇧ I"),
+                            .child("Add to Inbox from any view   ⌘⇧I"),
                     ),
             )
     }

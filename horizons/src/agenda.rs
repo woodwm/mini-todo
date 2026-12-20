@@ -142,7 +142,13 @@ impl Board {
                     .filter_map(|i| i.schedule.block)
                     .map(|(a,b)| u32::from(b.saturating_sub(a)))
                     .sum();
-                let workload = format!("{} open today · {}h {:02}m scheduled", planned - completed.len(), minutes / 60, minutes % 60);
+                let mut workload = format!("{} open today", planned - completed.len());
+                if minutes>0 {
+                    let duration=match (minutes/60,minutes%60) {
+                        (0,m)=>format!("{m}m"),(h,0)=>format!("{h}h"),(h,m)=>format!("{h}h {m}m")
+                    };
+                    workload.push_str(&format!(" · {duration} scheduled"));
+                }
                 let label = if review { "Back to Today" } else { "Plan & review →" };
                 let toggle = self.action(label, p, cx, |b,w,cx| {
                     b.selection.review = !b.selection.review;
@@ -187,7 +193,7 @@ impl Board {
                     div()
                         .text_sm()
                         .text_color(p.muted)
-                        .child("Scheduled days and deadlines, grouped by the earlier date."),
+                        .child("Tasks appear on their planned day or deadline, whichever comes first."),
                 )
             })
             .when(empty, |s| {
@@ -201,15 +207,18 @@ impl Board {
                         .child(match page {
                             Page::Today if review=>"All caught up. No overdue tasks, Inbox items or unfinished goals through this week.",
                             Page::Today => {
-                                "Nothing outstanding today. Add a task or plan from Inbox."
+                                "Nothing outstanding today. Add a task above to plan your day."
                             }
                             Page::Upcoming => {
-                                "Nothing scheduled yet. Choose New task and set a future date."
+                                "No upcoming tasks. Schedule one for tomorrow or a later date."
                             }
                             _ => {
                                 "Completed tasks will appear here. Click a checkmark to reopen one."
                             }
-                        }),
+                        })
+                        .when(page==Page::Upcoming,|s|s.child(div().mt_2().flex().child(self.action("Add for tomorrow",p,cx,move|b,w,cx| {
+                            b.add_at(Placement::new(Horizon::Today,today+Duration::days(1)),point(px(240.),px(100.)),w,cx)
+                        }).text_color(p.accent)))),
                 )
             });
         for ((section, date), items) in groups {
@@ -238,12 +247,14 @@ impl Board {
                 .children(items.into_iter().map(|i| self.agenda_row(i, p, cx)));
         }
         if page == Page::Today && !review {
-            body = body.child(div().mt_4().text_color(p.accent).child(self.action(
-                "Plan from Inbox →",
-                p,
-                cx,
-                |b, w, cx| b.open_inbox(w, cx),
-            )));
+            if self.inbox_count() > 0 {
+                body = body.child(div().mt_4().text_color(p.accent).child(self.action(
+                    "Plan from Inbox →",
+                    p,
+                    cx,
+                    |b, w, cx| b.open_inbox(w, cx),
+                )));
+            }
             if !completed.is_empty() {
                 body = body
                     .child(

@@ -3,10 +3,7 @@ use super::*;
 
 impl Board {
     pub(in crate::board) fn item_details(&self, item: &Item) -> String {
-        let mut labels = vec![calendar::name(item.lane).to_string()];
-        if let Some(date) = item.period {
-            labels.push(date.format("%-d %b %Y").to_string());
-        }
+        let mut labels = vec![planning::when_label(item.lane, item.period, today_date())];
         if item.schedule != Schedule::default() {
             labels.push(hours::summary(item.schedule));
         }
@@ -16,7 +13,7 @@ impl Board {
             labels.push(self.project_name(id).to_string());
         }
         if let Some(day) = item.deadline {
-            labels.push(format!("Due {day}"));
+            labels.push(day.format("Due %-d %b %Y").to_string());
         }
         labels.join(" · ")
     }
@@ -61,6 +58,10 @@ impl Board {
             })
             .child(div().text_xs().text_color(p.muted).child(if count > 100 {
                 format!("Showing 100 of {count} · refine your search")
+            } else if count == 0 {
+                "No matching tasks. Try a shorter search or remove a filter.".into()
+            } else if count == 1 {
+                "1 match".into()
             } else {
                 format!("{count} matches")
             }))

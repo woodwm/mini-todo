@@ -11,6 +11,8 @@ pub(super) struct Tools {
     backup_day: Option<NaiveDate>,
     backing_up: bool,
     note: String,
+    export_status: bool,
+    scroll: ScrollHandle,
 }
 enum Job {
     Backup,
@@ -172,7 +174,11 @@ impl Board {
         self.busy = true;
         self.panel = None;
         self.error = None;
+        self.tools.export_status = matches!(job, Job::Export);
         self.tools.note = "Working…".into();
+        if self.tools.export_status {
+            self.tools.scroll.scroll_to_bottom();
+        }
         let db = self.db.clone();
         let task = cx.background_executor().spawn(async move {
             match job {
@@ -214,6 +220,9 @@ impl Board {
                     Err(e) => b.tools.note = format!("Could not complete operation. {e}"),
                 }
                 b.refresh_tools();
+                if b.tools.export_status && b.page == Page::Settings {
+                    b.tools.scroll.scroll_to_bottom();
+                }
                 cx.notify()
             });
         })
@@ -282,28 +291,23 @@ impl Board {
             }))
         } else {
             let daily = self.tools.daily;
-            body.child(self.action("Show getting started",p,cx,|b,_,cx|{b.guide=true;cx.notify()}).text_color(p.accent))
-            .child(heading("Open Horizons to"))
+            body.child(div().flex().justify_between().items_center().child(heading("Startup"))
+                .child(self.action("Getting started",p,cx,|b,_,cx|{b.guide=true;cx.notify()}).text_color(p.accent)))
+            .child(div().text_color(p.muted).mb_2().child("Choose the view that opens when you launch Horizons."))
             .child(div().flex().gap_2().children(["Horizons","Today","Inbox"].into_iter().map(|name|{
-                self.action(if name=="Today" {"Today focus"} else {name},p,cx,move|b,_,cx|b.preference("startup",name,cx)).when(self.tools.startup==name,|s|s.bg(p.wash).text_color(p.accent))
+                self.action(if name=="Today" {"Today focus"} else {name},p,cx,move|b,_,cx|b.preference("startup",name,cx)).border_1().border_color(p.line).when(self.tools.startup==name,|s|s.border_color(p.accent).bg(p.today).text_color(p.accent))
             })))
-            .child(self.action("Trash →",p,cx,|b,_,cx| {
-                b.page = Page::Trash;
-                b.refresh_tools();
-                cx.notify()
-            }).mt_4().text_color(p.accent))
+            .child(div().mt_4().border_t_1().border_color(p.line))
             .child(heading("Backups and recovery"))
-            .child(div().text_color(p.muted).mb_2().child("Local copies for this profile. Keep the latest seven daily backups and all manual and safety copies."))
+            .child(div().text_color(p.muted).mb_2().child("Horizons keeps the latest seven daily backups and all manual and safety copies on this device."))
             .child(div().flex().flex_wrap().gap_2()
-                .child(self.action(if daily{"✓ Daily backups"}else{"Enable daily backups"},p,cx,move|b,_,cx|b.preference("daily",if daily{"off"}else{"on"},cx)).text_color(p.accent))
+                .child(self.action(if daily{"✓ Daily backups on"}else{"Turn on daily backups"},p,cx,move|b,_,cx|b.preference("daily",if daily{"off"}else{"on"},cx)).text_color(p.accent))
                 .child(self.action("Back up now",p,cx,|b,_,cx|b.run_job(Job::Backup,cx)).bg(p.wash))
                 .child(self.action("Open folder",p,cx,|b,_,cx|{
                     if let Ok(dir)=data::directory(&b.db) && let Ok(url)=url::Url::from_directory_path(dir){cx.open_url(url.as_str())}
                 })))
-            .child(heading("Export tasks"))
-            .child(self.action("Export Markdown, CSV and JSON",p,cx,|b,_,cx|b.run_job(Job::Export,cx)).text_color(p.accent))
-            .child(div().my_2().text_color(p.accent).child(self.tools.note.clone()))
-            .child(heading("Available backups"))
+            .when(!self.tools.export_status && !self.tools.note.is_empty(), |s|s.child(div().my_2().text_color(p.accent).child(self.tools.note.clone())))
+            .child(div().mt_4().font_weight(FontWeight::SEMIBOLD).child("Available backups"))
             .when(self.tools.files.is_empty(),|s|s.child("No backups yet."))
             .children(self.tools.files.iter().enumerate().map(|(idx,file)|{
                 let path=file.clone();
@@ -312,9 +316,21 @@ impl Board {
                 .child(div().id(("restore-copy",idx)).p_2().text_color(p.accent).cursor_pointer().child("Restore…")
                 .on_click(cx.listener(move|b,e:&ClickEvent,_,cx|b.open(Panel::RestoreBackup(path.clone()),e.position(),cx))))
             }))
+            .child(div().mt_4().border_t_1().border_color(p.line))
+            .child(heading("Your data"))
+            .child(div().flex().items_center().justify_between().flex_wrap().child(self.action("Export Markdown, CSV and JSON",p,cx,|b,_,cx|b.run_job(Job::Export,cx)).text_color(p.accent))
+            .child(self.action("Open Trash →",p,cx,|b,_,cx| {
+                b.page = Page::Trash;
+                b.refresh_tools();
+                cx.notify()
+            }).text_color(p.accent)))
+            .when(self.tools.export_status,|s|s.child(div().debug_selector(||"export-status".into()).my_2().text_color(p.accent).child(self.tools.note.clone())))
         };
         div()
             .id("profile-tools")
+            .when(self.page == Page::Settings, |s| {
+                s.track_scroll(&self.tools.scroll)
+            })
             .flex_1()
             .min_w_0()
             .overflow_y_scroll()
@@ -375,4 +391,39 @@ fn restore_reloads_live_preferences() {
     app.run_until_parked();
     win.update(&mut app, |b, _, _| assert!(!b.calendar_expanded && b.guide))
         .unwrap();
+}
+
+#[cfg(all(test, debug_assertions, target_os = "macos", feature = "preview"))]
+#[::core::prelude::v1::test]
+fn export_feedback_stays_visible_after_long_backup_list() {
+    let root = tempfile::tempdir().unwrap();
+    let db = Arc::new(store::open(root.path(), false, today_date()).unwrap());
+    for _ in 0..15 {
+        data::snapshot(&db, "manual").unwrap();
+    }
+    let mut app = TestAppContext::single();
+    app.update(gpui_kit::init);
+    let (board, cx) =
+        app.add_window_view(|w, cx| Board::new(db.clone(), vec![], vec![], false, w, cx));
+    cx.simulate_resize(size(px(560.), px(520.)));
+    cx.update(|_, cx| {
+        board.update(cx, |b, cx| {
+            b.page = Page::Settings;
+            b.refresh_tools();
+            assert!(b.tools.files.len() >= 15);
+            b.run_job(Job::Export, cx);
+        })
+    });
+    cx.run_until_parked();
+    cx.update(|w, cx| {
+        w.draw(cx).clear(cx);
+        let b = board.read(cx);
+        assert!(b.tools.note.starts_with("Exported to "), "{}", b.tools.note);
+    });
+    let status = cx.debug_bounds("export-status").unwrap();
+    let viewport = cx.update(|_, cx| board.read(cx).tools.scroll.bounds());
+    assert!(
+        status.top() >= viewport.top() && status.bottom() <= viewport.bottom(),
+        "{status:?} outside {viewport:?}"
+    );
 }
