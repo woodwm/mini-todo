@@ -75,6 +75,22 @@ impl Board {
     pub(super) fn row_tools(&self, item: &Item, p: Palette, cx: &mut Context<Self>) -> Div {
         let id = item.id;
         let flag = item.priority;
+        // Keep narrow horizons aligned. Their star doubles as the drag handle.
+        if self.page == Page::Horizons {
+            return div().ml(px(-10.)).child(
+                div()
+                    .id(("compact-priority", id as u64))
+                    .cursor(CursorStyle::OpenHand)
+                    .py_1()
+                    .text_color(if flag { p.accent } else { p.muted })
+                    .hover(move |s| s.text_color(p.accent))
+                    .child(if flag { "★" } else { "☆" })
+                    .on_drag(Reorder(id), |d, _, _, cx| cx.new(|_| d.clone()))
+                    .on_click(
+                        cx.listener(move |b, _, _, cx| b.write(Change::Priority(id, !flag), cx)),
+                    ),
+            );
+        }
         div()
             .flex()
             .items_center()

@@ -177,7 +177,7 @@ impl Board {
             self.focus.focus(w, cx);
             cx.notify();
         } else {
-            self.panel = Some(Panel::Inspect(id, Some(editor)));
+            self.panel = Some(Panel::Inspect(id, Some(Box::new(editor))));
         }
     }
 
@@ -284,7 +284,8 @@ impl Board {
 
     pub(crate) fn flush_document(&mut self, cx: &mut Context<Self>) -> bool {
         let (id, d) = match (&mut self.full, &mut self.panel) {
-            (Some((id, d)), _) | (_, Some(Panel::Inspect(id, Some(d)))) => (id, d),
+            (Some((id, d)), _) => (id, d),
+            (_, Some(Panel::Inspect(id, Some(d)))) => (id, d.as_mut()),
             _ => return true,
         };
         if d.refresh_title {
@@ -333,7 +334,7 @@ impl Board {
         }
         if let Some(Panel::Inspect(id, Some(mut d))) = self.panel.take() {
             d.prepare_document(w, cx);
-            self.full = Some((id, d));
+            self.full = Some((id, *d));
             self.focus.focus(w, cx);
             cx.notify();
             self.queue_save(cx);
@@ -356,7 +357,7 @@ impl Board {
                 d.title.update(cx, |field, cx| {
                     field.set_value(self.item(id).title.clone(), w, cx)
                 });
-                self.panel = Some(Panel::Inspect(id, Some(d)));
+                self.panel = Some(Panel::Inspect(id, Some(Box::new(d))));
             }
             self.focus.focus(w, cx);
             cx.notify()

@@ -27,6 +27,13 @@ fn matches_search(title: &str, notes: &str, tags: &str, query_lower: &str) -> bo
     let notes = notes.to_lowercase();
     let tags = tags.to_lowercase();
     let tag_char = |c: char| c.is_alphanumeric() || matches!(c, '_' | '-');
+    if let Some(tag) = query_lower.strip_prefix('#')
+        && tags
+            .split(',')
+            .any(|s| s.trim().trim_start_matches('#') == tag)
+    {
+        return true;
+    }
     query_lower.split_whitespace().all(|term| {
         if let Some(tag) = term.strip_prefix('#').filter(|t| !t.is_empty()) {
             tags.split(',')

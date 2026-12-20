@@ -275,6 +275,16 @@ impl Board {
         )
     }
     pub(super) fn sidebar(&self, p: Palette, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let mut tags = std::collections::BTreeMap::new();
+        for name in self
+            .items
+            .iter()
+            .flat_map(|item| item.tags.split(','))
+            .map(str::trim)
+            .filter(|tag| !tag.is_empty())
+        {
+            tags.entry(name.to_lowercase()).or_insert(name);
+        }
         div()
             .id("sidebar")
             .overflow_y_scroll()
@@ -288,6 +298,7 @@ impl Board {
             .children(
                 Page::ALL
                     .into_iter()
+                    .take(5)
                     .map(|page| self.page_button(page, true, p, cx)),
             )
             .child(
@@ -318,5 +329,46 @@ impl Board {
                         })),
                 )
             })
+            .when(!tags.is_empty(), |s| {
+                s.child(
+                    div()
+                        .mt_4()
+                        .p_2()
+                        .text_xs()
+                        .text_color(p.muted)
+                        .child("TAGS"),
+                )
+                .children(tags.values().enumerate().map(|(idx, name)| {
+                    let tag = format!("#{name}");
+                    div()
+                        .id(("tag", idx))
+                        .truncate()
+                        .cursor_pointer()
+                        .rounded_md()
+                        .px_2()
+                        .py_1()
+                        .hover(move |s| s.bg(p.line))
+                        .child(tag.clone())
+                        .on_click(cx.listener(move |b, e: &ClickEvent, w, cx| {
+                            b.search(None, e.position(), w, cx);
+                            if let Some(Panel::Search(None, query)) = &b.panel {
+                                query.update(cx, |field, cx| field.set_value(tag.clone(), w, cx));
+                            }
+                        }))
+                }))
+            })
+            .child(
+                div()
+                    .mt_4()
+                    .pt_2()
+                    .border_t_1()
+                    .border_color(p.line)
+                    .children(
+                        Page::ALL
+                            .into_iter()
+                            .skip(5)
+                            .map(|page| self.page_button(page, true, p, cx)),
+                    ),
+            )
     }
 }

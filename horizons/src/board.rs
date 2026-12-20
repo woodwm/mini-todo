@@ -191,7 +191,7 @@ enum Panel {
     Pages,
     Earlier(Horizon),
     List(Placement),
-    Inspect(i64, Option<details::Editor>),
+    Inspect(i64, Option<Box<details::Editor>>),
     Task(TaskEditor),
 }
 
@@ -507,10 +507,10 @@ impl Board {
                         if this.page == Page::Trash {
                             this.refresh_tools();
                         }
-                        if let Some((id, _)) = &this.full {
-                            if !this.items.iter().any(|i| i.id == *id) {
-                                this.full = None;
-                            }
+                        if let Some((id, _)) = &this.full
+                            && !this.items.iter().any(|i| i.id == *id)
+                        {
+                            this.full = None;
                         }
                         if let Some(finish) = on_capture {
                             finish(None);
@@ -577,7 +577,6 @@ impl Board {
             .when(selected, |s| s.bg(p.wash))
             .when(
                 !item.done
-                    && self.panel.is_none()
                     && matches!(
                         self.page,
                         Page::Today

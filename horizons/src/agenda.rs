@@ -25,7 +25,9 @@ pub(super) fn same_group(a: &Item, b: &Item, page: Page) -> bool {
     if page == Page::Upcoming {
         next_date(a) == next_date(b)
     } else {
-        section(a, today_date()) == section(b, today_date()) && a.schedule.block == b.schedule.block
+        due(a, today_date())
+            && section(a, today_date()) == section(b, today_date())
+            && a.schedule.block.map(|t| t.0) == b.schedule.block.map(|t| t.0)
     }
 }
 impl Board {

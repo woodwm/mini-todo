@@ -25,7 +25,7 @@ Choose **＋ Add** in a Horizons, Days, Weeks or Months column and press Return 
 
 ## Search
 
-Press **Cmd/Ctrl+F** on the board or choose **Search**. Each word can match a different part of the task. For example, `report review #work` finds a task titled “Report” with “review” in its notes and a saved or inline `#work` tag. Tag matching ignores case and distinguishes `#work` from `#workshop`. Escape closes search.
+Press **Cmd/Ctrl+F** on the board or choose **Search**. Select a saved tag in the sidebar to search for it. Each word can match a different part of the task. For example, `report review #work` finds a task titled “Report” with “review” in its notes and a saved or inline `#work` tag. Tag matching ignores case and distinguishes `#work` from `#workshop`. Escape closes search.
 
 ## Create a task from email
 
@@ -94,7 +94,7 @@ Select **Day** in the editor to enter a local time range such as `09:15-10:45`. 
 
 Choose **Plan…** in Inbox, Today or Upcoming to schedule a day immediately. Use **More options…** for other periods and repeat rules. Date fields also accept today, tomorrow, weekend, next week and weekday names. Setting a deadline does not move the task.
 
-Star a task to give it priority. Today groups starred tasks under **Focus**, keeping overdue items first. Drag the dotted handle onto a task title to reorder within a list or period. Scheduled times still determine chronological order. Drag the title itself to reschedule.
+Star a task to give it priority. Today groups starred tasks under **Focus**, keeping overdue items first. Drag the dotted handle (the star in Horizons columns) onto a task title to reorder within a list or period. Scheduled times still determine chronological order. Drag the title itself to reschedule.
 
 ## Calendar and scheduling
 
