@@ -72,37 +72,41 @@ pub(super) fn weeks(date: NaiveDate) -> Vec<NaiveDate> {
 }
 
 #[derive(Clone)]
-pub(super) struct Dragged(pub(super) i64, pub(super) String);
+pub(super) struct Dragged(pub(super) i64, String, Duration);
 impl Render for Dragged {
     fn render(&mut self, window: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        let p = Palette::new(matches!(
-            window.appearance(),
-            WindowAppearance::Dark | WindowAppearance::VibrantDark
-        ));
-        // Keep the preview beside the pointer even when dragging from a wide or tall task.
-        anchored()
-            .position(window.mouse_position())
-            .offset(point(px(10.), px(12.)))
-            .child(
-                div()
-                    .flex_shrink_0()
-                    .debug_selector(|| "task-drag-preview".into())
-                    .h(px(26.))
-                    .max_w(px(180.))
-                    .px(px(8.))
-                    .rounded_md()
-                    .border_1()
-                    .border_color(p.field_border)
-                    .bg(p.paper)
-                    .shadow_sm()
-                    .opacity(0.94)
-                    .text_color(p.ink)
-                    .text_size(px(12.))
-                    .line_height(px(24.))
-                    .truncate()
-                    .child(self.1.replace(['\r', '\n'], " ")),
-            )
+        drag_preview(window, self.1.replace(['\r', '\n'], " "))
     }
+}
+
+pub(super) fn drag_preview(window: &Window, label: String) -> impl IntoElement + use<> {
+    let p = Palette::new(matches!(
+        window.appearance(),
+        WindowAppearance::Dark | WindowAppearance::VibrantDark
+    ));
+    // Keep the preview beside the pointer even when dragging from a wide or tall task.
+    anchored()
+        .position(window.mouse_position())
+        .offset(point(px(10.), px(12.)))
+        .child(
+            div()
+                .flex_shrink_0()
+                .debug_selector(|| "task-drag-preview".into())
+                .h(px(26.))
+                .max_w(px(180.))
+                .px(px(8.))
+                .rounded_md()
+                .border_1()
+                .border_color(p.field_border)
+                .bg(p.paper)
+                .shadow_sm()
+                .opacity(0.94)
+                .text_color(p.ink)
+                .text_size(px(12.))
+                .line_height(px(24.))
+                .truncate()
+                .child(label),
+        )
 }
 
 fn period_arrow(id: impl Into<ElementId>, step: i32, p: Palette) -> Stateful<Div> {
@@ -240,6 +244,16 @@ impl Board {
         item: &Item,
         cx: &Context<Self>,
     ) -> Stateful<Div> {
+        self.task_drag_at(el, item, Duration::zero(), cx)
+    }
+
+    fn task_drag_at(
+        &self,
+        el: Stateful<Div>,
+        item: &Item,
+        offset: Duration,
+        cx: &Context<Self>,
+    ) -> Stateful<Div> {
         // The preview owns the drag lifetime, including Escape and drops outside the window.
         let dim = cx.has_active_drag()
             && self
@@ -249,7 +263,7 @@ impl Board {
                 .is_some_and(|drag| drag.read(cx).0 == item.id);
         let board = cx.weak_entity();
         el.when(dim, |s| s.opacity(0.55)).on_drag(
-            Dragged(item.id, item.title.clone()),
+            Dragged(item.id, item.title.clone(), offset),
             move |drag, _, _, cx| {
                 let preview = cx.new(|_| drag.clone());
                 let _ = board.update(cx, |b, cx| {
@@ -290,7 +304,7 @@ impl Board {
             Horizon::Week => format!("W{}", date.iso_week().week()),
             _ => "Month goals".into(),
         };
-        let items: Vec<_> = self.items.iter().filter(|i| place.matches(i)).collect();
+        let items: Vec<_> = self.items.iter().filter(|i| place.shows(i)).collect();
         let count = items.len();
         let current = lane.start(date) == lane.start(today_date());
         let key = date.num_days_from_ce().cast_unsigned() as usize * 5 + lane as usize;
@@ -318,7 +332,15 @@ impl Board {
             .drag_over::<Dragged>(move |s, _, _, _| {
                 s.bg(p.accent.opacity(0.10)).border_color(p.accent)
             })
-            .on_drop(cx.listener(move |this, d: &Dragged, _, cx| this.move_task(d.0, place, cx)))
+            .on_drop(cx.listener(move |this, d: &Dragged, _, cx| {
+                // Each visible day of a range is a grip on the same task.
+                let target = if daily {
+                    Placement::new(lane, date - d.2)
+                } else {
+                    place
+                };
+                this.move_task(d.0, target, cx)
+            }))
             .on_click(cx.listener(move |this, e: &ClickEvent, w, cx| {
                 if daily {
                     this.selected = date
@@ -379,7 +401,13 @@ impl Board {
                     .child(
                         div()
                             .id(("entry", id as u64))
-                            .debug_selector(|| "calendar-entry".into())
+                            .debug_selector(|| {
+                                if item.schedule.extra_days > 0 {
+                                    format!("calendar-range-{date}")
+                                } else {
+                                    "calendar-entry".into()
+                                }
+                            })
                             .flex_1()
                             .min_w_0()
                             .truncate()
@@ -387,18 +415,33 @@ impl Board {
                             .cursor_pointer()
                             .when(item.done, |s| s.line_through().text_color(p.muted))
                             .hover(move |s| s.text_color(p.accent))
-                            .child(if let Some((start, _)) = item.schedule.block {
-                                format!("{:02}:{:02}  {}", start / 60, start % 60, item.title)
-                            } else {
-                                item.title.clone()
-                            })
+                            .child(
+                                if let Some((a, b)) = item.day_range().filter(|(a, b)| a != b) {
+                                    let marker = if date == a {
+                                        "→"
+                                    } else if date == b {
+                                        "←"
+                                    } else {
+                                        "↔"
+                                    };
+                                    format!("{marker} {}", item.title)
+                                } else if let Some((start, _)) = item.schedule.block {
+                                    format!("{:02}:{:02}  {}", start / 60, start % 60, item.title)
+                                } else {
+                                    item.title.clone()
+                                },
+                            )
                             .on_mouse_down(
                                 MouseButton::Right,
                                 cx.listener(move |this, e: &MouseDownEvent, _, cx| {
                                     this.open(Panel::Menu(id), e.position, cx)
                                 }),
                             )
-                            .map(|el| self.task_drag_source(el, item, cx))
+                            .map(|el| {
+                                let offset =
+                                    item.day_range().map_or(Duration::zero(), |(a, _)| date - a);
+                                self.task_drag_at(el, item, offset, cx)
+                            })
                             .on_click(cx.listener(move |this, e: &ClickEvent, _, cx| {
                                 cx.stop_propagation();
                                 this.open(Panel::Inspect(id, None), e.position(), cx)

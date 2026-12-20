@@ -123,9 +123,22 @@ impl Repeat {
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Schedule {
+    /// Calendar days after the planned start. Zero means a single day.
+    pub extra_days: u32,
     pub block: Option<(u16, u16)>,
     pub repeat: Repeat,
     pub anchor: Option<u32>,
+}
+
+impl Schedule {
+    pub fn valid_span(self, start: NaiveDate) -> bool {
+        self.repeat == Repeat::Off
+            && self.block.is_none()
+            && start.year() >= 1
+            && start
+                .checked_add_days(Days::new(self.extra_days.into()))
+                .is_some_and(|d| d.year() <= 9999)
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -140,6 +153,14 @@ impl Placement {
     }
     pub fn period_start(self) -> Self {
         Self::new(self.lane, self.lane.start(self.date).unwrap_or(self.date))
+    }
+    // A continuation is visible here but still belongs to its original start for moves.
+    pub fn shows(self, item: &Item) -> bool {
+        if self.lane == Horizon::Today {
+            item.scheduled_on(self.date)
+        } else {
+            self.matches(item)
+        }
     }
     pub fn matches(self, item: &Item) -> bool {
         self.lane == item.lane && self.lane.start(self.date) == item.period

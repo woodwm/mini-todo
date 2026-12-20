@@ -336,12 +336,12 @@ impl Board {
         let (id, lane) = (item.id, item.lane);
         let (done, total) = item.progress;
         let mut info = vec![];
-        if let Some(day) = item.period {
-            info.push(planning::when_label(lane, Some(day), today_date()));
+        if item.period.is_some() {
+            info.push(planning::item_when(item, today_date()));
         } else if lane == Horizon::Lifetime {
             info.push("Lifetime".into());
         }
-        if item.schedule != Schedule::default() {
+        if item.schedule.extra_days == 0 && item.schedule != Schedule::default() {
             info.push(hours::summary(item.schedule));
         }
         div()

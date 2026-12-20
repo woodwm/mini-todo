@@ -3,8 +3,8 @@ use super::*;
 
 impl Board {
     pub(in crate::board) fn item_details(&self, item: &Item) -> String {
-        let mut labels = vec![planning::when_label(item.lane, item.period, today_date())];
-        if item.schedule != Schedule::default() {
+        let mut labels = vec![planning::item_when(item, today_date())];
+        if item.schedule.extra_days == 0 && item.schedule != Schedule::default() {
             labels.push(hours::summary(item.schedule));
         }
         if let Some(id) = item.project

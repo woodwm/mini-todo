@@ -31,6 +31,41 @@ impl Board {
         self.agenda.scroll_to_item(index);
     }
 
+    fn day_heading(
+        &self,
+        date: NaiveDate,
+        stacked: bool,
+        p: Palette,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        let key = date.num_days_from_ce().cast_unsigned() as usize;
+        let today = date == today_date();
+        let selected = date == self.selected;
+        div()
+            .id(("select-day", key))
+            .cursor_pointer()
+            .flex()
+            .items_center()
+            .gap_2()
+            .px_2()
+            .py_3()
+            .border_b_1()
+            .border_color(if selected { p.accent } else { p.line })
+            .when(today, |s| s.text_color(p.accent))
+            .child(
+                div()
+                    .font_family("Georgia")
+                    .text_size(px(22.))
+                    .child(date.day().to_string()),
+            )
+            .child(date.format(if stacked { "%A" } else { "%a" }).to_string())
+            .on_click(cx.listener(move |this, _, w, cx| {
+                this.selected = date;
+                this.focus.focus(w, cx);
+                cx.notify()
+            }))
+    }
+
     fn period_column(
         &self,
         date: NaiveDate,
@@ -53,36 +88,7 @@ impl Board {
         };
         let key = date.num_days_from_ce().cast_unsigned() as usize;
         let today = date == lane.start(today_date()).unwrap();
-        let selected = date == lane.start(self.selected).unwrap();
-        let heading = if weekly {
-            self.week_heading(date, target, align_notes, p, cx)
-                .into_any_element()
-        } else {
-            div()
-                .id(("select-day", key))
-                .cursor_pointer()
-                .flex()
-                .items_center()
-                .gap_2()
-                .px_2()
-                .py_3()
-                .border_b_1()
-                .border_color(if selected { p.accent } else { p.line })
-                .when(today, |s| s.text_color(p.accent))
-                .child(
-                    div()
-                        .font_family("Georgia")
-                        .text_size(px(22.))
-                        .child(date.day().to_string()),
-                )
-                .child(date.format(if stacked { "%A" } else { "%a" }).to_string())
-                .on_click(cx.listener(move |this, _, w, cx| {
-                    this.selected = date;
-                    this.focus.focus(w, cx);
-                    cx.notify()
-                }))
-                .into_any_element()
-        };
+
         let add = self.inline_add(Placement::new(lane, target), key, p, cx);
         let tasks = div()
             .id(("day-tasks", key))
@@ -91,7 +97,17 @@ impl Board {
             .children(
                 self.items
                     .iter()
-                    .filter(|item| place.matches(item))
+                    .filter(|item| {
+                        if item.schedule.extra_days == 0 {
+                            return place.matches(item);
+                        }
+                        stacked
+                            && !weekly
+                            && item.day_range().is_some_and(|(a, b)| {
+                                let monday = Horizon::Week.start(self.selected).unwrap();
+                                date == a.max(monday) && date <= b
+                            })
+                    })
                     .map(|item| self.row(item, p, cx)),
             )
             .child(add);
@@ -111,7 +127,12 @@ impl Board {
                 this.selected = target;
                 this.move_task(d.0, place, cx)
             }))
-            .child(heading)
+            .when(weekly, |s| {
+                s.child(self.week_heading(date, target, align_notes, p, cx))
+            })
+            .when(!weekly && stacked, |s| {
+                s.child(self.day_heading(date, true, p, cx))
+            })
             .child(tasks)
     }
 
@@ -252,18 +273,52 @@ impl Board {
             .child(self.goals_bar(place, stacked, p, cx))
             .child(
                 div()
-                    .id("week-days")
+                    .id("week-planner-body")
                     .flex()
+                    .flex_col()
                     .flex_1()
                     .min_h_0()
-                    .mt_2()
-                    .when(stacked, |s| {
-                        s.flex_col().track_scroll(&self.agenda).overflow_y_scroll()
+                    .on_drop(
+                        cx.listener(|b, drag: &spans::SpanDrag, w, cx| b.drop_span(drag, w, cx)),
+                    )
+                    .when(!weekly && !stacked, |s| {
+                        s.child(
+                            div()
+                                .flex()
+                                .flex_shrink_0()
+                                .mt_2()
+                                .children(dates.iter().map(|&date| {
+                                    let day = Placement::new(Horizon::Today, date);
+                                    self.day_heading(date, false, p, cx)
+                                        .flex_1()
+                                        .min_w_0()
+                                        .border_r_1()
+                                        .when(date == today_date(), |s| s.bg(p.today))
+                                        .email_drop(Destination::At(day), p, cx)
+                                        .drag_over::<Dragged>(move |s, _, _, _| s.bg(p.line))
+                                        .on_drop(cx.listener(move |b, d: &Dragged, _, cx| {
+                                            b.selected = date;
+                                            b.move_task(d.0, day, cx);
+                                        }))
+                                })),
+                        )
+                        .child(self.week_spans(dates[0], p, cx))
                     })
-                    .children(
-                        dates
-                            .into_iter()
-                            .map(|date| self.period_column(date, stacked, align_notes, p, cx)),
+                    .child(
+                        div()
+                            .id("week-days")
+                            .flex()
+                            .flex_1()
+                            .min_h_0()
+                            .when(stacked || weekly, |s| s.mt_2())
+                            .when(stacked, |s| {
+                                s.flex_col().track_scroll(&self.agenda).overflow_y_scroll()
+                            })
+                            .children(
+                                dates.into_iter().map(|date| {
+                                    self.period_column(date, stacked, align_notes, p, cx)
+                                }),
+                            ),
                     ),
             )
     }

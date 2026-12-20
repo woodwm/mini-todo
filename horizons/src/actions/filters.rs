@@ -1,5 +1,5 @@
 use super::agenda;
-use crate::domain::{Horizon, Item};
+use crate::domain::Item;
 use chrono::NaiveDate;
 use std::collections::{HashMap, HashSet};
 
@@ -98,12 +98,12 @@ impl Filters {
         let next = agenda::next_date(i);
         let date_ok = match self.date.as_str() {
             "" => true,
-            "overdue" => !i.done && next.is_some_and(|d| d < today),
+            "overdue" => i.overdue(today),
             "upcoming" => next.is_some_and(|d| d > today),
             "today" => agenda::counts_today(i, today),
-            date => date.parse::<NaiveDate>().is_ok_and(|d| {
-                i.deadline == Some(d) || (i.lane == Horizon::Today && i.period == Some(d))
-            }),
+            date => date
+                .parse::<NaiveDate>()
+                .is_ok_and(|d| i.deadline == Some(d) || i.scheduled_on(d)),
         };
         date_ok && matches_search(&i.title, &i.notes, &i.tags, &self.text)
     }
@@ -112,6 +112,7 @@ impl Filters {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::domain::Horizon;
     use chrono::Duration;
 
     fn task(id: i64, parent: Option<i64>) -> Item {
@@ -168,6 +169,22 @@ mod tests {
             "",
             "#work"
         ));
+    }
+
+    #[test]
+    fn active_ranges_are_searchable_until_their_last_day() {
+        let today: NaiveDate = "2028-02-29".parse().unwrap();
+        let mut i = task(1, None);
+        i.period = today.pred_opt();
+        i.schedule.extra_days = 2;
+        let matches = |q: &str, d| Filters::parse(q).accepts(&i, d, || "");
+        assert!(matches("when:2028-02-29", today));
+        assert!(matches("when:2028-03-01", today));
+        assert!(!matches("when:2028-03-02", today));
+        assert!(matches("when:today", today));
+        assert!(!matches("when:upcoming", today));
+        assert!(!matches("when:overdue", today + Duration::days(1)));
+        assert!(matches("when:overdue", today + Duration::days(2)));
     }
 
     #[test]

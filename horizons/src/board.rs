@@ -29,6 +29,8 @@ mod selection;
 mod settings;
 #[path = "shortcuts.rs"]
 mod shortcuts;
+#[path = "spans.rs"]
+mod spans;
 use email_drop::{Destination, EmailDrop};
 #[path = "kanban.rs"]
 mod kanban;
@@ -261,6 +263,8 @@ pub struct Board {
     calendar_expanded: bool,
     selected: NaiveDate,
     agenda: ScrollHandle,
+    span_scroll: ScrollHandle,
+    span_grab: std::rc::Rc<std::cell::Cell<NaiveDate>>,
     month_scroll: ScrollHandle,
     horizon_scroll: ScrollHandle,
     task_drag: Option<WeakEntity<calendar::Dragged>>,
@@ -378,6 +382,8 @@ impl Board {
             sidebar: true,
             selected: now,
             agenda: ScrollHandle::new(),
+            span_scroll: ScrollHandle::new(),
+            span_grab: std::rc::Rc::new(std::cell::Cell::new(now)),
             month_scroll: ScrollHandle::new(),
             horizon_scroll: ScrollHandle::new(),
             task_drag: None,

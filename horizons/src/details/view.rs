@@ -185,7 +185,7 @@ impl Board {
 
     fn task_properties(&self, item: &Item, p: Palette, cx: &mut Context<Self>) -> Div {
         let id = item.id;
-        let when = planning::when_label(item.lane, item.period, today_date());
+        let when = planning::item_when(item, today_date());
         let deadline = item
             .deadline
             .map(|day| day.format("%a, %-d %b %Y").to_string())
@@ -204,22 +204,25 @@ impl Board {
                     move |b, e: &ClickEvent, w, cx| b.open_when(id, e.position(), w, cx),
                 )),
             )
-            .when(item.schedule != Schedule::default(), |s| {
-                s.child(
-                    div()
-                        .id("schedule-summary")
-                        .cursor_pointer()
-                        .pr(px(30.))
-                        .text_right()
-                        .text_xs()
-                        .text_color(p.muted)
-                        .hover(move |s| s.text_color(p.accent))
-                        .child(hours::summary(item.schedule))
-                        .on_click(cx.listener(move |b, e: &ClickEvent, w, cx| {
-                            b.open_when(id, e.position(), w, cx)
-                        })),
-                )
-            })
+            .when(
+                item.schedule.extra_days == 0 && item.schedule != Schedule::default(),
+                |s| {
+                    s.child(
+                        div()
+                            .id("schedule-summary")
+                            .cursor_pointer()
+                            .pr(px(30.))
+                            .text_right()
+                            .text_xs()
+                            .text_color(p.muted)
+                            .hover(move |s| s.text_color(p.accent))
+                            .child(hours::summary(item.schedule))
+                            .on_click(cx.listener(move |b, e: &ClickEvent, w, cx| {
+                                b.open_when(id, e.position(), w, cx)
+                            })),
+                    )
+                },
+            )
             .child(
                 ui::row(
                     "deadline",

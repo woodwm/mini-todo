@@ -136,6 +136,13 @@ impl Board {
     }
     fn set_hour(&mut self, id: i64, start: Option<u16>, cx: &mut Context<Self>) {
         let item = self.item(id);
+        if item.schedule.extra_days > 0 {
+            if start.is_some() {
+                self.error = Some("Remove the end date before adding a time.".into());
+                cx.notify();
+            }
+            return;
+        }
         let mut schedule = item.schedule;
         let length = schedule.block.map_or(60, |(a, b)| b - a);
         if start.is_some_and(|s| s + length > 1440) {
@@ -252,7 +259,7 @@ impl Board {
 
     pub(super) fn hours_page(&self, p: Palette, w: &Window, cx: &mut Context<Self>) -> Div {
         let day = Placement::new(Horizon::Today, self.selected);
-        let items = self.items.iter().filter(|i| day.matches(i));
+        let items = self.items.iter().filter(|i| day.shows(i));
         let blocks = layout(
             items
                 .clone()

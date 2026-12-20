@@ -21,6 +21,28 @@ pub struct Item {
 }
 
 impl Item {
+    pub fn day_range(&self) -> Option<(NaiveDate, NaiveDate)> {
+        if self.lane != Horizon::Today {
+            return None;
+        }
+        let start = self.period?;
+        Some((
+            start,
+            start.checked_add_days(chrono::Days::new(self.schedule.extra_days.into()))?,
+        ))
+    }
+
+    pub fn scheduled_on(&self, date: NaiveDate) -> bool {
+        self.day_range()
+            .is_some_and(|(a, b)| a <= date && date <= b)
+    }
+
+    pub fn overdue(&self, today: NaiveDate) -> bool {
+        !self.done
+            && (self.deadline.is_some_and(|d| d < today)
+                || self.day_range().is_some_and(|(_, end)| end < today))
+    }
+
     // Moving a recurring task to a different day starts a new monthly anchor.
     // Undo uses the previous schedule verbatim, including its original anchor.
     pub fn edit(&self, title: String, place: Placement, mut schedule: Schedule) -> Change {

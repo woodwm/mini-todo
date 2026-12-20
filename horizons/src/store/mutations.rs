@@ -1,5 +1,7 @@
 use super::queries::{projects, read, read_items};
-use crate::domain::{Change, Column, Horizon, Item, Project, Repeat, Schedule, workflow};
+use crate::domain::{
+    Change, Column, Horizon, Item, Placement, Project, Repeat, Schedule, workflow,
+};
 use chrono::{Datelike, NaiveDate};
 use mini_todo_core::{Database, ids};
 use rusqlite::{Connection, OptionalExtension, Result};
@@ -85,12 +87,28 @@ pub fn autosave(db: &Database, id: i64, title: &str, notes: &str, tags: &str) ->
     db.with_transaction(|tx| save_details(tx, id, title, notes, tags))
 }
 
-fn set_schedule(c: &Connection, id: i64, lane: Horizon, schedule: Schedule) -> Result<()> {
-    let s = if lane == Horizon::Today {
+fn set_schedule(c: &Connection, id: i64, place: Placement, schedule: Schedule) -> Result<()> {
+    let s = if place.lane == Horizon::Today {
         schedule
     } else {
         Schedule::default()
     };
+    if s.extra_days > 0 {
+        if !s.valid_span(place.date) {
+            return Err(rusqlite::Error::InvalidQuery);
+        }
+        c.execute_batch(
+            "CREATE TABLE IF NOT EXISTS task_spans(
+            task INTEGER PRIMARY KEY REFERENCES placements(item) ON DELETE CASCADE,
+            extra_days INTEGER NOT NULL CHECK(extra_days>0))",
+        )?;
+        c.execute(
+            "INSERT OR REPLACE INTO task_spans VALUES(?1,?2)",
+            (id, s.extra_days),
+        )?;
+    } else if super::queries::has_spans(c)? {
+        c.execute("DELETE FROM task_spans WHERE task=?1", [id])?;
+    }
     if s.block
         .is_some_and(|(start, end)| start >= end || end > 1440)
     {
@@ -262,7 +280,7 @@ pub(super) fn commit_inner(db: &Database, change: Change, incremental: bool) -> 
                 let id = insert(tx, &email.title, place.lane, None, place.date)?;
                 tx.execute("UPDATE placements SET notes=?1 WHERE item=?2", (email.notes, id))?;
                 if schedule != Schedule::default() {
-                    set_schedule(tx, id, place.lane, schedule)?;
+                    set_schedule(tx, id, place, schedule)?;
                 }
                 assign(tx, id, project)?;
                 created = Some(id);
@@ -270,7 +288,7 @@ pub(super) fn commit_inner(db: &Database, change: Change, incremental: bool) -> 
             Change::Create { title, place, parent, schedule, project } => {
                 let id = insert(tx, &title, place.lane, parent, place.date)?;
                 if schedule != Schedule::default() {
-                    set_schedule(tx, id, place.lane, schedule)?;
+                    set_schedule(tx, id, place, schedule)?;
                 }
                 assign(tx, id, project)?;
                 created = Some(id);
@@ -374,7 +392,7 @@ pub(super) fn commit_inner(db: &Database, change: Change, incremental: bool) -> 
                     "UPDATE placements SET lane=?1,period=?2 WHERE item=?3",
                     (place.lane as usize, period, id),
                 )?;
-                set_schedule(tx, id, place.lane, schedule)?;
+                set_schedule(tx, id, place, schedule)?;
             }
         }
         }

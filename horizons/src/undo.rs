@@ -21,6 +21,7 @@ fn history_tracks_successful_saves_and_generated_ids() {
     let schedule = Schedule {
         repeat: Repeat::Weekly,
         block: Some((540, 600)),
+        extra_days: 0,
         anchor: None,
     };
     step(&|b, cx| {

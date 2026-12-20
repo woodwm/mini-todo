@@ -18,8 +18,19 @@ impl Board {
                 self.focus.focus(w, cx);
             }
             Some(Panel::When(_, plan) | Panel::Task(TaskEditor { plan, .. })) => {
-                plan.date
-                    .update(cx, |input, cx| input.set_value(date.to_string(), w, cx));
+                if plan.picking_end && plan.lane == Horizon::Today {
+                    let Some(start) = parse_date(&plan.date.read(cx).value(), today_date())
+                        .filter(|d| *d <= date)
+                    else {
+                        self.error = Some("Choose an end date on or after the start.".into());
+                        cx.notify();
+                        return;
+                    };
+                    plan.extra_days = (date - start).num_days() as u32;
+                } else {
+                    plan.date
+                        .update(cx, |input, cx| input.set_value(date.to_string(), w, cx));
+                }
                 plan.collapse();
             }
             Some(Panel::Field(Field::Deadline(_), f)) => {
@@ -42,6 +53,15 @@ impl Board {
             Some(Panel::Browse(lane)) => *lane,
             Some(Panel::When(_, plan) | Panel::Task(TaskEditor { plan, .. })) => plan.lane,
             _ => Horizon::Today,
+        };
+        let range = match &self.panel {
+            Some(Panel::When(_, plan) | Panel::Task(TaskEditor { plan, .. }))
+                if lane == Horizon::Today =>
+            {
+                parse_date(&plan.date.read(cx).value(), today)
+                    .map(|start| (start, start + Duration::days(plan.extra_days.into())))
+            }
+            _ => None,
         };
         let shortcuts: &[&str] = match lane {
             Horizon::Week => &["This week", "Next week"],
@@ -103,12 +123,16 @@ impl Board {
                     let picked = lane.start(date) == selected.and_then(|d| lane.start(d));
                     div()
                         .id(("date-pick", date.num_days_from_ce() as u64))
+                        .debug_selector(|| format!("pick-{date}"))
                         .flex_1()
                         .py(px(3.))
                         .text_center()
                         .rounded_md()
                         .when(lane.start(date) == lane.start(today), |s| {
                             s.text_color(p.accent).font_weight(FontWeight::BOLD)
+                        })
+                        .when(range.is_some_and(|(a, b)| a <= date && date <= b), |s| {
+                            s.bg(p.accent.opacity(0.14))
                         })
                         .when(picked, |s| s.bg(p.accent).text_color(p.paper))
                         .when(!valid, |s| s.opacity(0.3))

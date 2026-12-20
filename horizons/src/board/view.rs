@@ -325,7 +325,7 @@ impl Render for Board {
                     s.when_some(self.move_notice.as_ref(), |s, (id, _)| {
                         let id = *id;
                         let item = self.item(id);
-                        let label = planning::when_label(item.lane, item.period, day);
+                        let label = planning::item_when(item, day);
                         s.child(
                             div()
                                 .absolute()

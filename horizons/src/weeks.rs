@@ -22,10 +22,8 @@ impl Board {
         let selected = Horizon::Week.start(self.selected) == Some(monday);
         let current = Horizon::Week.start(today_date()) == Some(monday);
         let daily = self.items.iter().filter(|item| {
-            item.lane == Horizon::Today
-                && item
-                    .period
-                    .is_some_and(|day| day >= monday && day < monday + Duration::weeks(1))
+            item.day_range()
+                .is_some_and(|(start, end)| start < monday + Duration::weeks(1) && end >= monday)
         });
         let total = daily.clone().count();
         let done = daily.filter(|item| item.done).count();

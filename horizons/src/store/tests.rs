@@ -121,6 +121,7 @@ fn moving_recurring_tasks_preserves_only_applicable_schedule_fields() {
     let schedule = Schedule {
         block: Some((540, 600)),
         repeat: Repeat::Monthly,
+        extra_days: 0,
         anchor: Some(31),
     };
     let items = apply(
@@ -452,6 +453,7 @@ fn recurring_blocks_stay_on_board_and_undo_atomically() {
     let schedule = Schedule {
         repeat: Repeat::Monthly,
         block: Some((510, 570)),
+        extra_days: 0,
         anchor: None,
     };
     let id = commit(
@@ -489,6 +491,80 @@ fn recurring_blocks_stay_on_board_and_undo_atomically() {
     assert_eq!(items[2].project, None);
     assert_eq!(items[1].project, Some(10));
     assert_eq!(items[2].schedule.repeat, Repeat::Monthly);
+    drop(db);
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn multi_day_task_round_trip_and_boundaries() {
+    let root = std::env::temp_dir().join(format!("span-{}", ids::new_id()));
+    let day: NaiveDate = "2028-02-28".parse().unwrap();
+    let mid = day.succ_opt().unwrap();
+    let end: NaiveDate = "2028-03-01".parse().unwrap();
+    let db = open(&root, false, day).unwrap();
+    let old = recovery::snapshot(&db, "manual").unwrap();
+    let place = Placement::new(Today, day);
+    let schedule = Schedule {
+        extra_days: 2,
+        ..Default::default()
+    };
+    let created = apply(
+        &db,
+        Change::Create {
+            title: "Trip".into(),
+            place,
+            parent: None,
+            schedule,
+            project: None,
+        },
+    )
+    .unwrap();
+    let item = &created[0];
+    assert_eq!(item.day_range(), Some((day, end)));
+    assert!(item.scheduled_on(mid) && item.scheduled_on(end));
+    assert!(!item.overdue(end) && item.overdue(end.succ_opt().unwrap()));
+    assert!(!item.scheduled_on(day.pred_opt().unwrap()));
+    let id = item.id;
+    let items = apply(&db, Change::Deadline(id, Some(day))).unwrap();
+    assert!(items[0].overdue(mid));
+    for bad in [
+        Schedule {
+            repeat: Repeat::Weekly,
+            ..schedule
+        },
+        Schedule {
+            block: Some((480, 540)),
+            ..schedule
+        },
+    ] {
+        assert!(commit(&db, Change::Edit(id, "Invalid".into(), place, bad)).is_err());
+    }
+    let next: NaiveDate = "2028-12-31".parse().unwrap();
+    let items = apply(&db, item.move_to(Placement::new(Today, next))).unwrap();
+    assert_eq!(
+        items[0].day_range(),
+        Some((next, "2029-01-02".parse().unwrap()))
+    );
+    assert_eq!(items[0].deadline, Some(day));
+    let snapshot = recovery::snapshot(&db, "manual").unwrap();
+    let export = recovery::export(&db).unwrap();
+    for file in ["Tasks.csv", "Tasks.md", "Tasks.json"] {
+        assert!(
+            std::fs::read_to_string(export.join(file))
+                .unwrap()
+                .contains("2029-01-02")
+        );
+    }
+    let items = apply(&db, Change::Complete(id, true)).unwrap();
+    assert!(items[0].done && !items[0].overdue(next));
+    let items = apply(&db, items[0].move_to(Placement::new(Week, next))).unwrap();
+    assert_eq!(items[0].schedule, Schedule::default());
+    recovery::restore(&db, &old).unwrap();
+    assert!(load(&db).unwrap().is_empty());
+    recovery::restore(&db, &snapshot).unwrap();
+    drop(db);
+    let db = open(&root, false, day).unwrap();
+    assert_eq!(load(&db).unwrap()[0].schedule, schedule);
     drop(db);
     std::fs::remove_dir_all(root).unwrap();
 }

@@ -129,23 +129,22 @@ impl Board {
                 content = content.child(self.confirm_restore(file, p, cx))
             }
             Panel::When(id, ref plan) => {
-                content =
-                    content
-                        .child(div().font_weight(FontWeight::SEMIBOLD).child("Schedule"))
-                        .child(self.plan_editor(plan, p, cx))
-                        .when(
-                            plan.lane != Horizon::Today
-                                && self.item(id).schedule != Schedule::default(),
-                            |s| {
-                                s.child(div().text_xs().text_color(p.accent).child(
-                                    "Applying this change removes the time and repeat rule.",
-                                ))
-                            },
-                        )
-                        .when_some(self.error.clone(), |s, e| {
-                            s.child(div().text_color(p.accent).text_xs().child(e))
-                        })
-                        .child(self.plan_actions(plan, "Apply", p, cx));
+                content = content
+                    .child(div().font_weight(FontWeight::SEMIBOLD).child("Schedule"))
+                    .child(self.plan_editor(plan, p, cx))
+                    .when(
+                        plan.lane != Horizon::Today
+                            && self.item(id).schedule != Schedule::default(),
+                        |s| {
+                            s.child(div().text_xs().text_color(p.accent).child(
+                                "Applying this change clears any end date, time or repeat rule.",
+                            ))
+                        },
+                    )
+                    .when_some(self.error.clone(), |s, e| {
+                        s.child(div().text_color(p.accent).text_xs().child(e))
+                    })
+                    .child(self.plan_actions(plan, "Apply", p, cx));
             }
             Panel::Browse(lane) => {
                 content = content
@@ -183,7 +182,7 @@ impl Board {
                             .children(
                                 self.items
                                     .iter()
-                                    .filter(|i| place.matches(i))
+                                    .filter(|i| place.shows(i))
                                     .map(|i| self.row(i, p, cx)),
                             ),
                     )

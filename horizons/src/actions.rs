@@ -68,7 +68,7 @@ impl Board {
                     self.item(id).title,
                     place.lane.subtitle(place.date)
                 ),
-                "This clears the time block and repeat rule.",
+                "This clears any end date, time or repeat rule.",
                 ui::primary("confirm-move", "Move", p).on_click(
                     cx.listener(move |b, _, _, cx| b.write(b.item(id).move_to(place), cx)),
                 ),

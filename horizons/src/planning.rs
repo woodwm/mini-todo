@@ -38,6 +38,24 @@ pub(super) fn hint(text: &'static str) -> impl Fn(&mut Window, &mut App) -> AnyV
     move |_, cx| cx.new(|_| Hint(text)).into()
 }
 
+pub(super) fn range_label(start: NaiveDate, end: NaiveDate) -> String {
+    let first = if start.year() != end.year() {
+        "%-d %b %Y"
+    } else if start.month() != end.month() {
+        "%-d %b"
+    } else {
+        "%-d"
+    };
+    format!("{}–{}", start.format(first), end.format("%-d %b %Y"))
+}
+
+pub(super) fn item_when(item: &Item, today: NaiveDate) -> String {
+    match item.day_range() {
+        Some((start, end)) if start != end => range_label(start, end),
+        _ => when_label(item.lane, item.period, today),
+    }
+}
+
 pub(super) fn when_label(lane: Horizon, date: Option<NaiveDate>, today: NaiveDate) -> String {
     match lane {
         Horizon::Inbox => "Inbox · Unscheduled".into(),

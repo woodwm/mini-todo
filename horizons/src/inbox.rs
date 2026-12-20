@@ -290,6 +290,7 @@ fn planning_from_inbox_keeps_one_task_and_protects_schedules() {
     let schedule = Schedule {
         block: Some((540, 600)),
         repeat: Repeat::Weekly,
+        extra_days: 0,
         anchor: None,
     };
     win.update(&mut app, |b, _, cx| {

@@ -28,6 +28,8 @@ pub(super) struct Plan {
     typing_date: bool,
     pub lane: Horizon,
     pub date: Entity<InputState>,
+    pub(super) extra_days: u32,
+    pub(super) picking_end: bool,
     pub start: Entity<InputState>,
     pub end: Entity<InputState>,
     pub repeat: Repeat,
@@ -51,6 +53,8 @@ impl Plan {
             .unwrap_or_default();
         Self {
             lane: place.lane,
+            extra_days: schedule.extra_days,
+            picking_end: false,
             date: input(place.date.to_string(), "YYYY-MM-DD", w, cx),
             start: input(start, "Start", w, cx),
             end: input(end, "End", w, cx),
@@ -80,7 +84,16 @@ impl Plan {
                     |_| "Enter a start and a later end on the same day, e.g. 09:00 to 10:30.",
                 )?;
             }
+            schedule.extra_days = self.extra_days;
             schedule.repeat = self.repeat;
+            if self.extra_days > 0 {
+                if schedule.block.is_some() || self.repeat != Repeat::Off {
+                    return Err("Remove the time and repeat rule before adding an end date.");
+                }
+                if !schedule.valid_span(date) {
+                    return Err("Choose an earlier date.");
+                }
+            }
         }
         Ok((Placement::new(self.lane, date), schedule))
     }
@@ -89,6 +102,7 @@ impl Plan {
         self.section = None;
         self.dropdown = None;
         self.typing_date = false;
+        self.picking_end = false;
     }
 
     fn reveal_invalid(&mut self, cx: &App) {
@@ -96,6 +110,8 @@ impl Plan {
         if planning::parse_date(&self.date.read(cx).value(), today_date()).is_none() {
             self.section = Some(Section::Date);
             self.typing_date = self.lane == Horizon::Today;
+        } else if self.extra_days > 0 {
+            self.section = Some(Section::Date);
         } else {
             self.open_time();
         }
@@ -444,11 +460,13 @@ impl Board {
                     if plan.section == Some(Section::Date) {
                         stops.push(plan.date.focus_handle(cx));
                     }
-                    stops.push(plan.rows[Section::Time as usize].clone());
-                    if plan.section == Some(Section::Time) {
-                        stops.extend([plan.start.focus_handle(cx), plan.end.focus_handle(cx)]);
+                    if plan.extra_days == 0 {
+                        stops.push(plan.rows[Section::Time as usize].clone());
+                        if plan.section == Some(Section::Time) {
+                            stops.extend([plan.start.focus_handle(cx), plan.end.focus_handle(cx)]);
+                        }
+                        stops.push(plan.rows[Section::Repeat as usize].clone());
                     }
-                    stops.push(plan.rows[Section::Repeat as usize].clone());
                 }
                 stops.push(plan.submit.clone());
                 let n = stops.len();
@@ -493,6 +511,7 @@ impl Board {
                         let i = (plan.lane as isize + step).rem_euclid(Horizon::ALL.len() as isize);
                         plan.lane = Horizon::ALL[i as usize];
                         plan.typing_date = false;
+                        plan.picking_end = false;
                         self.picker = None;
                     }
                     Some(Section::Repeat) => {
@@ -538,7 +557,12 @@ impl Board {
     pub(super) fn plan_editor(&self, plan: &Plan, p: Palette, cx: &mut Context<Self>) -> Div {
         let today = today_date();
         let date = planning::parse_date(&plan.date.read(cx).value(), today);
-        let label = planning::when_label(plan.lane, date, today);
+        let label = match date {
+            Some(start) if plan.lane == Horizon::Today && plan.extra_days > 0 => {
+                planning::range_label(start, start + Duration::days(plan.extra_days.into()))
+            }
+            _ => planning::when_label(plan.lane, date, today),
+        };
         div()
             .flex()
             .flex_col()
@@ -547,7 +571,7 @@ impl Board {
             .when(plan.section == Some(Section::Date), |s| {
                 s.child(self.date_options(plan, date, p, cx))
             })
-            .when(plan.lane == Horizon::Today, |s| {
+            .when(plan.lane == Horizon::Today && plan.extra_days == 0, |s| {
                 let a = plan.start.read(cx).value();
                 let b = plan.end.read(cx).value();
                 let time = if plan.section == Some(Section::Time) {
@@ -587,6 +611,7 @@ impl Board {
                 if let Some(plan) = b.plan_mut() {
                     plan.lane = lane;
                     plan.typing_date = false;
+                    plan.picking_end = false;
                     if lane.undated() {
                         plan.section = None;
                     }
@@ -605,8 +630,16 @@ impl Board {
             .child(ui::segments(p).children(choices))
             .when(!plan.lane.undated() && !plan.typing_date, |s| {
                 s.child(
-                    self.picker(date, p, cx)
-                        .debug_selector(|| "schedule-calendar".to_string()),
+                    self.picker(
+                        if plan.picking_end {
+                            date.map(|d| d + Duration::days(plan.extra_days.into()))
+                        } else {
+                            date
+                        },
+                        p,
+                        cx,
+                    )
+                    .debug_selector(|| "schedule-calendar".to_string()),
                 )
             })
             .when(plan.typing_date, |s| {
@@ -615,31 +648,90 @@ impl Board {
             .when(plan.lane == Horizon::Today, |s| {
                 let typing = plan.typing_date;
                 s.child(
-                    div().flex().justify_end().child(
-                        self.action(
-                            if typing {
-                                "Show calendar"
+                    div()
+                        .flex()
+                        .items_center()
+                        .when(!typing, |s| {
+                            let label = if plan.picking_end {
+                                "Cancel"
+                            } else if plan.extra_days > 0 {
+                                "Edit end date"
                             } else {
-                                "Type date…"
-                            },
-                            p,
-                            cx,
-                            move |b, w, cx| {
-                                if let Some(plan) = b.plan_mut() {
-                                    plan.typing_date = !typing;
-                                    if !typing {
-                                        plan.date.update(cx, |f, cx| f.focus(w, cx));
-                                    } else {
-                                        b.focus.focus(w, cx);
+                                "＋ Add end date"
+                            };
+                            s.when(plan.picking_end, |s| {
+                                s.child(div().text_xs().child("Select the last day"))
+                                    .child(div().flex_1())
+                            })
+                            .child(
+                                self.action(label, p, cx, |b, w, cx| {
+                                    if let Some(plan) = b.plan_mut() {
+                                        if plan.repeat != Repeat::Off
+                                            || !plan.start.read(cx).value().trim().is_empty()
+                                            || !plan.end.read(cx).value().trim().is_empty()
+                                        {
+                                            b.error = Some(
+                                                "Clear the time and turn off repeat first.".into(),
+                                            );
+                                        } else {
+                                            plan.picking_end = !plan.picking_end;
+                                            b.picker = None;
+                                            b.error = None;
+                                            b.focus.focus(w, cx);
+                                        }
+                                        cx.notify();
                                     }
-                                    b.picker = None;
-                                    cx.notify()
-                                }
-                            },
-                        )
-                        .text_xs()
-                        .text_color(p.muted),
-                    ),
+                                })
+                                .debug_selector(|| "choose-end-date".into())
+                                .text_xs()
+                                .text_color(p.accent),
+                            )
+                            .when(
+                                plan.extra_days > 0 && !plan.picking_end,
+                                |s| {
+                                    s.child(
+                                        self.action("Clear end", p, cx, |b, _, cx| {
+                                            if let Some(plan) = b.plan_mut() {
+                                                plan.extra_days = 0;
+                                                plan.picking_end = false;
+                                                b.picker = None;
+                                                b.error = None;
+                                                cx.notify();
+                                            }
+                                        })
+                                        .text_xs()
+                                        .text_color(p.muted),
+                                    )
+                                },
+                            )
+                        })
+                        .when(!plan.picking_end, |s| {
+                            s.child(div().flex_1()).child(
+                                self.action(
+                                    if typing {
+                                        "Show calendar"
+                                    } else {
+                                        "Type date…"
+                                    },
+                                    p,
+                                    cx,
+                                    move |b, w, cx| {
+                                        if let Some(plan) = b.plan_mut() {
+                                            plan.typing_date = !typing;
+                                            if !typing {
+                                                plan.date.update(cx, |f, cx| f.focus(w, cx));
+                                            } else {
+                                                b.focus.focus(w, cx);
+                                            }
+                                            b.picker = None;
+                                            cx.notify()
+                                        }
+                                    },
+                                )
+                                .text_xs()
+                                .text_color(p.muted),
+                            )
+                        }),
                 )
             })
     }
@@ -835,6 +927,7 @@ impl Board {
         };
         let item = self.item(*id);
         if place.matches(item)
+            && item.schedule.extra_days == schedule.extra_days
             && item.schedule.block == schedule.block
             && item.schedule.repeat == schedule.repeat
         {

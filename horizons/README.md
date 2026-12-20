@@ -158,6 +158,14 @@ Open **Calendar → Year** or launch with `--months`. Click the year heading on 
 - Click a month name or press Return to open its weeks. The selected date is shared with Month, Week and Calendar.
 - Drag a goal between months or into **Year goals** to leave the month open. Moving a goal preserves its children and their dates. Use **When → Year** for a different year.
 
+## Multi-day tasks
+
+In **When**, choose **Day** and set the start date. Expand **When** again, choose **＋ Add end date** and select the last day. Save the task or choose **Apply**. Use **Edit end date** to change the last day or **Clear end** to return to a single day. Changing the start date moves the whole range. Clear any time and turn off repeat before adding a range.
+
+In **Calendar → Week**, drag the middle of a bar to move it or either end to resize by whole days. Escape cancels a drag and Undo reverses a change. Arrows mark continuations across weeks. Use **When** to change an endpoint outside the visible week. Scroll the bars if more than three rows overlap. Narrow windows list each range once on its first visible day.
+
+The task appears in **Any time** and on the calendar for each planned date. Completing it anywhere completes it once. An open task becomes overdue after its last planned day or an earlier deadline. Moving it leaves its deadline unchanged.
+
 ## Week and month notes
 
 Hover over a week or month heading on Horizons or in Calendar and click the pencil. Type a short note such as “Teaching Week 1” or “Mid-semester break”. Press Return or click outside to save. Escape cancels the edit.

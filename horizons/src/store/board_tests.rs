@@ -12,6 +12,7 @@ fn migrate_board_and_move_cards_without_rescheduling() {
     let schedule = Schedule {
         block: Some((480, 510)),
         repeat: Repeat::Weekly,
+        extra_days: 0,
         anchor: None,
     };
     let item = commit(

@@ -193,7 +193,7 @@ pub fn export(db: &Database) -> Outcome<PathBuf> {
         let mut data = Vec::new();
         writeln!(
             table,
-            "ID,Title,Completed,Horizon,Period,Deadline,Priority,Board,Column,Parent,Tags,Notes,Time,Repeat"
+            "ID,Title,Completed,Horizon,Period,Deadline,Priority,Board,Column,Parent,Tags,Notes,Time,Repeat,EndDate"
         )?;
         for i in items {
             let project = projects.iter().find(|p| Some(p.id) == i.project);
@@ -203,6 +203,11 @@ pub fn export(db: &Database) -> Outcome<PathBuf> {
                 .map(|c| c.name.as_str())
                 .unwrap_or("");
             let period = i.period.map(|d| d.to_string()).unwrap_or_default();
+            let end = i
+                .day_range()
+                .filter(|(a, b)| a != b)
+                .map(|(_, b)| b.to_string())
+                .unwrap_or_default();
             let deadline = i.deadline.map(|d| d.to_string()).unwrap_or_default();
             let parent = i.parent.map(|n| n.to_string()).unwrap_or_default();
             let time = i
@@ -214,7 +219,7 @@ pub fn export(db: &Database) -> Outcome<PathBuf> {
             let lane = ["Day", "Week", "Month", "Year", "Lifetime", "Inbox"][i.lane as usize];
             writeln!(
                 table,
-                "{},{},{},{},{},{},{},{},{},{},{},{},{},{}",
+                "{},{},{},{},{},{},{},{},{},{},{},{},{},{},{}",
                 i.id,
                 csv(&i.title),
                 i.done,
@@ -228,7 +233,8 @@ pub fn export(db: &Database) -> Outcome<PathBuf> {
                 csv(&i.tags),
                 csv(&i.notes),
                 time,
-                repeat
+                repeat,
+                end
             )?;
             writeln!(
                 md,
@@ -236,14 +242,18 @@ pub fn export(db: &Database) -> Outcome<PathBuf> {
                 if i.done { "x" } else { " " },
                 i.title,
                 lane,
-                period,
+                if end.is_empty() {
+                    period.clone()
+                } else {
+                    format!("{period} – {end}")
+                },
                 time,
                 board,
                 column,
                 i.tags,
                 i.notes
             )?;
-            data.push(serde_json::json!({"id":i.id.to_string(),"title":i.title,"completed":i.done,"horizon":lane,"period":period,"deadline":deadline,"priority":i.priority,"parent":parent,"board":board,"column":column,"tags":i.tags,"notes":i.notes,"time":time,"repeat":repeat}));
+            data.push(serde_json::json!({"id":i.id.to_string(),"title":i.title,"completed":i.done,"horizon":lane,"period":period,"end_date":end,"deadline":deadline,"priority":i.priority,"parent":parent,"board":board,"column":column,"tags":i.tags,"notes":i.notes,"time":time,"repeat":repeat}));
         }
         serde_json::to_writer_pretty(fs::File::create(dir.join("Tasks.json"))?, &data)?;
         if !notes.is_empty() {

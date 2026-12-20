@@ -94,26 +94,29 @@ impl Board {
                         )
                     })
                     .when(item.schedule != Schedule::default(), |s| {
-                        s.child(
-                            div()
-                                .text_xs()
-                                .text_color(p.accent)
-                                .child(hours::summary(item.schedule)),
-                        )
+                        s.child(div().text_xs().text_color(p.accent).child(
+                            if item.schedule.extra_days > 0 {
+                                planning::item_when(item, today_date())
+                            } else {
+                                hours::summary(item.schedule)
+                            },
+                        ))
                     })
                     .when(self.panel.is_none() && self.page != Page::Calendar, |s| {
                         self.task_drag_source(s, item, cx)
                     })
                     .when(
-                        (self.page != Page::Horizons
-                            && !self.page.is_planner()
-                            && item.period != current
-                            && !(self.page == Page::Upcoming
-                                && item.lane == Horizon::Today
-                                && item
-                                    .deadline
-                                    .is_none_or(|deadline| item.period <= Some(deadline))))
-                            || (matches!(self.page, Page::Project(_)) && item.period.is_some()),
+                        item.schedule.extra_days == 0
+                            && ((self.page != Page::Horizons
+                                && !self.page.is_planner()
+                                && item.period != current
+                                && !(self.page == Page::Upcoming
+                                    && item.lane == Horizon::Today
+                                    && item
+                                        .deadline
+                                        .is_none_or(|deadline| item.period <= Some(deadline))))
+                                || (matches!(self.page, Page::Project(_))
+                                    && item.period.is_some())),
                         |s| {
                             s.child(
                                 div()
@@ -303,11 +306,7 @@ impl Board {
                         this.move_task(d.0, place, cx)
                     }))
                     .when(current_day, |s| {
-                        let overdue = self
-                            .items
-                            .iter()
-                            .filter(|i| !i.done && agenda::next_date(i).is_some_and(|d| d < date))
-                            .count();
+                        let overdue = self.items.iter().filter(|i| i.overdue(date)).count();
                         s.child(
                             div()
                                 .flex()
@@ -352,7 +351,7 @@ impl Board {
                     .children(
                         self.items
                             .iter()
-                            .filter(|i| place.matches(i))
+                            .filter(|i| place.shows(i))
                             .map(|i| self.row(i, p, cx)),
                     )
                     .child(self.inline_add(place, lane as usize, p, cx))

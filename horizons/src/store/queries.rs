@@ -34,6 +34,11 @@ pub(super) fn period_notes(c: &Connection) -> Result<HashMap<Placement, String>>
     .collect()
 }
 
+pub(super) fn has_spans(c: &Connection) -> Result<bool> {
+    c.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='task_spans'")?
+        .exists([])
+}
+
 pub(super) fn read(c: &Connection) -> Result<Vec<Item>> {
     read_items(c, None)
 }
@@ -54,18 +59,24 @@ pub(super) fn read_items(c: &Connection, only: Option<i64>) -> Result<Vec<Item>>
     } else {
         "NULL"
     };
+    // Backups predating multi-day schedules have no spans table.
+    let span = if has_spans(c)? {
+        "coalesce((SELECT extra_days FROM task_spans WHERE task=todos.id),0)"
+    } else {
+        "0"
+    };
     let mut statement = c.prepare(&format!(
         "WITH progress AS (
             SELECT parent AS owner, sum(completed) AS done, count(*) AS total
             FROM placements JOIN todos ON item=id WHERE {children} AND removed=0 GROUP BY parent
         )
-        SELECT id,title,lane,completed,period,parent,coalesce(done,0),coalesce(total,0),project,cadence,anchor,starts,ends,board_column,deadline,placements.notes,placements.tags,EXISTS(SELECT 1 FROM priorities WHERE priorities.item=todos.id),{completion}
+        SELECT id,title,lane,completed,period,parent,coalesce(done,0),coalesce(total,0),project,cadence,anchor,starts,ends,board_column,deadline,placements.notes,placements.tags,EXISTS(SELECT 1 FROM priorities WHERE priorities.item=todos.id),{completion},{span}
         FROM todos JOIN placements ON item=id LEFT JOIN progress ON owner=id WHERE removed=0 {tasks}
         ORDER BY sort_order,id",
     ))?;
     statement
         .query_map(rusqlite::params_from_iter(only), |r| {
-            Ok(Item {
+            let item = Item {
                 priority: r.get(17)?,
                 completed_on: r
                     .get::<_, Option<String>>(18)?
@@ -97,12 +108,20 @@ pub(super) fn read_items(c: &Connection, only: Option<i64>) -> Result<Vec<Item>>
                     .map(|d| d.parse().map_err(|_| rusqlite::Error::InvalidQuery))
                     .transpose()?,
                 schedule: Schedule {
+                    extra_days: r.get(19)?,
                     repeat: Repeat::ALL[r.get::<_, usize>(9)?],
                     anchor: r.get(10)?,
                     block: r.get::<_, Option<u16>>(11)?.zip(r.get(12)?),
                 },
                 progress: (r.get(6)?, r.get(7)?),
-            })
+            };
+            if item.schedule.extra_days > 0
+                && (item.lane != Horizon::Today
+                    || !item.period.is_some_and(|d| item.schedule.valid_span(d)))
+            {
+                return Err(rusqlite::Error::InvalidQuery);
+            }
+            Ok(item)
         })?
         .collect()
 }

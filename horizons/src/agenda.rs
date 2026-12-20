@@ -21,7 +21,7 @@ pub(super) fn counts_today(item: &Item, day: NaiveDate) -> bool {
 }
 
 fn section(i: &Item, today: NaiveDate) -> usize {
-    if next_date(i).is_some_and(|date| date < today) {
+    if i.overdue(today) {
         0
     } else if i.priority {
         1
@@ -48,7 +48,7 @@ impl Board {
             let mut groups = Groups::new();
             let week = Horizon::Week.start(today);
             for i in self.items.iter().filter(|i| !i.done) {
-                let index = if next_date(i).is_some_and(|d| d < today) {
+                let index = if i.overdue(today) {
                     0
                 } else if i.lane == Horizon::Inbox {
                     1
