@@ -8,6 +8,8 @@ pub(super) struct Tools {
     files: Vec<PathBuf>,
     startup: String,
     daily: bool,
+    backup_day: Option<NaiveDate>,
+    backing_up: bool,
     note: String,
 }
 enum Job {
@@ -26,7 +28,12 @@ fn backup_label(path: &std::path::Path) -> String {
 }
 
 impl Board {
-    pub(super) fn daily_backup(&self, cx: &mut Context<Self>) {
+    pub(super) fn daily_backup(&mut self, cx: &mut Context<Self>) {
+        let day = today_date();
+        if self.tools.backing_up || self.tools.backup_day == Some(day) || self.busy {
+            return;
+        }
+        self.tools.backing_up = true;
         let db = self.db.clone();
         let task = cx
             .background_executor()
@@ -34,8 +41,11 @@ impl Board {
         cx.spawn(async move |this, cx| {
             let result = task.await;
             let _ = this.update(cx, |board, cx| {
+                board.tools.backing_up = false;
                 if let Err(e) = result {
                     board.error = Some(format!("Backup failed: {e}"));
+                } else {
+                    board.tools.backup_day = Some(day);
                 }
                 if board.page == Page::Settings {
                     board.refresh_tools();
@@ -73,6 +83,7 @@ impl Board {
         self.error = data::set(&self.db, key, value).err().map(|e| e.to_string());
         self.refresh_tools();
         if key == "daily" && self.tools.daily {
+            self.tools.backup_day = None;
             self.daily_backup(cx);
         }
         cx.notify()

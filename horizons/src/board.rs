@@ -261,9 +261,7 @@ impl Board {
                     .await;
                 if this
                     .update(cx, |board, cx| {
-                        if board.last_day != today_date() {
-                            board.daily_backup(cx);
-                        }
+                        board.daily_backup(cx);
                         if board.page == Page::Hours || board.last_day != today_date() {
                             cx.notify()
                         }

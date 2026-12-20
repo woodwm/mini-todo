@@ -280,6 +280,30 @@ mod tests {
         assert_eq!(load(&db).unwrap()[0].notes, "Edited");
     }
     #[test]
+    fn daily_is_idempotent_and_rotates_only_automatic_copies() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = open(dir.path(), false, Local::now().date_naive()).unwrap();
+        set(&db, "daily", "off").unwrap();
+        daily(&db).unwrap();
+        assert!(snapshots(&db).unwrap().is_empty());
+        let manual = snapshot(&db, "manual").unwrap();
+        for n in 1..=8 {
+            fs::copy(
+                &manual,
+                manual.with_file_name(format!("2000-01-{n:02} 00-00-00.000000 daily.db")),
+            )
+            .unwrap();
+        }
+        set(&db, "daily", "on").unwrap();
+        daily(&db).unwrap();
+        let files = snapshots(&db).unwrap();
+        assert_eq!(files.len(), 8);
+        assert!(files.contains(&manual));
+        daily(&db).unwrap();
+        assert_eq!(files, snapshots(&db).unwrap());
+    }
+
+    #[test]
     fn trash_survives_restart_and_exports_quote_text() {
         let dir = tempfile::tempdir().unwrap();
         let today = Local::now().date_naive();

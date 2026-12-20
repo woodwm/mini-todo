@@ -614,12 +614,14 @@ fn remove_created(tx: &Connection, id: i64) -> Result<()> {
     Ok(())
 }
 
+fn can_link(tx: &Connection, id: i64, pid: i64) -> Result<bool> {
+    tx.query_row("WITH RECURSIVE descendants(id) AS (
+             SELECT ?1 UNION SELECT item FROM placements JOIN descendants ON parent=descendants.id
+        ) SELECT EXISTS(SELECT 1 FROM placements WHERE item=?2 AND removed=0 AND item NOT IN descendants)",(id,pid),|r|r.get(0))
+}
 fn link(tx: &Connection, id: i64, parent: Option<i64>) -> Result<()> {
     if let Some(pid) = parent {
-        let valid:bool=tx.query_row("WITH RECURSIVE descendants(id) AS (
-             SELECT ?1 UNION SELECT item FROM placements JOIN descendants ON parent=descendants.id
-        ) SELECT EXISTS(SELECT 1 FROM placements WHERE item=?2 AND removed=0 AND item NOT IN descendants)",(id,pid),|r|r.get(0))?;
-        if !valid {
+        if !can_link(tx, id, pid)? {
             return Err(rusqlite::Error::InvalidQuery);
         }
     }
@@ -706,7 +708,12 @@ pub fn commit(db: &Database, change: Change) -> Result<Saved> {
                 tx.execute("UPDATE placements SET removed=0 WHERE item=?1",[id])?;
                 if children.is_empty() {
                     let links=tx.prepare("SELECT child FROM deleted_links JOIN placements ON item=child WHERE owner=?1 AND parent IS NULL AND removed=0")?.query_map([id],|r|r.get::<_,i64>(0))?.collect::<Result<Vec<_>>>()?;
-                    for child in links {link(tx,child,Some(id))?;}
+                    // The hierarchy may have changed while the task was in Trash.
+                    for child in links {
+                        if can_link(tx,child,id)? {
+                            tx.execute("UPDATE placements SET parent=?1 WHERE item=?2",(id,child))?;
+                        }
+                    }
                 } else {
                     for child in children {link(tx,child,Some(id))?;}
                 }
@@ -1080,6 +1087,34 @@ mod tests {
         );
         std::fs::remove_dir_all(root).unwrap();
     }
+    #[test]
+    fn trash_skips_only_links_that_now_create_cycles() {
+        let root = std::env::temp_dir().join(format!("cycle-{}", ids::new_id()));
+        let day = "2027-02-01".parse().unwrap();
+        let db = open(&root, false, day).unwrap();
+        let add = |name: &str, parent| {
+            apply(&db, create(name.into(), Placement::new(Today, day), parent))
+                .unwrap()
+                .last()
+                .unwrap()
+                .id
+        };
+        let a = add("A", None);
+        let b = add("B", Some(a));
+        let c = add("C", Some(b));
+        let d = add("D", Some(b));
+        apply(&db, Change::Delete(b)).unwrap();
+        apply(&db, Change::Link(a, Some(c))).unwrap();
+        let items = apply(&db, Change::Restore(b, vec![])).unwrap();
+        let parent = |id| items.iter().find(|i| i.id == id).unwrap().parent;
+        assert_eq!(
+            (parent(a), parent(b), parent(c), parent(d)),
+            (Some(c), Some(a), None, Some(b))
+        );
+        drop(db);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
     #[test]
     fn link_delete_restore_preserves_dates_and_progress() {
         let root = std::env::temp_dir().join(format!("links-{}", ids::new_id()));
