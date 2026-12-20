@@ -439,9 +439,7 @@ impl Board {
             .on_click(cx.listener(move |this, e: &ClickEvent, _, cx| {
                 this.open(Panel::Inspect(id, None), e.position(), cx)
             }))
-            .on_drag(Dragged(id, item.title.clone()), |drag, _, _, cx| {
-                cx.new(|_| drag.clone())
-            })
+            .map(|el| self.task_drag_source(el, item, cx))
     }
     pub(super) fn column_label(column: &Column, count: usize, p: Palette) -> Div {
         div()

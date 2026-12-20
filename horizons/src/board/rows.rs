@@ -102,10 +102,7 @@ impl Board {
                         )
                     })
                     .when(self.panel.is_none() && self.page != Page::Calendar, |s| {
-                        s.on_drag(
-                            calendar::Dragged(id, item.title.clone()),
-                            |drag, _, _, cx| cx.new(|_| drag.clone()),
-                        )
+                        self.task_drag_source(s, item, cx)
                     })
                     .when(
                         (self.page != Page::Horizons

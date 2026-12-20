@@ -74,15 +74,34 @@ pub(super) fn weeks(date: NaiveDate) -> Vec<NaiveDate> {
 #[derive(Clone)]
 pub(super) struct Dragged(pub(super) i64, pub(super) String);
 impl Render for Dragged {
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        div()
-            .bg(rgb(0x382f2a))
-            .text_color(rgb(0xffffff))
-            .rounded_md()
-            .p_2()
-            .max_w(px(220.))
-            .truncate()
-            .child(self.1.clone())
+    fn render(&mut self, window: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        let p = Palette::new(matches!(
+            window.appearance(),
+            WindowAppearance::Dark | WindowAppearance::VibrantDark
+        ));
+        // Keep the preview beside the pointer even when dragging from a wide or tall task.
+        anchored()
+            .position(window.mouse_position())
+            .offset(point(px(10.), px(12.)))
+            .child(
+                div()
+                    .flex_shrink_0()
+                    .debug_selector(|| "task-drag-preview".into())
+                    .h(px(26.))
+                    .max_w(px(180.))
+                    .px(px(8.))
+                    .rounded_md()
+                    .border_1()
+                    .border_color(p.field_border)
+                    .bg(p.paper)
+                    .shadow_sm()
+                    .opacity(0.94)
+                    .text_color(p.ink)
+                    .text_size(px(12.))
+                    .line_height(px(24.))
+                    .truncate()
+                    .child(self.1.replace(['\r', '\n'], " ")),
+            )
     }
 }
 
@@ -214,6 +233,34 @@ impl Board {
                 )
             })
     }
+
+    pub(super) fn task_drag_source(
+        &self,
+        el: Stateful<Div>,
+        item: &Item,
+        cx: &Context<Self>,
+    ) -> Stateful<Div> {
+        // The preview owns the drag lifetime, including Escape and drops outside the window.
+        let dim = cx.has_active_drag()
+            && self
+                .task_drag
+                .as_ref()
+                .and_then(WeakEntity::upgrade)
+                .is_some_and(|drag| drag.read(cx).0 == item.id);
+        let board = cx.weak_entity();
+        el.when(dim, |s| s.opacity(0.55)).on_drag(
+            Dragged(item.id, item.title.clone()),
+            move |drag, _, _, cx| {
+                let preview = cx.new(|_| drag.clone());
+                let _ = board.update(cx, |b, cx| {
+                    b.task_drag = Some(preview.downgrade());
+                    cx.notify();
+                });
+                preview
+            },
+        )
+    }
+
     pub(super) fn move_task(&mut self, id: i64, place: Placement, cx: &mut Context<Self>) {
         let item = self.item(id);
         if place.lane != Horizon::Today && item.schedule != Schedule::default() {
@@ -249,6 +296,7 @@ impl Board {
         let key = date.num_days_from_ce().cast_unsigned() as usize * 5 + lane as usize;
         div()
             .id(("cell", key))
+            .debug_selector(|| format!("calendar-{lane:?}-{date}"))
             .email_drop(Destination::At(place), p, cx)
             .flex()
             .when(!horizontal, |s| s.flex_col())
@@ -267,7 +315,9 @@ impl Board {
             .when(current && daily, |s| s.bg(p.today))
             .when(daily && date == self.selected, |s| s.border_color(p.accent))
             .hover(move |s| s.border_color(p.accent))
-            .drag_over::<Dragged>(move |s, _, _, _| s.bg(p.line).border_color(p.accent))
+            .drag_over::<Dragged>(move |s, _, _, _| {
+                s.bg(p.accent.opacity(0.10)).border_color(p.accent)
+            })
             .on_drop(cx.listener(move |this, d: &Dragged, _, cx| this.move_task(d.0, place, cx)))
             .on_click(cx.listener(move |this, e: &ClickEvent, w, cx| {
                 if daily {
@@ -329,6 +379,7 @@ impl Board {
                     .child(
                         div()
                             .id(("entry", id as u64))
+                            .debug_selector(|| "calendar-entry".into())
                             .flex_1()
                             .min_w_0()
                             .truncate()
@@ -347,9 +398,7 @@ impl Board {
                                     this.open(Panel::Menu(id), e.position, cx)
                                 }),
                             )
-                            .on_drag(Dragged(id, item.title.clone()), |d, _, _, cx| {
-                                cx.new(|_| d.clone())
-                            })
+                            .map(|el| self.task_drag_source(el, item, cx))
                             .on_click(cx.listener(move |this, e: &ClickEvent, _, cx| {
                                 cx.stop_propagation();
                                 this.open(Panel::Inspect(id, None), e.position(), cx)
@@ -516,4 +565,97 @@ fn period_labels_keep_years_unambiguous() {
         period_label(Horizon::Week, "2026-12-14".parse().unwrap(), today),
         "14–20 Dec"
     );
+}
+
+#[cfg(all(test, debug_assertions, target_os = "macos", feature = "preview"))]
+#[::core::prelude::v1::test]
+fn calendar_drag_keeps_long_titles_compact() {
+    let root = tempfile::tempdir().unwrap();
+    let day = "2027-03-03".parse().unwrap();
+    let db = Arc::new(store::open(root.path(), false, day).unwrap());
+    let title = "Revise the manuscript and incorporate reviewer feedback ".repeat(4);
+    store::commit(
+        &db,
+        Change::Create {
+            title: title.clone(),
+            place: Placement::new(Horizon::Today, day),
+            parent: None,
+            schedule: Schedule::default(),
+            project: None,
+        },
+    )
+    .unwrap();
+    let items = store::load(&db).unwrap();
+    let mut app = TestAppContext::single();
+    app.update(gpui_kit::init);
+    let (board, cx) = app.add_window_view(|w, cx| {
+        let mut board = Board::new(db.clone(), items, vec![], false, w, cx);
+        board.page = Page::Calendar;
+        board.selected = day;
+        board
+    });
+    let draw = |cx: &mut VisualTestContext| cx.update(|w, cx| w.draw(cx).clear(cx));
+    draw(cx);
+    let start = cx.debug_bounds("calendar-entry").unwrap().center();
+    let pointer = start + point(px(12.), px(6.));
+    cx.simulate_mouse_down(start, MouseButton::Left, Modifiers::default());
+    cx.simulate_mouse_move(pointer, MouseButton::Left, Modifiers::default());
+    draw(cx);
+    let preview = cx.debug_bounds("task-drag-preview").unwrap();
+    assert_eq!(preview.size.height, px(26.));
+    assert!(
+        preview.size.width > px(60.) && preview.size.width <= px(180.),
+        "{preview:?}"
+    );
+    let pointer = point(px(120.), px(160.));
+    cx.simulate_mouse_move(pointer, MouseButton::Left, Modifiers::default());
+    draw(cx);
+    let preview = cx.debug_bounds("task-drag-preview").unwrap();
+    assert_eq!(preview.origin, pointer + point(px(10.), px(12.)));
+    let is_dragging = |cx: &mut VisualTestContext| {
+        cx.update(|_, cx| {
+            board
+                .read(cx)
+                .task_drag
+                .as_ref()
+                .and_then(WeakEntity::upgrade)
+                .is_some()
+        })
+    };
+    assert!(is_dragging(cx));
+    let viewport = cx.update(|w, _| w.viewport_size());
+    let pointer = point(viewport.width - px(2.), viewport.height - px(2.));
+    cx.simulate_mouse_move(pointer, MouseButton::Left, Modifiers::default());
+    draw(cx);
+    let preview = cx.debug_bounds("task-drag-preview").unwrap();
+    assert!(preview.right() <= viewport.width && preview.bottom() <= viewport.height);
+    cx.simulate_keystrokes("escape");
+    cx.simulate_mouse_up(pointer, MouseButton::Left, Modifiers::default());
+    draw(cx);
+    assert!(cx.debug_bounds("task-drag-preview").is_none());
+    assert!(!is_dragging(cx));
+    let saved = store::load(&db).unwrap();
+    assert_eq!(saved[0].title, title);
+    assert_eq!(saved[0].period, Some(day));
+
+    let target = cx
+        .debug_bounds("calendar-Today-2027-03-04")
+        .unwrap()
+        .center();
+    cx.simulate_mouse_down(start, MouseButton::Left, Modifiers::default());
+    cx.simulate_mouse_move(
+        start + point(px(12.), px(6.)),
+        MouseButton::Left,
+        Modifiers::default(),
+    );
+    draw(cx);
+    cx.simulate_mouse_move(target, MouseButton::Left, Modifiers::default());
+    draw(cx);
+    assert!(is_dragging(cx));
+    cx.simulate_mouse_up(target, MouseButton::Left, Modifiers::default());
+    cx.run_until_parked();
+    draw(cx);
+    assert!(!is_dragging(cx));
+    assert!(cx.debug_bounds("task-drag-preview").is_none());
+    assert_eq!(store::load(&db).unwrap()[0].period, day.succ_opt());
 }

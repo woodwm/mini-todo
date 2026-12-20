@@ -215,9 +215,7 @@ impl Board {
                             this.set_hour(d.0, Some(b.start), cx)
                         }
                     }))
-                    .on_drag(Dragged(id, item.title.clone()), |d, _, _, cx| {
-                        cx.new(|_| d.clone())
-                    })
+                    .map(|el| self.task_drag_source(el, item, cx))
                     .on_mouse_down(
                         MouseButton::Right,
                         cx.listener(move |this, e: &MouseDownEvent, _, cx| {
