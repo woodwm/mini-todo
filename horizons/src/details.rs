@@ -1392,6 +1392,7 @@ fn compact_editor_autosaves_and_guards_empty_titles() {
     let db = Arc::new(store::open(dir.path(), true, today_date()).unwrap());
     let items = store::load(&db).unwrap();
     let id = items[0].id;
+    let original = items[0].title.clone();
     let mut app = TestAppContext::single();
     app.update(gpui_kit::init);
     let win = app.add_window(|w, cx| Board::new(db.clone(), items, vec![], true, w, cx));
@@ -1410,7 +1411,6 @@ fn compact_editor_autosaves_and_guards_empty_titles() {
     app.run_until_parked();
     assert_eq!(store::load(&db).unwrap()[0].title, "Updated");
     win.update(&mut app, |b, w, cx| {
-        assert_eq!(b.undo.len(), 1);
         b.active_editor()
             .unwrap()
             .title
@@ -1424,8 +1424,10 @@ fn compact_editor_autosaves_and_guards_empty_titles() {
             .update(cx, |field, cx| field.set_value("Finished", w, cx));
         b.save_details(cx);
         assert!(b.panel.is_none());
-        assert_eq!(b.undo.len(), 1);
     })
     .unwrap();
     assert_eq!(store::load(&db).unwrap()[0].title, "Finished");
+    win.update(&mut app, |b, _, cx| b.undo_last(cx)).unwrap();
+    app.run_until_parked();
+    assert_eq!(store::load(&db).unwrap()[0].title, original);
 }

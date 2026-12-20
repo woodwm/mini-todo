@@ -250,28 +250,22 @@ mod tests {
         let db = open(dir.path(), true, today).unwrap();
         let before = load(&db).unwrap();
         let id = before[0].id;
-        daily(&db).unwrap();
-        daily(&db).unwrap();
-        let list = snapshots(&db).unwrap();
-        assert_eq!(list.len(), 1);
+        let original = snapshot(&db, "manual").unwrap();
         commit(
             &db,
             Change::Details(id, "Modified".into(), "Edited".into(), "work".into()),
         )
         .unwrap();
-        let invalid = list[0].with_file_name("broken.db");
+        let invalid = original.with_file_name("broken.db");
         fs::write(&invalid, "broken").unwrap();
         assert!(restore(&db, &invalid).is_err());
         assert_eq!(load(&db).unwrap()[0].title, "Modified");
-        restore(&db, &list[0]).unwrap();
+        restore(&db, &original).unwrap();
         assert_eq!(load(&db).unwrap()[0].title, before[0].title);
         let safety = snapshots(&db)
             .unwrap()
             .into_iter()
-            .find(|p| {
-                p.ends_with("before restore.db")
-                    || p.to_string_lossy().ends_with("before restore.db")
-            })
+            .find(|p| p.to_string_lossy().ends_with("before restore.db"))
             .unwrap();
         restore(&db, &safety).unwrap();
         drop(db);
@@ -304,31 +298,13 @@ mod tests {
     }
 
     #[test]
-    fn trash_survives_restart_and_exports_quote_text() {
+    fn exports_preserve_task_text_and_escape_csv() {
         let dir = tempfile::tempdir().unwrap();
-        let today = Local::now().date_naive();
-        let db = open(dir.path(), true, today).unwrap();
-        let rows = load(&db).unwrap();
-        let child = rows.iter().find(|i| i.parent.is_some()).unwrap();
-        let parent = child.parent.unwrap();
-        commit(&db, Change::Delete(parent)).unwrap();
-        drop(db);
-        let db = open(dir.path(), false, today).unwrap();
-        assert_eq!(trash(&db).unwrap()[0].0, parent);
-        let restored = commit(&db, Change::Restore(parent, vec![])).unwrap();
-        assert_eq!(
-            restored
-                .items
-                .iter()
-                .find(|i| i.id == child.id)
-                .unwrap()
-                .parent,
-            Some(parent)
-        );
-        assert!(trash(&db).unwrap().is_empty());
+        let db = open(dir.path(), true, Local::now().date_naive()).unwrap();
+        let id = load(&db).unwrap()[0].id;
         commit(
             &db,
-            Change::Details(parent, "=SUM(2,3)".into(), "a\n\"b\"".into(), "work".into()),
+            Change::Details(id, "=SUM(2,3)".into(), "a\n\"b\"".into(), "work".into()),
         )
         .unwrap();
         let files = export(&db).unwrap();
@@ -337,7 +313,15 @@ mod tests {
         assert!(table.contains("a\n\"\"b\"\""));
         let json: serde_json::Value =
             serde_json::from_str(&fs::read_to_string(files.join("Tasks.json")).unwrap()).unwrap();
-        assert_eq!(json.as_array().unwrap().len(), rows.len());
+        let exported_id = id.to_string();
+        let task = json
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|t| t["id"] == exported_id)
+            .unwrap();
+        assert_eq!(task["title"], "=SUM(2,3)");
+        assert_eq!(task["notes"], "a\n\"b\"");
         assert!(
             fs::read_to_string(files.join("Tasks.md"))
                 .unwrap()

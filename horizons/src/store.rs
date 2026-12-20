@@ -1111,7 +1111,7 @@ mod tests {
         std::fs::remove_dir_all(root).unwrap();
     }
     #[test]
-    fn trash_skips_only_links_that_now_create_cycles() {
+    fn trash_survives_restart_and_skips_only_cyclic_links() {
         let root = std::env::temp_dir().join(format!("cycle-{}", ids::new_id()));
         let day = "2027-02-01".parse().unwrap();
         let db = open(&root, false, day).unwrap();
@@ -1127,8 +1127,12 @@ mod tests {
         let c = add("C", Some(b));
         let d = add("D", Some(b));
         apply(&db, Change::Delete(b)).unwrap();
+        drop(db);
+        let db = open(&root, false, day).unwrap();
+        assert_eq!(recovery::trash(&db).unwrap(), vec![(b, "B".into())]);
         apply(&db, Change::Link(a, Some(c))).unwrap();
         let items = apply(&db, Change::Restore(b, vec![])).unwrap();
+        assert!(recovery::trash(&db).unwrap().is_empty());
         let parent = |id| items.iter().find(|i| i.id == id).unwrap().parent;
         assert_eq!(
             (parent(a), parent(b), parent(c), parent(d)),

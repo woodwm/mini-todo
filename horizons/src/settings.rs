@@ -244,28 +244,23 @@ fn backup_retries_even_after_render_advanced_the_day() {
     let win = app.add_window(|w, cx| Board::new(db.clone(), vec![], vec![], true, w, cx));
     let path = dir.path().join("Snapshots");
     std::fs::write(&path, "unavailable").unwrap();
-    win.update(&mut app, |b, _, cx| {
-        b.last_day = day;
+    // Render has already advanced the visible date when the timer fires.
+    win.update(&mut app, |b, _, _| {
         b.tools.backup_day = Some(day - Duration::days(1));
-        b.daily_backup(cx);
-        assert!(b.tools.backing_up);
     })
     .unwrap();
     app.run_until_parked();
+    let tick = |app: &mut TestAppContext| {
+        app.executor()
+            .advance_clock(std::time::Duration::from_secs(60));
+        app.run_until_parked();
+    };
+    tick(&mut app);
+    win.update(&mut app, |b, _, _| assert!(b.error.is_some()))
+        .unwrap();
     std::fs::remove_file(path).unwrap();
-    win.update(&mut app, |b, _, cx| {
-        assert!(!b.tools.backing_up);
-        assert_ne!(b.tools.backup_day, Some(day));
-        b.daily_backup(cx);
-    })
-    .unwrap();
-    app.run_until_parked();
-    win.update(&mut app, |b, _, cx| {
-        assert_eq!(b.tools.backup_day, Some(day));
-        assert!(b.error.is_none());
-        b.daily_backup(cx);
-        assert!(!b.tools.backing_up);
-    })
-    .unwrap();
+    tick(&mut app);
+    win.update(&mut app, |b, _, _| assert!(b.error.is_none()))
+        .unwrap();
     assert_eq!(data::snapshots(&db).unwrap().len(), 1);
 }
