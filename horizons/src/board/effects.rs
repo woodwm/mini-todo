@@ -3,7 +3,7 @@ use super::*;
 // Compute these against the pre-save view. Apply them only after SQLite commits.
 struct SaveEffects {
     moved: Option<i64>,
-    capture: Option<String>,
+    capture: Option<(drafts::CaptureKey, String)>,
     keep_panel: bool,
     inspect: Option<i64>,
     new_board: Option<i64>,
@@ -43,7 +43,7 @@ impl Board {
         on_capture: Option<fn(Option<&str>)>,
         cx: &mut Context<Self>,
     ) {
-        let effects = self.save_effects(&command);
+        let effects = self.save_effects(&command, cx);
         // A range undo may contain several edits of the same period.
         let changes = match command.change() {
             Change::Batch(changes) => changes.as_slice(),
@@ -101,7 +101,7 @@ impl Board {
         cx.notify()
     }
 
-    fn save_effects(&self, command: &PreparedCommand) -> SaveEffects {
+    fn save_effects(&self, command: &PreparedCommand, cx: &App) -> SaveEffects {
         let change = command.change();
         let moved = match change {
             Change::Edit(id, _, place, _)
@@ -121,7 +121,9 @@ impl Board {
                 title,
                 parent: None,
                 ..
-            } if self.panel.is_none() => Some(title.clone()),
+            } if self.panel.is_none() => self
+                .draft_submission(cx)
+                .filter(|(_, text)| text.trim() == title),
             _ => None,
         };
         let keep_panel =
@@ -170,8 +172,10 @@ impl Board {
         }
         self.ensure_valid_page();
 
-        if on_capture.is_none() {
-            self.drafts.saved = capture;
+        if on_capture.is_none()
+            && let Some((key, text)) = capture
+        {
+            self.drafts.saved(key, text);
         }
         self.move_notice = moved.map(|id| {
             let timer = cx

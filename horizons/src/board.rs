@@ -362,6 +362,8 @@ impl Board {
         cx.subscribe_in(&capture, window, |this, _, event: &InputEvent, _, cx| {
             if matches!(event, InputEvent::PressEnter { .. }) {
                 this.capture_item(cx)
+            } else if matches!(event, InputEvent::Change) {
+                cx.notify();
             }
         })
         .detach();

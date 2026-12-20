@@ -12,6 +12,7 @@ impl Board {
             return;
         }
         self.page = Page::Inbox;
+        self.sync_capture(today_date(), w, cx);
         self.panel = None;
         self.inline = None;
         self.capture.update(cx, |field, cx| field.focus(w, cx));
