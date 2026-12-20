@@ -239,3 +239,98 @@ fn undo_child_then_parent_deletion_restores_all_links() {
     drop(db);
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn mixed_batch_records_evolving_values_and_generated_ids_once() {
+    let root = tempfile::tempdir().unwrap();
+    let db = store::open(root.path(), false, day()).unwrap();
+    let mut commands = Commands::default();
+    let mut items = store::commit(&db, create("Original")).unwrap().items;
+    let mut projects = vec![];
+    let id = items[0].id;
+    let batch = Change::Batch(vec![
+        create("First"),
+        Change::Priority(id, false),
+        Change::Details(id, "Middle".into(), "private".into(), "abc".into()),
+        Change::Details(id, "Final".into(), "updated".into(), "def".into()),
+        Change::Complete(id, true),
+        Change::Complete(id, true),
+        Change::Complete(id, false),
+        Change::Complete(id, true),
+        create("Last"),
+    ]);
+    let saved = PreparedCommand::new(batch, &items, &projects, day())
+        .execute(&db)
+        .unwrap();
+    let outcomes = saved.outcomes();
+    assert_eq!(outcomes.len(), 9);
+    assert!(!outcomes[1].changed && !outcomes[5].changed);
+    let (first, next, last) = (
+        outcomes[0].created.unwrap(),
+        outcomes[4].occurrence.unwrap(),
+        outcomes[8].created.unwrap(),
+    );
+    assert!(outcomes[7].occurrence.is_none());
+    commands.apply(saved, &mut items, &mut projects);
+    assert_eq!(items.len(), 4);
+    assert_eq!(commands.labels().len(), 1);
+    let undo = commands.undo().unwrap();
+    let Change::Batch(changes) = undo.change() else {
+        panic!("expected batch")
+    };
+    assert_eq!(changes.len(), 7);
+    assert!(matches!(changes[0], Change::RemoveCreated(task) if task == last));
+    assert!(matches!(changes[1], Change::Complete(task,false) if task == id));
+    assert!(matches!(changes[2], Change::RestoreCompletion(task,Some(_)) if task == id));
+    assert!(
+        matches!(changes[3], Change::UndoOccurrence(task,child) if task == id && child == next)
+    );
+    assert!(
+        matches!(&changes[4], Change::Details(_,title,notes,tags) if title=="Middle" && notes=="private" && tags=="abc")
+    );
+    assert!(matches!(changes[6], Change::RemoveCreated(task) if task == first));
+    commands.apply(undo.execute(&db).unwrap(), &mut items, &mut projects);
+    assert!(!commands.can_undo());
+    assert_eq!(items.len(), 1);
+    assert_eq!(items[0].title, "Original");
+    assert!(!items[0].done && items[0].completed_on.is_none());
+    assert_eq!(store::load(&db).unwrap().len(), 1);
+}
+
+#[test]
+fn missing_targets_fail_without_writes_and_noops_skip_history() {
+    let root = tempfile::tempdir().unwrap();
+    let db = store::open(root.path(), false, day()).unwrap();
+    let mut commands = Commands::default();
+    let mut items = store::commit(&db, create("Existing")).unwrap().items;
+    let mut projects = vec![];
+    let id = items[0].id;
+    for change in [
+        Change::Priority(-1, true),
+        Change::Organise(-1, true, false),
+        Change::Batch(vec![create("Rollback"), Change::Complete(-1, true)]),
+        Change::Batch(vec![Change::Batch(vec![])]),
+        Change::RemoveCreated(id),
+    ] {
+        assert!(
+            PreparedCommand::new(change, &items, &projects, day())
+                .execute(&db)
+                .is_err()
+        );
+    }
+    for change in [
+        Change::Complete(id, false),
+        Change::Batch(vec![
+            Change::Priority(id, false),
+            Change::Complete(id, false),
+        ]),
+    ] {
+        let saved = PreparedCommand::new(change, &items, &projects, day())
+            .execute(&db)
+            .unwrap();
+        assert!(saved.outcomes().iter().all(|o| !o.changed));
+        commands.apply(saved, &mut items, &mut projects);
+    }
+    assert!(!commands.can_undo());
+    assert_eq!(store::load(&db).unwrap().len(), 1);
+}

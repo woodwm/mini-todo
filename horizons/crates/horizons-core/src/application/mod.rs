@@ -7,7 +7,7 @@ mod tests;
 use crate::domain::{Change, Item, Project};
 use crate::store;
 use chrono::NaiveDate;
-use history::{Pending, Snapshot};
+use history::{Pending, Snapshot, Update};
 use mini_todo_core::Database;
 
 #[derive(Default)]
@@ -17,13 +17,19 @@ pub struct Commands {
 
 pub struct PreparedCommand {
     change: Change,
-    pending: Pending,
+    pending: rusqlite::Result<Pending>,
 }
 
 // Only a successful transaction can produce a history update.
 pub struct Committed {
     saved: store::Saved,
-    pending: Pending,
+    update: Update,
+}
+
+impl Committed {
+    pub fn outcomes(&self) -> &[crate::execution::OperationOutcome] {
+        &self.saved.outcomes
+    }
 }
 
 impl PreparedCommand {
@@ -33,7 +39,7 @@ impl PreparedCommand {
             projects,
             today,
         }
-        .inverse(&change);
+        .prepare(&change);
         Self { change, pending }
     }
 
@@ -42,15 +48,16 @@ impl PreparedCommand {
     }
 
     pub fn is_undo(&self) -> bool {
-        matches!(self.pending, Pending::Pop(_))
+        matches!(self.pending, Ok(Pending::Pop(_)))
     }
 
     pub fn execute(self, db: &Database) -> rusqlite::Result<Committed> {
-        let saved = store::commit_for_board(db, self.change)?;
-        Ok(Committed {
-            saved,
-            pending: self.pending,
-        })
+        db.with_transaction(|tx| self.execute_in(tx))
+    }
+
+    pub(crate) fn execute_in(self, tx: &rusqlite::Transaction<'_>) -> rusqlite::Result<Committed> {
+        let (saved, update) = self.pending?.execute(tx, self.change)?;
+        Ok(Committed { saved, update })
     }
 }
 
@@ -90,7 +97,7 @@ impl Commands {
         };
         Some(PreparedCommand {
             change,
-            pending: Pending::Pop(count),
+            pending: Ok(Pending::Pop(count)),
         })
     }
 
@@ -100,8 +107,14 @@ impl Commands {
         items: &mut Vec<Item>,
         projects: &mut Vec<Project>,
     ) {
-        let Committed { pending, mut saved } = committed;
-        pending.apply(&mut self.history, &mut saved);
+        let Committed { update, saved } = committed;
+        match update {
+            Update::Pop(count) => self
+                .history
+                .truncate(self.history.len().saturating_sub(count)),
+            Update::Push(entry) => self.history.push(entry),
+            Update::Unchanged => {}
+        }
         saved.update(items, projects);
     }
 

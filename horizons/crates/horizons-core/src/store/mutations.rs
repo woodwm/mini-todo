@@ -2,9 +2,10 @@ use super::queries::{projects, read, read_items};
 use crate::domain::{
     Change, Column, Horizon, Item, Placement, Project, Repeat, Schedule, workflow,
 };
+use crate::execution::{OperationOutcome, should_apply};
 use chrono::{Datelike, NaiveDate};
 use mini_todo_core::{Database, ids};
-use rusqlite::{Connection, OptionalExtension, Result};
+use rusqlite::{Connection, OptionalExtension, Result, Transaction};
 
 pub(super) fn insert(
     c: &Connection,
@@ -50,13 +51,20 @@ pub(super) fn write_columns(c: &Connection, project: i64, columns: &[Column]) ->
     Ok(())
 }
 
-fn assign(c: &Connection, item: i64, target: Option<(i64, Option<i64>)>) -> Result<()> {
-    let (project, col) = if let Some((board, target)) = target {
+pub(crate) fn resolve_assignment(
+    c: &Connection,
+    target: Option<(i64, Option<i64>)>,
+) -> Result<(Option<i64>, Option<i64>)> {
+    if let Some((board, target)) = target {
         let col=c.query_row("SELECT col FROM board_columns WHERE project=?1 AND (?2 IS NULL OR col=?2) ORDER BY position LIMIT 1",(board,target),|r|r.get::<_,i64>(0))?;
-        (Some(board), Some(col))
+        Ok((Some(board), Some(col)))
     } else {
-        (None, None)
-    };
+        Ok((None, None))
+    }
+}
+
+fn assign(c: &Connection, item: i64, target: Option<(i64, Option<i64>)>) -> Result<()> {
+    let (project, col) = resolve_assignment(c, target)?;
     c.execute(
         "UPDATE placements SET project=?1,board_column=?2 WHERE item=?3",
         (project, col, item),
@@ -84,7 +92,13 @@ fn save_details(c: &Connection, id: i64, title: &str, notes: &str, tags: &str) -
 // Autosave only touches the selected row. Navigation can flush it before
 // opening a different editor without reloading or racing the whole board.
 pub fn autosave(db: &Database, id: i64, title: &str, notes: &str, tags: &str) -> Result<()> {
-    db.with_transaction(|tx| save_details(tx, id, title, notes, tags))
+    db.with_transaction(|tx| {
+        let change = Change::Details(id, title.to_owned(), notes.to_owned(), tags.to_owned());
+        if should_apply(tx, &change)? {
+            save_details(tx, id, title, notes, tags)?;
+        }
+        Ok(())
+    })
 }
 
 fn set_schedule(c: &Connection, id: i64, place: Placement, schedule: Schedule) -> Result<()> {
@@ -182,6 +196,8 @@ fn complete(tx: &Connection, id: i64, done: bool) -> Result<Option<i64>> {
 
 pub struct Saved {
     incremental: bool,
+    /// One result per requested operation, including skipped no-ops.
+    pub outcomes: Vec<OperationOutcome>,
     pub occurrences: std::collections::HashMap<i64, i64>,
     pub items: Vec<Item>,
     pub projects: Vec<Project>,
@@ -217,6 +233,22 @@ pub fn commit_for_board(db: &Database, change: Change) -> Result<Saved> {
 
 // Keep the mutation, any next occurrence and the refreshed views in one transaction.
 pub(super) fn commit_inner(db: &Database, change: Change, incremental: bool) -> Result<Saved> {
+    db.with_transaction(|tx| execute_in(tx, change, incremental))
+}
+
+/// Run inside the caller's transaction so validation and mutation see the same rows.
+pub(crate) fn execute_in(tx: &Transaction<'_>, change: Change, incremental: bool) -> Result<Saved> {
+    execute_in_observing(tx, change, incremental, |_, _| Ok(()))
+}
+
+/// Observe each effective operation before it runs, including earlier changes
+/// in the same transaction when computing its inverse.
+pub(crate) fn execute_in_observing(
+    tx: &Transaction<'_>,
+    change: Change,
+    incremental: bool,
+    mut before: impl FnMut(&Connection, &Change) -> Result<()>,
+) -> Result<Saved> {
     // Structural operations, deletes and batches still need the full view.
     let mut refresh = match &change {
         Change::Priority(id, _)
@@ -230,161 +262,242 @@ pub(super) fn commit_inner(db: &Database, change: Change, incremental: bool) -> 
         _ => None,
     }
     .filter(|_| incremental);
-    db.with_transaction(|tx|{
-        if let Some(ids) = &mut refresh
-            && let Change::Complete(id,_) | Change::RestoreCompletion(id,_) = &change
-            && let Some(parent) = tx.query_row("SELECT parent FROM placements WHERE item=?1",[id],|r| r.get::<_,Option<i64>>(0))?
-        {
-            ids.push(parent);
-        }
-        let mut created=None;
-        let mut started=None;
-        let mut occurrences=std::collections::HashMap::new();
-        let (changes,batch)=match change {
-            Change::Batch(changes)=>(changes,true),
-            one=>(vec![one],false),
+    if let Some(ids) = &mut refresh
+        && let Change::Complete(id, _) | Change::RestoreCompletion(id, _) = &change
+        && let Some(parent) =
+            tx.query_row("SELECT parent FROM placements WHERE item=?1", [id], |r| {
+                r.get::<_, Option<i64>>(0)
+            })?
+    {
+        ids.push(parent);
+    }
+    let mut created = None;
+    let mut started = None;
+    let mut occurrences = std::collections::HashMap::new();
+    let (changes, batch) = match change {
+        Change::Batch(changes) => (changes, true),
+        one => (vec![one], false),
+    };
+    let mut outcomes = Vec::with_capacity(changes.len());
+    for change in changes {
+        let mut outcome = OperationOutcome {
+            changed: should_apply(tx, &change)?,
+            ..Default::default()
         };
-        for change in changes {
+        if !outcome.changed {
+            outcomes.push(outcome);
+            continue;
+        }
+        before(tx, &change)?;
         match change {
-            Change::Batch(_)=>return Err(rusqlite::Error::InvalidQuery),
+            Change::Batch(_) => return Err(rusqlite::Error::InvalidQuery),
             Change::PeriodNote(place, _, text) => {
                 if !matches!(place.lane, Horizon::Week | Horizon::Month) {
                     return Err(rusqlite::Error::InvalidQuery);
                 }
                 // Like completion_days, old snapshots have no table until first use.
-                tx.execute_batch("CREATE TABLE IF NOT EXISTS period_notes(
+                tx.execute_batch(
+                    "CREATE TABLE IF NOT EXISTS period_notes(
                     lane INTEGER NOT NULL CHECK(lane IN (1,2)),
-                    start TEXT NOT NULL, note TEXT NOT NULL, PRIMARY KEY(lane,start))")?;
+                    start TEXT NOT NULL, note TEXT NOT NULL, PRIMARY KEY(lane,start))",
+                )?;
                 let lane = place.lane as usize;
                 let start = place.period_start().date.to_string();
                 let text = text.trim();
                 if text.is_empty() {
-                    tx.execute("DELETE FROM period_notes WHERE lane=?1 AND start=?2", (lane,start))?;
+                    tx.execute(
+                        "DELETE FROM period_notes WHERE lane=?1 AND start=?2",
+                        (lane, start),
+                    )?;
                 } else {
-                    tx.execute("INSERT OR REPLACE INTO period_notes(lane,start,note) VALUES(?1,?2,?3)", (lane,start,text))?;
+                    tx.execute(
+                        "INSERT OR REPLACE INTO period_notes(lane,start,note) VALUES(?1,?2,?3)",
+                        (lane, start, text),
+                    )?;
                 }
             }
-            Change::Priority(id,flag)=>{
-                if flag {tx.execute("INSERT OR IGNORE INTO priorities(item) VALUES (?1)",[id])?;}
-                else {tx.execute("DELETE FROM priorities WHERE item=?1",[id])?;}
+            Change::Priority(id, flag) => {
+                if flag {
+                    tx.execute("INSERT OR IGNORE INTO priorities(item) VALUES (?1)", [id])?;
+                } else {
+                    tx.execute("DELETE FROM priorities WHERE item=?1", [id])?;
+                }
             }
-            Change::Order(ids)=>{
+            Change::Order(ids) => {
                 // Reuse just these positions, leaving unrelated tasks in their own slots.
-                let mut read=tx.prepare("SELECT sort_order FROM todos WHERE id=?1")?;
-                let mut positions=ids.iter().map(|id|read.query_row([id], |r|r.get::<_,i64>(0))).collect::<Result<Vec<_>>>()?;
+                let mut read = tx.prepare("SELECT sort_order FROM todos WHERE id=?1")?;
+                let mut positions = ids
+                    .iter()
+                    .map(|id| read.query_row([id], |r| r.get::<_, i64>(0)))
+                    .collect::<Result<Vec<_>>>()?;
                 positions.sort_unstable();
-                let mut update=tx.prepare("UPDATE todos SET sort_order=?1 WHERE id=?2")?;
-                for (id,pos) in ids.into_iter().zip(positions){ update.execute((pos,id))?; }
+                let mut update = tx.prepare("UPDATE todos SET sort_order=?1 WHERE id=?2")?;
+                for (id, pos) in ids.into_iter().zip(positions) {
+                    update.execute((pos, id))?;
+                }
             }
             Change::Email(email, place, schedule, project) => {
                 let id = insert(tx, &email.title, place.lane, None, place.date)?;
-                tx.execute("UPDATE placements SET notes=?1 WHERE item=?2", (email.notes, id))?;
+                tx.execute(
+                    "UPDATE placements SET notes=?1 WHERE item=?2",
+                    (email.notes, id),
+                )?;
                 if schedule != Schedule::default() {
                     set_schedule(tx, id, place, schedule)?;
                 }
                 assign(tx, id, project)?;
+                outcome.created = Some(id);
                 created = Some(id);
             }
-            Change::Create { title, place, parent, schedule, project } => {
+            Change::Create {
+                title,
+                place,
+                parent,
+                schedule,
+                project,
+            } => {
                 let id = insert(tx, &title, place.lane, parent, place.date)?;
                 if schedule != Schedule::default() {
                     set_schedule(tx, id, place, schedule)?;
                 }
                 assign(tx, id, project)?;
+                outcome.created = Some(id);
                 created = Some(id);
             }
-            Change::RemoveCreated(id)=>remove_created(tx,id)?,
-            Change::UndoOccurrence(id,next)=>{
-                remove_created(tx,next)?;
-                complete(tx,id,false)?;
+            Change::RemoveCreated(id) => remove_created(tx, id)?,
+            Change::UndoOccurrence(id, next) => {
+                remove_created(tx, next)?;
+                complete(tx, id, false)?;
             }
-            Change::Delete(id)=>{
+            Change::Delete(id) => {
                 // Keep links to already trashed children too. Two separate Undos can
                 // restore the parent first and then bring those children back.
                 tx.execute("INSERT OR REPLACE INTO deleted_links SELECT parent,item FROM placements WHERE parent=?1",[id])?;
-                tx.execute("UPDATE placements SET parent=NULL WHERE parent=?1",[id])?;
-                tx.execute("UPDATE placements SET removed=1 WHERE item=?1",[id])?;
+                tx.execute("UPDATE placements SET parent=NULL WHERE parent=?1", [id])?;
+                tx.execute("UPDATE placements SET removed=1 WHERE item=?1", [id])?;
             }
-            Change::Restore(id,children)=>{
-                tx.execute("UPDATE placements SET removed=0 WHERE item=?1",[id])?;
-                for child in children {link(tx,child,Some(id))?;}
+            Change::Restore(id, children) => {
+                tx.execute("UPDATE placements SET removed=0 WHERE item=?1", [id])?;
+                for child in children {
+                    link(tx, child, Some(id))?;
+                }
                 {
                     let links=tx.prepare("SELECT child FROM deleted_links JOIN placements ON item=child WHERE owner=?1 AND parent IS NULL")?.query_map([id],|r|r.get::<_,i64>(0))?.collect::<Result<Vec<_>>>()?;
                     // The hierarchy may have changed while the task was in Trash.
                     for child in links {
-                        if can_link(tx,child,id)? {
-                            tx.execute("UPDATE placements SET parent=?1 WHERE item=?2",(id,child))?;
+                        if can_link(tx, child, id)? {
+                            tx.execute(
+                                "UPDATE placements SET parent=?1 WHERE item=?2",
+                                (id, child),
+                            )?;
                         }
                     }
                 }
-                tx.execute("DELETE FROM deleted_links WHERE owner=?1",[id])?;
+                tx.execute("DELETE FROM deleted_links WHERE owner=?1", [id])?;
                 tx.execute("UPDATE placements SET board_column=(SELECT col FROM board_columns WHERE project=placements.project ORDER BY position LIMIT 1) WHERE item=?1 AND project IS NOT NULL AND NOT EXISTS(SELECT 1 FROM board_columns WHERE project=placements.project AND col=placements.board_column)",[id])?;
             }
-            Change::Link(id,parent)=>link(tx,id,parent)?,
-            Change::Assign(id,target)=>assign(tx,id,target)?,
-            Change::Deadline(id,date)=>{
-                tx.execute("UPDATE placements SET deadline=?1 WHERE item=?2",(date.map(|d|d.to_string()),id))?;
+            Change::Link(id, parent) => link(tx, id, parent)?,
+            Change::Assign(id, target) => assign(tx, id, target)?,
+            Change::Deadline(id, date) => {
+                tx.execute(
+                    "UPDATE placements SET deadline=?1 WHERE item=?2",
+                    (date.map(|d| d.to_string()), id),
+                )?;
             }
-            Change::Layout(board,columns,restore)=>{
-                write_columns(tx,board,&columns)?;
+            Change::Layout(board, columns, restore) => {
+                write_columns(tx, board, &columns)?;
                 // Deleted columns release their cards into the first remaining column.
                 tx.execute("UPDATE placements SET board_column=?2 WHERE project=?1 AND removed=0 AND
                     NOT EXISTS(SELECT 1 FROM board_columns WHERE project=?1 AND col=placements.board_column)",(board,columns[0].id))?;
-                for (item,col) in restore {assign(tx,item,Some((board,Some(col))))?;}
+                for (item, col) in restore {
+                    assign(tx, item, Some((board, Some(col))))?;
+                }
             }
-            Change::Organise(id,favourite,archived)=>{
-                tx.execute("UPDATE projects SET favourite=?2, archived=?3 WHERE id=?1",(id,favourite,archived))?;
+            Change::Organise(id, favourite, archived) => {
+                tx.execute(
+                    "UPDATE projects SET favourite=?2, archived=?3 WHERE id=?1",
+                    (id, favourite, archived),
+                )?;
             }
-            Change::Start(board, steps, date)=>{
-                tx.execute("INSERT INTO projects(id,name,style) VALUES (?1,?2,?3)",(board.id,board.name,board.style))?;
-                write_columns(tx,board.id,&board.columns)?;
-                let mut ids=Vec::new();
-                if let Some(template)=board.template {
-                    for (index,step) in template.iter().enumerate(){
-                        tx.execute("INSERT INTO template_steps VALUES (?1,?2,?3,?4,?5,?6)",(board.id,index,&step.title,step.lane as usize,step.parent,step.column))?;
+            Change::Start(board, steps, date) => {
+                tx.execute(
+                    "INSERT INTO projects(id,name,style) VALUES (?1,?2,?3)",
+                    (board.id, board.name, board.style),
+                )?;
+                write_columns(tx, board.id, &board.columns)?;
+                let mut ids = Vec::new();
+                if let Some(template) = board.template {
+                    for (index, step) in template.iter().enumerate() {
+                        tx.execute(
+                            "INSERT INTO template_steps VALUES (?1,?2,?3,?4,?5,?6)",
+                            (
+                                board.id,
+                                index,
+                                &step.title,
+                                step.lane as usize,
+                                step.parent,
+                                step.column,
+                            ),
+                        )?;
                     }
                 } else {
                     // A user may have linked an older task to a newer parent.
 
                     for step in &steps {
-                        let id=insert(tx,&step.title,step.lane,None,date)?;
-                        assign(tx,id,Some((board.id,Some(step.column))))?;
+                        let id = insert(tx, &step.title, step.lane, None, date)?;
+                        assign(tx, id, Some((board.id, Some(step.column))))?;
                         ids.push(id);
                     }
-                    for (id,step) in ids.iter().zip(steps) {
-                        if let Some(index)=step.parent {
-                            let parent=ids.get(index).ok_or(rusqlite::Error::InvalidQuery)?;
-                            link(tx,*id,Some(*parent))?;
+                    for (id, step) in ids.iter().zip(steps) {
+                        if let Some(index) = step.parent {
+                            let parent = ids.get(index).ok_or(rusqlite::Error::InvalidQuery)?;
+                            link(tx, *id, Some(*parent))?;
                         }
                     }
                 }
-                started=Some((board.id,ids));
+                started = Some((board.id, ids));
             }
-            Change::UndoStart(id,items)=>{
-                for item in items {remove_created(tx,item)?;}
-                tx.execute("DELETE FROM projects WHERE id=?1",[id])?;
+            Change::UndoStart(id, items) => {
+                for item in items {
+                    remove_created(tx, item)?;
+                }
+                tx.execute("DELETE FROM projects WHERE id=?1", [id])?;
             }
-            Change::Project(id,name)=>{
-                let inserted=tx.execute("INSERT INTO projects(id,name) VALUES (?1,?2) ON CONFLICT(id) DO NOTHING",(id,&name))?;
-                if inserted==1{write_columns(tx,id,&workflow(0))?;}
-                else{tx.execute("UPDATE projects SET name=?2 WHERE id=?1",(id,name))?;}
+            Change::Project(id, name) => {
+                let inserted = tx.execute(
+                    "INSERT INTO projects(id,name) VALUES (?1,?2) ON CONFLICT(id) DO NOTHING",
+                    (id, &name),
+                )?;
+                if inserted == 1 {
+                    write_columns(tx, id, &workflow(0))?;
+                } else {
+                    tx.execute("UPDATE projects SET name=?2 WHERE id=?1", (id, name))?;
+                }
             }
-            Change::RestoreCompletion(id,day)=>{
+            Change::RestoreCompletion(id, day) => {
                 // Undoing a reopen is not a new completion. Older profiles may
                 // have no recorded day, and a repeat must not fire here.
                 tx.execute("UPDATE todos SET completed=1 WHERE id=?1", [id])?;
                 if let Some(day) = day {
-                    tx.execute("INSERT OR REPLACE INTO completion_days(task,day) VALUES(?1,?2)", (id,day.to_string()))?;
+                    tx.execute(
+                        "INSERT OR REPLACE INTO completion_days(task,day) VALUES(?1,?2)",
+                        (id, day.to_string()),
+                    )?;
                 }
             }
-            Change::Complete(id,done)=>{
-                let next=complete(tx,id,done)?;
+            Change::Complete(id, done) => {
+                let next = complete(tx, id, done)?;
+                outcome.occurrence = next;
                 if batch {
-                    if let Some(next)=next {occurrences.insert(id,next);}
-                } else {created=next;}
+                    if let Some(next) = next {
+                        occurrences.insert(id, next);
+                    }
+                } else {
+                    created = next;
+                }
             }
             Change::Details(id, title, notes, tags) => {
-                save_details(tx,id,&title,&notes,&tags)?;
+                save_details(tx, id, &title, &notes, &tags)?;
             }
             Change::Edit(id, title, place, schedule) => {
                 update_title(tx, id, &title)?;
@@ -396,19 +509,98 @@ pub(super) fn commit_inner(db: &Database, change: Change, incremental: bool) -> 
                 set_schedule(tx, id, place, schedule)?;
             }
         }
+        outcomes.push(outcome);
+    }
+    let incremental = refresh.is_some();
+    let (items, projects) = if let Some(mut ids) = refresh {
+        ids.extend(created);
+        let mut items = Vec::with_capacity(ids.len());
+        for id in ids {
+            let row = read_items(tx, Some(id))?
+                .pop()
+                .ok_or(rusqlite::Error::QueryReturnedNoRows)?;
+            items.push(row);
         }
-        let incremental = refresh.is_some();
-        let (items,projects) = if let Some(mut ids) = refresh {
-            ids.extend(created);
-            let mut items = Vec::with_capacity(ids.len());
-            for id in ids {
-                let row = read_items(tx,Some(id))?.pop().ok_or(rusqlite::Error::QueryReturnedNoRows)?;
-                items.push(row);
-            }
-            (items,Vec::new())
-        } else {
-            (read(tx)?,projects(tx)?)
-        };
-        Ok(Saved{incremental,occurrences,items,projects,created,started})
+        (items, Vec::new())
+    } else {
+        (read(tx)?, projects(tx)?)
+    };
+    Ok(Saved {
+        incremental,
+        outcomes,
+        occurrences,
+        items,
+        projects,
+        created,
+        started,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn operation_outcomes_follow_batch_order_and_observe_only_effective_changes() -> Result<()> {
+        let root = tempfile::tempdir().unwrap();
+        let day = NaiveDate::from_ymd_opt(2026, 12, 20).unwrap();
+        let db = crate::store::open(root.path(), false, day).unwrap();
+        let create = || Change::Create {
+            title: "Repeat".into(),
+            place: Placement::new(Horizon::Today, day),
+            parent: None,
+            project: None,
+            schedule: Schedule {
+                repeat: Repeat::Daily,
+                ..Default::default()
+            },
+        };
+        let id = commit(&db, create())?.created.unwrap();
+        let mut observations = Vec::new();
+        let saved = db.with_transaction(|tx| {
+            let batch = Change::Batch(vec![
+                Change::Complete(id, true),
+                Change::Complete(id, true),
+                create(),
+                Change::Complete(id, false),
+            ]);
+            execute_in_observing(tx, batch, false, |c, _| {
+                observations.push(read_items(c, Some(id))?[0].done);
+                Ok(())
+            })
+        })?;
+        assert_eq!(observations, [false, true, true]);
+        assert_eq!(saved.outcomes.len(), 4);
+        let [first, skipped, created, reopened] = &saved.outcomes[..] else {
+            unreachable!()
+        };
+        assert!(first.changed && first.created.is_none());
+        assert_eq!(first.occurrence, Some(saved.occurrences[&id]));
+        assert!(!skipped.changed && skipped.occurrence.is_none() && skipped.created.is_none());
+        assert!(created.changed && created.occurrence.is_none());
+        assert_eq!(created.created, saved.created);
+        assert_ne!(created.created, first.occurrence);
+        assert!(reopened.changed && reopened.created.is_none() && reopened.occurrence.is_none());
+        Ok(())
+    }
+
+    #[test]
+    fn missing_batch_target_rolls_back_prior_creation() -> Result<()> {
+        let root = tempfile::tempdir().unwrap();
+        let day = NaiveDate::from_ymd_opt(2026, 12, 20).unwrap();
+        let db = crate::store::open(root.path(), false, day).unwrap();
+        let batch = Change::Batch(vec![
+            Change::Create {
+                title: "Transient".into(),
+                place: Placement::new(Horizon::Inbox, day),
+                parent: None,
+                project: None,
+                schedule: Schedule::default(),
+            },
+            Change::Complete(42, true),
+        ]);
+        assert!(commit(&db, batch).is_err());
+        assert!(crate::store::load(&db)?.is_empty());
+        Ok(())
+    }
 }

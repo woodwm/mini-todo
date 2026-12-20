@@ -2,7 +2,7 @@ name: Horizons CI
 
 on:
   push:
-    branches: [main, codex/horizons, codex/horizons-core, codex/horizons-service]
+    branches: [main, codex/horizons, codex/horizons-core, codex/horizons-service, codex/horizons-mutations]
     paths:
       - 'horizons/**'
       - 'pc-gpui/Cargo.toml'

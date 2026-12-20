@@ -39,11 +39,11 @@ pub(super) fn has_spans(c: &Connection) -> Result<bool> {
         .exists([])
 }
 
-pub(super) fn read(c: &Connection) -> Result<Vec<Item>> {
+pub(crate) fn read(c: &Connection) -> Result<Vec<Item>> {
     read_items(c, None)
 }
 
-pub(super) fn read_items(c: &Connection, only: Option<i64>) -> Result<Vec<Item>> {
+pub(crate) fn read_items(c: &Connection, only: Option<i64>) -> Result<Vec<Item>> {
     query_items(c, only, true)
 }
 
@@ -155,7 +155,7 @@ pub fn load(db: &Database) -> Result<Vec<Item>> {
     db.with_connection(read)
 }
 
-pub(super) fn projects(c: &Connection) -> Result<Vec<Project>> {
+pub(crate) fn projects(c: &Connection) -> Result<Vec<Project>> {
     let mut layouts = std::collections::HashMap::<i64, Vec<Column>>::new();
     let mut cols = c.prepare(
         "SELECT project,col,name,color,collapsed FROM board_columns ORDER BY project,position",
