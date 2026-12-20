@@ -7,7 +7,7 @@ impl Board {
         }
         self.picker = None;
         self.error = None;
-        match &self.panel {
+        match &mut self.panel {
             Some(Panel::BatchSchedule) => self.batch(
                 |i| Some(i.move_to(Placement::new(Horizon::Today, date))),
                 cx,
@@ -17,9 +17,11 @@ impl Board {
                 self.panel = None;
                 self.focus.focus(w, cx);
             }
-            Some(Panel::When(_, plan) | Panel::Task(TaskEditor { plan, .. })) => plan
-                .date
-                .update(cx, |input, cx| input.set_value(date.to_string(), w, cx)),
+            Some(Panel::When(_, plan) | Panel::Task(TaskEditor { plan, .. })) => {
+                plan.date
+                    .update(cx, |input, cx| input.set_value(date.to_string(), w, cx));
+                plan.collapse();
+            }
             Some(Panel::Field(Field::Deadline(_), f)) => {
                 f.update(cx, |input, cx| input.set_value(date.to_string(), w, cx))
             }
@@ -50,7 +52,8 @@ impl Board {
         div()
             .flex()
             .flex_col()
-            .gap_1()
+            .gap(px(2.))
+            .line_height(px(18.))
             .text_xs()
             .child(div().flex().justify_between().children(
                 shortcuts.iter().copied().enumerate().map(|(i, label)| {
@@ -91,7 +94,7 @@ impl Board {
                         .items_center()
                         .justify_between()
                         .child(arrow("‹", -step))
-                        .child(heading)
+                        .child(div().font_weight(FontWeight::SEMIBOLD).child(heading))
                         .child(arrow("›", step)),
                 );
                 let cell = |date: NaiveDate| {
@@ -100,7 +103,7 @@ impl Board {
                     div()
                         .id(("date-pick", date.num_days_from_ce() as u64))
                         .flex_1()
-                        .py_1()
+                        .py(px(3.))
                         .text_center()
                         .rounded_md()
                         .when(lane.start(date) == lane.start(today), |s| {
@@ -126,7 +129,7 @@ impl Board {
                             }
                             .unwrap();
                             cell(date)
-                                .py_2()
+                                .py_1()
                                 .child(date.format(if years { "%Y" } else { "%b" }).to_string())
                                 .on_click(cx.listener(move |b, _, w, cx| {
                                     if date.year() > 0 {

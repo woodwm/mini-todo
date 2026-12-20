@@ -29,6 +29,7 @@ impl Board {
         }
         self.sync_capture(day, window, cx);
         if self.full.is_none()
+            && self.note_editor.is_none()
             && self.panel.is_none()
             && !self.focus.is_focused(window)
             && !self.capture.read(cx).focus_handle(cx).is_focused(window)
@@ -103,6 +104,10 @@ impl Render for Board {
                     }
                 }))
             })
+            .when(
+                matches!(self.panel, Some(Panel::Task(_) | Panel::When(..))),
+                |s| s.capture_key_down(cx.listener(Self::schedule_keys)),
+            )
             .on_key_down(cx.listener(Self::keys))
             .relative()
             .size_full()

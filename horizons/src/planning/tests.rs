@@ -76,11 +76,10 @@ fn schedule_draft_applies_and_undoes_as_one_change() {
         b.selection.ids = vec![id];
         assert!(b.list_keys("s", w, cx));
         b.pick_date(tomorrow, w, cx);
-        b.plan_mut().unwrap().repeat = Repeat::Weekly;
-        b.plan_mut()
-            .unwrap()
-            .start
-            .update(cx, |field, cx| field.focus(w, cx));
+        let plan = b.plan_mut().unwrap();
+        plan.repeat = Repeat::Weekly;
+        plan.open_time();
+        plan.start.update(cx, |field, cx| field.focus(w, cx));
     })
     .unwrap();
     app.update_window(win.into(), |_, w, cx| w.draw(cx).clear(cx))

@@ -1,4 +1,5 @@
 use super::*;
+use gpui_kit::component::scroll::{Scrollbar, ScrollbarMode};
 
 #[derive(Clone, Copy)]
 pub(super) enum Field {
@@ -7,30 +8,41 @@ pub(super) enum Field {
     Deadline(i64),
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Endpoint {
     Start,
     End,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Section {
+    Date,
+    Time,
+    Repeat,
+}
+
 pub(super) struct Plan {
+    rows: [FocusHandle; 3],
+    pub(super) submit: FocusHandle,
+    section: Option<Section>,
+    typing_date: bool,
     pub lane: Horizon,
     pub date: Entity<InputState>,
     pub start: Entity<InputState>,
     pub end: Entity<InputState>,
     pub repeat: Repeat,
-
     dropdown: Option<Endpoint>,
     scroll: ScrollHandle,
 }
 
 pub(super) struct TaskEditor {
-    expanded: bool,
     pub parent: Option<i64>,
     pub title: Entity<InputState>,
     pub plan: Plan,
 }
 
+const CLOCK_ICON: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9.5"/><path d="M12 6.5V12l4 2"/></svg>"#;
+const TIME_ROW: f32 = 30.;
 impl Plan {
     fn new(place: Placement, schedule: Schedule, w: &mut Window, cx: &mut Context<Board>) -> Self {
         let (start, end) = schedule
@@ -43,6 +55,10 @@ impl Plan {
             start: input(start, "Start", w, cx),
             end: input(end, "End", w, cx),
             repeat: schedule.repeat,
+            rows: std::array::from_fn(|_| cx.focus_handle()),
+            submit: cx.focus_handle(),
+            section: None,
+            typing_date: false,
             dropdown: None,
             scroll: ScrollHandle::new(),
         }
@@ -69,6 +85,41 @@ impl Plan {
         Ok((Placement::new(self.lane, date), schedule))
     }
 
+    pub(super) fn collapse(&mut self) {
+        self.section = None;
+        self.dropdown = None;
+        self.typing_date = false;
+    }
+
+    fn reveal_invalid(&mut self, cx: &App) {
+        self.collapse();
+        if planning::parse_date(&self.date.read(cx).value(), today_date()).is_none() {
+            self.section = Some(Section::Date);
+            self.typing_date = self.lane == Horizon::Today;
+        } else {
+            self.open_time();
+        }
+    }
+
+    pub(super) fn open_time(&mut self) {
+        self.collapse();
+        self.section = Some(Section::Time);
+    }
+
+    fn show_times(&mut self, endpoint: Endpoint, cx: &App) {
+        self.open_time();
+        let start = hours::parse_clock(self.start.read(cx).value().trim()).unwrap_or(540);
+        let selected = match endpoint {
+            Endpoint::Start => start,
+            Endpoint::End => hours::parse_clock(self.end.read(cx).value().trim()).unwrap_or(start),
+        };
+        self.dropdown = Some(endpoint);
+        self.scroll.set_offset(point(
+            px(0.),
+            px(-TIME_ROW * (selected / 60).saturating_sub(1) as f32),
+        ));
+    }
+
     fn set_block(&mut self, block: Option<(u16, u16)>, w: &mut Window, cx: &mut Context<Board>) {
         let (a, b) = block
             .map(|(a, b)| (hours::clock(a), hours::clock(b)))
@@ -87,11 +138,14 @@ impl Plan {
     ) {
         match endpoint {
             Endpoint::Start => {
-                let duration = self
-                    .read(cx)
-                    .ok()
-                    .and_then(|(_, s)| s.block)
-                    .map_or(60, |(a, b)| b - a);
+                let duration = match (
+                    hours::parse_clock(&self.start.read(cx).value()),
+                    hours::parse_clock(&self.end.read(cx).value()),
+                ) {
+                    (Ok(a), Ok(b)) if b > a => b - a,
+                    (Err(_), Ok(b)) if b > minutes => b - minutes,
+                    _ => 60,
+                };
                 self.set_block(Some((minutes, (minutes + duration).min(1440))), w, cx)
             }
             Endpoint::End => {
@@ -273,7 +327,6 @@ impl Board {
             return;
         }
         let task = TaskEditor {
-            expanded: block.is_some(),
             parent,
             title: input(String::new(), "Enter a title…", w, cx),
             plan: Plan::new(
@@ -301,7 +354,8 @@ impl Board {
             return;
         }
         let item = self.item(id);
-        let plan = Plan::new(item.placement(today_date()), item.schedule, w, cx);
+        let mut plan = Plan::new(item.placement(today_date()), item.schedule, w, cx);
+        plan.section = Some(Section::Date);
 
         self.open(Panel::When(id, plan), at, cx);
         self.focus.focus(w, cx);
@@ -334,68 +388,256 @@ impl Board {
             (_, Page::Project(id)) => Some(id),
             _ => None,
         };
-        let plan = &task.plan;
-        let today = today_date();
-        let mut label = planning::when_label(
-            plan.lane,
-            planning::parse_date(&plan.date.read(cx).value(), today),
-            today,
-        );
-        if !task.expanded
-            && let Ok((_, schedule)) = plan.read(cx)
-            && schedule != Schedule::default()
-        {
-            label.push_str(&format!(" · {}", hours::summary(schedule)));
+        self.plan_editor(&task.plan, p, cx).when_some(
+            project.filter(|id| !self.project_name(*id).is_empty()),
+            |s, id| {
+                s.child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_2()
+                        .px_2()
+                        .py_1()
+                        .text_xs()
+                        .text_color(p.muted)
+                        .child(icon("folder", p.muted))
+                        .child(
+                            div()
+                                .flex_1()
+                                .truncate()
+                                .child(self.project_name(id).to_string()),
+                        ),
+                )
+            },
+        )
+    }
+
+    fn toggle_section(&mut self, section: Section, w: &mut Window, cx: &mut Context<Self>) {
+        if let Some(plan) = self.plan_mut() {
+            let closing = plan.section == Some(section);
+            plan.collapse();
+            if !closing {
+                plan.section = Some(section);
+                if section == Section::Time {
+                    plan.show_times(Endpoint::Start, cx);
+                }
+            }
+            plan.rows[section as usize].focus(w, cx);
+            self.picker = None;
+            cx.notify();
         }
-        div()
-            .flex()
-            .flex_col()
-            .gap_2()
-            .child(
-                property_row("When", label, p).on_click(cx.listener(|b, _, w, cx| {
-                    if !b.busy
-                        && let Some(Panel::Task(t)) = &mut b.panel
-                    {
-                        t.expanded = !t.expanded;
-                        t.plan.dropdown = None;
-                        b.picker = None;
-                        b.focus.focus(w, cx);
-                        cx.notify()
+    }
+
+    pub(super) fn schedule_keys(
+        &mut self,
+        e: &KeyDownEvent,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let mods = e.keystroke.modifiers;
+        if self.busy || mods.platform || mods.control || mods.alt {
+            return;
+        }
+        let (plan, title) = match &mut self.panel {
+            Some(Panel::Task(task)) => (&mut task.plan, Some(task.title.focus_handle(cx))),
+            Some(Panel::When(_, plan)) => (plan, None),
+            _ => return,
+        };
+        let row = [Section::Date, Section::Time, Section::Repeat]
+            .into_iter()
+            .find(|s| plan.rows[*s as usize].is_focused(w));
+        let key = e.keystroke.key.as_str();
+        match key {
+            "tab" => {
+                let mut stops: Vec<_> = title.into_iter().collect();
+                stops.push(plan.rows[Section::Date as usize].clone());
+                if plan.lane == Horizon::Today {
+                    if plan.section == Some(Section::Date) {
+                        stops.push(plan.date.focus_handle(cx));
                     }
-                })),
+                    stops.push(plan.rows[Section::Time as usize].clone());
+                    if plan.section == Some(Section::Time) {
+                        stops.extend([plan.start.focus_handle(cx), plan.end.focus_handle(cx)]);
+                    }
+                    stops.push(plan.rows[Section::Repeat as usize].clone());
+                }
+                stops.push(plan.submit.clone());
+                let n = stops.len();
+                let index = stops.iter().position(|f| f.is_focused(w));
+                let next = if mods.shift {
+                    (index.unwrap_or(0) + n - 1) % n
+                } else {
+                    index.map_or(0, |i| (i + 1) % n)
+                };
+                let target = &stops[next];
+                if *target == plan.date.focus_handle(cx) {
+                    plan.typing_date = true;
+                } else if *target == plan.start.focus_handle(cx) {
+                    plan.show_times(Endpoint::Start, cx);
+                } else if *target == plan.end.focus_handle(cx) {
+                    plan.show_times(Endpoint::End, cx);
+                }
+                target.focus(w, cx);
+            }
+            "enter" | "space" if plan.submit.is_focused(w) => self.save(cx),
+            "enter" | "space" => {
+                let Some(section) = row else { return };
+                self.toggle_section(section, w, cx);
+            }
+            "up" | "down"
+                if row == Some(Section::Date) && row == plan.section && !plan.lane.undated() =>
+            {
+                let today = today_date();
+                let date =
+                    planning::parse_date(&plan.date.read(cx).value(), today).unwrap_or(today);
+                let next = calendar::shift(date, plan.lane, if key == "up" { -1 } else { 1 });
+                if (1..=9999).contains(&next.year()) {
+                    plan.date
+                        .update(cx, |f, cx| f.set_value(next.to_string(), w, cx));
+                    self.picker = None;
+                }
+            }
+            "left" | "right" if row.is_some() && row == plan.section => {
+                let step = if key == "left" { -1 } else { 1 };
+                match row {
+                    Some(Section::Date) => {
+                        let i = (plan.lane as isize + step).rem_euclid(Horizon::ALL.len() as isize);
+                        plan.lane = Horizon::ALL[i as usize];
+                        plan.typing_date = false;
+                        self.picker = None;
+                    }
+                    Some(Section::Repeat) => {
+                        let i =
+                            (plan.repeat as isize + step).rem_euclid(Repeat::ALL.len() as isize);
+                        plan.repeat = Repeat::ALL[i as usize];
+                    }
+                    _ => return,
+                }
+            }
+            _ => return,
+        }
+        cx.stop_propagation();
+        w.prevent_default();
+        cx.notify();
+    }
+
+    fn plan_row(
+        &self,
+        plan: &Plan,
+        section: Section,
+        value: String,
+        p: Palette,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        let open = plan.section == Some(section);
+        let color = if open { p.accent } else { p.muted };
+        let (label, symbol) = match section {
+            Section::Date => ("When", icon("calendar", color)),
+            Section::Time => (
+                "Time",
+                svg().data(CLOCK_ICON).size(px(16.)).text_color(color),
+            ),
+            Section::Repeat => ("Repeat", icon("refresh-cw", color)),
+        };
+        div()
+            .id(("schedule-row", section as usize))
+            .track_focus(&plan.rows[section as usize])
+            .focus(move |s| s.bg(p.wash))
+            .debug_selector(|| format!("schedule-{label}"))
+            .flex()
+            .items_center()
+            .h(px(32.))
+            .px_2()
+            .gap_2()
+            .rounded_md()
+            .cursor_pointer()
+            .when(open, |s| s.bg(p.today))
+            .hover(move |s| s.bg(p.wash))
+            .child(symbol)
+            .child(
+                div()
+                    .text_sm()
+                    .text_color(if open { p.accent } else { p.ink })
+                    .child(label),
             )
-            .when(task.expanded, |s| s.child(self.plan_editor(plan, p, cx)))
-            .when_some(
-                project.filter(|id| !self.project_name(*id).is_empty()),
-                |s, id| {
-                    s.child(
-                        div()
-                            .text_xs()
-                            .text_color(p.muted)
-                            .px_2()
-                            .child(format!("Board · {}", self.project_name(id))),
-                    )
-                },
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .text_right()
+                    .text_sm()
+                    .text_color(color)
+                    .child(value),
             )
+            .child(icon(if open { "chevron-up" } else { "chevron-down" }, color).size(px(14.)))
+            .on_click(cx.listener(move |b, _, w, cx| b.toggle_section(section, w, cx)))
     }
 
     pub(super) fn plan_editor(&self, plan: &Plan, p: Palette, cx: &mut Context<Self>) -> Div {
-        let date = planning::parse_date(&plan.date.read(cx).value(), today_date());
+        let today = today_date();
+        let date = planning::parse_date(&plan.date.read(cx).value(), today);
+        let label = planning::when_label(plan.lane, date, today);
+        div()
+            .flex()
+            .flex_col()
+            .gap_1()
+            .child(self.plan_row(plan, Section::Date, label, p, cx))
+            .when(plan.section == Some(Section::Date), |s| {
+                s.child(self.date_options(plan, date, p, cx))
+            })
+            .when(plan.lane == Horizon::Today, |s| {
+                let a = plan.start.read(cx).value();
+                let b = plan.end.read(cx).value();
+                let time = if plan.section == Some(Section::Time) {
+                    String::new()
+                } else if a.is_empty() && b.is_empty() {
+                    "Add time".to_owned()
+                } else {
+                    format!("{a} – {b}")
+                };
+                let repeat = plan.repeat.label();
+                s.child(self.plan_row(plan, Section::Time, time, p, cx))
+                    .when(plan.section == Some(Section::Time), |s| {
+                        s.child(self.time_editor(plan, p, cx))
+                    })
+                    .child(self.plan_row(plan, Section::Repeat, repeat.into(), p, cx))
+                    .when(plan.section == Some(Section::Repeat), |s| {
+                        s.child(self.repeat_editor(plan, p, cx))
+                    })
+            })
+    }
+
+    fn date_options(
+        &self,
+        plan: &Plan,
+        date: Option<NaiveDate>,
+        p: Palette,
+        cx: &mut Context<Self>,
+    ) -> Div {
         let choices = Horizon::ALL.into_iter().map(|lane| {
             div()
                 .id(("choice", lane as usize))
-                .px_1()
-                .py_2()
+                .flex_1()
+                .text_center()
+                .py(px(3.))
                 .rounded_md()
                 .cursor_pointer()
                 .text_xs()
-                .bg(p.wash)
-                .when(plan.lane == lane, |s| s.bg(p.ink).text_color(p.paper))
+                .when(plan.lane == lane, |s| {
+                    s.bg(p.paper)
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(p.accent)
+                })
+                .hover(move |s| s.text_color(p.accent))
                 .child(calendar::name(lane))
                 .on_click(cx.listener(move |b, _, w, cx| {
                     if let Some(plan) = b.plan_mut() {
                         plan.lane = lane;
-                        plan.dropdown = None;
+                        plan.typing_date = false;
+                        if lane.undated() {
+                            plan.section = None;
+                        }
                         b.picker = None;
                         b.error = None;
                         b.focus.focus(w, cx);
@@ -406,187 +648,228 @@ impl Board {
         div()
             .flex()
             .flex_col()
-            .gap_2()
-            .child(div().flex().flex_wrap().gap_1().children(choices))
-            .when(!plan.lane.undated(), |s| {
-                s.when(plan.lane == Horizon::Today, |s| {
-                    s.child(Input::new(&plan.date).disabled(self.busy))
-                })
-                .when(plan.lane != Horizon::Today, |s| {
-                    s.child(div().text_sm().child(planning::when_label(
-                        plan.lane,
-                        date,
-                        today_date(),
-                    )))
-                })
-                .child(self.picker(date, p, cx))
+            .gap_1()
+            .py_1()
+            .child(
+                div()
+                    .flex()
+                    .p(px(3.))
+                    .bg(p.wash)
+                    .rounded_md()
+                    .children(choices),
+            )
+            .when(!plan.lane.undated() && !plan.typing_date, |s| {
+                s.child(
+                    self.picker(date, p, cx)
+                        .debug_selector(|| "schedule-calendar".to_string()),
+                )
+            })
+            .when(plan.typing_date, |s| {
+                s.child(Input::new(&plan.date).disabled(self.busy))
             })
             .when(plan.lane == Horizon::Today, |s| {
-                s.child(self.time_editor(plan, p, cx))
-                    .child(self.repeat_editor(plan, p, cx))
+                let typing = plan.typing_date;
+                s.child(
+                    div().flex().justify_end().child(
+                        self.action(
+                            if typing {
+                                "Show calendar"
+                            } else {
+                                "Type date…"
+                            },
+                            p,
+                            cx,
+                            move |b, w, cx| {
+                                if let Some(plan) = b.plan_mut() {
+                                    plan.typing_date = !typing;
+                                    if !typing {
+                                        plan.date.update(cx, |f, cx| f.focus(w, cx));
+                                    } else {
+                                        b.focus.focus(w, cx);
+                                    }
+                                    b.picker = None;
+                                    cx.notify()
+                                }
+                            },
+                        )
+                        .text_xs()
+                        .text_color(p.muted),
+                    ),
+                )
             })
+    }
+
+    fn time_grid(
+        &self,
+        plan: &Plan,
+        endpoint: Endpoint,
+        start: Option<u16>,
+        p: Palette,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let end = endpoint == Endpoint::End;
+        let selected = if end {
+            hours::parse_clock(plan.end.read(cx).value().trim()).ok()
+        } else {
+            start
+        };
+        let grid = div()
+            .id("quarter-hours")
+            .pr_2()
+            .flex_shrink_0()
+            .h(px(TIME_ROW * 5.))
+            .overflow_y_scroll()
+            .track_scroll(&plan.scroll)
+            .bg(p.wash)
+            .rounded_md()
+            .children((0..if end { 25 } else { 24 }).map(|hour| {
+                div().flex().h(px(TIME_ROW)).children((0..4).map(|quarter| {
+                    let minutes = hour * 60 + quarter * 15;
+                    let disabled = end && minutes <= start.unwrap_or(0);
+                    div()
+                        .id(("time-choice", minutes as usize))
+                        .debug_selector(|| format!("time-choice-{minutes}"))
+                        .flex_1()
+                        .text_center()
+                        .line_height(px(TIME_ROW))
+                        .rounded_md()
+                        .when(minutes <= 1440, |s| {
+                            s.child(hours::clock(minutes))
+                                .when(Some(minutes) == selected, |s| {
+                                    s.bg(p.accent).text_color(p.paper)
+                                })
+                                .when(disabled, |s| s.opacity(0.35))
+                                .when(!disabled, |s| {
+                                    s.cursor_pointer()
+                                        .hover(move |s| {
+                                            s.bg(if Some(minutes) == selected {
+                                                p.accent
+                                            } else {
+                                                p.line
+                                            })
+                                        })
+                                        .on_click(cx.listener(move |b, _, w, cx| {
+                                            if let Some(plan) = b.plan_mut() {
+                                                plan.select_time(endpoint, minutes, w, cx);
+                                                b.error = None;
+                                                cx.notify()
+                                            }
+                                        }))
+                                })
+                        })
+                }))
+            }));
+        div().relative().flex_shrink_0().child(grid).child(
+            div().absolute().inset_0().child(
+                Scrollbar::vertical(&plan.scroll)
+                    .id("time-scroll")
+                    .mode(ScrollbarMode::Always)
+                    .viewport_from_layout(),
+            ),
+        )
     }
 
     fn time_editor(&self, plan: &Plan, p: Palette, cx: &mut Context<Self>) -> Div {
         let start = hours::parse_clock(plan.start.read(cx).value().trim())
             .ok()
             .filter(|a| *a < 1440);
+        let selected_duration = start.and_then(|a| {
+            hours::parse_clock(&plan.end.read(cx).value())
+                .ok()?
+                .checked_sub(a)
+        });
         let field = |endpoint: Endpoint, input: &Entity<InputState>| {
             let open = plan.dropdown == Some(endpoint);
-            let selected =
-                hours::parse_clock(input.read(cx).value().trim()).unwrap_or(start.unwrap_or(540));
+            let name = if endpoint == Endpoint::Start {
+                "Start"
+            } else {
+                "End"
+            };
             div()
-                .flex()
-                .items_center()
                 .flex_1()
                 .min_w_0()
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .child(Input::new(input).disabled(self.busy)),
-                )
-                .child(
-                    div()
-                        .id(("time-toggle", endpoint as usize))
-                        .px_2()
-                        .py_1()
-                        .rounded_md()
-                        .cursor_pointer()
-                        .hover(move |s| s.bg(p.wash))
-                        .child(if open { "▴" } else { "▾" })
-                        .on_click(cx.listener(move |b, _, w, cx| {
-                            if let Some(plan) = b.plan_mut() {
-                                plan.dropdown = (!open).then_some(endpoint);
-                                plan.scroll.set_offset(point(
-                                    px(0.),
-                                    px(-28. * (selected / 60).saturating_sub(1) as f32),
-                                ));
-                                b.focus.focus(w, cx);
-                                cx.notify()
-                            }
-                        })),
-                )
+                .debug_selector(|| format!("time-{name}"))
+                .child(Input::new(input).disabled(self.busy).suffix(icon(
+                    if open { "chevron-up" } else { "chevron-down" },
+                    if open { p.accent } else { p.muted },
+                )))
+                .capture_any_mouse_down(cx.listener(move |b, event: &MouseDownEvent, _, cx| {
+                    if event.button == MouseButton::Left
+                        && let Some(plan) = b.plan_mut()
+                    {
+                        plan.show_times(endpoint, cx);
+                        cx.notify()
+                    }
+                }))
         };
         let start_field = field(Endpoint::Start, &plan.start);
         let end_field = field(Endpoint::End, &plan.end);
         div()
             .flex()
             .flex_col()
-            .gap_1()
-            .text_xs()
+            .gap_2()
+            .px_1()
+            .py_1()
+            .text_sm()
             .child(
                 div()
                     .flex()
                     .items_center()
-                    .justify_between()
-                    .h(px(28.))
-                    .child(div().text_color(p.muted).child("Time"))
-                    .when(
-                        !plan.start.read(cx).value().is_empty()
-                            || !plan.end.read(cx).value().is_empty(),
-                        |s| {
-                            s.child(
-                                self.action("Clear time", p, cx, |b, w, cx| {
-                                    if let Some(plan) = b.plan_mut() {
-                                        plan.set_block(None, w, cx);
-                                        b.error = None;
-                                        cx.notify()
-                                    }
-                                })
-                                .text_color(p.accent),
-                            )
-                        },
-                    ),
-            )
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_1()
+                    .gap_2()
                     .child(start_field)
-                    .child("→")
+                    .child(icon("arrow-right", p.muted))
                     .child(end_field),
             )
             .when_some(plan.dropdown, |s, endpoint| {
-                let end = endpoint == Endpoint::End;
-                let selected = if end {
-                    hours::parse_clock(plan.end.read(cx).value().trim()).ok()
-                } else {
-                    start
-                };
-                s.child(
-                    div()
-                        .id("quarter-hours")
-                        .flex_shrink_0()
-                        .h(px(112.))
-                        .overflow_y_scroll()
-                        .track_scroll(&plan.scroll)
-                        .bg(p.wash)
-                        .rounded_md()
-                        .children((0..if end { 25 } else { 24 }).map(|hour| {
-                            div().flex().h(px(28.)).children((0..4).map(|quarter| {
-                                let minutes = hour * 60 + quarter * 15;
-                                let disabled = end && minutes <= start.unwrap_or(0);
-                                div()
-                                    .id(("time-choice", minutes as usize))
-                                    .flex_1()
-                                    .text_center()
-                                    .py_1()
-                                    .rounded_md()
-                                    .when(minutes <= 1440, |s| {
-                                        s.child(hours::clock(minutes))
-                                            .when(Some(minutes) == selected, |s| {
-                                                s.bg(p.accent).text_color(p.paper)
-                                            })
-                                            .when(disabled, |s| s.opacity(0.35))
-                                            .when(!disabled, |s| {
-                                                s.cursor_pointer()
-                                                    .hover(move |s| {
-                                                        s.bg(if Some(minutes) == selected {
-                                                            p.accent
-                                                        } else {
-                                                            p.line
-                                                        })
-                                                    })
-                                                    .on_click(cx.listener(move |b, _, w, cx| {
-                                                        if let Some(plan) = b.plan_mut() {
-                                                            plan.select_time(
-                                                                endpoint, minutes, w, cx,
-                                                            );
-                                                            b.error = None;
-                                                            cx.notify()
-                                                        }
-                                                    }))
-                                            })
-                                    })
-                            }))
-                        })),
-                )
+                s.child(self.time_grid(plan, endpoint, start, p, cx))
             })
-            .child(
-                div()
-                    .flex()
-                    .gap_1()
-                    .items_center()
-                    .child(div().text_color(p.muted).child("Duration"))
-                    .children([("15m", 15), ("30m", 30), ("1h", 60), ("2h", 120)].map(
-                        |(label, duration)| {
-                            let valid = start.is_some_and(|a| a + duration <= 1440);
-                            self.action(label, p, cx, move |b, w, cx| {
-                                if valid
-                                    && let Some(plan) = b.plan_mut()
-                                    && let Some(a) = start
-                                {
-                                    plan.set_block(Some((a, a + duration)), w, cx);
-                                    b.error = None;
-                                    cx.notify()
-                                }
+            .when(
+                !plan.end.read(cx).value().is_empty() || !plan.start.read(cx).value().is_empty(),
+                |s| {
+                    s.child(
+                        div()
+                            .flex()
+                            .gap_1()
+                            .items_center()
+                            .text_xs()
+                            .when(start.is_some(), |s| {
+                                s.children([("15m", 15), ("30m", 30), ("1h", 60), ("2h", 120)].map(
+                                    |(label, duration)| {
+                                        let valid = start.is_some_and(|a| a + duration <= 1440);
+                                        self.action(label, p, cx, move |b, w, cx| {
+                                            if valid
+                                                && let Some(plan) = b.plan_mut()
+                                                && let Some(a) = start
+                                            {
+                                                plan.set_block(Some((a, a + duration)), w, cx);
+                                                b.error = None;
+                                                cx.notify()
+                                            }
+                                        })
+                                        .bg(p.wash)
+                                        .when(selected_duration == Some(duration), |s| {
+                                            s.bg(p.accent.opacity(0.12))
+                                                .text_color(p.accent)
+                                                .font_weight(FontWeight::SEMIBOLD)
+                                        })
+                                        .when(!valid, |s| s.opacity(0.4))
+                                    },
+                                ))
                             })
-                            .bg(p.wash)
-                            .when(!valid, |s| s.opacity(0.4))
-                        },
-                    )),
+                            .child(div().flex_1())
+                            .child(
+                                self.action("Clear time", p, cx, |b, w, cx| {
+                                    if let Some(plan) = b.plan_mut() {
+                                        plan.set_block(None, w, cx);
+                                        plan.collapse();
+                                        b.error = None;
+                                        cx.notify();
+                                    }
+                                })
+                                .text_color(p.accent),
+                            ),
+                    )
+                },
             )
     }
 
@@ -597,6 +880,9 @@ impl Board {
         let (place, schedule) = match plan.read(cx) {
             Ok(v) => v,
             Err(e) => {
+                if let Some(plan) = self.plan_mut() {
+                    plan.reveal_invalid(cx);
+                }
                 self.error = Some(e.into());
                 cx.notify();
                 return;
@@ -694,7 +980,7 @@ impl Board {
         let (place, schedule) = match task.plan.read(cx) {
             Ok(v) => v,
             Err(e) => {
-                task.expanded = true;
+                task.plan.reveal_invalid(cx);
                 self.error = Some(e.into());
                 cx.notify();
                 return;
@@ -725,7 +1011,7 @@ fn switching_panels_drops_unsaved_fields() {
             let Some(Panel::Task(task)) = &mut board.panel else {
                 panic!()
             };
-            assert!(task.expanded);
+            assert_eq!(task.plan.read(cx).unwrap().1.block, Some((540, 600)));
             task.title
                 .update(cx, |field, cx| field.set_value("draft", w, cx));
             task.plan.repeat = Repeat::Weekly;
@@ -749,7 +1035,7 @@ fn switching_panels_drops_unsaved_fields() {
             assert!(task.title.read(cx).value().is_empty());
             assert!(task.plan.start.read(cx).value().is_empty());
             assert_eq!(task.plan.repeat, Repeat::Off);
-            assert!(!task.expanded);
+            assert_eq!(task.plan.section, None);
 
             task.title
                 .update(cx, |field, cx| field.set_value(title, w, cx));
@@ -760,7 +1046,7 @@ fn switching_panels_drops_unsaved_fields() {
             let Some(Panel::Task(task)) = &board.panel else {
                 panic!()
             };
-            assert!(task.expanded);
+            assert_eq!(task.plan.section, Some(Section::Date));
             task.plan
                 .date
                 .update(cx, |field, cx| field.set_value("tomorrow", w, cx));
@@ -771,7 +1057,7 @@ fn switching_panels_drops_unsaved_fields() {
             let Some(Panel::Task(task)) = &board.panel else {
                 panic!()
             };
-            assert!(task.expanded);
+            assert_eq!(task.plan.section, Some(Section::Time));
             assert_eq!(task.plan.date.read(cx).value().as_ref(), "tomorrow");
         })
         .unwrap();
@@ -805,7 +1091,9 @@ fn time_lists_preserve_duration_and_end_at_midnight() {
     .unwrap();
     for endpoint in [Endpoint::Start, Endpoint::End] {
         win.update(&mut app, |b, _, _| {
-            b.plan_mut().unwrap().dropdown = Some(endpoint)
+            let plan = b.plan_mut().unwrap();
+            plan.section = Some(Section::Time);
+            plan.dropdown = Some(endpoint)
         })
         .unwrap();
         app.update_window(win.into(), |_, w, cx| w.draw(cx).clear(cx))
@@ -832,4 +1120,131 @@ fn time_lists_preserve_duration_and_end_at_midnight() {
     let saved = store::load(&db).unwrap();
     assert_eq!(saved[0].schedule.block, Some((1425, 1440)));
     assert_eq!(saved[0].schedule.repeat, Repeat::Daily);
+}
+
+#[cfg(all(test, debug_assertions, target_os = "macos", feature = "preview"))]
+#[::core::prelude::v1::test]
+fn new_task_switches_one_picker_at_a_time() {
+    let root = tempfile::tempdir().unwrap();
+    let db = Arc::new(store::open(root.path(), false, today_date()).unwrap());
+    let mut app = TestAppContext::single();
+    app.update(gpui_kit::init);
+    let (board, cx) = app.add_window_view(|w, cx| Board::new(db, vec![], vec![], false, w, cx));
+    cx.update(|w, cx| {
+        board.update(cx, |b, cx| {
+            b.guide = false;
+            b.add_at(
+                Placement::new(Horizon::Today, today_date()),
+                point(px(20.), px(40.)),
+                w,
+                cx,
+            );
+        })
+    });
+    let draw = |cx: &mut VisualTestContext| {
+        cx.run_until_parked();
+        cx.update(|w, cx| w.draw(cx).clear(cx));
+    };
+    let click = |id: &'static str, cx: &mut VisualTestContext| {
+        let at = cx
+            .debug_bounds(id)
+            .unwrap_or_else(|| panic!("Missing {id}"))
+            .center();
+        cx.simulate_click(at, Modifiers::default());
+        draw(cx);
+    };
+    let state = |cx: &mut VisualTestContext| {
+        cx.update(|_, cx| {
+            let Some(Panel::Task(task)) = &board.read(cx).panel else {
+                panic!()
+            };
+            (task.plan.section, task.plan.dropdown)
+        })
+    };
+    draw(cx);
+    assert_eq!(state(cx), (None, None));
+    click("schedule-When", cx);
+    assert_eq!(state(cx), (Some(Section::Date), None));
+    click("schedule-Time", cx);
+    assert_eq!(state(cx), (Some(Section::Time), Some(Endpoint::Start)));
+    click("time-choice-540", cx);
+    assert_eq!(state(cx), (Some(Section::Time), None));
+    click("time-End", cx);
+    assert_eq!(state(cx), (Some(Section::Time), Some(Endpoint::End)));
+    click("time-choice-630", cx);
+    click("time-Start", cx);
+    assert_eq!(state(cx), (Some(Section::Time), Some(Endpoint::Start)));
+    click("schedule-Repeat", cx);
+    assert_eq!(state(cx), (Some(Section::Repeat), None));
+    assert!(cx.debug_bounds("time-Start").is_none());
+    cx.update(|_, cx| {
+        let Some(Panel::Task(task)) = &board.read(cx).panel else {
+            panic!()
+        };
+        assert_eq!(task.plan.read(cx).unwrap().1.block, Some((540, 630)));
+    });
+}
+
+#[cfg(all(test, target_os = "macos", feature = "preview"))]
+#[::core::prelude::v1::test]
+fn new_task_keyboard_skips_hidden_schedule_controls() {
+    let root = tempfile::tempdir().unwrap();
+    let db = Arc::new(store::open(root.path(), false, today_date()).unwrap());
+    let mut app = TestAppContext::single();
+    app.update(gpui_kit::init);
+    let (board, cx) =
+        app.add_window_view(|w, cx| Board::new(db.clone(), vec![], vec![], false, w, cx));
+    cx.update(|w, cx| {
+        board.update(cx, |b, cx| {
+            b.guide = false;
+            b.add_at(
+                Placement::new(Horizon::Today, today_date()),
+                point(px(20.), px(40.)),
+                w,
+                cx,
+            );
+        })
+    });
+    let keys = |cx: &mut VisualTestContext, sequence: &str| {
+        for key in sequence.split_whitespace() {
+            cx.simulate_keystrokes(key);
+            cx.update(|w, cx| w.draw(cx).clear(cx));
+        }
+    };
+    cx.update(|w, cx| w.draw(cx).clear(cx));
+    cx.simulate_input("Keyboard task");
+    keys(cx, "tab enter");
+    assert!(cx.debug_bounds("schedule-calendar").is_some());
+    for lane in [Horizon::Inbox, Horizon::Lifetime] {
+        keys(cx, "left");
+        assert!(cx.debug_bounds("schedule-calendar").is_none());
+        assert!(cx.debug_bounds("schedule-Time").is_none());
+        keys(cx, "tab");
+        cx.update(|w, cx| {
+            let Some(Panel::Task(task)) = &board.read(cx).panel else {
+                panic!()
+            };
+            assert_eq!(task.plan.lane, lane);
+            assert!(task.plan.submit.is_focused(w));
+        });
+        keys(cx, "shift-tab");
+    }
+    keys(cx, "right right down tab");
+    cx.update(|w, cx| {
+        let Some(Panel::Task(task)) = &board.read(cx).panel else {
+            panic!()
+        };
+        assert!(task.plan.date.focus_handle(cx).is_focused(w));
+    });
+    keys(cx, "tab space tab");
+    cx.simulate_input("09:00");
+    keys(cx, "tab");
+    cx.simulate_input("10:00");
+    keys(cx, "tab enter right tab enter");
+    cx.run_until_parked();
+    let items = store::load(&db).unwrap();
+    assert_eq!(items.len(), 1);
+    assert_eq!(items[0].period, Some(today_date() + Duration::days(1)));
+    assert_eq!(items[0].schedule.block, Some((540, 600)));
+    assert_eq!(items[0].schedule.repeat, Repeat::Daily);
 }

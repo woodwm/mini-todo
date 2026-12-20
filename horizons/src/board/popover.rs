@@ -8,6 +8,46 @@ impl Render for ResizeDetails {
 }
 
 impl Board {
+    fn plan_actions(
+        &self,
+        plan: &editor::Plan,
+        label: &'static str,
+        p: Palette,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        div()
+            .flex()
+            .justify_end()
+            .items_center()
+            .gap_2()
+            .border_t_1()
+            .border_color(p.line)
+            .pt_3()
+            .text_sm()
+            .child(
+                self.action("Cancel", p, cx, |b, w, cx| b.cancel_plan(w, cx))
+                    .text_color(p.muted),
+            )
+            .child(
+                div()
+                    .id("save-plan")
+                    .track_focus(&plan.submit)
+                    .focus(move |s| s.bg(p.ink))
+                    .cursor_pointer()
+                    .h(px(28.))
+                    .flex()
+                    .items_center()
+                    .px_3()
+                    .rounded_md()
+                    .bg(p.accent)
+                    .text_color(p.paper)
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .hover(|s| s.opacity(0.88))
+                    .child(label)
+                    .on_click(cx.listener(|b, _, _, cx| b.save(cx))),
+            )
+    }
+
     pub(super) fn popover(
         &self,
         panel: &Panel,
@@ -36,6 +76,9 @@ impl Board {
             .flex()
             .flex_col()
             .gap_3()
+            .when(matches!(panel, Panel::When(..) | Panel::Task(_)), |s| {
+                s.gap_2()
+            })
             .bg(p.paper)
             .border_1()
             .border_color(p.line)
@@ -92,44 +135,23 @@ impl Board {
                 content = content.child(self.confirm_restore(file, p, cx))
             }
             Panel::When(id, ref plan) => {
-                content = content
-                    .child(div().font_weight(FontWeight::SEMIBOLD).child("When"))
-                    .child(self.plan_editor(plan, p, cx))
-                    .when(
-                        plan.lane != Horizon::Today
-                            && self.item(id).schedule != Schedule::default(),
-                        |s| {
-                            s.child(
-                                div().text_xs().text_color(p.accent).child(
+                content =
+                    content
+                        .child(div().font_weight(FontWeight::SEMIBOLD).child("Schedule"))
+                        .child(self.plan_editor(plan, p, cx))
+                        .when(
+                            plan.lane != Horizon::Today
+                                && self.item(id).schedule != Schedule::default(),
+                            |s| {
+                                s.child(div().text_xs().text_color(p.accent).child(
                                     "Applying this change removes the time and repeat rule.",
-                                ),
-                            )
-                        },
-                    )
-                    .when_some(self.error.clone(), |s, e| {
-                        s.child(div().text_color(p.accent).text_xs().child(e))
-                    })
-                    .child(
-                        div()
-                            .flex()
-                            .justify_end()
-                            .items_center()
-                            .gap_2()
-                            .child(self.action("Cancel", p, cx, |b, w, cx| b.cancel_plan(w, cx)))
-                            .child(
-                                div()
-                                    .id("apply-plan")
-                                    .rounded_md()
-                                    .cursor_pointer()
-                                    .px_4()
-                                    .py_1()
-                                    .bg(p.ink)
-                                    .text_color(p.paper)
-                                    .hover(move |s| s.bg(p.accent))
-                                    .child("Apply")
-                                    .on_click(cx.listener(|b, _, _, cx| b.save(cx))),
-                            ),
-                    );
+                                ))
+                            },
+                        )
+                        .when_some(self.error.clone(), |s, e| {
+                            s.child(div().text_color(p.accent).text_xs().child(e))
+                        })
+                        .child(self.plan_actions(plan, "Apply", p, cx));
             }
             Panel::Browse(lane) => {
                 content = content
@@ -301,42 +323,29 @@ impl Board {
                 };
                 content = content
                     .child(div().font_weight(FontWeight::SEMIBOLD).child(title))
-                    .child(Input::new(&task.title).disabled(self.busy))
+                    .child(
+                        div()
+                            .border_1()
+                            .rounded_md()
+                            .border_color(
+                                if task.title.read(cx).focus_handle(cx).is_focused(window) {
+                                    p.accent
+                                } else {
+                                    p.field_border
+                                },
+                            )
+                            .child(
+                                Input::new(&task.title)
+                                    .appearance(false)
+                                    .bordered(false)
+                                    .disabled(self.busy),
+                            ),
+                    )
                     .child(self.task_plan(task, p, cx))
                     .when_some(self.error.clone(), |s, e| {
                         s.child(div().text_color(p.accent).text_xs().child(e))
                     })
-                    .child(
-                        div()
-                            .flex()
-                            .justify_end()
-                            .gap_2()
-                            .child(
-                                div()
-                                    .id("cancel")
-                                    .cursor_pointer()
-                                    .p_2()
-                                    .child("Cancel")
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        if !this.busy {
-                                            this.panel = None;
-                                            cx.notify()
-                                        }
-                                    })),
-                            )
-                            .child(
-                                div()
-                                    .id("save")
-                                    .cursor_pointer()
-                                    .px_4()
-                                    .py_2()
-                                    .rounded_md()
-                                    .bg(p.ink)
-                                    .text_color(p.paper)
-                                    .child("Save")
-                                    .on_click(cx.listener(|this, _, _, cx| this.save(cx))),
-                            ),
-                    );
+                    .child(self.plan_actions(&task.plan, "Save", p, cx));
             }
         }
         let mut at = if matches!(panel, Panel::ConfirmMove(..)) {
