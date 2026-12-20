@@ -1,4 +1,6 @@
-# Showing external calendars in Horizons
+# Showing external calendars in Horizons (historical proposal)
+
+> This proposal records early design ideas. Controls, shortcuts, platform support and delivery milestones may have changed. See the [current desktop guide](../../README.md) and [implementation checklist](../IMPLEMENTATION.md).
 
 Design proposal for codex/horizons. No calendar access or implementation is enabled by this document.
 

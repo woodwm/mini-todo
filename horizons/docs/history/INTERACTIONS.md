@@ -1,4 +1,6 @@
-# Horizons desktop design
+# Horizons desktop design (historical proposal)
+
+> This proposal records early design ideas. Controls, shortcuts, platform support and delivery milestones may have changed. See the [current desktop guide](../../README.md) and [implementation checklist](../IMPLEMENTATION.md).
 
 Draft for the first GPUI implementation. Use one board and one item type for daily tasks and lifetime ambitions. Placement answers when. An optional parent link answers why. An item can be both a step and a parent.
 
@@ -44,3 +46,7 @@ Reject blank titles and cycles. Never infer a deadline from placement or mark a 
 Start with H01–H05 in PLAN.md using Today and This week. Add the remaining lanes, date navigation and reordering during H06–H09. Implement links and child creation with H10. Period navigation is independent per lane. Use Monday-based weeks and explicit carry-forward for unfinished work.
 
 Acceptance scenario: link Draft proposal to Submit manuscript. Move it from This week to Today, then complete it. Select Submit manuscript and check that its steps show Draft proposal once and the count increases by one. Undo twice and verify the original position and count. Repeat with keyboard alone, restart offline and verify the saved state.
+
+## Original browser prototype
+
+The standalone browser mock-up was retired. Its [sunrise logo](prototype-logo.svg) remains here for reference. The desktop embeds the [landscape](../../assets/landscape.svg) with the trees drawn as static paths. To inspect the original mock-up from the repository root, run `git show 59eecf3:horizons/prototype.html`.
