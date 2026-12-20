@@ -870,7 +870,7 @@ fn failed_reload_after_restore_blocks_stale_edits() {
     win.update(&mut app, |b, _, cx| {
         assert!(b.commands.can_undo() && !b.busy());
         assert_eq!(b.items.len(), 1);
-        assert_eq!(b.db.snapshots().unwrap(), [backup.clone()]);
+        assert_eq!(b.db.snapshots().unwrap(), std::slice::from_ref(&backup));
         assert_eq!(b.draft_count(cx), 1);
         b.tools.fail_reload = true;
         b.request_restore(backup, cx);
