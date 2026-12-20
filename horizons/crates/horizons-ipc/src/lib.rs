@@ -4,12 +4,12 @@ pub mod output;
 mod transport;
 
 pub use execute::{Mode, Request, request_id, uninitialized};
-use mini_todo_core::Database;
+use horizons_core::{ErrorKind, Workspace};
 use output::{Error, Result, failure};
 use std::{
     io,
     path::Path,
-    sync::{Arc, mpsc},
+    sync::mpsc,
     time::{Duration, Instant},
 };
 use transport::ExchangeError;
@@ -28,28 +28,28 @@ pub enum Refusal {
 
 impl Refusal {
     fn error(self) -> Error {
-        let (code, message) = match self {
+        let (kind, message) = match self {
             Self::Busy => (
-                "profile_busy",
+                ErrorKind::Busy,
                 "The profile is busy. Wait for the current command or close Horizons and retry.",
             ),
             Self::Editing => (
-                "desktop_editing",
+                ErrorKind::Editing,
                 "Finish the desktop edit or open Drafts to save or discard pending tasks, then retry.",
             ),
             Self::Recovery => (
-                "profile_busy",
+                ErrorKind::Recovery,
                 "Choose Retry reload in Horizons or restart the desktop before retrying.",
             ),
         };
-        failure(code, message, 3)
+        failure(kind.code(), message, 3)
     }
 }
 
 fn interrupted(request: &Request) -> Error {
     if let Request::Mutation(Mode::Apply(_), r) = request {
         let mut e = failure(
-            "outcome_unknown",
+            ErrorKind::OutcomeUnknown.code(),
             "The desktop may have committed the change. Retry only the identical request with this request ID and generation.",
             1,
         );
@@ -105,12 +105,12 @@ impl Call {
     pub fn editing(self) {
         self.refuse(Refusal::Editing);
     }
-    pub fn execute(self, db: Arc<Database>, demo: bool) -> Reply {
+    pub fn execute(self, workspace: &Workspace, demo: bool) -> Reply {
         let mut changed = false;
         let result = if Instant::now() >= self.deadline {
             Err(Refusal::Busy.error())
         } else {
-            self.request.run(db, demo, &mut changed)
+            self.request.run(workspace, demo, &mut changed)
         };
         Reply {
             result,
@@ -200,10 +200,8 @@ mod tests {
     fn invalid_version_and_untrusted_parameters_never_reach_the_board() {
         let root = tempfile::tempdir().unwrap();
         let dir = root.path().join("profile");
-        let db = horizons_core::store::open_profile(&dir, false, chrono::Local::now().date_naive())
-            .unwrap();
-        let db = Arc::new(db);
-        let _listener = serve(&dir, move |call| call.execute(db.clone(), false).send()).unwrap();
+        let db = Workspace::open(&dir, false, chrono::Local::now().date_naive()).unwrap();
+        let _listener = serve(&dir, move |call| call.execute(&db, false).send()).unwrap();
         for invalid in [
             r#"[2,"Today"]"#,
             r#"[1,{"Status":false,"actor":"admin"}]"#,

@@ -6,10 +6,10 @@ mod write;
 use args::{Cli, Command, Profile, Project, Task};
 use chrono::Local;
 use clap::Parser;
-use horizons_core::store;
+use horizons_core::{ErrorKind, Workspace};
 use horizons_ipc::Request;
 use output::{Result, failure};
-use std::{path::PathBuf, process::ExitCode, sync::Arc};
+use std::{path::PathBuf, process::ExitCode};
 
 fn data_root() -> Result<PathBuf> {
     // The subprocess tests never use the user's profile. Release builds have
@@ -24,7 +24,7 @@ fn data_root() -> Result<PathBuf> {
 
 fn run(cli: Cli) -> Result {
     let demo = matches!(cli.profile, Profile::Demo);
-    let dir = store::profile(&data_root()?, demo);
+    let dir = Workspace::profile(&data_root()?, demo);
     // Finish parsing input (including stdin) before acquiring ownership.
     let auto_generation =
         matches!(&cli.command, Command::Task(Task::Create(c)) if c.generation.is_none());
@@ -44,17 +44,16 @@ fn run(cli: Cli) -> Result {
         Command::Preview(cmd) => cmd.prepare()?,
         Command::Apply(cmd) => cmd.prepare()?,
     };
-    let owner =
-        store::open_existing_profile(&dir, Local::now().date_naive()).map(|db| db.map(Arc::new));
+    let owner = Workspace::open_existing(&dir, Local::now().date_naive());
     let run = |request: Request| match &owner {
-        Ok(Some(db)) => request.execute(db.clone(), demo),
+        Ok(Some(workspace)) => request.execute(workspace, demo),
         Ok(None) if matches!(request, Request::Status(_)) => Ok(horizons_ipc::uninitialized(demo)),
         Ok(None) => Err(failure(
             "profile_not_initialized",
             "Open this profile in Horizons first.",
             1,
         )),
-        Err(store::ProfileError::Busy) => horizons_ipc::remote(&dir, request),
+        Err(e) if e.kind() == ErrorKind::Busy => horizons_ipc::remote(&dir, request),
         Err(e) => Err(failure(e.code(), "Unable to open the Horizons profile.", 1)),
     };
     // Know both retry tokens before submitting a convenience capture, even if the reply is lost.

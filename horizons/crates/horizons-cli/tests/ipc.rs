@@ -3,7 +3,7 @@
 mod common;
 
 use common::Profile;
-use horizons_core::store;
+use horizons_core::Workspace;
 use horizons_ipc::{Refusal, serve};
 use serde_json::json;
 use std::{
@@ -17,7 +17,7 @@ use std::{
 #[test]
 fn desktop_and_standalone_commands_share_receipts_and_preview_guards() {
     let p = Profile::new();
-    let dir = store::profile(p.root.path(), false);
+    let dir = Workspace::profile(p.root.path(), false);
     let status = p.ok(&["status", "--new-request-id"]);
     let capture = [
         "task",
@@ -41,12 +41,12 @@ fn desktop_and_standalone_commands_share_receipts_and_preview_guards() {
     .unwrap();
     let standalone = p.ok(&["preview", "--file", "ipc.json"]);
 
-    let db = Arc::new(store::open_profile(&dir, false, chrono::Local::now().date_naive()).unwrap());
+    let db = Arc::new(Workspace::open(&dir, false, chrono::Local::now().date_naive()).unwrap());
     let owner = Arc::downgrade(&db);
     let changes = Arc::new(AtomicUsize::new(0));
     let observed = changes.clone();
     let listener = serve(&dir, move |call| {
-        let reply = call.execute(owner.upgrade().unwrap(), false);
+        let reply = call.execute(&owner.upgrade().unwrap(), false);
         if reply.changed() {
             observed.fetch_add(1, Ordering::SeqCst);
         }
@@ -60,7 +60,7 @@ fn desktop_and_standalone_commands_share_receipts_and_preview_guards() {
     let preview = p.ok(&["preview", "--file", "ipc.json"]);
     assert_eq!(standalone["preview_token"], preview["preview_token"]);
     assert_eq!(preview["changes"][0]["after"]["title"], "While running");
-    assert_eq!(store::load(&db).unwrap().len(), 1);
+    assert_eq!(db.load().unwrap().len(), 1);
     assert_eq!(changes.load(Ordering::SeqCst), 0);
 
     let apply = [
@@ -85,7 +85,7 @@ fn desktop_and_standalone_commands_share_receipts_and_preview_guards() {
     assert_eq!(replay["replayed"], true);
     assert_eq!(replay["change_set"], saved["change_set"]);
     assert_eq!(changes.load(Ordering::SeqCst), 1);
-    assert_eq!(store::load(&db).unwrap().len(), 2);
+    assert_eq!(db.load().unwrap().len(), 2);
     drop(listener);
     drop(db);
 
@@ -99,28 +99,22 @@ fn desktop_and_standalone_commands_share_receipts_and_preview_guards() {
 fn editing_blocks_writes_without_leaking_notes_or_crossing_profiles() {
     let p = Profile::new();
     let day = chrono::Local::now().date_naive();
-    let demo = store::profile(p.root.path(), true);
-    store::open_profile(&demo, false, day).unwrap();
+    let demo = Workspace::profile(p.root.path(), true);
+    Workspace::open(&demo, false, day).unwrap();
     let created = p.ok(&["task", "create", "Personal task"]);
     let id = created["change_set"]["operations"][0]["task_id"]
         .as_str()
         .unwrap();
-    let dir = store::profile(p.root.path(), false);
-    let db = Arc::new(store::open_profile(&dir, false, day).unwrap());
-    store::autosave(
-        &db,
-        id.parse().unwrap(),
-        "Personal task",
-        "privatecontents",
-        "",
-    )
-    .unwrap();
+    let dir = Workspace::profile(p.root.path(), false);
+    let db = Arc::new(Workspace::open(&dir, false, day).unwrap());
+    db.autosave(id.parse().unwrap(), "Personal task", "privatecontents", "")
+        .unwrap();
     let owner = Arc::downgrade(&db);
     let _listener = serve(&dir, move |call| {
         if call.is_write() {
             call.editing()
         } else {
-            call.execute(owner.upgrade().unwrap(), false)
+            call.execute(&owner.upgrade().unwrap(), false)
                 .with_edits()
                 .send()
         }
@@ -140,13 +134,13 @@ fn editing_blocks_writes_without_leaking_notes_or_crossing_profiles() {
     let demo_list = p.ok(&["--profile", "demo", "task", "list"]);
     assert_eq!(demo_list["total"], 1);
     assert_eq!(demo_list["items"][0]["title"], "Demo only");
-    assert_eq!(store::load(&db).unwrap().len(), 1);
+    assert_eq!(db.load().unwrap().len(), 1);
 }
 
 #[test]
 fn saved_preview_and_refused_apply_can_resume_after_draft_resolution() {
     let p = Profile::new();
-    let dir = store::profile(p.root.path(), false);
+    let dir = Workspace::profile(p.root.path(), false);
     let status = p.ok(&["status", "--new-request-id"]);
     let request = json!({
         "api_version":1, "generation":status["generation"], "request_id":status["request_id"],
@@ -166,17 +160,17 @@ fn saved_preview_and_refused_apply_can_resume_after_draft_resolution() {
     // Control the desktop decision independently of the real socket and CLI.
     let state = Arc::new(Mutex::new(Some(Refusal::Editing)));
     let desktop = state.clone();
-    let db = Arc::new(store::open_profile(&dir, false, chrono::Local::now().date_naive()).unwrap());
+    let db = Arc::new(Workspace::open(&dir, false, chrono::Local::now().date_naive()).unwrap());
     let owner = Arc::downgrade(&db);
     let _listener = serve(&dir, move |call| {
         let reason = *desktop.lock().unwrap();
         match reason {
             Some(Refusal::Editing) if !call.is_write() => call
-                .execute(owner.upgrade().unwrap(), false)
+                .execute(&owner.upgrade().unwrap(), false)
                 .with_edits()
                 .send(),
             Some(reason) => call.refuse(reason),
-            None => call.execute(owner.upgrade().unwrap(), false).send(),
+            None => call.execute(&owner.upgrade().unwrap(), false).send(),
         }
     })
     .unwrap();
@@ -201,20 +195,20 @@ fn saved_preview_and_refused_apply_can_resume_after_draft_resolution() {
             }
         }
     }
-    assert!(store::load(&db).unwrap().is_empty());
+    assert!(db.load().unwrap().is_empty());
     *state.lock().unwrap() = None;
     assert_eq!(p.ok(&preview), standalone);
     assert_eq!(p.ok(&apply)["status"], "applied");
     assert_eq!(p.ok(&apply)["replayed"], true);
-    assert_eq!(store::load(&db).unwrap().len(), 1);
+    assert_eq!(db.load().unwrap().len(), 1);
 }
 
 #[test]
 fn busy_desktop_rejects_commands_without_a_second_writer() {
     let p = Profile::new();
-    let dir = store::profile(p.root.path(), false);
+    let dir = Workspace::profile(p.root.path(), false);
     let status = p.ok(&["status", "--new-request-id"]);
-    let db = store::open_profile(&dir, false, chrono::Local::now().date_naive()).unwrap();
+    let db = Workspace::open(&dir, false, chrono::Local::now().date_naive()).unwrap();
     let calls = Arc::new(AtomicUsize::new(0));
     let observed = calls.clone();
     let _listener = serve(&dir, move |call| {
@@ -237,7 +231,7 @@ fn busy_desktop_rejects_commands_without_a_second_writer() {
     );
     assert_eq!(error["retryable"], true);
     assert_eq!(calls.load(Ordering::SeqCst), 1);
-    assert!(store::load(&db).unwrap().is_empty());
+    assert!(db.load().unwrap().is_empty());
 }
 
 #[test]
@@ -245,11 +239,11 @@ fn lost_reply_returns_the_identity_for_a_safe_retry() {
     let p = Profile {
         root: tempfile::tempdir().unwrap(),
     };
-    let dir = store::profile(p.root.path(), false);
-    let db = Arc::new(store::open_profile(&dir, false, chrono::Local::now().date_naive()).unwrap());
+    let dir = Workspace::profile(p.root.path(), false);
+    let db = Arc::new(Workspace::open(&dir, false, chrono::Local::now().date_naive()).unwrap());
     let owner = Arc::downgrade(&db);
     let listener = serve(&dir, move |call| {
-        let reply = call.execute(owner.upgrade().unwrap(), false);
+        let reply = call.execute(&owner.upgrade().unwrap(), false);
         // Simulate a lost response after commit, but allow generation discovery.
         if !reply.changed() {
             reply.send();
@@ -259,7 +253,7 @@ fn lost_reply_returns_the_identity_for_a_safe_retry() {
     let error = p.err(&["task", "create", "Exactly once"], 1);
     assert_eq!(error["code"], "outcome_unknown");
     assert_eq!(error["retryable"], false);
-    assert_eq!(store::load(&db).unwrap().len(), 1);
+    assert_eq!(db.load().unwrap().len(), 1);
     drop(listener);
     drop(db);
     let retry = p.ok(&[

@@ -3,7 +3,7 @@
 mod common;
 
 use common::Profile;
-use horizons_core::store;
+use horizons_core::Workspace;
 use serde_json::{Value, json};
 use std::{fs, time::Instant};
 
@@ -155,8 +155,8 @@ fn undo_bulk_completion_of_a_repeating_child_survives_reopen() {
     // Only the desktop session owns an undo stack. Complete both children
     // through its command path and reopen from independent CLI processes.
     let day = chrono::Local::now().date_naive();
-    let db = store::open_profile(&store::profile(p.root.path(), false), false, day).unwrap();
-    let (mut items, mut projects) = store::read_snapshot(&db, true).unwrap();
+    let db = Workspace::open(&Workspace::profile(p.root.path(), false), false, day).unwrap();
+    let (mut items, mut projects) = db.read_snapshot(true).unwrap();
     let mut commands = Commands::default();
     let batch = Change::Batch(
         items
@@ -165,8 +165,8 @@ fn undo_bulk_completion_of_a_repeating_child_survives_reopen() {
             .map(|item| Change::Complete(item.id, true))
             .collect(),
     );
-    let saved = PreparedCommand::new(batch, &items, &projects, day)
-        .execute(&db)
+    let saved = db
+        .execute(PreparedCommand::new(batch, &items, &projects, day))
         .unwrap();
     commands.apply(saved, &mut items, &mut projects);
     assert_eq!(items.iter().filter(|item| item.done).count(), 2);
@@ -176,7 +176,7 @@ fn undo_bulk_completion_of_a_repeating_child_survives_reopen() {
         .unwrap();
     assert_eq!(occurrence.parent.unwrap().to_string(), parent);
     assert_eq!(occurrence.period.unwrap().to_string(), "2028-03-07");
-    let undone = commands.undo().unwrap().execute(&db).unwrap();
+    let undone = db.execute(commands.undo().unwrap()).unwrap();
     commands.apply(undone, &mut items, &mut projects);
     assert!(!commands.can_undo());
     assert_eq!(items.len(), 3);
@@ -221,34 +221,133 @@ fn invalid_middle_operation_rolls_back_prior_edits_and_revisions() {
     }
 }
 
+#[test]
+fn direct_and_desktop_routes_preserve_order_revisions_and_atomic_receipts() {
+    use std::sync::{
+        Arc,
+        atomic::{AtomicUsize, Ordering},
+    };
+    fn run(remote: bool) -> Value {
+        let p = Profile::new();
+        let writes = Arc::new(AtomicUsize::new(0));
+        let listener = remote.then(|| {
+            let dir = Workspace::profile(p.root.path(), false);
+            let db =
+                Arc::new(Workspace::open(&dir, false, chrono::Local::now().date_naive()).unwrap());
+            let changes = writes.clone();
+            let owner = Arc::downgrade(&db);
+            let listener = horizons_ipc::serve(&dir, move |call| {
+                let reply = call.execute(&owner.upgrade().unwrap(), false);
+                if reply.changed() {
+                    changes.fetch_add(1, Ordering::SeqCst);
+                }
+                reply.send();
+            })
+            .unwrap();
+            (listener, db)
+        });
+        plan(
+            &p,
+            vec![
+                json!({"op":"create_task","title":"Parent","ref":"root"}),
+                json!({"op":"create_task","title":"Child","parent":{"temp_ref":"root"},"schedule":{"horizon":"day","date":"2028-01-31","repeat":"monthly"}}),
+            ],
+        );
+        let created = guarded_apply(&p, &p.ok(&["preview", "--file", "plan.json"]));
+        let ops = &created["change_set"]["operations"];
+        let parent = ops[0]["task_id"].as_str().unwrap();
+        let child = ops[1]["task_id"].as_str().unwrap();
+        let before = p.ok(&["task", "get", child]);
+        let target = json!({"id":child,"expected_revision":before["revision"]});
+        plan(
+            &p,
+            vec![
+                json!({"op":"set_priority","target":target,"priority":true}),
+                json!({"op":"set_schedule","target":target,"schedule":{"horizon":"day","date":"2028-01-31","start":"14:00","end":"12:00"}}),
+            ],
+        );
+        let error = p.err(&["apply", "--file", "plan.json"], 2);
+        assert_eq!(error["code"], "invalid_schedule");
+        assert_eq!(error["operation_index"], 1);
+        assert_eq!(p.ok(&["task", "get", child]), before);
+
+        let status = p.ok(&["status", "--new-request-id"]);
+        let complete = [
+            "task",
+            "complete",
+            child,
+            "--revision",
+            before["revision"].as_str().unwrap(),
+            "--generation",
+            status["generation"].as_str().unwrap(),
+            "--request-id",
+            status["request_id"].as_str().unwrap(),
+        ];
+        let done = p.ok(&complete);
+        let next = done["change_set"]["operations"][0]["occurrence"]
+            .as_str()
+            .unwrap();
+        assert_eq!(p.ok(&complete)["change_set"], done["change_set"]);
+        assert_eq!(writes.load(Ordering::SeqCst), if remote { 2 } else { 0 });
+        // Reopen without the listener and prove the original receipt survived.
+        drop(listener);
+        let replay = p.ok(&complete);
+        assert_eq!(replay["replayed"], true);
+        assert_eq!(replay["change_set"], done["change_set"]);
+        let (parent_row, child_row, next_row) = (
+            p.ok(&["task", "get", parent]),
+            p.ok(&["task", "get", child]),
+            p.ok(&["task", "get", next]),
+        );
+        assert_eq!(
+            parent_row["task"]["progress"],
+            json!({"completed":1,"total":2})
+        );
+        assert_eq!(next_row["task"]["parent_id"], parent);
+        assert_eq!(next_row["task"]["scheduled_start"], "2028-02-29");
+        assert_ne!(before["revision"], child_row["revision"]);
+        let list = p.ok(&["task", "list"]);
+        assert_eq!(list["total"], 3);
+        assert!(child_row["completed_on"].is_string());
+        let role = |id: &Value| {
+            let id = id.as_str().unwrap();
+            if id == parent {
+                "parent"
+            } else if id == child {
+                "child"
+            } else {
+                assert_eq!(id, next);
+                "next"
+            }
+        };
+        let mut rows = list["items"].as_array().unwrap().clone();
+        for row in &mut rows {
+            row["id"] = json!(role(&row["id"]));
+            if !row["parent_id"].is_null() {
+                row["parent_id"] = json!(role(&row["parent_id"]));
+            }
+        }
+        json!({
+            "rows":rows,
+            "error":error,
+            "revisions":[before["revision"],parent_row["revision"],child_row["revision"],next_row["revision"]]
+        })
+    }
+    assert_eq!(run(false), run(true));
+}
+
 // cargo test -p horizons-cli --test workflow -- --ignored --nocapture
 #[test]
 #[ignore = "manual process timing, including profile open and JSON output"]
 fn measure_cli_context_and_batch_preview() {
     for count in [100, 1_000, 10_000] {
         let p = Profile::uninitialized();
-        let dir = store::profile(p.root.path(), false);
-        let db = store::open(&dir, false, chrono::Local::now().date_naive()).unwrap();
-        let operations = db.with_connection(|c| {
-            let tx = c.unchecked_transaction()?;
-            {
-                let mut add = tx.prepare("INSERT INTO todos(id,title,sort_order) VALUES(?1,'Task '||?1,?1)")?;
-                let mut place = tx.prepare("INSERT INTO placements(item,lane,notes) VALUES(?1,5,?2)")?;
-                let notes = "x".repeat(4096);
-                for id in 1..=count {
-                    add.execute([id])?;
-                    place.execute((id,&notes))?;
-                }
-            }
-            tx.commit()?;
-            let mut tasks = c.prepare("SELECT task_id,revision FROM task_revisions ORDER BY task_id LIMIT 100")?;
-            tasks.query_map([],|row|{
-                let id:i64=row.get(0)?;
-                let revision:i64=row.get(1)?;
-                Ok(json!({"op":"set_schedule","target":{"id":id.to_string(),"expected_revision":revision.to_string()},
-                    "schedule":{"horizon":"day","date":"2028-03-01"}}))
-            })?.collect::<Result<Vec<_>,_>>()
-        }).unwrap();
+        let dir = Workspace::profile(p.root.path(), false);
+        let db = Workspace::open(&dir, false, chrono::Local::now().date_naive()).unwrap();
+        let operations = db.seed_context_tasks(count).unwrap().into_iter().map(|(id, revision)| {
+            json!({"op":"set_schedule","target":{"id":id.to_string(),"expected_revision":revision.to_string()},
+                   "schedule":{"horizon":"day","date":"2028-03-01"}})
+        }).collect();
         drop(db);
         plan(&p, operations);
         for args in [
