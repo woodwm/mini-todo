@@ -1,6 +1,62 @@
 use super::*;
 
+#[cfg(target_os = "macos")]
+impl Page {
+    pub(super) fn can_go_to_today(self) -> bool {
+        matches!(self, Self::Horizons | Self::Calendar | Self::Hours) || self.is_planner()
+    }
+}
+
 impl Board {
+    pub(super) fn navigate_to(&mut self, page: Page, w: &mut Window, cx: &mut Context<Self>) {
+        if self.busy {
+            return;
+        }
+        self.selection.help = false;
+        if page.is_planner() {
+            self.open_planner(page, self.selected, w, cx);
+            return;
+        }
+        if page == Page::Today {
+            self.panel = None;
+            self.view_today(w, cx);
+            return;
+        }
+        if page == Page::Inbox {
+            self.open_inbox(w, cx);
+            return;
+        }
+        if matches!(page, Page::Trash | Page::Settings) {
+            self.refresh_tools();
+        }
+        self.page = page;
+        if page == Page::Hours {
+            self.reveal_hours()
+        }
+        self.panel = None;
+        self.focus.focus(w, cx);
+        cx.notify()
+    }
+
+    #[cfg(target_os = "macos")]
+    pub(super) fn go_to_today(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        if self.busy || !self.page.can_go_to_today() {
+            return;
+        }
+        self.selection.help = false;
+        self.inline = None;
+        let today = today_date();
+        if self.page == Page::Horizons {
+            self.periods.fill(today);
+            self.reveal_lane(Horizon::Today);
+            self.focus.focus(w, cx);
+            cx.notify();
+        } else {
+            self.selected = today;
+            self.navigate_to(self.page, w, cx);
+        }
+    }
+
     pub(super) fn open_planner(
         &mut self,
         page: Page,
@@ -23,6 +79,23 @@ impl Board {
         }
         self.focus.focus(w, cx);
         cx.notify()
+    }
+
+    pub(super) fn start_task(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        self.new_item(point(w.viewport_size().width - px(35.), px(65.)), w, cx);
+    }
+
+    pub(super) fn start_inbox_task(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        self.add_at(
+            Placement::new(Horizon::Inbox, today_date()),
+            point(px(80.), px(80.)),
+            w,
+            cx,
+        );
+    }
+
+    pub(super) fn start_search(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        self.search(None, point(px(80.), px(70.)), w, cx);
     }
 
     pub(super) fn keys(&mut self, e: &KeyDownEvent, w: &mut Window, cx: &mut Context<Self>) {
@@ -74,24 +147,15 @@ impl Board {
             self.dismiss_shortcuts(cx);
         }
         if command {
+            // Command shortcuts on macOS are routed through the native menu actions.
+            // Retain Control shortcuts here, including on other platforms.
+            if cfg!(target_os = "macos") && e.keystroke.modifiers.platform {
+                return;
+            }
             match key {
-                "n" => {
-                    self.new_item(point(w.viewport_size().width - px(35.), px(65.)), w, cx);
-                    return;
-                }
-                "i" if e.keystroke.modifiers.shift => {
-                    self.add_at(
-                        Placement::new(Horizon::Inbox, today_date()),
-                        point(px(80.), px(80.)),
-                        w,
-                        cx,
-                    );
-                    return;
-                }
-                "f" => {
-                    self.search(None, point(px(80.), px(70.)), w, cx);
-                    return;
-                }
+                "n" => return self.start_task(w, cx),
+                "i" if e.keystroke.modifiers.shift => return self.start_inbox_task(w, cx),
+                "f" => return self.start_search(w, cx),
                 "b" => self.sidebar = !self.sidebar,
                 "z" if !typing && !e.keystroke.modifiers.shift => self.undo_last(cx),
                 _ => return,
@@ -266,34 +330,7 @@ impl Board {
                         .child(self.inbox_count().to_string()),
                 )
             })
-            .on_click(cx.listener(move |this, _, w, cx| {
-                if this.busy {
-                    return;
-                }
-                if page.is_planner() {
-                    this.open_planner(page, this.selected, w, cx);
-                    return;
-                }
-                if page == Page::Today {
-                    this.panel = None;
-                    this.view_today(w, cx);
-                    return;
-                }
-                if page == Page::Inbox {
-                    this.open_inbox(w, cx);
-                    return;
-                }
-                if matches!(page, Page::Trash | Page::Settings) {
-                    this.refresh_tools();
-                }
-                this.page = page;
-                if page == Page::Hours {
-                    this.reveal_hours()
-                }
-                this.panel = None;
-                this.focus.focus(w, cx);
-                cx.notify()
-            }))
+            .on_click(cx.listener(move |this, _, w, cx| this.navigate_to(page, w, cx)))
     }
     pub(super) fn new_button(
         &self,
@@ -500,4 +537,45 @@ fn navigation_groups_planning_scales_and_secondary_views() {
     assert!(Page::Today.parent() == Page::Today);
     assert!(Page::Trash.parent() == Page::Settings);
     assert_eq!(Page::UTILITIES.map(Page::title), ["Completed", "Settings"]);
+}
+
+#[cfg(all(test, target_os = "macos", feature = "preview"))]
+#[core::prelude::v1::test]
+fn go_to_today_preserves_scale_and_only_moves_the_active_view() {
+    let dir = tempfile::tempdir().unwrap();
+    let today = today_date();
+    let other = today - Duration::days(400);
+    let db = Arc::new(store::open(dir.path(), false, today).unwrap());
+    let mut app = TestAppContext::single();
+    app.update(gpui_kit::init);
+    let win = app.add_window(|w, cx| Board::new(db, vec![], vec![], false, w, cx));
+    win.update(&mut app, |b, w, cx| {
+        b.periods.fill(other);
+        for page in [
+            Page::Calendar,
+            Page::Hours,
+            Page::Days,
+            Page::Weeks,
+            Page::Months,
+        ] {
+            b.selected = other;
+            b.navigate_to(page, w, cx);
+            b.go_to_today(w, cx);
+            assert!(b.page == page);
+            assert_eq!(b.selected, today);
+            assert_eq!(b.periods, [other; 5]);
+        }
+        b.selected = other;
+        b.navigate_to(Page::Upcoming, w, cx);
+        b.go_to_today(w, cx);
+        assert!(b.page == Page::Upcoming);
+        assert_eq!(b.selected, other);
+
+        b.navigate_to(Page::Horizons, w, cx);
+        b.go_to_today(w, cx);
+        assert!(b.page == Page::Horizons);
+        assert_eq!(b.periods, [today; 5]);
+        assert_eq!(b.selected, other);
+    })
+    .unwrap();
 }

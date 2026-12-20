@@ -41,6 +41,13 @@ impl Board {
             }
             _ => "Capture ideas in Inbox, then expand Today in Horizons to review your day.",
         };
+        #[cfg(target_os = "macos")]
+        let keys = format!(
+            "⌘N  New task    ·    ⌘F  Search    ·    Quick Capture  {}",
+            capture::shortcut_label()
+        );
+        #[cfg(not(target_os = "macos"))]
+        let keys = "Ctrl+N  New task    ·    Ctrl+F  Search";
         div()
             .bg(p.today)
             .border_y_1()
@@ -85,11 +92,7 @@ impl Board {
                         cx.notify()
                     })),
             )
-            .child(
-                div().text_xs().text_color(p.muted).child(
-                    "⌘N  New task    ·    ⌘F  Search    ·    Quick Capture  ⌥Space by default",
-                ),
-            )
+            .child(div().text_xs().text_color(p.muted).child(keys))
     }
 
     pub(super) fn daily_backup(&mut self, cx: &mut Context<Self>) {
@@ -404,6 +407,35 @@ impl Board {
                     .child("Choose the view that opens when you launch Horizons."),
             )
             .child(startup)
+            .map(|body| {
+                #[cfg(target_os = "macos")]
+                let body = {
+                    let active = capture::shortcut_label();
+                    let hint = if active == "Unavailable" {
+                        "Shortcut unavailable. Choose another combination or try again."
+                    } else {
+                        "Open Quick Capture from any app while Horizons is running."
+                    };
+                    let shortcuts = ui::segments(p).w_full().max_w(px(320.)).children(
+                        capture::SHORTCUTS
+                            .into_iter()
+                            .enumerate()
+                            .map(|(i, label)| {
+                                ui::segment(label, label, active == label, p).on_click(cx.listener(
+                                    move |_, _, _, cx| {
+                                        capture::set_shortcut(i as i32);
+                                        cx.notify();
+                                    },
+                                ))
+                            }),
+                    );
+                    body.child(div().mt_4().border_t_1().border_color(p.line))
+                        .child(heading("Quick Capture"))
+                        .child(div().text_color(p.muted).mb_2().child(hint))
+                        .child(shortcuts)
+                };
+                body
+            })
             .child(div().mt_4().border_t_1().border_color(p.line))
             .child(heading("Backups and recovery"))
             .child(div().text_color(p.muted).mb_2().child(backup_summary))

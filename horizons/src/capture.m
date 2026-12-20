@@ -87,14 +87,27 @@ static HZCapture *panel;
 }
 
 - (BOOL)performKeyEquivalent:(NSEvent *)event {
-    if ((event.modifierFlags & NSEventModifierFlagDeviceIndependentFlagsMask) == NSEventModifierFlagCommand) {
+    NSEventModifierFlags flags = event.modifierFlags & NSEventModifierFlagDeviceIndependentFlagsMask;
+    if ([event.charactersIgnoringModifiers.lowercaseString isEqual:@"z"] &&
+        (flags == NSEventModifierFlagCommand || flags == (NSEventModifierFlagCommand | NSEventModifierFlagShift))) {
+        // NSTextView has no undo: selector. Never let a capture shortcut undo a board edit.
+        NSUndoManager *history = self.field.currentEditor.undoManager;
+        if (flags & NSEventModifierFlagShift) {
+            if (history.canRedo) [history redo];
+        } else if (history.canUndo) {
+            [history undo];
+        }
+        return YES;
+    }
+    if (flags == NSEventModifierFlagCommand) {
         NSString *key = event.charactersIgnoringModifiers;
         if ([key isEqual:@"w"]) {
             [self cancelOperation:nil];
             return YES;
         }
-        // Horizons has no native Edit menu to dispatch field editor commands.
-        NSDictionary *actions = @{@"a":@"selectAll:", @"x":@"cut:", @"c":@"copy:", @"v":@"paste:", @"z":@"undo:"};
+        // The nonactivating panel can be key while another app owns the menu bar.
+        // Keep edits local to the field, including when the planner has undo history.
+        NSDictionary *actions = @{@"a":@"selectAll:", @"x":@"cut:", @"c":@"copy:", @"v":@"paste:"};
         if (actions[key] && self.field.currentEditor) {
             return [NSApp sendAction:NSSelectorFromString(actions[key]) to:self.field.currentEditor from:self];
         }
@@ -185,7 +198,7 @@ int hz_shortcut(int choice) {
             if (!startup) dispatch_async(dispatch_get_main_queue(), ^{
                 NSAlert *alert = [NSAlert new];
                 alert.messageText = @"Shortcut unavailable";
-                alert.informativeText = @"Choose another combination in Horizons → Global shortcut.";
+                alert.informativeText = @"Choose another combination in Horizons → Settings → Quick Capture.";
                 [alert runModal];
             });
             return active;

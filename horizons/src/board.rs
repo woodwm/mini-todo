@@ -32,6 +32,8 @@ mod shortcuts;
 use email_drop::{Destination, EmailDrop};
 #[path = "kanban.rs"]
 mod kanban;
+#[cfg(target_os = "macos")]
+mod menu;
 #[path = "months.rs"]
 mod months;
 #[path = "navigation.rs"]
@@ -253,6 +255,8 @@ pub struct Board {
     page: Page,
     capture: Entity<InputState>,
     show_completed: bool,
+    #[cfg(target_os = "macos")]
+    menu_state: Option<menu::MenuState>,
     sidebar: bool,
     calendar_expanded: bool,
     selected: NaiveDate,
@@ -279,6 +283,9 @@ impl Board {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
+        // Horizons owns one board per application, including in the test harness.
+        #[cfg(target_os = "macos")]
+        menu::install(cx);
         gpui_kit::component::theme::Theme::update(cx, |theme| {
             theme.colors.caret = Palette::new(theme.mode.is_dark()).accent.into();
         });
@@ -366,6 +373,8 @@ impl Board {
             },
             capture,
             show_completed: false,
+            #[cfg(target_os = "macos")]
+            menu_state: None,
             sidebar: true,
             selected: now,
             agenda: ScrollHandle::new(),
@@ -456,6 +465,7 @@ impl Board {
         self.error = None;
         self.picker = None;
         self.typing_deadline = false;
+        self.selection.help = false;
         self.panel = Some(panel);
         self.inline = None;
         cx.notify()

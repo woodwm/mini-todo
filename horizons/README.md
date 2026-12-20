@@ -15,6 +15,12 @@ Select **Draft proposal**, choose **When → Day → Today**, then **Apply**. Cl
 
 New profiles show a short guide. Dismiss it at any time and reopen it from **Settings → Show getting started**. Select **Shortcuts** in the footer for keyboard help.
 
+## macOS menus
+
+Press **⌘1–5** to open Inbox, Today focus, Horizons, Calendar or Completed, in that order. **View → Calendar View** opens Day, Week, Month, Year or Agenda. **Go to Today** (⌘T) returns a dated calendar to today at the same scale. In Horizons it resets the columns to the current periods. Use **⌘B** to hide or show the sidebar in a wide window.
+
+**File** creates a task in the current view (⌘N), an Inbox task (⇧⌘I) or a board. **Edit → Search Tasks** (⌘F) searches across views. Finish editing or dismiss an open panel to use board navigation again. **Help** reopens the shortcut list or the getting started guide.
+
 ## Task lists and bulk actions
 
 In Inbox, Today focus, Agenda and Completed, press Escape to leave the input field. Use ↑ and ↓ to select a task, Return to open it, Space to toggle completion, P to toggle priority or S to open **When**.
@@ -31,7 +37,7 @@ Today's workload adds the lengths of open time blocks scheduled for today. Overl
 
 On macOS, press **Option+Space** from any app while Horizons is running, or choose **Horizons → Quick Capture…**. Type a title and press Return to save to Inbox. Optionally pick a board to also put the task in its first column. Escape discards the draft. The floating panel uses the open Horizons profile and leaves your current editor and inline drafts in place.
 
-Choose **Horizons → Global shortcut** to switch to Control+Option+Space or turn the shortcut off. If another app owns the shortcut, the menu shows it as unavailable.
+Choose **Horizons → Settings…** (⌘,) and look under **Quick Capture** to switch to Control+Option+Space or turn the shortcut off. If another app owns the shortcut, the menu shows it as unavailable.
 
 Choose **＋ Add** in a Horizons, Week, Month or Year column and press Return to save a title in that period. Keep typing to add more. Escape closes the inline field. Inbox and the project List view have a permanent entry field. In Board view use **＋ Add card** in the target column. Unsubmitted inline drafts stay separate by board or period during the session.
 

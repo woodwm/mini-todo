@@ -4,15 +4,26 @@ use super::*;
 use std::ffi::{CStr, CString, c_char};
 use std::sync::OnceLock;
 
-actions!(
-    horizons,
-    [
-        QuickCapture,
-        OptionSpace,
-        ControlOptionSpace,
-        DisableCapture
-    ]
-);
+actions!(horizons, [QuickCapture]);
+
+pub(super) const SHORTCUTS: [&str; 3] = ["⌥Space", "⌃⌥Space", "Off"];
+
+thread_local! {
+    static ACTIVE: std::cell::Cell<i32> = const { std::cell::Cell::new(-1) };
+}
+
+pub(super) fn shortcut_label() -> &'static str {
+    SHORTCUTS
+        .get(ACTIVE.get() as usize)
+        .copied()
+        .unwrap_or("Unavailable")
+}
+
+pub(super) fn set_shortcut(choice: i32) {
+    // AppKit registration runs on the main thread and retains the old
+    // shortcut if another app owns the requested combination.
+    ACTIVE.set(unsafe { hz_shortcut(choice) });
+}
 
 enum Event {
     Open,
@@ -48,34 +59,11 @@ unsafe extern "C" fn hz_capture_save(title: *const c_char, board: i64) {
     }
 }
 
-fn menus(cx: &mut App, choice: i32) {
-    // All calls into AppKit are on the GPUI main thread.
-    let active = unsafe { hz_shortcut(choice) };
-    let label = if active < 0 {
-        "Global shortcut (unavailable)"
-    } else {
-        "Global shortcut"
-    };
-    cx.set_menus(vec![Menu::new("Horizons").items([
-        MenuItem::action("Quick Capture…", QuickCapture),
-        MenuItem::submenu(Menu::new(label).items([
-            MenuItem::action("⌥ Space", OptionSpace).checked(active == 0),
-            MenuItem::action("⌃ ⌥ Space", ControlOptionSpace).checked(active == 1),
-            MenuItem::action("Off", DisableCapture).checked(active == 2),
-        ])),
-        MenuItem::Separator,
-        MenuItem::action("Quit Horizons", crate::Quit),
-    ])]);
-}
-
 pub(crate) fn install(cx: &mut App, board: WeakEntity<Board>) {
     let (tx, rx) = async_channel::unbounded();
     EVENTS.set(tx).expect("one Horizons window");
-    menus(cx, -1);
+    set_shortcut(-1);
     cx.on_action(|_: &QuickCapture, _| hz_request_capture());
-    cx.on_action(|_: &OptionSpace, cx| menus(cx, 0));
-    cx.on_action(|_: &ControlOptionSpace, cx| menus(cx, 1));
-    cx.on_action(|_: &DisableCapture, cx| menus(cx, 2));
     cx.spawn(async move |cx| {
         while let Ok(event) = rx.recv().await {
             if board

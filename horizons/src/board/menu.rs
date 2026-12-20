@@ -1,0 +1,342 @@
+use super::*;
+use gpui_kit::base::input;
+
+actions!(
+    horizons,
+    [
+        About,
+        Settings,
+        Hide,
+        HideOthers,
+        ShowAll,
+        NewTask,
+        NewInboxTask,
+        NewBoard,
+        SearchTasks,
+        ToggleSidebar,
+        Inbox,
+        TodayFocus,
+        Horizons,
+        Calendar,
+        Completed,
+        Day,
+        Week,
+        Month,
+        Year,
+        Agenda,
+        GoToToday,
+        KeyboardShortcuts,
+        GettingStarted
+    ]
+);
+
+pub(super) fn install(cx: &mut App) {
+    cx.on_action(|_: &Hide, cx| cx.hide());
+    cx.on_action(|_: &HideOthers, cx| cx.hide_other_apps());
+    cx.on_action(|_: &ShowAll, cx| cx.unhide_other_apps());
+    let board = Some("HorizonsBoard");
+    cx.bind_keys([
+        KeyBinding::new("cmd-h", Hide, None),
+        KeyBinding::new("alt-cmd-h", HideOthers, None),
+        KeyBinding::new("cmd-,", Settings, board),
+        KeyBinding::new("cmd-n", NewTask, board),
+        KeyBinding::new("cmd-shift-i", NewInboxTask, board),
+        KeyBinding::new("cmd-f", SearchTasks, board),
+        KeyBinding::new("cmd-b", ToggleSidebar, board),
+        KeyBinding::new("cmd-1", Inbox, board),
+        KeyBinding::new("cmd-2", TodayFocus, board),
+        KeyBinding::new("cmd-3", Horizons, board),
+        KeyBinding::new("cmd-4", Calendar, board),
+        KeyBinding::new("cmd-5", Completed, board),
+        KeyBinding::new("cmd-t", GoToToday, board),
+        KeyBinding::new("cmd-z", input::Undo, Some("HorizonsBoard && !Input")),
+    ]);
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) struct MenuState {
+    page: Page,
+    sidebar: bool,
+    shortcut: &'static str,
+}
+
+impl MenuState {
+    fn sidebar_title(self) -> &'static str {
+        if self.sidebar {
+            "Hide Sidebar"
+        } else {
+            "Show Sidebar"
+        }
+    }
+
+    fn capture_title(self) -> String {
+        format!("Quick Capture…    {}", self.shortcut)
+    }
+
+    // GPUI 0.3.9 retains every registered menu action for the life of the app.
+    // Keep the menu installed and patch only the native labels and checkmarks.
+    fn refresh(self, old: Self) {
+        if self.sidebar != old.sidebar {
+            update_item(old.sidebar_title(), self.sidebar_title(), false);
+        }
+        if self.shortcut != old.shortcut {
+            update_item(&old.capture_title(), &self.capture_title(), false);
+        }
+        if self.page != old.page {
+            for page in Page::PRIMARY
+                .into_iter()
+                .chain([Page::Completed])
+                .chain(Page::CALENDAR)
+            {
+                if self.checked(page) != old.checked(page) {
+                    update_item(page.title(), page.title(), self.checked(page));
+                }
+            }
+        }
+    }
+
+    fn checked(self, page: Page) -> bool {
+        if page == Page::Calendar {
+            self.page.parent() == page
+        } else {
+            self.page == page
+        }
+    }
+
+    fn menus(self) -> Vec<Menu> {
+        use MenuItem as M;
+        let view = |page: Page, item: M| item.checked(self.checked(page));
+        vec![
+            Menu::new("Horizons").items([
+                M::action("About Horizons", About),
+                M::Separator,
+                M::action("Settings…", Settings),
+                M::Separator,
+                // Carbon owns this global shortcut. A second key binding would fire twice.
+                M::action(self.capture_title(), capture::QuickCapture),
+                M::Separator,
+                M::action("Hide Horizons", Hide),
+                M::action("Hide Others", HideOthers),
+                M::action("Show All", ShowAll),
+                M::Separator,
+                M::action("Quit Horizons", crate::Quit),
+            ]),
+            Menu::new("File").items([
+                M::action("New Task…", NewTask),
+                M::action("New Inbox Task…", NewInboxTask),
+                M::Separator,
+                M::action("New Board…", NewBoard),
+            ]),
+            Menu::new("Edit").items([
+                M::os_action("Undo", input::Undo, OsAction::Undo),
+                M::os_action("Redo", input::Redo, OsAction::Redo),
+                M::Separator,
+                M::os_action("Cut", input::Cut, OsAction::Cut),
+                M::os_action("Copy", input::Copy, OsAction::Copy),
+                M::os_action("Paste", input::Paste, OsAction::Paste),
+                M::os_action("Select All", input::SelectAll, OsAction::SelectAll),
+                M::Separator,
+                M::action("Search Tasks…", SearchTasks),
+            ]),
+            Menu::new("View").items([
+                M::action(self.sidebar_title(), ToggleSidebar),
+                M::Separator,
+                view(Page::Inbox, M::action("Inbox", Inbox)),
+                view(Page::Today, M::action(Page::Today.title(), TodayFocus)),
+                view(Page::Horizons, M::action("Horizons", Horizons)),
+                view(Page::Calendar, M::action("Calendar", Calendar)),
+                view(Page::Completed, M::action("Completed", Completed)),
+                M::Separator,
+                M::submenu(Menu::new("Calendar View").items([
+                    view(Page::Hours, M::action("Day", Day)),
+                    view(Page::Days, M::action("Week", Week)),
+                    view(Page::Weeks, M::action("Month", Month)),
+                    view(Page::Months, M::action("Year", Year)),
+                    view(Page::Upcoming, M::action("Agenda", Agenda)),
+                ])),
+                M::Separator,
+                M::action("Go to Today", GoToToday),
+            ]),
+            Menu::new("Help").items([
+                M::action("Keyboard Shortcuts    ?", KeyboardShortcuts),
+                M::action("Getting Started", GettingStarted),
+            ]),
+        ]
+    }
+}
+
+#[cfg(not(test))]
+fn update_item(old: &str, new: &str, checked: bool) {
+    use std::ffi::{CString, c_char};
+    unsafe extern "C" {
+        fn hz_update_menu_item(old: *const c_char, new: *const c_char, checked: bool);
+    }
+    let old = CString::new(old).unwrap();
+    let new = CString::new(new).unwrap();
+    // Render runs on the AppKit main thread. The titles are copied synchronously.
+    unsafe { hz_update_menu_item(old.as_ptr(), new.as_ptr(), checked) }
+}
+
+#[cfg(test)]
+fn update_item(_: &str, _: &str, _: bool) {}
+
+impl Board {
+    pub(super) fn with_menu(&mut self, root: Div, w: &Window, cx: &mut Context<Self>) -> Div {
+        let wide = w.viewport_size().width >= px(SIDEBAR_MIN);
+        let state = MenuState {
+            page: self.page,
+            sidebar: wide && self.sidebar,
+            shortcut: capture::shortcut_label(),
+        };
+        match self.menu_state.replace(state) {
+            None => cx.set_menus(state.menus()),
+            Some(old) if old != state => state.refresh(old),
+            _ => {}
+        }
+        let root = root.on_action(cx.listener(|b, _: &About, w, cx| b.show_about(w, cx)));
+        // GPUI uses listeners on the focus path for native menu validation.
+        if self.busy || self.panel.is_some() || self.full.is_some() || self.note_editor.is_some() {
+            return root;
+        }
+        let mut root = root.key_context("HorizonsBoard");
+        if self.commands.can_undo() && self.focus.is_focused(w) {
+            root = root.on_action(cx.listener(|b, _: &input::Undo, _, cx| b.undo_last(cx)));
+        }
+        if self.page.can_go_to_today() {
+            root = root.on_action(cx.listener(|b, _: &GoToToday, w, cx| b.go_to_today(w, cx)));
+        }
+        if wide {
+            root = root.on_action(cx.listener(|b, _: &ToggleSidebar, _, cx| {
+                b.selection.help = false;
+                b.sidebar = !b.sidebar;
+                cx.notify();
+            }));
+        }
+        macro_rules! navigate {
+            ($action:ty, $page:ident) => {
+                root = root.on_action(
+                    cx.listener(|b, _: &$action, w, cx| b.navigate_to(Page::$page, w, cx)),
+                );
+            };
+        }
+        navigate!(Settings, Settings);
+        navigate!(Inbox, Inbox);
+        navigate!(TodayFocus, Today);
+        navigate!(Horizons, Horizons);
+        navigate!(Calendar, Calendar);
+        navigate!(Completed, Completed);
+        navigate!(Day, Hours);
+        navigate!(Week, Days);
+        navigate!(Month, Weeks);
+        navigate!(Year, Months);
+        navigate!(Agenda, Upcoming);
+        root.on_action(cx.listener(|b, _: &NewTask, w, cx| b.start_task(w, cx)))
+            .on_action(cx.listener(|b, _: &NewInboxTask, w, cx| b.start_inbox_task(w, cx)))
+            .on_action(cx.listener(|b, _: &SearchTasks, w, cx| b.start_search(w, cx)))
+            .on_action(cx.listener(|b, _: &NewBoard, w, cx| {
+                b.new_board(
+                    String::new(),
+                    Default::default(),
+                    point(px(80.), px(80.)),
+                    w,
+                    cx,
+                )
+            }))
+            .on_action(cx.listener(|b, _: &KeyboardShortcuts, _, cx| {
+                b.selection.help = !b.selection.help;
+                cx.notify();
+            }))
+            .on_action(cx.listener(|b, _: &GettingStarted, w, cx| b.show_getting_started(w, cx)))
+    }
+}
+
+#[cfg(test)]
+#[core::prelude::v1::test]
+fn menu_labels_and_checks_follow_the_active_view() {
+    let menus = MenuState {
+        page: Page::Weeks,
+        sidebar: false,
+        shortcut: "Off",
+    }
+    .menus();
+    assert_eq!(
+        menus.iter().map(|m| m.name.as_ref()).collect::<Vec<&str>>(),
+        ["Horizons", "File", "Edit", "View", "Help"]
+    );
+    let checked = |m: &Menu, label: &str| {
+        m.items
+            .iter()
+            .any(|item| matches!(item, MenuItem::Action {name,checked:true,..} if name == label))
+    };
+    let view = &menus[3];
+    assert!(checked(view, "Calendar"));
+    assert!(matches!(&view.items[0], MenuItem::Action{name,..} if name == "Show Sidebar"));
+    assert!(
+        view.items
+            .iter()
+            .any(|item| matches!(item, MenuItem::Submenu(m) if checked(m,"Month")))
+    );
+    assert!(
+        menus[0]
+            .items
+            .iter()
+            .any(|item| matches!(item, MenuItem::Action{name,..} if name.ends_with("Off")))
+    );
+}
+
+#[cfg(all(test, feature = "preview"))]
+#[core::prelude::v1::test]
+fn menu_and_shortcuts_preserve_drafts_and_respect_editor_focus() {
+    let dir = tempfile::tempdir().unwrap();
+    let day = today_date();
+    let db = Arc::new(store::open(dir.path(), false, day).unwrap());
+    let mut app = TestAppContext::single();
+    app.update(gpui_kit::init);
+    let (board, cx) = app.add_window_view(|w, cx| Board::new(db, vec![], vec![], false, w, cx));
+    let draw = |cx: &mut VisualTestContext| cx.update(|w, cx| w.draw(cx).clear(cx));
+    draw(cx);
+    cx.simulate_keystrokes("cmd-1");
+    draw(cx);
+    cx.update(|w, cx| {
+        assert!(board.read(cx).page == Page::Inbox);
+        board
+            .read(cx)
+            .capture
+            .clone()
+            .update(cx, |f, cx| f.set_value("Draft", w, cx));
+        assert!(!w.is_action_available(&GoToToday, cx));
+    });
+    for (key, page) in [
+        ("cmd-2", Page::Today),
+        ("cmd-3", Page::Horizons),
+        ("cmd-4", Page::Calendar),
+        ("cmd-5", Page::Completed),
+        ("cmd-,", Page::Settings),
+    ] {
+        cx.simulate_keystrokes(key);
+        draw(cx);
+        cx.update(|_, cx| assert!(board.read(cx).page == page, "{key}"));
+    }
+    cx.dispatch_action(Month);
+    draw(cx);
+    cx.update(|w, cx| {
+        assert!(board.read(cx).page == Page::Weeks);
+        assert!(w.is_action_available(&GoToToday, cx));
+        board.update(cx, |b, _| b.selected = day - Duration::days(100));
+    });
+    cx.simulate_keystrokes("cmd-t");
+    draw(cx);
+    cx.update(|_, cx| assert_eq!(board.read(cx).selected, day));
+    cx.dispatch_action(Inbox);
+    draw(cx);
+    cx.update(|_, cx| assert_eq!(board.read(cx).capture.read(cx).value(), "Draft"));
+    cx.simulate_keystrokes("cmd-n");
+    draw(cx);
+    cx.update(|w, cx| {
+        assert!(board.read(cx).panel.is_some());
+        assert!(!w.is_action_available(&Calendar, cx));
+    });
+    cx.simulate_keystrokes("cmd-4");
+    draw(cx);
+    cx.update(|_, cx| assert!(board.read(cx).page == Page::Inbox));
+}

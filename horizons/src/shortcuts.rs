@@ -1,6 +1,24 @@
 use super::*;
 
 impl Board {
+    #[cfg(target_os = "macos")]
+    pub(super) fn show_about(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        drop(w.prompt(
+            PromptLevel::Info,
+            "Horizons",
+            Some(concat!("Version ", env!("CARGO_PKG_VERSION"))),
+            &["OK"],
+            cx,
+        ));
+    }
+
+    #[cfg(target_os = "macos")]
+    pub(super) fn show_getting_started(&mut self, _w: &mut Window, cx: &mut Context<Self>) {
+        self.selection.help = false;
+        self.guide = true;
+        cx.notify();
+    }
+
     pub(super) fn dismiss_shortcuts(&mut self, cx: &mut Context<Self>) {
         self.selection.help = false;
         cx.notify();
@@ -82,6 +100,16 @@ impl Board {
             .child(row("Undo", &[cmd, "Z"]))
             .child(row("Toggle sidebar", &[cmd, "B"]))
             .child(row("Toggle shortcuts", &["?"]))
+            .when(cfg!(target_os = "macos"), |card| {
+                card.child(row("Settings", &[cmd, ","]))
+                    .child(heading("Navigation"))
+                    .child(row(Page::Inbox.title(), &[cmd, "1"]))
+                    .child(row(Page::Today.title(), &[cmd, "2"]))
+                    .child(row(Page::Horizons.title(), &[cmd, "3"]))
+                    .child(row(Page::Calendar.title(), &[cmd, "4"]))
+                    .child(row(Page::Completed.title(), &[cmd, "5"]))
+                    .child(row("Go to Today", &[cmd, "T"]))
+            })
             .child(heading("Task lists"))
             .child(div().text_xs().text_color(p.muted).mb_1().child(
                 "Inbox, Today, Agenda and Completed. Press Esc to leave the input field first.",
@@ -124,6 +152,7 @@ fn shortcuts_preserve_layout_selection_and_draft() {
     let mut app = TestAppContext::single();
     app.update(gpui_kit::init);
     let (board, cx) = app.add_window_view(|w, cx| Board::new(db, items, vec![], true, w, cx));
+    cx.simulate_resize(size(px(1200.), px(700.)));
     let draw = |cx: &mut VisualTestContext| cx.update(|w, cx| w.draw(cx).clear(cx));
     draw(cx);
     cx.update(|w, cx| {

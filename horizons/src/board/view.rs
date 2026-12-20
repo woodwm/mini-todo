@@ -94,8 +94,10 @@ impl Render for Board {
                 total => format!("{done} of {total} done today"),
             }
         };
-        div()
-            .track_focus(&self.focus)
+        let root = div();
+        #[cfg(target_os = "macos")]
+        let root = self.with_menu(root, window, cx);
+        root.track_focus(&self.focus)
             .when(self.selection.help, |s| {
                 s.capture_key_down(cx.listener(|b, e: &KeyDownEvent, _, cx| {
                     if e.keystroke.key == "escape" {
