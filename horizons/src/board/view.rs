@@ -134,7 +134,7 @@ impl Render for Board {
             let count = self
                 .items
                 .iter()
-                .filter(|i| !i.done && agenda::next_date(i).is_some_and(|d| d > day))
+                .filter(|i| agenda::upcoming_date(i, day).is_some())
                 .count();
             if count == 1 {
                 "1 upcoming task".into()
@@ -144,9 +144,9 @@ impl Render for Board {
         } else if self.page == Page::Completed {
             format!("{} completed", self.items.iter().filter(|i| i.done).count())
         } else {
-            let today = self.items.iter().filter(|i| agenda::counts_today(i, day));
-            let done = today.clone().filter(|i| i.done).count();
-            match today.count() {
+            let progress = agenda::today_workload(&self.items, day).progress;
+            let done = progress.completed;
+            match progress.total {
                 0 => "No tasks due today".to_string(),
                 total => format!("{done} of {total} done today"),
             }

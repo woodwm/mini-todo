@@ -1,6 +1,7 @@
 use super::*;
 use crate::domain::Column;
 use calendar::Dragged;
+use horizons_core::service::{TaskId, children};
 
 const COLORS: [u32; 6] = [0x8492a6, 0xb69a6b, 0x9c8dad, 0x7797a9, 0x769989, 0xb88376];
 // Stored alongside palette indices, independent of future palette additions.
@@ -20,15 +21,16 @@ impl Board {
             .find(|c| c.id == col)
             .expect("visible column")
     }
-    pub(super) fn active_column(&self, id: i64) -> Option<i64> {
-        let (board, col) = self.drafts.adding_card?;
-        (board == id
+    pub(super) fn active_column(&self, id: i64) -> Option<ColumnId> {
+        let target = self.drafts.adding_card?;
+        let col = target.column?;
+        (target.project == ProjectId(id)
             && !self.lists.contains(&id)
             && self
                 .project(id)
                 .columns
                 .iter()
-                .any(|c| c.id == col && !c.collapsed))
+                .any(|c| c.id == col.0 && !c.collapsed))
         .then_some(col)
     }
     pub(super) fn view_switch(&self, id: i64, p: Palette, cx: &mut Context<Self>) -> Div {
@@ -405,24 +407,18 @@ impl Board {
                             ),
                         ),
                 )
-                .children(
-                    items
-                        .iter()
-                        .filter(|child| child.parent == Some(id))
-                        .take(2)
-                        .map(|child| {
-                            div()
-                                .mt_1()
-                                .text_xs()
-                                .truncate()
-                                .text_color(p.muted)
-                                .child(format!(
-                                    "{}  {}",
-                                    if child.done { "✓" } else { "○" },
-                                    child.title
-                                ))
-                        }),
-                )
+                .children(children(items, TaskId(id)).take(2).map(|child| {
+                    div()
+                        .mt_1()
+                        .text_xs()
+                        .truncate()
+                        .text_color(p.muted)
+                        .child(format!(
+                            "{}  {}",
+                            if child.done { "✓" } else { "○" },
+                            child.title
+                        ))
+                }))
             })
     }
     fn card(&self, item: &Item, p: Palette, cx: &mut Context<Self>) -> Stateful<Div> {
@@ -541,7 +537,7 @@ impl Board {
         if column.collapsed {
             return stack.w(px(180.)).h(px(54.));
         }
-        let add = if self.active_column(board) == Some(col) {
+        let add = if self.active_column(board) == Some(ColumnId(col)) {
             div()
                 .mb_2()
                 .child(ui::field(&self.capture, self.busy(), p))
@@ -559,7 +555,10 @@ impl Board {
                     if this.busy() {
                         return;
                     }
-                    this.drafts.adding_card = Some((board, col));
+                    this.drafts.adding_card = Some(Assignment {
+                        project: ProjectId(board),
+                        column: Some(ColumnId(col)),
+                    });
                     this.capture.update(cx, |field, cx| field.focus(w, cx));
                     cx.notify()
                 }))

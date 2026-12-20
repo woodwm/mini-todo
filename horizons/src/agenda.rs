@@ -1,6 +1,8 @@
 use super::*;
 
-pub(super) use horizons_core::service::agenda::{counts_today, next_date};
+pub(super) use horizons_core::service::agenda::{
+    counts_today, next_date, today_workload, upcoming_date,
+};
 use horizons_core::service::agenda::{due, section};
 
 pub(super) fn same_group(a: &Item, b: &Item, page: Page) -> bool {
@@ -38,7 +40,7 @@ impl Board {
             .iter()
             .filter(|i| match page {
                 Page::Today => !i.done && due(i, today),
-                Page::Agenda => !i.done && next_date(i).is_some_and(|date| date > today),
+                Page::Agenda => upcoming_date(i, today).is_some(),
                 _ => i.done,
             })
             .collect();
@@ -68,7 +70,8 @@ impl Board {
             .filter(|i| i.done && counts_today(i, today))
             .collect();
         let empty = groups.is_empty();
-        let planned = self.items.iter().filter(|i| counts_today(i, today)).count();
+        let stats = today_workload(&self.items, today);
+        let planned = stats.progress.total;
         let mut body = div()
             .w_full()
             .max_w(px(740.))
@@ -109,12 +112,8 @@ impl Board {
                     }),
             )
             .when(page == Page::Today, |s| {
-                let minutes: u32 = self.items.iter()
-                    .filter(|i| !i.done && i.lane == Horizon::Today && i.period == Some(today))
-                    .filter_map(|i| i.schedule.block)
-                    .map(|(a,b)| u32::from(b.saturating_sub(a)))
-                    .sum();
-                let mut workload = format!("{} open today", planned - completed.len());
+                let minutes = stats.scheduled_minutes;
+                let mut workload = format!("{} open today", planned - stats.progress.completed);
                 if minutes>0 {
                     let duration=match (minutes/60,minutes%60) {
                         (0,m)=>format!("{m}m"),(h,0)=>format!("{h}h"),(h,m)=>format!("{h}h {m}m")
@@ -148,14 +147,14 @@ impl Board {
                                     .h_full()
                                     .rounded_full()
                                     .bg(p.accent)
-                                    .w(relative(completed.len() as f32 / planned as f32)),
+                                    .w(relative(stats.progress.completed as f32 / planned as f32)),
                             ),
                         )
                         .child(
                             div()
                                 .text_xs()
                                 .text_color(p.muted)
-                                .child(format!("{} of {planned} tasks done", completed.len())),
+                                .child(format!("{} of {planned} tasks done", stats.progress.completed)),
                         ),
                 )
             })
@@ -383,4 +382,80 @@ fn overdue_progress_survives_edits_and_resets_tomorrow() {
     let item = rows.iter().find(|i| i.id == id).unwrap();
     assert_eq!(item.completed_on, None);
     assert!(counts_today(item, today + Duration::days(1)));
+}
+
+#[cfg(all(test, target_os = "macos", feature = "preview"))]
+#[::core::prelude::v1::test]
+fn upcoming_groups_show_first_dates_while_range_queries_include_overlaps() {
+    use horizons_core::service::{AccessPolicy, AgendaRequest, DateRange, QueryContext};
+    let dir = tempfile::tempdir().unwrap();
+    let day = NaiveDate::from_ymd_opt(2028, 2, 29).unwrap();
+    let tomorrow = day.succ_opt().unwrap();
+    let db = Workspace::open(dir.path(), false, day).unwrap();
+    let create = |title: &str, place, extra| Change::Create {
+        title: title.into(),
+        place,
+        parent: None,
+        project: None,
+        schedule: Schedule::new(place, extra, None, Repeat::Off).unwrap(),
+    };
+    let items = db
+        .commit(Change::Batch(vec![
+            create("In progress", Placement::new(Horizon::Today, day), 1),
+            create("Deadline", Placement::new(Horizon::Inbox, day), 0),
+        ]))
+        .unwrap()
+        .items;
+    let deadline = items
+        .iter()
+        .find(|item| item.title == "Deadline")
+        .unwrap()
+        .id;
+    let items = db
+        .commit(Change::Deadline(deadline, Some(tomorrow)))
+        .unwrap()
+        .items;
+    let api = db.queries(
+        QueryContext {
+            reference_date: day,
+            timezone: "Australia/Brisbane".into(),
+        },
+        AccessPolicy::default(),
+    );
+    let agenda = api
+        .agenda(AgendaRequest {
+            range: DateRange {
+                start: tomorrow,
+                end: tomorrow,
+            },
+            include_completed: false,
+            include_overdue: false,
+        })
+        .unwrap();
+    assert_eq!(agenda.entries.len(), 2);
+    assert!(
+        agenda
+            .entries
+            .iter()
+            .any(|entry| entry.deadline_in_range && entry.task.id.0 == deadline)
+    );
+    assert!(
+        agenda
+            .entries
+            .iter()
+            .any(|entry| entry.scheduled_in_range && entry.task.title == "In progress")
+    );
+
+    let mut app = TestAppContext::single();
+    app.update(gpui_kit::init);
+    let win = app.add_window(|w, cx| Board::new(db, items, vec![], false, w, cx));
+    win.update(&mut app, |b, _, _| {
+        b.page = Page::Agenda;
+        let groups = b.groups(day);
+        assert_eq!(groups.len(), 1);
+        let upcoming = &groups[&(0, Some(tomorrow))];
+        assert_eq!(upcoming.len(), 1);
+        assert_eq!(upcoming[0].id, deadline);
+    })
+    .unwrap();
 }

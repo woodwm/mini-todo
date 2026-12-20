@@ -1,4 +1,5 @@
 use super::*;
+use horizons_core::service::{TaskId, children};
 
 const FLAG_ICON: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 21V4c5-4 9 4 15 0v10c-6 4-10-4-15 0"/></svg>"#;
 
@@ -419,32 +420,27 @@ impl Board {
                     ),
                 )
             })
-            .children(
-                self.items
-                    .iter()
-                    .filter(|child| child.parent == Some(id))
-                    .map(|child| {
-                        let cid = child.id;
+            .children(children(&self.items, TaskId(id)).map(|child| {
+                let cid = child.id;
+                div()
+                    .flex()
+                    .gap_1()
+                    .items_center()
+                    .child(self.tick(child, p, cx))
+                    .child(
                         div()
-                            .flex()
-                            .gap_1()
-                            .items_center()
-                            .child(self.tick(child, p, cx))
-                            .child(
-                                div()
-                                    .id(("open-child", cid as u64))
-                                    .flex_1()
-                                    .min_w_0()
-                                    .cursor_pointer()
-                                    .when(child.done, |s| s.line_through().text_color(p.muted))
-                                    .hover(move |s| s.text_color(p.accent))
-                                    .child(child.title.clone())
-                                    .on_click(cx.listener(move |b, e: &ClickEvent, _, cx| {
-                                        b.open(Panel::Inspect(cid, None), e.position(), cx)
-                                    })),
-                            )
-                    }),
-            )
+                            .id(("open-child", cid as u64))
+                            .flex_1()
+                            .min_w_0()
+                            .cursor_pointer()
+                            .when(child.done, |s| s.line_through().text_color(p.muted))
+                            .hover(move |s| s.text_color(p.accent))
+                            .child(child.title.clone())
+                            .on_click(cx.listener(move |b, e: &ClickEvent, _, cx| {
+                                b.open(Panel::Inspect(cid, None), e.position(), cx)
+                            })),
+                    )
+            }))
             .child(
                 self.action("＋ Add subtask", p, cx, move |b, w, cx| {
                     b.position = w.mouse_position();

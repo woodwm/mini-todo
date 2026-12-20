@@ -1,7 +1,10 @@
 use crate::application::{Commands, PreparedCommand};
 use crate::domain::{Change, Horizon, Item, Placement, Project, Repeat, Schedule};
 use chrono::{Datelike, Duration, Local, Months, NaiveDate};
-use horizons_core::Workspace;
+use horizons_core::{
+    Workspace,
+    service::{Assignment, ColumnId, ProjectId},
+};
 #[path = "actions.rs"]
 mod actions;
 #[path = "agenda.rs"]
@@ -523,14 +526,20 @@ impl Board {
     ) {
         let project = if let Some(id) = parent {
             let item = self.item(id);
-            item.project.map(|board| (board, item.column))
+            item.project.map(|id| Assignment {
+                project: ProjectId(id),
+                column: item.column.map(ColumnId),
+            })
         } else if let Page::Project(id) = self.page {
             let column = if self.editors.panel.is_none() {
                 self.active_column(id)
             } else {
                 None
             };
-            Some((id, column))
+            Some(Assignment {
+                project: ProjectId(id),
+                column,
+            })
         } else {
             None
         };
@@ -540,7 +549,7 @@ impl Board {
                 place,
                 parent,
                 schedule,
-                project,
+                project: project.map(Assignment::target),
             },
             cx,
         )

@@ -5,7 +5,7 @@ pub(super) struct CaptureKey {
     page: Page,
     lane: Horizon,
     date: Option<NaiveDate>,
-    column: Option<i64>,
+    column: Option<ColumnId>,
 }
 
 const INBOX: CaptureKey = CaptureKey {
@@ -16,7 +16,7 @@ const INBOX: CaptureKey = CaptureKey {
 };
 
 impl CaptureKey {
-    fn project(id: i64, column: Option<i64>) -> Self {
+    fn project(id: i64, column: Option<ColumnId>) -> Self {
         Self {
             page: Page::Project(id),
             column,
@@ -42,7 +42,7 @@ pub(super) enum Review {
 
 #[derive(Default)]
 pub(super) struct CaptureDrafts {
-    pub(super) adding_card: Option<(i64, i64)>,
+    pub(super) adding_card: Option<Assignment>,
     pub(super) inline: Option<(Page, Placement)>,
     active: Option<CaptureKey>,
     pending: std::collections::HashMap<CaptureKey, String>,
@@ -180,7 +180,10 @@ impl Board {
                     .iter()
                     .find(|p| p.id == id && !p.archived && p.template.is_none())?;
                 if let Some(col) = column {
-                    let column = board.columns.iter().find(|c| c.id == col && !c.collapsed)?;
+                    let column = board
+                        .columns
+                        .iter()
+                        .find(|c| c.id == col.0 && !c.collapsed)?;
                     return Some(format!("{} · {}", board.name, column.name));
                 }
                 Some(board.name.clone())
@@ -251,7 +254,10 @@ impl Board {
             Page::Project(id) => {
                 if let Some(col) = column {
                     self.lists.remove(&id);
-                    self.drafts.adding_card = Some((id, col));
+                    self.drafts.adding_card = Some(Assignment {
+                        project: ProjectId(id),
+                        column: Some(col),
+                    });
                 } else {
                     self.lists.insert(id);
                 }
@@ -429,7 +435,7 @@ mod tests {
     #[::core::prelude::v1::test]
     fn switching_destinations_preserves_only_unsaved_text() {
         let inbox = Some(INBOX);
-        let column = CaptureKey::project(1, Some(2));
+        let column = CaptureKey::project(1, Some(ColumnId(2)));
         let project = Some(column);
         let mut drafts = CaptureDrafts::default();
         drafts.switch(inbox, "");
@@ -445,8 +451,8 @@ mod tests {
 
     #[::core::prelude::v1::test]
     fn submitted_column_cannot_clear_another_column_or_a_new_day() {
-        let first = CaptureKey::project(1, Some(0));
-        let second = CaptureKey::project(1, Some(1));
+        let first = CaptureKey::project(1, Some(ColumnId(0)));
+        let second = CaptureKey::project(1, Some(ColumnId(1)));
         let mut drafts = CaptureDrafts::default();
         drafts.switch(Some(first), "");
         drafts.switch(Some(second), "Same");

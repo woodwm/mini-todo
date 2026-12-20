@@ -75,20 +75,21 @@ impl Plan {
             planning::parse_date(&self.date.read(cx).value(), today_date())
                 .ok_or("Enter a date or select one from the calendar.")?
         };
-        let mut schedule = Schedule::default();
-        if self.lane == Horizon::Today {
+        let place = Placement::new(self.lane, date);
+        let schedule = if self.lane == Horizon::Today {
             let start = self.start.read(cx).value();
             let end = self.end.read(cx).value();
-            if !start.trim().is_empty() || !end.trim().is_empty() {
-                schedule.block = hours::parse_range(&format!("{start}-{end}")).map_err(
+            let block = if start.trim().is_empty() && end.trim().is_empty() {
+                None
+            } else {
+                hours::parse_range(&format!("{start}-{end}")).map_err(
                     |_| "Enter a start and a later end on the same day, e.g. 09:00 to 10:30.",
-                )?;
-            }
-            schedule.extra_days = self.extra_days;
-            schedule.repeat = self.repeat;
-        }
-        let place = Placement::new(self.lane, date);
-        schedule.validate_for(place)?;
+                )?
+            };
+            Schedule::new(place, self.extra_days, block, self.repeat)?
+        } else {
+            Schedule::new(place, 0, None, Repeat::Off)?
+        };
         Ok((place, schedule))
     }
 

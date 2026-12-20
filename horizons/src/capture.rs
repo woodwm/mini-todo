@@ -146,7 +146,13 @@ impl Board {
             place: Placement::new(Horizon::Inbox, today_date()),
             parent: None,
             schedule: Schedule::default(),
-            project: project.map(|id| (id, None)),
+            project: project.map(|id| {
+                Assignment {
+                    project: ProjectId(id),
+                    column: None,
+                }
+                .target()
+            }),
         };
         self.submit(change, Some(finish), cx);
         Ok(())
