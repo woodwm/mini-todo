@@ -319,8 +319,8 @@ impl Board {
                 .when(task.is_some() && !self.projects.iter().any(|b|!b.archived&&b.template.is_none()), |s| {
                     s.child("Create a board from Boards first.")
                 }),
-            Panel::Field(target,ref field) => body
-                .child(div().font_weight(FontWeight::SEMIBOLD).child(if matches!(target,Field::Time(_)){"Time · leave blank to remove"}else{"Rename board"}))
+            Panel::Field(_,ref field) => body
+                .child(div().font_weight(FontWeight::SEMIBOLD).child("Rename board"))
                 .child(Input::new(field).disabled(self.busy))
                 .when_some(self.error.clone(), |s, e|s.child(div().text_color(p.accent).child(e)))
                 .child(self.action("Save",p,cx,|this,_,cx|this.save(cx)).bg(p.wash).text_color(p.accent).font_weight(FontWeight::SEMIBOLD)),
@@ -367,7 +367,7 @@ impl Board {
                     },
                 ))
                 .child(self.action(if item.priority {"Remove priority"}else{"Mark priority"},p,cx,move |this,_,cx|this.write(Change::Priority(id,!this.item(id).priority),cx)))
-                .child(self.action("When…",p,cx,move |this,_,cx|this.open(Panel::When(id),this.position,cx)))
+                .child(self.action("When…",p,cx,move |this,w,cx|this.open_when(id,this.position,w,cx)))
                 .child(self.action(
                     if done { "Reopen" } else { "Complete" },
                     p,

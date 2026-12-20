@@ -368,8 +368,8 @@ impl Board {
                         .text_sm()
                         .tooltip(planning::hint("Choose a day or longer period"))
                         .child("When…")
-                        .on_click(cx.listener(move |b, e: &ClickEvent, _, cx| {
-                            b.open(Panel::When(id), e.position(), cx)
+                        .on_click(cx.listener(move |b, e: &ClickEvent, w, cx| {
+                            b.open_when(id, e.position(), w, cx)
                         })),
                 )
             })

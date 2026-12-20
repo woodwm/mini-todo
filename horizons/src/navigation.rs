@@ -34,6 +34,10 @@ impl Board {
             return;
         }
         if key == "escape" {
+            if matches!(self.panel, Some(Panel::When(..) | Panel::Task(_))) {
+                self.cancel_plan(w, cx);
+                return;
+            }
             if self.panel.is_none() {
                 self.selection.ids.clear();
                 self.selection.help = false;
@@ -77,7 +81,7 @@ impl Board {
             }
         } else if typing {
             return;
-        } else if self.list_keys(key, cx) {
+        } else if self.list_keys(key, w, cx) {
             cx.stop_propagation();
         } else if self.page == Page::Hours {
             match key {

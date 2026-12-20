@@ -181,10 +181,8 @@ enum Panel {
     BatchTag(Entity<InputState>),
     BatchDelete,
     RestoreBackup(std::path::PathBuf),
-    When(i64),
-    ChooseDate(i64, Horizon),
+    When(i64, editor::Plan),
     Browse(Horizon),
-    Repeat(i64),
     Menu(i64),
     BoardMenu(i64),
     MoveCard(i64, i64),
@@ -222,6 +220,9 @@ pub struct Board {
     demo: bool,
     sky: Arc<RenderImage>,
     panel: Option<Panel>,
+    // Preserve the compact editor (including its inputs and scroll position)
+    // while a task property is being edited.
+    inspector: Option<Panel>,
     picker: Option<NaiveDate>,
     move_notice: Option<(i64, Task<()>)>,
     details_width: f32,
@@ -354,6 +355,7 @@ impl Board {
             demo,
             sky: landscape(),
             panel: None,
+            inspector: None,
             picker: None,
             move_notice: None,
             details_width: 440.,
@@ -417,6 +419,12 @@ impl Board {
         }
         if let Some((_, d)) = &mut self.full {
             d.refresh_title = true;
+        }
+        if let Some(Panel::Inspect(id, Some(_))) = &self.panel
+            && matches!(&panel, Panel::When(target,_) | Panel::Boards(Some(target))
+                | Panel::Field(Field::Deadline(target), _) if target == id)
+        {
+            self.inspector = self.panel.take();
         }
         self.position = at;
         self.error = None;
@@ -943,13 +951,14 @@ impl Board {
             self.details_width.min(max_width)
         } else if matches!(panel, Panel::Search(..)) {
             max_width.min(440.)
-        } else if matches!(panel, Panel::Task(_)) {
+        } else if matches!(panel, Panel::Task(_) | Panel::When(..)) {
             max_width.min(380.)
         } else {
             320.
         };
+        let underneath = details && self.inspector.is_some();
         let mut content = div()
-            .id("popover")
+            .id(if details { "task-inspector" } else { "popover" })
             .max_h(window.viewport_size().height - px(24.))
             .overflow_y_scroll()
             .w(px(width))
@@ -963,8 +972,8 @@ impl Board {
             .rounded_xl()
             .shadow_lg()
             .occlude()
-            .on_mouse_down_out(cx.listener(|this, _, _, cx| {
-                if !this.busy && this.flush_document(cx) {
+            .on_mouse_down_out(cx.listener(move |this, _, _, cx| {
+                if !underneath && !this.busy && this.flush_document(cx) {
                     this.panel = None;
                     cx.notify()
                 }
@@ -987,7 +996,7 @@ impl Board {
             Panel::BatchSchedule => {
                 content = content
                     .child("Choose a day for selected tasks")
-                    .child(self.picker(None, true, p, cx))
+                    .child(self.picker(None, p, cx))
             }
             Panel::BatchDelete => {
                 content = content
@@ -1012,28 +1021,50 @@ impl Board {
             Panel::RestoreBackup(ref file) => {
                 content = content.child(self.confirm_restore(file, p, cx))
             }
-            Panel::When(id) => {
-                content = content.child(self.when_menu(id, p, cx));
+            Panel::When(id, ref plan) => {
+                content = content
+                    .child(div().font_weight(FontWeight::SEMIBOLD).child("When"))
+                    .child(self.plan_editor(plan, p, cx))
+                    .when(
+                        plan.lane != Horizon::Today
+                            && self.item(id).schedule != Schedule::default(),
+                        |s| {
+                            s.child(
+                                div().text_xs().text_color(p.accent).child(
+                                    "Applying this change removes the time and repeat rule.",
+                                ),
+                            )
+                        },
+                    )
+                    .when_some(self.error.clone(), |s, e| {
+                        s.child(div().text_color(p.accent).text_xs().child(e))
+                    })
+                    .child(
+                        div()
+                            .flex()
+                            .justify_end()
+                            .items_center()
+                            .gap_2()
+                            .child(self.action("Cancel", p, cx, |b, w, cx| b.cancel_plan(w, cx)))
+                            .child(
+                                div()
+                                    .id("apply-plan")
+                                    .rounded_md()
+                                    .cursor_pointer()
+                                    .px_4()
+                                    .py_1()
+                                    .bg(p.ink)
+                                    .text_color(p.paper)
+                                    .hover(move |s| s.bg(p.accent))
+                                    .child("Apply")
+                                    .on_click(cx.listener(|b, _, _, cx| b.save(cx))),
+                            ),
+                    );
             }
             Panel::Browse(lane) => {
                 content = content
                     .child(format!("Show {}", calendar::name(lane).to_lowercase()))
-                    .child(self.picker(Some(self.periods[lane as usize]), true, p, cx));
-            }
-            Panel::ChooseDate(id, lane) => {
-                content = content.child(self.choose_period(id, lane, p, cx));
-            }
-            Panel::Repeat(id) => {
-                content = content
-                    .child("Repeat on completion")
-                    .children(Repeat::ALL.map(|repeat| {
-                        self.action(repeat.label(), p, cx, move |b, _, cx| {
-                            b.change_schedule(id, |schedule| schedule.repeat = repeat, cx)
-                        })
-                        .when(self.item(id).schedule.repeat == repeat, |s| {
-                            s.bg(p.wash).text_color(p.accent)
-                        })
-                    }));
+                    .child(self.picker(Some(self.periods[lane as usize]), p, cx));
             }
             Panel::Earlier(lane) => {
                 content = content.child("Earlier unfinished items").child(
@@ -1246,11 +1277,16 @@ impl Board {
         } else {
             self.position
         };
-        at.x += if at.x + px(width + 20.) > window.viewport_size().width {
-            px(-width - 10.)
+        if !details && self.inspector.is_some() {
+            // Keep the task visible beside the picker. On compact windows
+            // the anchored element clamps to the available viewport.
+            at.x =
+                window.viewport_size().width - px(self.details_width.min(max_width) + width + 20.);
+        } else if at.x + px(width + 20.) > window.viewport_size().width {
+            at.x -= px(width + 10.);
         } else {
-            px(10.)
-        };
+            at.x += px(10.);
+        }
         at.y -= px(20.);
 
         if details {
@@ -1286,7 +1322,7 @@ impl Board {
                 .snap_to_window_with_margin(px(10.))
                 .child(content),
         )
-        .with_priority(1)
+        .with_priority(if details { 1 } else { 3 })
     }
 }
 
@@ -1299,6 +1335,11 @@ impl Render for Board {
             };
         }
         self.prepare_details(window, cx);
+        if self.inspector.is_some()
+            && !matches!(self.panel, Some(Panel::Field(..) | Panel::When(..)))
+        {
+            self.focus.focus(window, cx);
+        }
         let dark = matches!(
             window.appearance(),
             WindowAppearance::Dark | WindowAppearance::VibrantDark
@@ -1570,6 +1611,10 @@ impl Render for Board {
                 self.details_changed(cx) || (self.full.is_some() && self.panel.is_some()),
                 |s| s.child(div().absolute().inset_0().occlude()),
             )
+            .when_some(self.inspector.as_ref(), |s, inspector| {
+                s.child(self.popover(inspector, p, window, cx))
+                    .child(deferred(div().absolute().inset_0().occlude()).with_priority(2))
+            })
             .when_some(self.panel.as_ref(), |s, panel| {
                 if let Panel::NewBoard(name, draft) = panel {
                     s.child(self.chooser(name, draft, p, window, cx))

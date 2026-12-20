@@ -73,52 +73,29 @@ impl Board {
                     .child(match step {
                         -1 => "‹",
                         1 => "›",
-                        _ if id == 5 => "Today",
-                        _ => "Current",
+                        _ => "Today",
                     })
                     .on_click(cx.listener(move |this, _, w, cx| {
                         let now = today_date();
                         let advance = |d, l| if step == 0 { now } else { shift(d, l, step) };
-                        match id {
-                            5 => {
-                                if this.page == Page::Hours {
-                                    this.selected = advance(this.selected, Horizon::Today);
-                                    this.reveal_hours();
-                                } else if this.page == Page::Months {
-                                    this.selected = advance(this.selected, Horizon::Year);
-                                    this.reveal_month(w);
-                                } else if this.page == Page::Days {
-                                    this.selected = advance(this.selected, Horizon::Week);
-                                    this.reveal_period();
-                                } else {
-                                    this.selected = advance(this.selected, Horizon::Month);
-                                    if this.page == Page::Weeks {
-                                        this.reveal_period()
-                                    }
-                                }
-                                this.focus.focus(w, cx)
+
+                        if this.page == Page::Hours {
+                            this.selected = advance(this.selected, Horizon::Today);
+                            this.reveal_hours();
+                        } else if this.page == Page::Months {
+                            this.selected = advance(this.selected, Horizon::Year);
+                            this.reveal_month(w);
+                        } else if this.page == Page::Days {
+                            this.selected = advance(this.selected, Horizon::Week);
+                            this.reveal_period();
+                        } else {
+                            this.selected = advance(this.selected, Horizon::Month);
+                            if this.page == Page::Weeks {
+                                this.reveal_period()
                             }
-                            6 => {
-                                let Some(Panel::Task(task)) = &this.panel else {
-                                    return;
-                                };
-                                let d: NaiveDate =
-                                    planning::parse_date(&task.date.read(cx).value(), now)
-                                        .unwrap_or(now);
-                                let date = advance(
-                                    if (1..=9999).contains(&d.year()) {
-                                        d
-                                    } else {
-                                        now
-                                    },
-                                    task.lane,
-                                );
-                                task.date.update(cx, |field, cx| {
-                                    field.set_value(date.to_string(), w, cx)
-                                });
-                            }
-                            _ => unreachable!(),
                         }
+                        this.focus.focus(w, cx);
+
                         cx.notify()
                     }))
             }))
@@ -199,19 +176,6 @@ impl Board {
                 )
             })
     }
-    pub(super) fn date_editor(&self, task: &TaskEditor, p: Palette, cx: &mut Context<Self>) -> Div {
-        div()
-            .flex()
-            .items_center()
-            .gap_1()
-            .child(
-                div()
-                    .flex_1()
-                    .child(Input::new(&task.date).disabled(self.busy)),
-            )
-            .child(self.controls(6, p, cx))
-    }
-
     pub(super) fn move_task(&mut self, id: i64, place: Placement, cx: &mut Context<Self>) {
         let item = self.item(id);
         if place.lane != Horizon::Today && item.schedule != Schedule::default() {

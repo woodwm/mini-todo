@@ -3,7 +3,7 @@ use calendar::Dragged;
 use chrono::Timelike;
 const HOUR: f32 = 84.;
 
-fn clock(minutes: u16) -> String {
+pub(super) fn clock(minutes: u16) -> String {
     format!("{:02}:{:02}", minutes / 60, minutes % 60)
 }
 pub(super) fn range((a, b): (u16, u16)) -> String {
@@ -20,24 +20,24 @@ pub(super) fn summary(schedule: Schedule) -> String {
     labels.join("  ")
 }
 
+pub(super) fn parse_clock(s: &str) -> Result<u16, ()> {
+    let (h, m) = s.trim().split_once(':').ok_or(())?;
+    if m.len() != 2 || h.len() > 2 {
+        return Err(());
+    }
+    let h = h.parse::<u16>().map_err(|_| ())?;
+    let m = m.parse::<u16>().map_err(|_| ())?;
+    if h > 24 || m > 59 || h == 24 && m != 0 {
+        return Err(());
+    }
+    Ok(h * 60 + m)
+}
 pub(super) fn parse_range(text: &str) -> Result<Option<(u16, u16)>, ()> {
     if text.is_empty() {
         return Ok(None);
     }
-    let parse = |s: &str| -> Result<u16, ()> {
-        let (h, m) = s.trim().split_once(':').ok_or(())?;
-        if m.len() != 2 || h.len() > 2 {
-            return Err(());
-        }
-        let h = h.parse::<u16>().map_err(|_| ())?;
-        let m = m.parse::<u16>().map_err(|_| ())?;
-        if h > 24 || m > 59 || h == 24 && m != 0 {
-            return Err(());
-        }
-        Ok(h * 60 + m)
-    };
     let (a, b) = text.split_once(['-', '–']).ok_or(())?;
-    let (a, b) = (parse(a)?, parse(b)?);
+    let (a, b) = (parse_clock(a)?, parse_clock(b)?);
     if a >= b {
         return Err(());
     }
@@ -87,32 +87,9 @@ fn layout(mut blocks: Vec<(i64, u16, u16)>) -> Vec<Block> {
 }
 
 impl Board {
-    pub(super) fn change_schedule(
-        &mut self,
-        id: i64,
-        edit: impl FnOnce(&mut Schedule),
-        cx: &mut Context<Self>,
-    ) {
-        if self.busy || !self.flush_document(cx) {
-            return;
-        }
-        let item = self.item(id);
-        let mut schedule = item.schedule;
-        edit(&mut schedule);
-        if schedule == item.schedule {
-            self.panel = None;
-            cx.notify();
-        } else {
-            self.write(
-                item.edit(item.title.clone(), item.placement(today_date()), schedule),
-                cx,
-            );
-        }
-    }
-
     pub(super) fn repeat_editor(
         &self,
-        task: &TaskEditor,
+        task: &editor::Plan,
         p: Palette,
         cx: &mut Context<Self>,
     ) -> Div {
@@ -143,7 +120,7 @@ impl Board {
                             .when(task.repeat == value, |s| s.bg(p.ink).text_color(p.paper))
                             .child(value.label())
                             .on_click(cx.listener(move |this, _, _, cx| {
-                                if let Some(Panel::Task(task)) = &mut this.panel {
+                                if let Some(task) = this.plan_mut() {
                                     task.repeat = value;
                                 }
                                 cx.notify()

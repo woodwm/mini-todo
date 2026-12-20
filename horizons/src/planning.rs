@@ -220,110 +220,6 @@ impl Board {
         .on_drop(cx.listener(move |b, d: &Reorder, _, cx| b.reorder(d.0, id, cx)))
     }
 
-    fn apply_when(&mut self, id: i64, place: Placement, cx: &mut Context<Self>) {
-        if self.busy {
-            return;
-        }
-        self.panel = None;
-        self.picker = None;
-        self.move_task(id, place, cx);
-        cx.notify();
-    }
-
-    pub(super) fn when_menu(&self, id: i64, p: Palette, cx: &mut Context<Self>) -> Div {
-        let today = today_date();
-        let item = self.item(id);
-        let initial = if item.lane.undated() {
-            Horizon::Today
-        } else {
-            item.lane
-        };
-        let calendar = self.action("Choose date…", p, cx, move |b, _, cx| {
-            b.open(Panel::ChooseDate(id, initial), b.position, cx)
-        });
-        let mut choice = |label, lane, date| {
-            let place = Placement::new(lane, date);
-            self.action(label, p, cx, move |b, _, cx| b.apply_when(id, place, cx))
-                .when(place.matches(item), |s| s.bg(p.wash).text_color(p.accent))
-        };
-        let divider = || div().h(px(1.)).my_1().bg(p.line);
-        div()
-            .flex()
-            .flex_col()
-            .gap_1()
-            .child(
-                div()
-                    .px_2()
-                    .pb_1()
-                    .text_xs()
-                    .text_color(p.muted)
-                    .child("When"),
-            )
-            .child(choice("Today", Horizon::Today, today))
-            .child(choice(
-                "Tomorrow",
-                Horizon::Today,
-                today + Duration::days(1),
-            ))
-            .child(calendar)
-            .child(divider())
-            .child(choice("This week", Horizon::Week, today))
-            .child(choice("This month", Horizon::Month, today))
-            .child(choice("This year", Horizon::Year, today))
-            .child(divider())
-            .child(choice("Lifetime", Horizon::Lifetime, today))
-            .child(choice("Inbox", Horizon::Inbox, today))
-            .when(item.lane == Horizon::Today, |s| {
-                let time = item
-                    .schedule
-                    .block
-                    .map(hours::range)
-                    .unwrap_or_else(|| "Add time".into());
-                s.child(divider())
-                    .child(editor::property_row("Time", time, p).on_click(cx.listener(
-                        move |b, e: &ClickEvent, w, cx| {
-                            b.edit_field(Field::Time(id), e.position(), w, cx)
-                        },
-                    )))
-                    .child(
-                        editor::property_row("Repeat", item.schedule.repeat.label().into(), p)
-                            .on_click(cx.listener(move |b, e: &ClickEvent, _, cx| {
-                                b.open(Panel::Repeat(id), e.position(), cx)
-                            })),
-                    )
-            })
-    }
-
-    pub(super) fn choose_period(
-        &self,
-        id: i64,
-        lane: Horizon,
-        p: Palette,
-        cx: &mut Context<Self>,
-    ) -> Div {
-        let choices = [Horizon::Today, Horizon::Week, Horizon::Month, Horizon::Year].map(|unit| {
-            self.action(calendar::name(unit), p, cx, move |b, _, cx| {
-                b.panel = Some(Panel::ChooseDate(id, unit));
-                cx.notify()
-            })
-            .flex_1()
-            .text_center()
-            .when(unit == lane, |s| s.bg(p.ink).text_color(p.paper))
-        });
-        div()
-            .flex()
-            .flex_col()
-            .gap_2()
-            .child(
-                self.action("‹ When", p, cx, move |b, _, cx| {
-                    b.open(Panel::When(id), b.position, cx)
-                })
-                .text_color(p.muted),
-            )
-            .child(div().flex().gap_1().children(choices))
-            .child(self.picker(self.item(id).period, true, p, cx))
-    }
-
     fn pick_date(&mut self, date: NaiveDate, w: &mut Window, cx: &mut Context<Self>) {
         if self.busy {
             return;
@@ -340,11 +236,7 @@ impl Board {
                 self.panel = None;
                 self.focus.focus(w, cx);
             }
-            Some(Panel::ChooseDate(id, lane)) => {
-                let (id, lane) = (*id, *lane);
-                self.apply_when(id, Placement::new(lane, date), cx);
-            }
-            Some(Panel::Task(t)) => t
+            Some(Panel::When(_, plan) | Panel::Task(TaskEditor { plan, .. })) => plan
                 .date
                 .update(cx, |input, cx| input.set_value(date.to_string(), w, cx)),
             Some(Panel::Field(Field::Deadline(_), f)) => {
@@ -358,16 +250,14 @@ impl Board {
     pub(super) fn picker(
         &self,
         selected: Option<NaiveDate>,
-        direct: bool,
         p: Palette,
         cx: &mut Context<Self>,
     ) -> Div {
         let today = today_date();
         let month = self.picker.or(selected).unwrap_or(today);
-        let expanded = direct || self.picker.is_some();
         let lane = match &self.panel {
-            Some(Panel::ChooseDate(_, lane) | Panel::Browse(lane)) => *lane,
-            Some(Panel::Task(t)) => t.lane,
+            Some(Panel::Browse(lane)) => *lane,
+            Some(Panel::When(_, plan) | Panel::Task(TaskEditor { plan, .. })) => plan.lane,
             _ => Horizon::Today,
         };
         let shortcuts: &[&str] = match lane {
@@ -393,30 +283,7 @@ impl Board {
                         .text_color(p.accent)
                 }),
             ))
-            .when(!direct, |s| {
-                s.child(
-                    self.action(
-                        if expanded {
-                            "Hide calendar"
-                        } else {
-                            match lane {
-                                Horizon::Week => "Choose week…",
-                                Horizon::Month => "Choose month…",
-                                Horizon::Year => "Choose year…",
-                                _ => "Choose date…",
-                            }
-                        },
-                        p,
-                        cx,
-                        move |b, _, cx| {
-                            b.picker = (!expanded).then_some(month);
-                            cx.notify()
-                        },
-                    )
-                    .text_color(p.accent),
-                )
-            })
-            .when(expanded, |s| {
+            .map(|s| {
                 let (heading, step) = match lane {
                     Horizon::Month => (month.year().to_string(), 12),
                     Horizon::Year => {
@@ -606,81 +473,86 @@ fn priority_and_order_persist_and_undo() {
 
 #[cfg(all(test, target_os = "macos", feature = "preview"))]
 #[core::prelude::v1::test]
-fn schedule_changes_preserve_the_title_and_undo_independently() {
+fn schedule_draft_applies_and_undoes_as_one_change() {
     let root = tempfile::tempdir().unwrap();
     let today = today_date();
     let db = Arc::new(store::open(root.path(), true, today).unwrap());
     let items = store::load(&db).unwrap();
-    let id = items[0].id;
+    let item = items
+        .iter()
+        .find(|i| i.lane == Horizon::Today && !i.done && i.period == Some(today))
+        .unwrap();
+    let (id, title, original, deadline) =
+        (item.id, item.title.clone(), item.schedule, item.deadline);
     let mut app = TestAppContext::single();
     app.update(gpui_kit::init);
     let win = app.add_window(|w, cx| Board::new(db, items, vec![], true, w, cx));
     let at = point(px(10.), px(10.));
+    let tomorrow = today + Duration::days(1);
     win.update(&mut app, |b, w, cx| {
-        b.open(Panel::Inspect(id, None), at, cx);
-        b.prepare_details(w, cx);
-        let Some(Panel::Inspect(_, Some(_))) = &b.panel else {
-            panic!()
-        };
-        b.open(Panel::When(id), at, cx);
-        b.apply_when(id, Placement::new(Horizon::Today, today), cx);
-    })
-    .unwrap();
-    app.run_until_parked();
-    win.update(&mut app, |b, _, cx| {
         b.page = Page::Today;
         b.show_completed = true;
         b.selection.ids = vec![id];
-        assert!(b.list_keys("s", cx));
-        assert!(matches!(b.panel, Some(Panel::When(task)) if task == id));
+        assert!(b.list_keys("s", w, cx));
+        b.pick_date(tomorrow, w, cx);
+        b.plan_mut().unwrap().repeat = Repeat::Weekly;
+        b.plan_mut()
+            .unwrap()
+            .start
+            .update(cx, |field, cx| field.focus(w, cx));
     })
     .unwrap();
     app.update_window(win.into(), |_, w, cx| w.draw(cx).clear(cx))
         .unwrap();
-    let original = win
-        .update(&mut app, |b, w, cx| {
-            let item = b.item(id);
-            assert_eq!(item.period, Some(today));
-            let original = (item.title.clone(), item.schedule);
-            b.edit_field(Field::Time(id), at, w, cx);
-            let Some(Panel::Field(_, field)) = &b.panel else {
-                panic!()
-            };
-            field.update(cx, |f, cx| f.set_value("09:15-10:45", w, cx));
-            b.save(cx);
-            original
-        })
-        .unwrap();
-    app.run_until_parked();
-    win.update(&mut app, |b, _, cx| {
-        assert_eq!(b.item(id).schedule.block, Some((555, 645)));
-        assert_eq!(b.item(id).schedule.repeat, original.1.repeat);
-        b.open(Panel::Repeat(id), at, cx);
-        b.change_schedule(id, |s| s.repeat = Repeat::Weekly, cx);
+    app.simulate_keystrokes(win.into(), "escape");
+    win.update(&mut app, |b, w, cx| {
+        assert!(b.panel.is_none());
+        assert_eq!(b.item(id).period, Some(today));
+        assert_eq!(b.item(id).schedule, original);
+        assert!(b.undo.is_empty());
+        b.open(Panel::Inspect(id, None), at, cx);
+        b.prepare_details(w, cx);
+        b.open_when(id, at, w, cx);
+        b.pick_date(tomorrow, w, cx);
+        let plan = b.plan_mut().unwrap();
+        plan.start.update(cx, |f, cx| f.set_value("09:15", w, cx));
+        plan.end.update(cx, |f, cx| f.set_value("08:00", w, cx));
+        b.save(cx);
+        assert!(b.error.is_some() && !b.busy);
+        let plan = b.plan_mut().unwrap();
+        plan.end.update(cx, |f, cx| f.set_value("10:45", w, cx));
+        plan.repeat = Repeat::Weekly;
     })
     .unwrap();
+    app.update_window(win.into(), |_, w, cx| w.draw(cx).clear(cx))
+        .unwrap();
+    win.update(&mut app, |b, _, cx| b.save(cx)).unwrap();
     app.run_until_parked();
     win.update(&mut app, |b, w, cx| {
-        assert_eq!(b.item(id).schedule.repeat, Repeat::Weekly);
+        assert_eq!(b.item(id).period, Some(tomorrow));
         assert_eq!(b.item(id).schedule.block, Some((555, 645)));
-        b.open(Panel::ChooseDate(id, Horizon::Month), at, cx);
+        assert_eq!(b.item(id).schedule.repeat, Repeat::Weekly);
+        assert_eq!(b.item(id).deadline, deadline);
+        assert_eq!(b.undo.len(), 1);
+        b.prepare_details(w, cx);
+        assert!(matches!(b.panel,Some(Panel::Inspect(task,Some(_))) if task==id));
+        b.open_when(id, at, w, cx);
         b.pick_date(today, w, cx);
-        assert!(matches!(b.panel,Some(Panel::ConfirmMove(_,place)) if place.lane==Horizon::Month));
+        assert_eq!(
+            b.plan_mut().unwrap().read(cx).unwrap().1.block,
+            Some((555, 645))
+        );
+        b.cancel_plan(w, cx);
+        b.prepare_details(w, cx);
         b.panel = None;
         b.undo_last(cx);
     })
     .unwrap();
     app.run_until_parked();
-    win.update(&mut app, |b, _, cx| {
-        assert_eq!(b.item(id).schedule.repeat, original.1.repeat);
-        assert_eq!(b.item(id).schedule.block, Some((555, 645)));
-        b.undo_last(cx);
-    })
-    .unwrap();
-    app.run_until_parked();
     win.update(&mut app, |b, _, _| {
-        assert_eq!(b.item(id).title, original.0);
-        assert_eq!(b.item(id).schedule, original.1);
+        assert_eq!(b.item(id).title, title);
+        assert_eq!(b.item(id).period, Some(today));
+        assert_eq!(b.item(id).schedule, original);
     })
     .unwrap();
 }
@@ -722,8 +594,10 @@ fn browse_and_reschedule_are_independent() {
             assert_eq!(b.periods, expected);
             assert!(original.matches(b.item(id)));
             assert!(b.undo.is_empty());
-            b.open(Panel::ChooseDate(id, Horizon::Month), at, cx);
+            b.open_when(id, at, w, cx);
+            b.plan_mut().unwrap().lane = Horizon::Month;
             b.pick_date(later, w, cx);
+            b.save(cx);
             original
         })
         .unwrap();

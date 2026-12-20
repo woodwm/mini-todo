@@ -111,30 +111,43 @@ impl Board {
             Panel::Field(target, ref field) => body
                 .child(match target {
                     Field::ColumnName(_, None) => "New column",
-                    Field::Deadline(_) => "Deadline · YYYY-MM-DD",
+                    Field::Deadline(_) => "Deadline",
                     _ => "Rename column",
                 })
                 .child(Input::new(field).disabled(self.busy))
                 .when(matches!(target, Field::Deadline(_)), |s| {
                     s.child(self.picker(
                         planning::parse_date(&field.read(cx).value(), today_date()),
-                        false,
                         p,
                         cx,
                     ))
                     .child(
-                        div()
-                            .text_xs()
-                            .text_color(p.muted)
-                            .child("Leave blank to remove the deadline."),
+                        self.action("Clear deadline", p, cx, |b, w, cx| {
+                            if let Some(Panel::Field(Field::Deadline(_), field)) = &b.panel {
+                                field.update(cx, |f, cx| f.set_value("", w, cx));
+                                b.picker = None;
+                                b.error = None;
+                                cx.notify()
+                            }
+                        })
+                        .text_color(p.accent),
                     )
                 })
                 .when_some(self.error.clone(), |s, e| {
                     s.child(div().text_xs().text_color(p.accent).child(e))
                 })
                 .child(
-                    self.action("Save", p, cx, |this, _, cx| this.save(cx))
-                        .text_color(p.accent),
+                    self.action(
+                        if matches!(target, Field::Deadline(_)) {
+                            "Apply"
+                        } else {
+                            "Save"
+                        },
+                        p,
+                        cx,
+                        |this, _, cx| this.save(cx),
+                    )
+                    .text_color(p.accent),
                 ),
             Panel::MoveCard(board, item) => {
                 body.child("Move to column")

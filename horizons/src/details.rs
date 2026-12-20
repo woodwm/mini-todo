@@ -112,6 +112,13 @@ pub(super) fn display_tags(value: &str) -> String {
 
 impl Board {
     pub(super) fn prepare_details(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        if let Some(Panel::Inspect(id, _)) = &self.inspector
+            && (self.panel.is_none()
+                || matches!(&self.panel, Some(Panel::Inspect(next, None)) if next == id))
+        {
+            self.panel = self.inspector.take();
+            self.focus.focus(w, cx);
+        }
         if matches!((&self.full,&self.panel),(Some((current,_)),Some(Panel::Inspect(id,None))) if current==id)
         {
             self.panel = None;
@@ -806,9 +813,9 @@ impl Board {
             .flex_col()
             .flex_shrink_0()
             .gap_1()
-            .child(editor::property_row("When", when, p).on_click(cx.listener(
-                move |b, e: &ClickEvent, _, cx| b.open(Panel::When(id), e.position(), cx),
-            )))
+            .child(editor::property_row("When", when, p).on_click(
+                cx.listener(move |b, e: &ClickEvent, w, cx| b.open_when(id, e.position(), w, cx)),
+            ))
             .when(item.schedule != Schedule::default(), |s| {
                 s.child(
                     div()
@@ -1222,7 +1229,7 @@ fn full_editor_autosaves_and_returns_to_original_view() {
         b.full.as_ref().unwrap().1.title.update(cx, |field, cx| {
             field.set_value("Title before schedule", w, cx)
         });
-        b.open(Panel::When(id), point(px(20.), px(20.)), cx);
+        b.open_when(id, point(px(20.), px(20.)), w, cx);
         assert!(matches!(b.panel, Some(Panel::When(..))));
         assert_eq!(b.item(id).title, "Title before schedule");
         b.panel = None;
@@ -1527,6 +1534,24 @@ fn task_without_board_keeps_edits_and_independent_deadline() {
     })
     .unwrap();
     app.run_until_parked();
+    win.update(&mut app, |b, w, cx| {
+        b.prepare_details(w, cx);
+        let id = b.items[0].id;
+        let title = b.active_editor().unwrap().title.clone();
+        b.open_when(id, at, w, cx);
+        assert!(b.inspector.is_some());
+        assert_eq!(title.read(cx).value().as_ref(), "Final title");
+    })
+    .unwrap();
+    app.update_window(win.into(), |_, w, cx| w.draw(cx).clear(cx))
+        .unwrap();
+    win.update(&mut app, |b, w, cx| {
+        b.panel = None;
+        b.prepare_details(w, cx);
+        assert!(matches!(b.panel, Some(Panel::Inspect(_, Some(_)))));
+        assert!(b.inspector.is_none());
+    })
+    .unwrap();
     let saved = store::load(&db).unwrap();
     assert_eq!(saved.len(), 1);
     assert_eq!(saved[0].title, "Final title");

@@ -72,7 +72,7 @@ impl Board {
             _ => vec![],
         }
     }
-    pub(super) fn list_keys(&mut self, key: &str, cx: &mut Context<Self>) -> bool {
+    pub(super) fn list_keys(&mut self, key: &str, w: &mut Window, cx: &mut Context<Self>) -> bool {
         if self.busy {
             return false;
         }
@@ -116,7 +116,7 @@ impl Board {
             "enter" => self.open(Panel::Inspect(id, None), at, cx),
             "space" => self.write(Change::Complete(id, !item.done), cx),
             "p" => self.write(Change::Priority(id, !item.priority), cx),
-            "s" => self.open(Panel::When(id), at, cx),
+            "s" => self.open_when(id, at, w, cx),
             _ => return false,
         }
         true
@@ -280,7 +280,7 @@ fn range_completion_and_undo_include_generated_occurrences() {
         .add_window(|w, cx| Board::new(db.clone(), store::load(&db).unwrap(), vec![], true, w, cx));
     win.update(&mut app, |b, w, cx| {
         b.page = Page::Today;
-        b.list_keys("down", cx);
+        b.list_keys("down", w, cx);
         b.select_row(ids[1], true, w, cx);
         assert_eq!(b.selection.ids, ids[..2]);
         b.batch(|i| Some(Change::Complete(i.id, true)), cx);
