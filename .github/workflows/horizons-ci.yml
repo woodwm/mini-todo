@@ -70,8 +70,23 @@ jobs:
       - name: Tests
         run: cargo test --locked --no-fail-fast
 
+      - name: Calendar interaction tests
+        if: runner.os == 'macOS'
+        run: |
+          cargo test --locked --features preview -- external hours:: board::calendars calendar_settings
+
       - name: Release build
+        if: runner.os != 'macOS'
         run: cargo build --release --locked
+
+      - name: Build and verify macOS release bundle
+        if: runner.os == 'macOS'
+        run: |
+          ./bundle-macos.sh --release
+          app=target/release/Horizons.app
+          plutil -extract NSCalendarsFullAccessUsageDescription raw "$app/Contents/Info.plist"
+          otool -L "$app/Contents/MacOS/Horizons" | grep -F '/EventKit.framework/'
+          codesign --verify --strict "$app"
 
       - name: Package and verify Linux builds
         if: runner.os == 'Linux'

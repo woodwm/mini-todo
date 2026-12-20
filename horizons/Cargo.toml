@@ -27,6 +27,7 @@ debug = "line-tables-only"
 debug = false
 
 [features]
+default = ["eventkit"]
 eventkit = []
 preview = ["dep:gpui-pre-macos"]
 # Exercise the Windows menu in the macOS renderer and GPUI test harness.
