@@ -1,7 +1,7 @@
 use super::{Saved, commit, load, load_projects, mutations::commit_inner, open, profile, recovery};
 use crate::domain::{Change, Horizon::*, Item, Placement, Repeat, Schedule};
 use chrono::NaiveDate;
-use mini_todo_core::{Database, ids};
+use mini_todo_core::Database;
 use rusqlite::Result;
 
 // The v4 and v7 fixtures alter placements, so remove the v9 triggers first.
@@ -70,9 +70,9 @@ fn measure_snapshot_read() -> Result<()> {
 #[test]
 #[ignore = "local SQLite performance comparison"]
 fn measure_task_refresh() {
-    let dir = std::env::temp_dir().join(format!("hz-measure-{}", ids::new_id()));
+    let dir = tempfile::tempdir().unwrap();
     let day = "2026-12-20".parse().unwrap();
-    let db = open(&dir, false, day).unwrap();
+    let db = open(dir.path(), false, day).unwrap();
     for count in [1000, 10000] {
         populate_large_tasks(&db, count);
         let mut items = load(&db).unwrap();
@@ -93,15 +93,13 @@ fn measure_task_refresh() {
             );
         }
     }
-    drop(db);
-    std::fs::remove_dir_all(dir).unwrap();
 }
 
 #[test]
 fn incremental_commit_refreshes_only_changed_rows_and_direct_progress() {
     let day = "2026-12-20".parse().unwrap();
-    let dir = std::env::temp_dir().join(format!("hz-incremental-{}", ids::new_id()));
-    let db = open(&dir, true, day).unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let db = open(dir.path(), true, day).unwrap();
     let mut items = load(&db).unwrap();
     let mut projects = load_projects(&db).unwrap();
     let parent = items[0].id;
@@ -150,8 +148,6 @@ fn incremental_commit_refreshes_only_changed_rows_and_direct_progress() {
     assert!(saved.projects.iter().any(|p| p.id == 42));
     saved.update(&mut items, &mut projects);
     assert_eq!(projects.len(), load_projects(&db).unwrap().len());
-    drop(db);
-    std::fs::remove_dir_all(dir).unwrap();
 }
 fn create(title: String, place: Placement, parent: Option<i64>) -> Change {
     Change::Create {
@@ -174,9 +170,9 @@ fn apply(db: &Database, change: Change) -> Result<Vec<Item>> {
 }
 #[test]
 fn moving_recurring_tasks_preserves_only_applicable_schedule_fields() {
-    let root = std::env::temp_dir().join(format!("move-test-{}", ids::new_id()));
+    let root = tempfile::tempdir().unwrap();
     let day: NaiveDate = "2028-02-29".parse().unwrap();
-    let db = open(&root, false, day).unwrap();
+    let db = open(root.path(), false, day).unwrap();
     let place = Placement::new(Today, day);
     let schedule = Schedule {
         block: Some((540, 600)),
@@ -229,15 +225,13 @@ fn moving_recurring_tasks_preserves_only_applicable_schedule_fields() {
     .unwrap();
     assert_eq!(restored[0].schedule, schedule);
     assert!(place.matches(&restored[0]));
-    drop(db);
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[test]
 fn migrate_legacy_email_and_personal_notes_once() {
-    let root = std::env::temp_dir().join(format!("legacy-mail-{}", ids::new_id()));
+    let root = tempfile::tempdir().unwrap();
     let date = NaiveDate::from_ymd_opt(2026, 12, 21).unwrap();
-    let db = open(&root, false, date).unwrap();
+    let db = open(root.path(), false, date).unwrap();
     let id = apply(
         &db,
         create("Review".into(), Placement::new(Inbox, date), None),
@@ -254,19 +248,18 @@ fn migrate_legacy_email_and_personal_notes_once() {
         }).unwrap();
     drop(db);
     for _ in 0..2 {
-        let db = open(&root, false, date).unwrap();
+        let db = open(root.path(), false, date).unwrap();
         let item = load(&db).unwrap().remove(0);
         assert!(item.notes.starts_with("My own edits"));
         assert_eq!(item.notes.matches("**review**").count(), 1);
     }
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[test]
 fn details_survive_reopen_and_scheduling() {
-    let root = std::env::temp_dir().join(format!("details-test-{}", ids::new_id()));
+    let root = tempfile::tempdir().unwrap();
     let date = NaiveDate::from_ymd_opt(2026, 12, 21).unwrap();
-    let db = open(&root, false, date).unwrap();
+    let db = open(root.path(), false, date).unwrap();
     let id = apply(
         &db,
         create("Idea".into(), Placement::new(Inbox, date), None),
@@ -279,7 +272,7 @@ fn details_survive_reopen_and_scheduling() {
     )
     .unwrap();
     drop(db);
-    let db = open(&root, false, date).unwrap();
+    let db = open(root.path(), false, date).unwrap();
     let saved = load(&db).unwrap();
     assert_eq!(saved[0].title, "Review");
     assert_eq!(saved[0].lane, Inbox);
@@ -295,22 +288,20 @@ fn details_survive_reopen_and_scheduling() {
     .unwrap();
     assert_eq!(items[0].notes, "a\nb");
     assert_eq!(items[0].tags, "work, home");
-    drop(db);
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[test]
 fn inbox_round_trip_and_scheduling() {
-    let root = std::env::temp_dir().join(format!("inbox-test-{}", ids::new_id()));
+    let root = tempfile::tempdir().unwrap();
     let date = NaiveDate::from_ymd_opt(2026, 12, 21).unwrap();
-    let db = open(&root, true, date).unwrap();
+    let db = open(root.path(), true, date).unwrap();
     let original = load(&db).unwrap();
     let parent = original.iter().find(|i| i.lane == Week).unwrap().id;
     let inbox = Placement::new(Inbox, date);
     let items = apply(&db, create("Idea".into(), inbox, Some(parent))).unwrap();
     let id = items.last().unwrap().id;
     drop(db);
-    let db = open(&root, true, date).unwrap();
+    let db = open(root.path(), true, date).unwrap();
     let saved = load(&db).unwrap();
     assert_eq!(saved.len(), original.len() + 1);
     assert_eq!(saved.iter().filter(|i| inbox.matches(i)).count(), 1);
@@ -334,15 +325,13 @@ fn inbox_round_trip_and_scheduling() {
     assert!(inbox.matches(idea) && idea.done);
     assert_eq!(idea.id, id);
     assert_eq!(idea.parent, Some(parent));
-    drop(db);
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[test]
 fn schedule_across_year_and_undo() {
-    let root = std::env::temp_dir().join(format!("calendar-test-{}", ids::new_id()));
+    let root = tempfile::tempdir().unwrap();
     let day = NaiveDate::from_ymd_opt(2027, 1, 1).unwrap();
-    let db = open(&root, false, day).unwrap();
+    let db = open(root.path(), false, day).unwrap();
     let weekly = Placement::new(Week, day);
     let parent = apply(&db, create("Paper".into(), weekly, None)).unwrap()[0].id;
     let id = apply(&db, create("Review".into(), weekly, Some(parent))).unwrap()[1].id;
@@ -359,7 +348,7 @@ fn schedule_across_year_and_undo() {
     let tomorrow = day.succ_opt().unwrap();
     apply(&db, edit(Today, tomorrow)).unwrap();
     drop(db);
-    let db = open(&root, false, day).unwrap();
+    let db = open(root.path(), false, day).unwrap();
     let saved = load(&db).unwrap();
     assert!(Placement::new(Today, tomorrow).matches(&saved[1]));
     assert_eq!(saved[1].parent, Some(parent));
@@ -368,16 +357,14 @@ fn schedule_across_year_and_undo() {
         apply(&db, Change::RemoveCreated(id)).unwrap()[0].progress,
         (0, 0)
     );
-    drop(db);
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[test]
 fn isolated_round_trip() {
-    let root = std::env::temp_dir().join(format!("horizons-test-{}", ids::new_id()));
+    let root = tempfile::tempdir().unwrap();
     let day = NaiveDate::from_ymd_opt(2026, 4, 15).unwrap();
-    let personal = profile(&root, false);
-    let demo = profile(&root, true);
+    let personal = profile(root.path(), false);
+    let demo = profile(root.path(), true);
     let samples = open(&demo, true, day).unwrap();
     let initial = load(&samples).unwrap();
     assert_eq!(initial.len(), 17);
@@ -435,13 +422,12 @@ fn isolated_round_trip() {
         load(&open(&demo, true, day).unwrap()).unwrap().len(),
         initial.len()
     );
-    std::fs::remove_dir_all(root).unwrap();
 }
 #[test]
 fn trash_survives_restart_and_skips_only_cyclic_links() {
-    let root = std::env::temp_dir().join(format!("cycle-{}", ids::new_id()));
+    let root = tempfile::tempdir().unwrap();
     let day = "2027-02-01".parse().unwrap();
-    let db = open(&root, false, day).unwrap();
+    let db = open(root.path(), false, day).unwrap();
     let add = |name: &str, parent| {
         apply(&db, create(name.into(), Placement::new(Today, day), parent))
             .unwrap()
@@ -455,7 +441,7 @@ fn trash_survives_restart_and_skips_only_cyclic_links() {
     let d = add("D", Some(b));
     apply(&db, Change::Delete(b)).unwrap();
     drop(db);
-    let db = open(&root, false, day).unwrap();
+    let db = open(root.path(), false, day).unwrap();
     assert_eq!(recovery::trash(&db).unwrap(), vec![(b, "B".into())]);
     apply(&db, Change::Link(a, Some(c))).unwrap();
     let items = apply(&db, Change::Restore(b, vec![])).unwrap();
@@ -465,15 +451,13 @@ fn trash_survives_restart_and_skips_only_cyclic_links() {
         (parent(a), parent(b), parent(c), parent(d)),
         (Some(c), Some(a), None, Some(b))
     );
-    drop(db);
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[test]
 fn link_delete_restore_preserves_dates_and_progress() {
-    let root = std::env::temp_dir().join(format!("links-{}", ids::new_id()));
+    let root = tempfile::tempdir().unwrap();
     let day = "2027-02-01".parse().unwrap();
-    let db = open(&root, false, day).unwrap();
+    let db = open(root.path(), false, day).unwrap();
     let add = |name: &str, lane| {
         apply(&db, create(name.into(), Placement::new(lane, day), None))
             .unwrap()
@@ -498,14 +482,12 @@ fn link_delete_restore_preserves_dates_and_progress() {
     assert_eq!(restored[1].progress, (1, 1));
     let unlinked = apply(&db, Change::Link(c, None)).unwrap();
     assert_eq!(unlinked[1].progress, (0, 0));
-    drop(db);
-    std::fs::remove_dir_all(root).unwrap();
 }
 #[test]
 fn recurring_blocks_stay_on_board_and_undo_atomically() {
-    let root = std::env::temp_dir().join(format!("blocks-{}", ids::new_id()));
+    let root = tempfile::tempdir().unwrap();
     let day: NaiveDate = "2028-01-31".parse().unwrap();
-    let db = open(&root, false, day).unwrap();
+    let db = open(root.path(), false, day).unwrap();
     let save = |change| commit(&db, change).unwrap();
     save(Change::Project(10, Some("Work".into())));
     let parent = save(create("Project".into(), Placement::new(Year, day), None))
@@ -546,23 +528,21 @@ fn recurring_blocks_stay_on_board_and_undo_atomically() {
     assert_eq!(undone.items.len(), 3);
     save(Change::Project(10, Some("Research".into())));
     drop(db);
-    let db = open(&root, false, day).unwrap();
+    let db = open(root.path(), false, day).unwrap();
     assert_eq!(load_projects(&db).unwrap()[0].name, "Research");
     let items = apply(&db, Change::Assign(second, None)).unwrap();
     assert_eq!(items[2].project, None);
     assert_eq!(items[1].project, Some(10));
     assert_eq!(items[2].schedule.repeat, Repeat::Monthly);
-    drop(db);
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[test]
 fn multi_day_task_round_trip_and_boundaries() {
-    let root = std::env::temp_dir().join(format!("span-{}", ids::new_id()));
+    let root = tempfile::tempdir().unwrap();
     let day: NaiveDate = "2028-02-28".parse().unwrap();
     let mid = day.succ_opt().unwrap();
     let end: NaiveDate = "2028-03-01".parse().unwrap();
-    let db = open(&root, false, day).unwrap();
+    let db = open(root.path(), false, day).unwrap();
     let old = recovery::snapshot(&db, "manual").unwrap();
     let place = Placement::new(Today, day);
     let schedule = Schedule {
@@ -624,10 +604,8 @@ fn multi_day_task_round_trip_and_boundaries() {
     assert!(load(&db).unwrap().is_empty());
     recovery::restore(&db, &snapshot).unwrap();
     drop(db);
-    let db = open(&root, false, day).unwrap();
+    let db = open(root.path(), false, day).unwrap();
     assert_eq!(load(&db).unwrap()[0].schedule, schedule);
-    drop(db);
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[test]

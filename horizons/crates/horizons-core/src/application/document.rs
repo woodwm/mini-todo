@@ -188,8 +188,13 @@ mod tests {
 
     #[test]
     fn flush_consumes_only_the_current_save_and_retains_one_undo() {
-        let root = std::env::temp_dir().join(format!("session-{}", mini_todo_core::ids::new_id()));
-        let db = store::open(&root, true, NaiveDate::from_ymd_opt(2026, 1, 5).unwrap()).unwrap();
+        let root = tempfile::tempdir().unwrap();
+        let db = store::open(
+            root.path(),
+            true,
+            NaiveDate::from_ymd_opt(2026, 1, 5).unwrap(),
+        )
+        .unwrap();
         let mut items = store::load(&db).unwrap();
         let original = items[0].title.clone();
         let mut session = DocumentSession::default();
@@ -232,14 +237,17 @@ mod tests {
         commands.apply(undone, &mut items, &mut vec![]);
         assert_eq!(items[0].title, original);
         assert!(!commands.can_undo());
-        drop(db);
-        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
     fn failed_autosave_leaves_the_document_and_history_ready_for_retry() {
-        let root = std::env::temp_dir().join(format!("retry-{}", mini_todo_core::ids::new_id()));
-        let db = store::open(&root, true, NaiveDate::from_ymd_opt(2026, 1, 5).unwrap()).unwrap();
+        let root = tempfile::tempdir().unwrap();
+        let db = store::open(
+            root.path(),
+            true,
+            NaiveDate::from_ymd_opt(2026, 1, 5).unwrap(),
+        )
+        .unwrap();
         let mut items = store::load(&db).unwrap();
         let original = items[0].title.clone();
         let mut session = DocumentSession::default();
@@ -281,7 +289,5 @@ mod tests {
         commands.apply(undo, &mut items, &mut vec![]);
         assert_eq!(items[0].title, original);
         assert!(!commands.can_undo());
-        drop(db);
-        std::fs::remove_dir_all(root).unwrap();
     }
 }

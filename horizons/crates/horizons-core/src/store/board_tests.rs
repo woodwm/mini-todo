@@ -1,14 +1,13 @@
 use super::{commit, load, load_projects, open};
 use crate::domain::{Change, Horizon, Placement, Project, Repeat, Schedule, Step, workflow};
 use chrono::NaiveDate;
-use mini_todo_core::ids;
 use rusqlite::Result;
 
 #[test]
 fn migrate_board_and_move_cards_without_rescheduling() {
-    let root = std::env::temp_dir().join(format!("kanban-test-{}", ids::new_id()));
+    let root = tempfile::tempdir().unwrap();
     let date: NaiveDate = "2027-01-18".parse().unwrap();
-    let db = open(&root, false, date).unwrap();
+    let db = open(root.path(), false, date).unwrap();
     let schedule = Schedule {
         block: Some((480, 510)),
         repeat: Repeat::Weekly,
@@ -46,7 +45,7 @@ fn migrate_board_and_move_cards_without_rescheduling() {
     })
     .unwrap();
     drop(db);
-    let db = open(&root, false, date).unwrap();
+    let db = open(root.path(), false, date).unwrap();
     let save = |change| commit(&db, change).unwrap();
     let mut cols = load_projects(&db).unwrap().remove(0).columns;
     assert_eq!(cols.len(), 5);
@@ -73,22 +72,20 @@ fn migrate_board_and_move_cards_without_rescheduling() {
     assert_eq!(next.items[1].deadline, None);
     save(Change::UndoOccurrence(item, next.created.unwrap()));
     drop(db);
-    let db = open(&root, false, date).unwrap();
+    let db = open(root.path(), false, date).unwrap();
     let items = load(&db).unwrap();
     assert_eq!(items.len(), 1);
     assert_eq!(items[0].column, Some(2));
     assert_eq!(items[0].period, Some(date));
     assert_eq!(items[0].deadline, Some(date));
     assert_eq!(items[0].schedule, schedule);
-    drop(db);
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[test]
 fn template_snapshot_and_atomic_board_undo() {
-    let root = std::env::temp_dir().join(format!("board-test-{}", ids::new_id()));
+    let root = tempfile::tempdir().unwrap();
     let date = "2026-12-19".parse().unwrap();
-    let db = open(&root, false, date).unwrap();
+    let db = open(root.path(), false, date).unwrap();
     let board = |id| Project {
         id,
         name: format!("Board {id}"),
@@ -148,6 +145,4 @@ fn template_snapshot_and_atomic_board_undo() {
     assert!(commit(&db, Change::Start(board(3), vec![invalid], date)).is_err());
     assert!(load_projects(&db).unwrap().is_empty());
     assert!(load(&db).unwrap().is_empty());
-    drop(db);
-    std::fs::remove_dir_all(root).unwrap();
 }

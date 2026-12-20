@@ -20,8 +20,8 @@ fn create(title: &str) -> Change {
 
 #[test]
 fn failed_writes_and_failed_undo_preserve_the_last_command() {
-    let root = std::env::temp_dir().join(format!("commands-{}", mini_todo_core::ids::new_id()));
-    let db = store::open(&root, false, day()).unwrap();
+    let root = tempfile::tempdir().unwrap();
+    let db = store::open(root.path(), false, day()).unwrap();
     let mut commands = Commands::default();
     let mut items = vec![];
     let mut projects = vec![];
@@ -55,15 +55,12 @@ fn failed_writes_and_failed_undo_preserve_the_last_command() {
     let saved = commands.undo().unwrap().execute(&db).unwrap();
     commands.apply(saved, &mut items, &mut projects);
     assert!(!items[0].priority);
-
-    drop(db);
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[test]
 fn batch_undo_removes_only_generated_occurrences() {
-    let root = std::env::temp_dir().join(format!("batch-{}", mini_todo_core::ids::new_id()));
-    let db = store::open(&root, false, day()).unwrap();
+    let root = tempfile::tempdir().unwrap();
+    let db = store::open(root.path(), false, day()).unwrap();
     let mut commands = Commands::default();
     let mut items = vec![];
     let mut projects = vec![];
@@ -89,14 +86,12 @@ fn batch_undo_removes_only_generated_occurrences() {
     }
     assert!(!commands.can_undo());
     assert!(items.is_empty() && store::load(&db).unwrap().is_empty());
-    drop(db);
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[test]
 fn document_saves_share_the_original_inverse_until_another_command() {
-    let root = std::env::temp_dir().join(format!("document-{}", mini_todo_core::ids::new_id()));
-    let db = store::open(&root, false, day()).unwrap();
+    let root = tempfile::tempdir().unwrap();
+    let db = store::open(root.path(), false, day()).unwrap();
     let mut items = store::commit(&db, create("Original")).unwrap().items;
     let mut commands = Commands::default();
     let item = &mut items[0];
@@ -114,14 +109,12 @@ fn document_saves_share_the_original_inverse_until_another_command() {
     assert_eq!(commands.record_document(&items[0], Some(slot)), slot + 2);
     commands.clear_history();
     assert!(commands.undo().is_none());
-    drop(db);
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[test]
 fn period_notes_share_boundary_weeks_and_undo_independently_of_tasks() {
-    let root = std::env::temp_dir().join(format!("period-notes-{}", mini_todo_core::ids::new_id()));
-    let db = store::open(&root, false, day()).unwrap();
+    let root = tempfile::tempdir().unwrap();
+    let db = store::open(root.path(), false, day()).unwrap();
     let mut commands = Commands::default();
     let (mut items, mut projects) = (vec![], vec![]);
     let monday = Placement::new(Horizon::Week, "2026-02-23".parse().unwrap());
@@ -148,16 +141,14 @@ fn period_notes_share_boundary_weeks_and_undo_independently_of_tasks() {
     }
     assert!(store::load(&db).unwrap().is_empty());
     drop(db);
-    let db = store::open(&root, false, day()).unwrap();
+    let db = store::open(root.path(), false, day()).unwrap();
     assert_eq!(store::load_period_notes(&db).unwrap()[&monday], "Week 1");
-    drop(db);
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[test]
 fn history_range_is_atomic_and_flattens_bulk_actions() {
-    let root = std::env::temp_dir().join(format!("range-{}", mini_todo_core::ids::new_id()));
-    let db = store::open(&root, false, day()).unwrap();
+    let root = tempfile::tempdir().unwrap();
+    let db = store::open(root.path(), false, day()).unwrap();
     let mut commands = Commands::default();
     let mut items = vec![];
     let mut projects = vec![];
@@ -203,14 +194,12 @@ fn history_range_is_atomic_and_flattens_bulk_actions() {
     assert_eq!(items.len(), 2);
     assert!(items.iter().all(|i| !i.done && !i.priority));
     assert_eq!(commands.labels().len(), 2);
-    drop(db);
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[test]
 fn undo_child_then_parent_deletion_restores_all_links() {
-    let root = std::env::temp_dir().join(format!("links-{}", mini_todo_core::ids::new_id()));
-    let db = store::open(&root, false, day()).unwrap();
+    let root = tempfile::tempdir().unwrap();
+    let db = store::open(root.path(), false, day()).unwrap();
     let mut commands = Commands::default();
     let mut items = store::commit(&db, create("Parent")).unwrap().items;
     let mut projects = vec![];
@@ -236,8 +225,6 @@ fn undo_child_then_parent_deletion_restores_all_links() {
         assert_eq!(items[0].progress, (0, 2));
         assert!(items[1..].iter().all(|item| item.parent == Some(parent)));
     }
-    drop(db);
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[test]
