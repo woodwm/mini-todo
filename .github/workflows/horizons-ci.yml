@@ -2,7 +2,7 @@ name: Horizons CI
 
 on:
   push:
-    branches: [main, codex/horizons, codex/horizons-core, codex/horizons-service, codex/horizons-mutations, codex/horizons-profiles, codex/horizons-cli]
+    branches: [main, codex/horizons, codex/horizons-core, codex/horizons-service, codex/horizons-mutations, codex/horizons-profiles, codex/horizons-cli, codex/horizons-ipc]
     paths:
       - 'horizons/**'
       - 'pc-gpui/Cargo.toml'
@@ -62,7 +62,7 @@ jobs:
           workspaces: './horizons -> target'
 
       - name: Format check
-        run: cargo fmt -p horizons -p horizons-core -p horizons-cli --check
+        run: cargo fmt -p horizons -p horizons-core -p horizons-cli -p horizons-ipc --check
 
       - name: Test core and CLI without desktop features
         shell: bash
@@ -73,7 +73,7 @@ jobs:
             exit 1
           fi
           cargo test --locked -p horizons-core
-          cargo test --locked -p horizons-cli
+          cargo test --locked -p horizons-cli -p horizons-ipc
 
       - name: Build release CLI
         run: cargo build --release --locked -p horizons-cli
@@ -87,7 +87,7 @@ jobs:
       - name: Desktop and calendar interaction tests
         if: runner.os == 'macOS'
         run: |
-          cargo test --locked --features preview -- external hours:: board::calendars calendar_settings details:: capture undo templates
+          cargo test --locked --features preview -- ipc external hours:: board::calendars calendar_settings details:: capture undo templates
 
       - name: Release build
         if: runner.os != 'macOS'

@@ -39,7 +39,7 @@ impl Selection {
     }
 }
 impl Board {
-    fn list_ids(&self) -> Vec<i64> {
+    pub(super) fn list_ids(&self) -> Vec<i64> {
         let today = today_date();
         match self.page {
             Page::Inbox => {

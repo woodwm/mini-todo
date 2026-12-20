@@ -52,7 +52,18 @@ impl Error for ProfileError {
 /// owns the locked handle until its connection closes. Never unlink the file:
 /// a competing opener could otherwise lock a different inode at the same path.
 pub fn open_profile(dir: &Path, demo: bool, date: NaiveDate) -> Result<Database, ProfileError> {
-    fs::create_dir_all(dir).map_err(ProfileError::Io)?;
+    // Keep new profiles private even under a group-writable umask. Existing
+    // profile permissions remain the user's choice.
+    let mut builder = fs::DirBuilder::new();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::DirBuilderExt;
+        builder.mode(0o700);
+    }
+    builder
+        .recursive(true)
+        .create(dir)
+        .map_err(ProfileError::Io)?;
     let file = lock(dir)?;
     super::migrations::open(dir, demo, date, file).map_err(ProfileError::Open)
 }

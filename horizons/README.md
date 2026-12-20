@@ -14,7 +14,9 @@ The first command opens a separate sample board. Quit it before running the seco
 The [Horizons CLI](crates/horizons-cli/README.md) provides JSON queries,
 previews and atomic updates for scripts and AI tools. Build it with
 `cargo build --locked --release -p horizons-cli`. Initialize the profile in
-the desktop app and close that app before running the CLI.
+the desktop app. Leave it running for live updates or close it to work directly
+with the profile. **A change made through the CLI clears the open board's Undo
+history.** Finish any edits before applying changes.
 
 ## Try it
 
@@ -249,7 +251,7 @@ On macOS, `cargo run --locked --features preview -- --demo --preview` renders th
 
 ## Profile ownership
 
-One Horizons process can use a given local profile at a time. Personal, Demo
+One Horizons process owns a given local profile at a time. Personal, Demo
 and BoardDemo are independent. A second launch for the same profile exits
 before opening a window. If you launched from a desktop icon, the startup
 error may only be visible in the console. Close the first instance and retry.

@@ -1,7 +1,7 @@
 # Horizons CLI
 
-Run the desktop once to initialize Personal or Demo, then quit it. The CLI
-uses the same local profiles. From the repository's `horizons/` directory,
+Run the desktop once to initialize Personal or Demo. The CLI works with
+the desktop open or closed. From the repository's `horizons/` directory,
 build with `cargo build --locked --release -p horizons-cli`. The executable
 is `target/release/horizons-cli` (Windows adds `.exe`). For installation on
 your Cargo path use `cargo install --locked --path crates/horizons-cli`.
@@ -16,11 +16,26 @@ horizons-cli --profile demo search 'board:research is:open'
 ```
 
 Personal is the default. Choose `--profile demo` on **every** command for
-sample data. Commands run once and release the profile before returning
-output. Status reports `initialized: false` for a missing profile. Other data
+sample data. Status reports `initialized: false` for a missing profile. Other data
 commands fail with `profile_not_initialized`. Opening an existing profile can
 upgrade its schema, including on reads. Help, version and argument parsing
 work without opening any profile. No background process or network is needed.
+
+## While the desktop is open
+
+The desktop owns its profile and serves CLI requests over a local socket.
+Reads and previews see saved data. During editing the response may include
+`desktop_edits_excluded: true`. Finish or close the editor before writing.
+Each successful change refreshes the board and **clears the entire desktop
+Undo history**. Failed requests, unchanged operations and receipt replays
+preserve it. Review a preview before applying a batch.
+
+The socket lives under the profile in `.ipc`. Treat other programs running
+as your OS user as trusted. No TCP port, daemon or manual routing is needed.
+On Unix the socket directory is private to its owner. Windows relies on the
+user's local application data permissions. If local sockets are unsupported,
+the profile path is too long or the listener cannot start, the GUI still
+works. Close Horizons to use the CLI directly. BoardDemo has no listener.
 
 ## Commands
 
@@ -91,9 +106,13 @@ a task before a new edit. Revisions may advance again later in a batch.
 | Exit | Meaning |
 |---|---|
 | 0 | Success, including unchanged and replayed results |
-| 1 | Operation failed. Check the error code, including revision or generation conflicts. |
+| 1 | Check the error code for conflicts, unavailable results or uncertain outcomes. |
 | 2 | Invalid arguments, input or operation |
-| 3 | Profile busy. Close the desktop or wait for another command to finish. |
+| 3 | Profile busy or desktop editing. Finish the edit or wait and retry. |
+
+For `outcome_unknown`, the write may have committed. Reuse the returned
+`error.request_id` and `error.generation` with the original command and
+unchanged arguments. Never retry a plain create with a fresh ID.
 
 If output is lost, retry the **same** request, generation and ID. An authorized
 retry returns its historical receipt before checking a now-stale preview token

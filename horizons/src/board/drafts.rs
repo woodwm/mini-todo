@@ -10,6 +10,10 @@ pub(super) struct CaptureDrafts {
 }
 
 impl CaptureDrafts {
+    pub(super) fn has_pending(&self) -> bool {
+        !self.pending.is_empty()
+    }
+
     // A save can finish after the user has started typing the next task.
     // Only clear text that still matches the completed capture.
     fn switch(&mut self, target: Option<CaptureKey>, text: &str) -> Option<String> {

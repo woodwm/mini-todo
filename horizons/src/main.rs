@@ -87,6 +87,9 @@ fn main() -> Result<(), String> {
                 // alive so AppKit can detach its nextResponder observers safely.
                 let board = cx.new(|cx| {
                     let mut board = board::Board::new(db, items, projects, demo, window, cx);
+                    if !board_demo {
+                        board.start_ipc(&dir, cx);
+                    }
                     if let Some(error) = backup_error {
                         board.error = Some(format!("Backup failed: {error}"));
                     }

@@ -9,7 +9,7 @@ pub(super) struct Tools {
     startup: String,
     daily: bool,
     backup_day: Option<NaiveDate>,
-    backing_up: bool,
+    pub(super) backing_up: bool,
     note: String,
     export_status: bool,
     scroll: ScrollHandle,
@@ -130,12 +130,17 @@ impl Board {
         .detach();
     }
     pub(crate) fn can_quit(&mut self, cx: &mut Context<Self>) -> bool {
-        if self.busy {
+        if self.busy && !self.ipc_stale {
             self.error = Some("Please wait for saving to finish, then quit again.".into());
             cx.notify();
             return false;
         }
-        self.finish_note(cx) && self.flush_document(cx)
+        if !self.ipc_stale && (!self.finish_note(cx) || !self.flush_document(cx)) {
+            return false;
+        }
+        // Do not start a queued write after the window has agreed to quit.
+        self.ipc_listener = None;
+        true
     }
     pub(super) fn load_profile_preferences(&mut self) {
         self.note_editor = None;

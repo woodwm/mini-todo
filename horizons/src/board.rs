@@ -259,6 +259,7 @@ mod effects;
 #[path = "external_tests.rs"]
 mod external_tests;
 mod history;
+mod ipc;
 mod notes;
 mod popover;
 mod rows;
@@ -275,6 +276,8 @@ pub struct Board {
     selection: selection::Selection,
     guide: bool,
     tools: settings::Tools,
+    ipc_listener: Option<horizons_ipc::Listener>,
+    ipc_stale: bool,
     db: Arc<Database>,
     items: Vec<Item>,
     projects: Vec<Project>,
@@ -486,6 +489,8 @@ impl Board {
             position: point(px(0.), px(0.)),
             #[cfg(target_os = "macos")]
             promised_email: None,
+            ipc_listener: None,
+            ipc_stale: false,
             busy: false,
             error: None,
         };

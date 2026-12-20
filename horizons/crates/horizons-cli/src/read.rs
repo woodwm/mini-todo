@@ -1,13 +1,11 @@
 //! Read commands use the same filters, visibility rules and date semantics as the core.
-use crate::output::{self, data};
 use chrono::NaiveDate;
 use clap::{Args, ValueEnum};
 use horizons_core::service::{
     AgendaRequest, ApiHorizon, ContextBudget, ContextRequest, ContextScope, DateRange,
-    GetTaskRequest, HorizonsService, PageRequest, ProjectFilter, ProjectId, SearchRequest,
-    TaskFilter, TaskId, Versioned,
+    GetTaskRequest, PageRequest, ProjectFilter, ProjectId, SearchRequest, TaskFilter, TaskId,
 };
-use serde::Serialize;
+use horizons_ipc::Request;
 
 pub(crate) fn task_id(raw: &str) -> Result<TaskId, &'static str> {
     TaskId::try_from(raw.to_owned())
@@ -45,10 +43,6 @@ impl From<Page> for PageRequest {
     }
 }
 
-pub fn today(service: &HorizonsService) -> output::Result {
-    data(service.today()?)
-}
-
 /// Show scheduled tasks and deadlines in an inclusive date range.
 #[derive(Args)]
 #[command(after_help = "horizons-cli agenda --from 2028-02-28 --to 2028-03-05")]
@@ -68,15 +62,15 @@ pub struct Agenda {
 }
 
 impl Agenda {
-    pub fn run(self, service: &HorizonsService) -> output::Result {
-        data(service.agenda(AgendaRequest {
+    pub fn prepare(self) -> Request {
+        Request::Agenda(AgendaRequest {
             range: DateRange {
                 start: self.from,
                 end: self.to,
             },
             include_completed: self.include_completed,
             include_overdue: self.include_overdue,
-        })?)
+        })
     }
 }
 
@@ -109,7 +103,7 @@ pub struct Context {
 }
 
 impl Context {
-    pub fn run(self, service: &HorizonsService) -> output::Result {
+    pub fn prepare(self) -> Request {
         let scope = match (self.project, self.scope) {
             (Some(id), _) => ContextScope::Project(id),
             (_, Some(Scope::Week)) => ContextScope::Week,
@@ -117,13 +111,13 @@ impl Context {
             (_, Some(Scope::Year)) => ContextScope::Year,
             _ => ContextScope::Today,
         };
-        data(service.context(ContextRequest {
+        Request::Context(ContextRequest {
             scope,
             budget: ContextBudget {
                 max_tasks: self.max_tasks,
                 max_text_chars: self.max_text_chars,
             },
-        })?)
+        })
     }
 }
 
@@ -138,12 +132,12 @@ pub struct Search {
 }
 
 impl Search {
-    pub fn run(self, service: &HorizonsService) -> output::Result {
-        data(service.search_tasks(SearchRequest {
+    pub fn prepare(self) -> Request {
+        Request::Search(SearchRequest {
             query: self.query,
             include_notes: false,
             page: self.page.into(),
-        })?)
+        })
     }
 }
 
@@ -203,8 +197,8 @@ pub struct TaskList {
 }
 
 impl TaskList {
-    pub fn run(self, service: &HorizonsService) -> output::Result {
-        data(service.list_tasks(TaskFilter {
+    pub fn prepare(self) -> Request {
+        Request::TaskList(TaskFilter {
             completed: (self.open || self.completed).then_some(self.completed),
             priority: self.priority.then_some(true),
             overdue: self.overdue.then_some(true),
@@ -214,26 +208,8 @@ impl TaskList {
             tags: self.tag,
             page: self.page.into(),
             ..Default::default()
-        })?)
+        })
     }
-}
-
-// Flatten the version metadata beside the detail fields without running a
-// second query or changing the shared service's JSON contract.
-#[derive(Serialize)]
-struct Detail<T> {
-    generation: String,
-    revision: String,
-    #[serde(flatten)]
-    detail: T,
-}
-
-fn detail<T: Serialize>(version: Versioned<T>) -> output::Result {
-    data(Detail {
-        generation: version.generation,
-        revision: version.revision,
-        detail: version.data,
-    })
 }
 
 /// Read one task with its schedule, relationships and revision.
@@ -245,11 +221,11 @@ pub struct TaskGet {
 }
 
 impl TaskGet {
-    pub fn run(self, service: &HorizonsService) -> output::Result {
-        detail(service.versioned_task(GetTaskRequest {
+    pub fn prepare(self) -> Request {
+        Request::TaskGet(GetTaskRequest {
             id: self.id,
             include_notes: false,
-        })?)
+        })
     }
 }
 
@@ -261,11 +237,11 @@ pub struct ProjectList {
 }
 
 impl ProjectList {
-    pub fn run(self, service: &HorizonsService) -> output::Result {
-        data(service.list_projects(ProjectFilter {
+    pub fn prepare(self) -> Request {
+        Request::ProjectList(ProjectFilter {
             page: self.page.into(),
             ..Default::default()
-        })?)
+        })
     }
 }
 
@@ -278,7 +254,7 @@ pub struct ProjectGet {
 }
 
 impl ProjectGet {
-    pub fn run(self, service: &HorizonsService) -> output::Result {
-        detail(service.versioned_project(self.id)?)
+    pub fn prepare(self) -> Request {
+        Request::ProjectGet(self.id)
     }
 }

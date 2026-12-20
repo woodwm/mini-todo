@@ -2965,6 +2965,7 @@ dependencies = [
  "gpui-pre-macos",
  "gpui-pre-windows",
  "horizons-core",
+ "horizons-ipc",
  "image",
  "mail-parser",
  "markdown",
@@ -2987,10 +2988,9 @@ dependencies = [
  "clap",
  "dirs",
  "horizons-core",
- "serde",
+ "horizons-ipc",
  "serde_json",
  "tempfile",
- "uuid",
 ]
 
 [[package]]
@@ -3009,6 +3009,22 @@ dependencies = [
  "sha2 0.11.1",
  "tempfile",
  "url",
+]
+
+[[package]]
+name = "horizons-ipc"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "horizons-core",
+ "libc",
+ "mini-todo-core",
+ "serde",
+ "serde_json",
+ "socket2",
+ "tempfile",
+ "uuid",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

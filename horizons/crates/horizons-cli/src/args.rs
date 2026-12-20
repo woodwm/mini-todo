@@ -2,7 +2,7 @@ use crate::{read, write};
 use clap::{Parser, Subcommand, ValueEnum};
 
 /// Read or edit an existing Horizons profile. Data commands return JSON.
-/// Close the desktop app before using its profile.
+/// Uses the running desktop automatically when it owns the profile.
 #[derive(Parser)]
 #[command(
     version,
