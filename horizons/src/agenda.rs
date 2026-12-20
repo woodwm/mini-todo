@@ -1,9 +1,9 @@
 use super::*;
 
-pub(super) use horizons_core::service::agenda::{
+pub(super) use bearing_core::service::agenda::{
     counts_today, next_date, today_workload, upcoming_date,
 };
-use horizons_core::service::agenda::{due, section};
+use bearing_core::service::agenda::{due, section};
 
 pub(super) fn same_group(a: &Item, b: &Item, page: Page) -> bool {
     if page == Page::Agenda {
@@ -462,7 +462,7 @@ fn upcoming_groups_include_inbox_deadlines_and_exclude_ongoing_spans() {
         .commit(Change::Deadline(deadline, Some(tomorrow)))
         .unwrap()
         .items;
-    // Range matching is covered in horizons-core/tests/service_agenda.rs.
+    // Range matching is covered in bearing-core/tests/service_agenda.rs.
     // This exercises the desktop's actual date grouping.
     let mut app = TestAppContext::single();
     app.update(gpui_kit::init);

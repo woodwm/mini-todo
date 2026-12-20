@@ -123,19 +123,19 @@ impl MenuState {
         use MenuItem as M;
         let [file, edit, view, help] = self.common_menus();
         vec![
-            Menu::new("Horizons").items([
-                M::action("About Horizons", About),
+            Menu::new("Bearing").items([
+                M::action("About Bearing", About),
                 M::Separator,
                 M::action("Settings…", Settings),
                 M::Separator,
                 // Carbon owns this global shortcut. A second key binding would fire twice.
                 M::action(self.capture_title(), capture::QuickCapture),
                 M::Separator,
-                M::action("Hide Horizons", Hide),
+                M::action("Hide Bearing", Hide),
                 M::action("Hide Others", HideOthers),
                 M::action("Show All", ShowAll),
                 M::Separator,
-                M::action("Quit Horizons", crate::Quit),
+                M::action("Quit Bearing", crate::Quit),
             ]),
             file,
             edit,
@@ -212,7 +212,7 @@ impl MenuState {
         file.items
             .extend([M::Separator, M::action("Settings…", Settings)]);
         help.items
-            .extend([M::Separator, M::action("About Horizons", About)]);
+            .extend([M::Separator, M::action("About Bearing", About)]);
         let mut menus = vec![file, edit, view, help];
         for menu in &mut menus {
             validate(menu, &available);
@@ -340,7 +340,7 @@ fn menu_labels_and_checks_follow_the_active_view() {
     .mac_menus();
     assert_eq!(
         menus.iter().map(|m| m.name.as_ref()).collect::<Vec<&str>>(),
-        ["Horizons", "File", "Edit", "View", "Help"]
+        ["Bearing", "File", "Edit", "View", "Help"]
     );
     let checked = |m: &Menu, label: &str| {
         m.items
@@ -392,7 +392,7 @@ fn windows_layout_respects_action_availability_and_calendar_selection() {
     assert!(enabled(&menus[0], "Exit"));
     assert!(enabled(&menus[1], "Copy"));
     assert!(!enabled(&menus[1], "Paste"));
-    assert!(enabled(&menus[3], "About Horizons"));
+    assert!(enabled(&menus[3], "About Bearing"));
     let calendar = menus[2]
         .items
         .iter()

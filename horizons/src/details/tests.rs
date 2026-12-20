@@ -632,7 +632,7 @@ fn closing_five_documents_releases_input_entities() {
         }
         assert!(notes.upgrade().is_none(), "retained editor {id}");
         assert_eq!(live::PARSES.take(), 1, "reparsed unchanged Markdown");
-        if std::env::var("HORIZONS_TRACE").as_deref() == Ok("memory") {
+        if std::env::var("BEARING_TRACE").as_deref() == Ok("memory") {
             let stats = std::process::Command::new("/bin/ps")
                 .args(["-o", "rss=", "-p", &std::process::id().to_string()])
                 .output()

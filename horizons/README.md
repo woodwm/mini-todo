@@ -1,4 +1,4 @@
-# Horizons
+# Bearing
 
 A native Rust and GPUI desktop planner. Run these commands from the repository's `horizons` directory.
 
@@ -11,9 +11,9 @@ The first command opens a separate sample board. Quit it before running the seco
 
 ## Command line
 
-The [Horizons CLI](crates/horizons-cli/README.md) provides JSON queries,
+The [Bearing CLI](crates/bearing-cli/README.md) provides JSON queries,
 previews and atomic updates for scripts and AI tools. Build it with
-`cargo build --locked --release -p horizons-cli`. Initialize the profile in
+`cargo build --locked --release -p bearing-cli`. Initialize the profile in
 the desktop app. Leave it running for live updates or close it to work directly
 with the profile. An effective CLI change clears the open board’s Undo
 history. Rejected, unchanged and replayed requests preserve it. While an editor
@@ -30,16 +30,16 @@ New profiles show a short guide. Dismiss it at any time and reopen it from **Set
 
 On the demo board, open **Settings → Calendars → Use samples** and select University or Personal. Return to **Calendar → Day** to see sample availability. Samples never use your accounts and reset on restart. Select an event to see its time and calendar. Escape closes the details. **List** shows overlapping entries together. Busy indicators are advisory and leave task scheduling unchanged.
 
-On macOS, default builds include EventKit. Connecting personal calendars requires macOS 14 or later and the app bundle, which carries the system permission description. To try it, quit Horizons and run these commands from this directory.
+On macOS, default builds include EventKit. Connecting personal calendars requires macOS 14 or later and the app bundle, which carries the system permission description. To try it, quit Bearing and run these commands from this directory.
 
 ```sh
 ./bundle-macos.sh
-open target/debug/Horizons.app
+open target/debug/Bearing.app
 ```
 
-Calendar access stays off until you choose **Settings → Calendars → Connect**. Launching the bare executable with `cargo run` cannot request permission. To build without EventKit, use `HORIZONS_EVENTKIT=0 ./bundle-macos.sh`.
+Calendar access stays off until you choose **Settings → Calendars → Connect**. Launching the bare executable with `cargo run` cannot request permission. To build without EventKit, use `BEARING_EVENTKIT=0 ./bundle-macos.sh`.
 
-macOS requires full calendar permission. Horizons reads availability from calendars configured in macOS and keeps event titles hidden. In **Settings → Calendars**, select the calendars to include. Horizons stores only their identifiers in `Personal/calendar-selection.json`, separate from tasks. After restarting, choose **Show** in Day or **Resume** in Settings to load them again.
+macOS requires full calendar permission. Bearing reads availability from calendars configured in macOS and keeps event titles hidden. In **Settings → Calendars**, select the calendars to include. Bearing stores only their identifiers in `Personal/calendar-selection.json`, separate from tasks. After restarting, choose **Show** in Day or **Resume** in Settings to load them again.
 
 In **Calendar → Day**, use **Calendars** to temporarily hide individual sources, refresh availability or open **Manage calendars…**. **Hide** stops refreshing all calendars and keeps your selection. **Disconnect** in Settings clears the saved selection and session data. To revoke system access, use **System Settings → Privacy & Security → Calendars**.
 
@@ -75,9 +75,9 @@ Today's workload adds the lengths of open time blocks scheduled for today. Overl
 
 ## Quick capture
 
-On macOS, press **Option+Space** from any app while Horizons is running, or choose **Horizons → Quick Capture…**. Type a title and press Return to save to Inbox. Optionally pick a board to also put the task in its first column. Escape discards the draft. The floating panel uses the open Horizons profile and leaves your current editor and inline drafts in place.
+On macOS, press **Option+Space** from any app while Bearing is running, or choose **Bearing → Quick Capture…**. Type a title and press Return to save to Inbox. Optionally pick a board to also put the task in its first column. Escape discards the draft. The floating panel uses the open Bearing profile and leaves your current editor and inline drafts in place.
 
-Choose **Horizons → Settings…** (⌘,) and look under **Quick Capture** to switch to Control+Option+Space or turn the shortcut off. If another app owns the shortcut, the menu shows it as unavailable.
+Choose **Bearing → Settings…** (⌘,) and look under **Quick Capture** to switch to Control+Option+Space or turn the shortcut off. If another app owns the shortcut, the menu shows it as unavailable.
 
 Choose **＋ Add** in a Horizons, Week, Month or Year column and press Return to save a title in that period. Keep typing to add more. Escape closes the inline field. Inbox and the project List view have a permanent entry field. In Board view use **＋ Add card** in the target column. Unsubmitted inline drafts stay separate by board or period during the session.
 
@@ -99,7 +99,7 @@ Choose **Save search** to keep the query in this profile. Clear the search field
 
 ## Create a task from email
 
-Drag one message from Outlook for Mac onto Inbox, a planning column, a calendar date, an hour slot or a board column. Drop on a board name to use its first column. If Outlook does not offer a file, drag the message to Finder first, then drop the resulting `.eml` file into Horizons.
+Drag one message from Outlook for Mac onto Inbox, a planning column, a calendar date, an hour slot or a board column. Drop on a board name to use its first column. If Outlook does not offer a file, drag the message to Finder first, then drop the resulting `.eml` file into Bearing.
 
 The subject becomes the title. The sender, sent date and message become one editable Markdown note. Import uses the HTML body when available and falls back to plain text. Headings, lists, emphasis, quotations and web links are supported. Complex layouts are simplified. Scripts, remote images and attachments are skipped. Import is local and leaves the original email alone. A second drop creates another task. The limits are 25 MiB per message, 128 KiB of notes and 2 KiB for the title.
 
@@ -109,7 +109,7 @@ Click a task to edit its title directly. **When** sets the planned period. **Dea
 
 Choose **Edit Markdown** to change the source and **Preview** to read the formatted note. The right-hand details panel autosaves while you type. Drag its left edge to resize it. Click outside or press Escape to save and close. Return in the title or tags field also saves and closes. Undo on the board reverses the last group of edits. If saving fails, **Discard unsaved changes** closes the panel and keeps the last saved version.
 
-Choose **Expand ↗** to work in the full Horizons window. The editor autosaves after a short pause and before leaving. Click in the notes to type at that position. **Edit** or Return in the title resumes writing in the visible part of the note. Reading and editing share the same scroll position. Inline Markdown markers appear around the caret. Use the toolbar or ⌘B and ⌘I to format text. Click outside the notes, choose **Done**, or press Escape to finish editing. Press Escape again or choose **Back** to return to your previous view. **Compact** returns to the details panel. Undo while typing works in the focused field. Back on the board, Undo restores the state before the last group of consecutive autosaves.
+Choose **Expand ↗** to work in the full Bearing window. The editor autosaves after a short pause and before leaving. Click in the notes to type at that position. **Edit** or Return in the title resumes writing in the visible part of the note. Reading and editing share the same scroll position. Inline Markdown markers appear around the caret. Use the toolbar or ⌘B and ⌘I to format text. Click outside the notes, choose **Done**, or press Escape to finish editing. Press Escape again or choose **Back** to return to your previous view. **Compact** returns to the details panel. Undo while typing works in the focused field. Back on the board, Undo restores the state before the last group of consecutive autosaves.
 
 Use **Details** to show or hide scheduling, deadline, board, column, tags and subtasks. On narrow windows this opens a drawer. Tags are optional. Enter `work` or `#work` to create the same searchable `#work` tag. Repeating tasks carry notes and tags forward.
 
@@ -232,7 +232,7 @@ If Horizons rejects a backup, the current workspace and Undo history remain avai
 
 ```sh
 ./bundle-macos.sh
-open target/debug/Horizons.app --args --demo
+open target/debug/Bearing.app --args --demo
 ```
 
 This creates a local, ad hoc signed development app. Opening the app without arguments uses the personal profile.
@@ -249,18 +249,18 @@ Keep these rules when changing the planner.
 
 ## Rust workspace
 
-The root package builds the Horizons desktop app. The `horizons-core` library in
-`crates/horizons-core` owns the task and project models, command and undo logic,
+The root package builds the Horizons desktop app. The `bearing-core` library in
+`crates/bearing-core` owns the task and project models, command and undo logic,
 document saves, Markdown conversion, SQLite migrations and recovery. The desktop
 retains the windows, calendar integration and native build steps.
 
-The `horizons-ipc` package connects the desktop and the `horizons-cli` client.
+The `bearing-ipc` package connects the desktop and the `bearing` client.
 Run these commands from `horizons/` to check the core and then all four packages.
 
 ```sh
-cargo test --locked -p horizons-core
+cargo test --locked -p bearing-core
 cargo test --locked --workspace
-cargo fmt -p horizons -p horizons-core -p horizons-cli -p horizons-ipc --check
+cargo fmt -p bearing -p bearing-core -p bearing-cli -p bearing-ipc --check
 cargo clippy --workspace --locked --all-targets -- -D warnings
 ```
 
@@ -275,19 +275,19 @@ CARGO_TARGET_DIR="$HOME/.cache/horizons-target" cargo test --workspace --locked
 
 The override applies to this command. Use separate target directories for simultaneous builds in different worktrees. The macOS bundle script explicitly builds in `target/` and the preview renderer writes `target/preview.png` relative to its working directory.
 
-On macOS, `cargo run --locked --features preview -- --demo --preview` renders the current demo board to `target/preview.png` and exits. Add `--calendar` for the calendar and `--narrow` for a compact preview. With the preview feature and a demo profile, `--review` opens Today review and `--find` opens search. Always include `--demo` or `--board-demo` for sample data. Run the full renderer tests with `cargo test --locked -p horizons --features preview`. The `windows-preview` feature also exercises Windows menus on macOS.
+On macOS, `cargo run --locked --features preview -- --demo --preview` renders the current demo board to `target/preview.png` and exits. Add `--calendar` for the calendar and `--narrow` for a compact preview. With the preview feature and a demo profile, `--review` opens Today review and `--find` opens search. Always include `--demo` or `--board-demo` for sample data. Run the full renderer tests with `cargo test --locked -p bearing --features preview`. The `windows-preview` feature also exercises Windows menus on macOS.
 
 ## Profile ownership
 
-One Horizons process owns a given local profile at a time. Personal, Demo
+One Bearing process owns a given local profile at a time. Personal, Demo
 and BoardDemo are independent. A second launch for the same profile exits
 before opening a window. If you launched from a desktop icon, the startup
 error may only be visible in the console. Close the first instance and retry.
 After an unexpected exit you can reopen the profile normally.
-Leave the empty `.horizons.lock` file in place. Deleting it while Horizons
+Leave the empty `.horizons.lock` file in place. Deleting it while Bearing
 is open can let two processes claim the same profile.
 
-Use [`Workspace`](crates/horizons-core/src/workspace/mod.rs) to open a profile in a Rust host.
+Use [`Workspace`](crates/bearing-core/src/workspace/mod.rs) to open a profile in a Rust host.
 `Workspace::open(dir, demo, day)` acquires the profile lock before initialization or migration.
 `Workspace::open_existing(dir, day)` returns `Ok(None)` for an uninitialized profile.
 On contention, `error.kind()` returns `ErrorKind::Busy` and `error.code()` returns
@@ -305,7 +305,7 @@ mounts or cloud sync. Use snapshots to transfer data between devices.
 
 ## Read-only planning service
 
-Use [HorizonsService](crates/horizons-core/src/service/mod.rs) from a trusted
+Use [HorizonsService](crates/bearing-core/src/service/mod.rs) from a trusted
 Rust host with an already initialized profile. The module includes a runnable
 example using a temporary demo. The standalone CLI uses this service locally. No network endpoint is installed.
 
@@ -361,17 +361,17 @@ in the map and can belong to multiple groups. A title can be shortened when
 `truncated` is true. The budget caps tasks at 200 and combined title length
 at 20,000 Unicode scalar values. It does not limit JSON bytes or model tokens.
 
-Run `cargo test --locked -p horizons-core --lib measure_snapshot_read -- --ignored --nocapture`
+Run `cargo test --locked -p bearing-core --lib measure_snapshot_read -- --ignored --nocapture`
 to compare snapshot reads with and without 4 KiB of notes per task.
 
 ## Task mutations for trusted hosts
 
-The [mutation module](crates/horizons-core/src/mutation/mod.rs) includes a runnable
+The [mutation module](crates/bearing-core/src/mutation/mod.rs) includes a runnable
 Rust example of preview, apply, retry and undo. It shares the same
 `Workspace` as the read service. The library is in-process. It starts
 no server and exposes no model tools itself. Hosts handle authentication,
 profile selection, confirmation and refresh of open views. When the desktop
-owns a profile, use the [CLI](crates/horizons-cli/README.md) to submit changes
+owns a profile, use the [CLI](crates/bearing-cli/README.md) to submit changes
 through its local socket. Use a temporary profile for development.
 
 ### Host configuration
@@ -479,11 +479,11 @@ independent of placement.
    batches have receipts and consume no history slot.
 6. Schema 9 adds revisions and receipts. Opening an older supported profile
    migrates it. Newer profiles are rejected. Restore with exclusive access.
-   Horizons checks and upgrades a copy of the snapshot, keeps a safety copy
+   Bearing checks and upgrades a copy of the snapshot, keeps a safety copy
    of the live database and changes generation on restore. Discard old
    plans, requests and sessions. The original snapshot stays intact.
 
 For local timing and database growth run
-`cargo test --release --locked -p horizons-core --test performance -- --ignored --nocapture`.
+`cargo test --release --locked -p bearing-core --test performance -- --ignored --nocapture`.
 The benchmark uses temporary profiles with 100, 1,000 and 10,000 tasks
 and 4 KiB of notes per task. Preview copies the database into memory.

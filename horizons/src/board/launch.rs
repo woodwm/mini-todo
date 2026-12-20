@@ -1,5 +1,5 @@
 use super::{Page, Project};
-use horizons_core::Workspace;
+use bearing_core::Workspace;
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 

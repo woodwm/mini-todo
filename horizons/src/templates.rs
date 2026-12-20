@@ -645,7 +645,7 @@ fn starters_have_local_parents_and_blank_has_no_tasks() {
 pub(crate) fn seed_board_demo(
     db: &Workspace,
     day: NaiveDate,
-) -> Result<(), horizons_core::WorkspaceError> {
+) -> Result<(), bearing_core::WorkspaceError> {
     let board = Project {
         id: Workspace::new_id(),
         name: "Manuscript".into(),

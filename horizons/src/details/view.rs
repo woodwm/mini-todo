@@ -1,5 +1,5 @@
 use super::*;
-use horizons_core::service::{TaskId, children};
+use bearing_core::service::{TaskId, children};
 
 const FLAG_ICON: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 21V4c5-4 9 4 15 0v10c-6 4-10-4-15 0"/></svg>"#;
 

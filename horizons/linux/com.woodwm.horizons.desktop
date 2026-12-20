@@ -1,8 +1,8 @@
 [Desktop Entry]
 Type=Application
-Name=Horizons
+Name=Bearing
 Comment=Plan tasks and manage your calendar
-Exec=horizons
+Exec=bearing-desktop
 Icon=office-calendar
 Terminal=false
 Categories=Office;Calendar;ProjectManagement;

@@ -169,7 +169,7 @@ fn promised_file_is_read_before_temporary_folder_is_removed() {
 #[core::prelude::v1::test]
 fn async_promise_reaches_drop_target() {
     let root = tempfile::tempdir().unwrap();
-    let db = horizons_core::Workspace::open(root.path(), false, chrono::Local::now().date_naive())
+    let db = bearing_core::Workspace::open(root.path(), false, chrono::Local::now().date_naive())
         .unwrap();
     let mut app = TestAppContext::single();
     app.update(gpui_kit::init);

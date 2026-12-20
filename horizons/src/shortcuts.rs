@@ -21,7 +21,7 @@ impl Board {
     pub(super) fn show_about(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         drop(w.prompt(
             PromptLevel::Info,
-            "Horizons",
+            "Bearing",
             Some(concat!("Version ", env!("CARGO_PKG_VERSION"))),
             &["OK"],
             cx,

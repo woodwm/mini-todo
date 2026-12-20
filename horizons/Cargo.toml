@@ -1,19 +1,23 @@
 [workspace]
-members = ["crates/horizons-core", "crates/horizons-cli", "crates/horizons-ipc"]
+members = ["crates/bearing-core", "crates/bearing-cli", "crates/bearing-ipc"]
 resolver = "3"
 
 [package]
-name = "horizons"
+name = "bearing"
 version = "0.1.0"
 edition = "2024"
 publish = false
+
+[[bin]]
+name = "bearing-desktop"
+path = "src/main.rs"
 
 [dependencies]
 async-channel = "2"
 markdown = "1"
 mini-todo-markdown = { path = "../shared/mini-todo-markdown" }
-horizons-ipc = { path = "crates/horizons-ipc" }
-horizons-core = { path = "crates/horizons-core" }
+bearing-ipc = { path = "crates/bearing-ipc" }
+bearing-core = { path = "crates/bearing-core" }
 url = "2"
 gpui-kit = "=0.7.3"
 chrono = "0.4"
@@ -24,7 +28,7 @@ image = { version = "0.25", default-features = false }
 mail-parser = { version = "1.0.6", features = ["full_encoding"] }
 
 [dev-dependencies]
-horizons-core = { path = "crates/horizons-core", features = ["test-support"] }
+bearing-core = { path = "crates/bearing-core", features = ["test-support"] }
 tempfile = "3"
 
 [profile.dev]

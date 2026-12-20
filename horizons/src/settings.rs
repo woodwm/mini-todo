@@ -293,7 +293,7 @@ impl Board {
             .flex_col()
             .gap_3()
             .child(message)
-            .child("Horizons couldn’t reload the saved profile. Retry or quit and reopen Horizons.")
+            .child("Bearing couldn’t reload the saved profile. Retry or quit and reopen Bearing.")
             .child(actions)
             .child(self.tools.note.clone())
     }
@@ -359,7 +359,7 @@ impl Board {
             let reload = || {
                 #[cfg(test)]
                 if fail_reload {
-                    return Err(horizons_core::WorkspaceError::recovery(
+                    return Err(bearing_core::WorkspaceError::recovery(
                         "Injected reload failure",
                     ));
                 }
@@ -566,7 +566,7 @@ impl Board {
                         },
                     )),
                 );
-            let backup_summary = "Horizons keeps the latest seven daily backups and all manual and safety copies on this device.";
+            let backup_summary = "Bearing keeps the latest seven daily backups and all manual and safety copies on this device.";
             let backups = self
                 .tools
                 .files
@@ -609,7 +609,7 @@ impl Board {
                 div()
                     .text_color(p.muted)
                     .mb_2()
-                    .child("Choose the view that opens when you launch Horizons."),
+                    .child("Choose the view that opens when you launch Bearing."),
             )
             .child(startup)
             .map(|body| {
@@ -619,7 +619,7 @@ impl Board {
                     let hint = if active == "Unavailable" {
                         "Shortcut unavailable. Choose another combination or try again."
                     } else {
-                        "Open Quick Capture from any app while Horizons is running."
+                        "Open Quick Capture from any app while Bearing is running."
                     };
                     let shortcuts = ui::segments(p).w_full().max_w(px(320.)).children(
                         capture::SHORTCUTS

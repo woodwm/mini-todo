@@ -71,9 +71,9 @@ pub(crate) fn read(
     unsafe { hz_calendar_free(raw) };
     match bytes.as_slice() {
         b"cancelled" => Err("Calendar read cancelled.".into()),
-        b"bundle"=>Err("Open the calendar-enabled Horizons.app to connect.".into()),
+        b"bundle"=>Err("Open the calendar-enabled Bearing.app to connect.".into()),
         b"permission" => Err(
-            "Allow full calendar access for Horizons in System Settings → Privacy & Security → Calendars.".into()
+            "Allow full calendar access for Bearing in System Settings → Privacy & Security → Calendars.".into()
         ),
         b"unsupported"=>Err("Connecting calendars requires macOS 14 or later.".into()),
         _=>decode(&bytes).ok_or_else(||UNAVAILABLE.into()),

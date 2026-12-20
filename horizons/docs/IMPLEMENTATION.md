@@ -60,7 +60,7 @@ Before 1b, agree on the recovery outcome and IPC refusal types. Before 1d, integ
 
 ### [x] R1–R3. Establish the baseline and protect restore
 
-**A** — `crates/horizons-core/src/store/recovery.rs` and recovery tests. **B** — `src/settings.rs`, `src/board.rs`, `src/board/{ipc,view,effects}.rs`, `src/main.rs`. **C** — `../.github/workflows/horizons-ci.yml`.
+**A** — `crates/bearing-core/src/store/recovery.rs` and recovery tests. **B** — `src/settings.rs`, `src/board.rs`, `src/board/{ipc,view,effects}.rs`, `src/main.rs`. **C** — `../.github/workflows/horizons-ci.yml`.
 
 1. Replace the macOS preview test name filters with the complete preview command in the verification section. The reviewed run had 169 workspace tests passing, 5 ignored and 87 preview tests passing. The preview suite overlaps the workspace suite. Of 50 additional preview tests, the old filters missed 23. Track coverage by scenario as tests move.
 2. Use temporary profiles and a deterministic test seam between database replacement and UI reload. Test an invalid backup, failed safety copy, failed replacement, successful replacement followed by failed reload, and successful retry. Keep test hooks out of production builds.
@@ -73,7 +73,7 @@ Before 1b, agree on the recovery outcome and IPC refusal types. Before 1d, integ
 
 ### [x] R4. Make draft handling and IPC predictable
 
-**B** — `src/board/drafts.rs`, desktop IPC, settings, navigation, Inbox, Kanban, footer and quit handling. **C** — `crates/horizons-ipc/src/lib.rs`, CLI tests and CLI README.
+**B** — `src/board/drafts.rs`, desktop IPC, settings, navigation, Inbox, Kanban, footer and quit handling. **C** — `crates/bearing-ipc/src/lib.rs`, CLI tests and CLI README.
 
 - Inventory active capture text and pending drafts together. Ignore whitespace-only text. Show a count and a keyboard-accessible list with destination, Resume and Discard. If a destination disappears, allow explicit recovery to Inbox. Preserve the text until the chosen action succeeds.
 - Preserve inline drafts on navigation and Escape. Keep native Quick Capture's existing Escape-to-discard behavior. When a save finishes, clear only the submitted draft if its destination and content still match. Test typing the next task during a save, switching columns, deleting a board, undoing deletion and crossing midnight.
@@ -103,7 +103,7 @@ Before 1b, agree on the recovery outcome and IPC refusal types. Before 1d, integ
 
 ### [x] C1. Reduce the store API
 
-**A** — `crates/horizons-core/src/store/{mod,mutations,tests}.rs`. Search the entire repository and examples again after Phase 1. The baseline has only test callers of `commit_for_board` and only a test consumer of `Saved.occurrences`. Move incremental-refresh assertions to the production command path or a private test helper. Assert ordered outcomes for repeated operations on one task before removing the redundant map. Preserve parent progress, generated IDs and full versus incremental refresh semantics.
+**A** — `crates/bearing-core/src/store/{mod,mutations,tests}.rs`. Search the entire repository and examples again after Phase 1. The baseline has only test callers of `commit_for_board` and only a test consumer of `Saved.occurrences`. Move incremental-refresh assertions to the production command path or a private test helper. Assert ordered outcomes for repeated operations on one task before removing the redundant map. Preserve parent progress, generated IDs and full versus incremental refresh semantics.
 
 Keep `Saved.created`, `commit_inner` and the compatibility `store::open` wrapper until their distinct semantics and callers are accounted for. Deprecate or retain public APIs with unresolved external consumers. Record each decision.
 
@@ -125,7 +125,7 @@ Keep `Saved.created`, `commit_inner` and the compatibility `store::open` wrapper
 
 ### [x] A1–A2. Define the workspace contract and capture parity
 
-**A** — `crates/horizons-core/src/{lib,store,application,service,mutation}` and new workspace/error modules. **B** — desktop adapters and parity fixtures. **C** — IPC and CLI adapters and contract tests.
+**A** — `crates/bearing-core/src/{lib,store,application,service,mutation}` and new workspace/error modules. **B** — desktop adapters and parity fixtures. **C** — IPC and CLI adapters and contract tests.
 
 1. Capture equivalent desktop and mutation-service operations on separate temporary profiles. Compare normalized rows, revisions, ordering, parent progress, completion dates, generated occurrences and rollback. Map generated IDs by logical role. Fix the reference date for boundary cases.
 2. Introduce a core-owned workspace handle around the existing database and lock. Expose profile opening, existing-only opening, snapshot reads, commands, query and mutation services, backup, restore, profile paths and ID creation. Keep the underlying connection private. Preserve the CLI's missing-profile behavior, lock lifetime and desktop ownership fallback.
@@ -201,7 +201,7 @@ See [measurements, reproduction steps and remaining checks](performance.md). The
 
 ### [ ] P1. Establish reproducible measurements and budgets
 
-**A** owns core fixtures and `crates/horizons-core/tests/performance.rs`. **B** owns desktop instrumentation and repeatable GPUI journeys. **C** owns the CLI/IPC runner, environment manifest and `docs/performance.md`.
+**A** owns core fixtures and `crates/bearing-core/tests/performance.rs`. **B** owns desktop instrumentation and repeatable GPUI journeys. **C** owns the CLI/IPC runner, environment manifest and `docs/performance.md`.
 
 1. Run the existing ignored release benchmark first. It times one operation per case on a synthetic migration fixture. Keep that diagnostic separate from steady-state timings on already migrated profiles.
 2. Generate deterministic disposable profiles at 100, 1,000 and 10,000 tasks. Use the existing 4 KiB note workload plus a mixed planner fixture with boards, linked children, deadlines, completed and archived work, recurring tasks and spans crossing a month boundary. Include a dense single day, long Markdown document and empty profile. Pin the seed, date and timezone. Restore the same starting data between mutation runs.
@@ -209,7 +209,7 @@ See [measurements, reproduction steps and remaining checks](performance.md). The
 4. For routine interactions collect at least 30 samples per case after warm-up, reporting median and p95. For scrolling record frame times and missed frames over an identical 15-second path. For expensive operations use at least five independent runs and report median and range. Alternate baseline and candidate on the same machine. Record peak memory and retained memory after five open/edit/close cycles.
 
 ```sh
-cargo test --locked --release -p horizons-core --test performance -- --ignored --nocapture
+cargo test --locked --release -p bearing-core --test performance -- --ignored --nocapture
 ```
 
 | Journey | Metric and checkpoint | Initial target for the reference machine |
@@ -300,28 +300,28 @@ Use logical pixels. At the reviewed baseline the minimum is 480 × 440, the narr
 
 ## Verification and integration gates
 
-Run from `horizons/`. Workers run focused tests after each change. The coordinator runs the full gate after each phase on the integrated revision. Use disposable profiles outside personal data directories. Run subprocess mutation tests in debug mode only. The release CLI ignores HORIZONS_CLI_TEST_ROOT. Never use a real profile for restore, fault injection or CLI writes. Keep personal calendars disconnected.
+Run from `horizons/`. Workers run focused tests after each change. The coordinator runs the full gate after each phase on the integrated revision. Use disposable profiles outside personal data directories. Run subprocess mutation tests in debug mode only. The release CLI ignores BEARING_CLI_TEST_ROOT. Never use a real profile for restore, fault injection or CLI writes. Keep personal calendars disconnected.
 
 ```sh
-cargo fmt -p horizons -p horizons-core -p horizons-cli -p horizons-ipc --check
-cargo test --locked -p horizons-core
-cargo test --locked -p horizons-cli -p horizons-ipc
+cargo fmt -p bearing -p bearing-core -p bearing-cli -p bearing-ipc --check
+cargo test --locked -p bearing-core
+cargo test --locked -p bearing-cli -p bearing-ipc
 cargo test --workspace --locked --no-fail-fast
 cargo clippy --workspace --all-targets --locked -- -D warnings
-cargo build --locked --release -p horizons-cli
-cargo tree --locked -p horizons-core -e normal
-cargo tree --locked -p horizons-cli -e normal
-cargo tree --locked -p horizons -p horizons-ipc -e normal --depth 1
+cargo build --locked --release -p bearing-cli
+cargo tree --locked -p bearing-core -e normal
+cargo tree --locked -p bearing-cli -e normal
+cargo tree --locked -p bearing -p bearing-ipc -e normal --depth 1
 ```
 
 Additional macOS checks, with no test-name filters:
 
 ```sh
-cargo test --locked -p horizons --features preview
-cargo test --locked -p horizons --features windows-preview
-cargo check --locked -p horizons --no-default-features
+cargo test --locked -p bearing --features preview
+cargo test --locked -p bearing --features windows-preview
+cargo check --locked -p bearing --no-default-features
 ./bundle-macos.sh --release
-codesign --verify --strict target/release/Horizons.app
+codesign --verify --strict target/release/Bearing.app
 ```
 
 For native smoke testing, launch the debug demo with an isolated temporary home on macOS. Quit the demo before removing the fixture. Verify the profile location before editing.
@@ -329,7 +329,7 @@ For native smoke testing, launch the debug demo with an isolated temporary home 
 ```sh
 ./bundle-macos.sh
 demo_home="$(mktemp -d)" || exit 1
-HOME="$demo_home" target/debug/Horizons.app/Contents/MacOS/Horizons --demo
+HOME="$demo_home" target/debug/Bearing.app/Contents/MacOS/Bearing --demo
 ```
 
 Check wide and compact layouts, keyboard navigation, inline creation, Markdown autosave, calendar dragging, repeated-task completion, undo, draft recovery and restart. Run native Windows and Linux checks through the existing CI matrix. A preview on macOS does not establish native Windows results.
@@ -350,7 +350,7 @@ Check wide and compact layouts, keyboard navigation, inline creation, Markdown a
 
 The workspace total excludes the nested run of the profile-lock helper. Four manual benchmarks and the helper were ignored in the top-level run. The two preview suites overlap the workspace and each other. Formatting, focused core and CLI/IPC tests, Clippy with warnings denied, dependency trees, release CLI, EventKit-disabled check, macOS bundles and strict signature verification passed. Cargo reported a future compatibility warning for `block 0.1.6`.
 
-- Reproduced the committed restore failure at `160644c` with `cargo test --locked -p horizons --features preview failed_reload_after_restore_blocks_stale_edits`. The old view remained editable after replacement. The integrated test uses a disposable database and verifies failed and successful retries, preserved safety copies and stable generation.
+- Reproduced the committed restore failure at `160644c` with `cargo test --locked -p bearing --features preview failed_reload_after_restore_blocks_stale_edits`. The old view remained editable after replacement. The integrated test uses a disposable database and verifies failed and successful retries, preserved safety copies and stable generation.
 - Exercised a hidden draft against a live desktop listener and repeated the same request after resolution. The write produced one task. CLI subprocess tests used isolated debug profiles.
 - Held a disposable database connection for 120 ms. Synchronous document, note, Trash and snapshot calls took 122–126 ms. With background work, dispatch returned in under 1 ms in the same local probe. This measures dispatch only. The regression test `flush_and_tools_return_while_the_profile_is_locked` uses a synchronization channel to verify the UI returns before unlocking.
 - Launched the native debug demo with an isolated home and checked its Demo database path before editing. Checked the wide layout, keyboard navigation, draft recovery, inline capture, undo, restart and Markdown autosave. Compact layout, calendar dragging and repeated-task completion were covered by automated tests only. Personal calendars stayed disconnected.
@@ -375,7 +375,7 @@ The workspace total excludes the nested run of the profile-lock helper. Four man
 ### Phase 3.5 verification record
 
 - The cleanup reduced 257 Rust test declarations to 251 and removed 182 net lines of test code. The five ignored cases and two documentation examples are unchanged. No runtime code changed.
-- On the original revision, `cargo test --workspace --locked --no-fail-fast` intermittently failed at `crates/horizons-cli/tests/workflow.rs:236` with `WorkspaceError::Busy`. The desktop parity fixture opened a profile immediately after releasing its first handle. It now keeps the first handle. Twelve consecutive runs of `cargo test --locked -p horizons-cli --test workflow` passed without retries inside the tests.
+- On the original revision, `cargo test --workspace --locked --no-fail-fast` intermittently failed at `crates/bearing-cli/tests/workflow.rs:236` with `WorkspaceError::Busy`. The desktop parity fixture opened a profile immediately after releasing its first handle. It now keeps the first handle. Twelve consecutive runs of `cargo test --locked -p bearing-cli --test workflow` passed without retries inside the tests.
 - On macOS the isolated suites passed 115 core and 28 CLI/IPC tests. The remaining workspace command passed 43. Their combined test names, multiplicities and ignored cases matched the full workspace run. Counting the two previews, CI runs 392 enabled test cases instead of 548, a 28.5% reduction in executions. Counts exclude the nested lock helper.
 - With the cache warm on `aae748b`, the full workspace step took 28.4 seconds locally versus 2.2 seconds excluding already tested packages. This comparison uses the same source revision and excludes compilation warm-up. Hosted end-to-end savings require a new CI run.
 - Formatting, Clippy, dependency checks, release CLI, strict app signature verification and the EventKit-disabled build passed. Both demo widths passed the isolated live CLI, quit and reopen check.

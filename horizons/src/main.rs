@@ -9,10 +9,10 @@ mod external;
 #[cfg(target_os = "macos")]
 mod promises;
 
+use bearing_core::{Workspace, application, domain, reader};
 use board::launch::{Launch, Profile};
 use chrono::Local;
 use gpui_kit::*;
-use horizons_core::{Workspace, application, domain, reader};
 
 actions!(horizons, [Quit]);
 
@@ -38,7 +38,7 @@ fn main() -> Result<(), String> {
         .run(move |cx| {
             gpui_kit::init(cx);
             let id = "com.woodwm.horizons";
-            cx.set_app_identity(id, "Horizons");
+            cx.set_app_identity(id, "Bearing");
             #[cfg(not(target_os = "windows"))]
             cx.bind_keys([
                 KeyBinding::new("cmd-q", Quit, None),
@@ -46,7 +46,7 @@ fn main() -> Result<(), String> {
             ]);
             #[cfg(not(any(target_os = "windows", target_os = "macos")))]
             cx.set_menus(vec![
-                Menu::new("Horizons").items([MenuItem::action("Quit Horizons", Quit)]),
+                Menu::new("Bearing").items([MenuItem::action("Quit Bearing", Quit)]),
             ]);
             #[cfg(windows_menu)]
             let base = gpui_kit::component::TitleBar::window_options();
@@ -66,10 +66,12 @@ fn main() -> Result<(), String> {
                 window_min_size: Some(size(px(480.), px(440.))),
                 titlebar: Some(TitlebarOptions {
                     title: Some(
-                        if demo {
-                            "Horizons — Demo"
+                        if board_demo {
+                            "Bearing — Board demo"
+                        } else if demo {
+                            "Bearing — Demo"
                         } else {
-                            "Horizons"
+                            "Bearing"
                         }
                         .into(),
                     ),
@@ -109,7 +111,7 @@ fn main() -> Result<(), String> {
                 #[cfg(target_os = "macos")]
                 board::capture::install(cx, board.downgrade());
                 #[cfg(all(target_os = "macos", feature = "preview"))]
-                if launch.render && std::env::var_os("HORIZONS_TRACE").is_some() {
+                if launch.render && std::env::var_os("BEARING_TRACE").is_some() {
                     board::performance::start(board.clone(), window);
                 } else if launch.render {
                     window.on_next_frame(|window, _| {
@@ -122,7 +124,7 @@ fn main() -> Result<(), String> {
                 }
                 board
             })
-            .expect("open Horizons window");
+            .expect("open Bearing window");
             cx.activate(true);
         });
     Ok(())

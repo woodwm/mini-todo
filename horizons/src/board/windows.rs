@@ -349,9 +349,9 @@ impl Board {
                         .text_center()
                         .text_color(p.muted)
                         .child(if self.demo {
-                            "Horizons — Demo"
+                            "Bearing — Demo"
                         } else {
-                            "Horizons"
+                            "Bearing"
                         }),
                 )
             });

@@ -552,6 +552,77 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "72b3254f16251a8381aa12e40e3c4d2f0199f8c6508fbecb9d91f575e0fbb8c6"
 
 [[package]]
+name = "bearing"
+version = "0.1.0"
+dependencies = [
+ "async-channel",
+ "bearing-core",
+ "bearing-ipc",
+ "cc",
+ "chrono",
+ "dirs",
+ "gpui-kit",
+ "gpui-pre-macos",
+ "gpui-pre-windows",
+ "image",
+ "mail-parser",
+ "markdown",
+ "mini-todo-markdown",
+ "raw-window-handle",
+ "resvg 0.45.1",
+ "serde_json",
+ "tempfile",
+ "url",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "bearing-cli"
+version = "0.1.0"
+dependencies = [
+ "bearing-core",
+ "bearing-ipc",
+ "chrono",
+ "clap",
+ "dirs",
+ "serde_json",
+ "tempfile",
+]
+
+[[package]]
+name = "bearing-core"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "html5ever",
+ "mail-parser",
+ "markup5ever_rcdom",
+ "mini-todo-core",
+ "mini-todo-markdown",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "sha2 0.11.1",
+ "tempfile",
+ "url",
+]
+
+[[package]]
+name = "bearing-ipc"
+version = "0.1.0"
+dependencies = [
+ "bearing-core",
+ "chrono",
+ "libc",
+ "serde",
+ "serde_json",
+ "socket2",
+ "tempfile",
+ "uuid",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
 name = "bit-set"
 version = "0.9.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2951,77 +3022,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "6c49c37c09c17a53d937dfbb742eb3a961d65a994e6bcdcf37e7399d0cc8ab5e"
 dependencies = [
  "digest 0.10.7",
-]
-
-[[package]]
-name = "horizons"
-version = "0.1.0"
-dependencies = [
- "async-channel",
- "cc",
- "chrono",
- "dirs",
- "gpui-kit",
- "gpui-pre-macos",
- "gpui-pre-windows",
- "horizons-core",
- "horizons-ipc",
- "image",
- "mail-parser",
- "markdown",
- "mini-todo-markdown",
- "raw-window-handle",
- "resvg 0.45.1",
- "serde_json",
- "tempfile",
- "url",
- "windows-sys 0.61.2",
-]
-
-[[package]]
-name = "horizons-cli"
-version = "0.1.0"
-dependencies = [
- "chrono",
- "clap",
- "dirs",
- "horizons-core",
- "horizons-ipc",
- "serde_json",
- "tempfile",
-]
-
-[[package]]
-name = "horizons-core"
-version = "0.1.0"
-dependencies = [
- "chrono",
- "html5ever",
- "mail-parser",
- "markup5ever_rcdom",
- "mini-todo-core",
- "mini-todo-markdown",
- "rusqlite",
- "serde",
- "serde_json",
- "sha2 0.11.1",
- "tempfile",
- "url",
-]
-
-[[package]]
-name = "horizons-ipc"
-version = "0.1.0"
-dependencies = [
- "chrono",
- "horizons-core",
- "libc",
- "serde",
- "serde_json",
- "socket2",
- "tempfile",
- "uuid",
- "windows-sys 0.61.2",
 ]
 
 [[package]]

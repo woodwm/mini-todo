@@ -1,20 +1,20 @@
 use super::*;
 use std::path::Path;
 
-type Snapshot = Result<(Vec<Item>, Vec<Project>), horizons_core::WorkspaceError>;
+type Snapshot = Result<(Vec<Item>, Vec<Project>), bearing_core::WorkspaceError>;
 
-use horizons_ipc::Refusal;
+use bearing_ipc::Refusal;
 
 impl Board {
     pub(crate) fn start_ipc(&mut self, dir: &Path, cx: &mut Context<Self>) {
         let (sender, receiver) = async_channel::bounded(1);
-        let listener = horizons_ipc::serve(dir, move |call| {
+        let listener = bearing_ipc::serve(dir, move |call| {
             if let Err(error) = sender.try_send(call) {
                 error.into_inner().busy();
             }
         });
         let Ok(listener) = listener else {
-            eprintln!("Horizons CLI connection unavailable");
+            eprintln!("Bearing CLI connection unavailable");
             return;
         };
         self.ipc_listener = Some(listener);
@@ -223,9 +223,7 @@ mod tests {
                 b.open(Panel::Inspect(id, None), point(px(20.), px(80.)), cx);
                 assert!(b.editors.panel.is_none());
                 b.finish_ipc(
-                    Some(Err(horizons_core::WorkspaceError::storage(
-                        "failed refresh",
-                    ))),
+                    Some(Err(bearing_core::WorkspaceError::storage("failed refresh"))),
                     cx,
                 );
                 assert!(b.busy() && b.operations.recovery().is_some());
@@ -238,8 +236,8 @@ mod tests {
 
     #[::core::prelude::v1::test]
     fn remote_create_reaches_the_live_board() {
-        use horizons_core::mutation::MutationRequest;
-        use horizons_ipc::{Mode, Request, remote};
+        use bearing_core::mutation::MutationRequest;
+        use bearing_ipc::{Mode, Request, remote};
         use std::{
             thread,
             time::{Duration, Instant},

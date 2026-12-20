@@ -62,7 +62,7 @@ unsafe extern "C" fn hz_capture_save(title: *const c_char, board: i64) {
 
 pub(crate) fn install(cx: &mut App, board: WeakEntity<Board>) {
     let (tx, rx) = async_channel::unbounded();
-    EVENTS.set(tx).expect("one Horizons window");
+    EVENTS.set(tx).expect("one Bearing window");
     set_shortcut(-1);
     cx.on_app_quit(|_| {
         if let Some(events) = EVENTS.get() {
@@ -128,7 +128,7 @@ impl Board {
     ) -> Result<(), &'static str> {
         let title = crate::application::document::task_title(&title)?.to_owned();
         if self.busy() {
-            return Err("Horizons is saving. Try again in a moment.");
+            return Err("Bearing is saving. Try again in a moment.");
         }
         if let Some(id) = project
             && !self
@@ -139,7 +139,7 @@ impl Board {
             return Err("That board is unavailable. Choose another board.");
         }
         if !self.flush_before(cx, |_, _, _| {}) {
-            return Err("Finish editing the current task in Horizons first.");
+            return Err("Finish editing the current task in Bearing first.");
         }
         let change = Change::Create {
             title,

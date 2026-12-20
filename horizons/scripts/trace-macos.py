@@ -11,10 +11,10 @@ from contextlib import closing
 
 def run(home, trace):
     env = dict(os.environ, HOME=str(home), TZ="UTC")
-    env.pop("HORIZONS_TRACE", None)
+    env.pop("BEARING_TRACE", None)
     if trace:
-        env["HORIZONS_TRACE"] = trace
-    command = [Path("target/release/horizons").resolve(), "--demo", "--preview", "--inbox"]
+        env["BEARING_TRACE"] = trace
+    command = [Path("target/release/bearing-desktop").resolve(), "--demo", "--preview", "--inbox"]
     start = time.monotonic()
     with subprocess.Popen(command, env=env, cwd=home, stderr=subprocess.PIPE, text=True) as child:
         # A binary built without preview would otherwise wait for manual quit.

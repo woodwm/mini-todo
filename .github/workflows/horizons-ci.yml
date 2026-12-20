@@ -1,4 +1,4 @@
-name: Horizons CI
+name: Bearing CI
 
 on:
   push:
@@ -26,7 +26,7 @@ permissions:
 
 jobs:
   build:
-    name: Horizons (${{ matrix.os }})
+    name: Bearing (${{ matrix.os }})
     outputs:
       linux-artifact: ${{ steps.packages.outputs.artifact-id }}
     strategy:
@@ -62,12 +62,12 @@ jobs:
           workspaces: './horizons -> target'
 
       - name: Format check
-        run: cargo fmt -p horizons -p horizons-core -p horizons-cli -p horizons-ipc --check
+        run: cargo fmt -p bearing -p bearing-core -p bearing-cli -p bearing-ipc --check
 
       - name: Test core and CLI without desktop features
         shell: bash
         run: |
-          for package in horizons-core horizons-cli; do
+          for package in bearing-core bearing-cli; do
             tree="$RUNNER_TEMP/$package-dependencies.txt"
             cargo tree --locked --all-features -p "$package" --prefix none > "$tree"
             if grep -q '^gpui' "$tree"; then
@@ -75,11 +75,14 @@ jobs:
               exit 1
             fi
           done
-          cargo test --locked -p horizons-core
-          cargo test --locked -p horizons-cli -p horizons-ipc
+          cargo test --locked -p bearing-core
+          cargo test --locked -p bearing-cli -p bearing-ipc
 
       - name: Build release CLI
-        run: cargo build --release --locked -p horizons-cli
+        shell: bash
+        run: |
+          cargo build --release --locked -p bearing-cli
+          ./target/release/bearing --help
 
       - name: Clippy
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
@@ -89,14 +92,14 @@ jobs:
       - name: Test desktop and remaining workspace members
         run: >-
           cargo test --workspace --locked --no-fail-fast
-          --exclude horizons-core --exclude horizons-cli --exclude horizons-ipc
+          --exclude bearing-core --exclude bearing-cli --exclude bearing-ipc
 
       - name: Desktop and calendar interaction tests
         if: runner.os == 'macOS'
         run: |
-          cargo test --locked -p horizons --features preview
-          cargo test --locked -p horizons --features windows-preview
-          cargo build --locked -p horizons --no-default-features
+          cargo test --locked -p bearing --features preview
+          cargo test --locked -p bearing --features windows-preview
+          cargo build --locked -p bearing --no-default-features
 
       - name: Release build
         if: runner.os != 'macOS'
@@ -106,23 +109,23 @@ jobs:
         if: runner.os == 'macOS'
         run: |
           ./bundle-macos.sh --release
-          app=target/release/Horizons.app
+          app=target/release/Bearing.app
           plutil -extract NSCalendarsFullAccessUsageDescription raw "$app/Contents/Info.plist"
-          otool -L "$app/Contents/MacOS/Horizons" | grep -F '/EventKit.framework/'
+          otool -L "$app/Contents/MacOS/Bearing" | grep -F '/EventKit.framework/'
           codesign --verify --strict "$app"
 
       - name: Package and verify Linux builds
         if: runner.os == 'Linux'
         run: |
           desktop-file-validate linux/com.woodwm.horizons.desktop
-          version=$(cargo metadata --locked --no-deps --format-version 1 | jq -er '.packages[] | select(.name == "horizons").version')
-          cmake -S linux -B target/packaging -DHORIZONS_VERSION="$version"
+          version=$(cargo metadata --locked --no-deps --format-version 1 | jq -er '.packages[] | select(.name == "bearing").version')
+          cmake -S linux -B target/packaging -DBEARING_VERSION="$version"
           cpack --config target/packaging/CPackConfig.cmake -B target/dist \
-            -D "CPACK_PACKAGE_FILE_NAME=horizons-$version-${{ matrix.os }}-x86_64"
+            -D "CPACK_PACKAGE_FILE_NAME=bearing-$version-${{ matrix.os }}-x86_64"
           cd target/dist
-          dpkg-deb --contents *.deb | grep -E '/usr/bin/horizons$'
-          rpm -qpl *.rpm | grep -Fx /usr/bin/horizons
-          tar -tzf *.tar.gz | grep -E '/usr/bin/horizons$'
+          dpkg-deb --contents *.deb | grep -E '/usr/bin/bearing-desktop$'
+          rpm -qpl *.rpm | grep -Fx /usr/bin/bearing-desktop
+          tar -tzf *.tar.gz | grep -E '/usr/bin/bearing-desktop$'
           sha256sum *.deb *.rpm *.tar.gz > SHA256SUMS
 
       - name: Upload Linux packages
@@ -130,7 +133,7 @@ jobs:
         if: runner.os == 'Linux'
         uses: actions/upload-artifact@v4
         with:
-          name: horizons-${{ matrix.os }}-x86_64
+          name: bearing-${{ matrix.os }}-x86_64
           path: |
             horizons/target/dist/*.deb
             horizons/target/dist/*.rpm
@@ -164,13 +167,13 @@ jobs:
           tar -xzf ./*.tar.gz --strip-components=1 -C archive
           bsdtar -xf ./*.rpm -C rpm
           xvfb-run -a dbus-run-session -- bash -eu <<'SMOKE'
-          for app in /usr/bin/horizons archive/usr/bin/horizons rpm/usr/bin/horizons; do
+          for app in /usr/bin/bearing-desktop archive/usr/bin/bearing-desktop rpm/usr/bin/bearing-desktop; do
             echo "Testing $app"
             export XDG_DATA_HOME="$(mktemp -d)"
             "$app" --demo &
             pid=$!
             trap 'kill "$pid" 2>/dev/null || true' EXIT
-            timeout 45s xdotool search --sync --onlyvisible --name 'Horizons'
+            timeout 45s xdotool search --sync --onlyvisible --name 'Bearing'
             sleep 2
             kill -0 "$pid"
             kill "$pid"

@@ -1,5 +1,5 @@
 use super::*;
-use horizons_core::{
+use bearing_core::{
     mutation::{
         Actor, ActorKind, Code, ExecutionContext, LocalClock, MutationPolicy, MutationRequest,
     },

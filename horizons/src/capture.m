@@ -118,7 +118,7 @@ static HZCapture *panel;
 
 void hz_capture_begin(bool demo) {
     if (!panel) panel = [HZCapture new];
-    panel.title = demo ? @"Quick Capture — Horizons Demo" : @"Quick Capture — Horizons";
+    panel.title = demo ? @"Quick Capture — Bearing Demo" : @"Quick Capture — Bearing";
     if (panel.visible) return;
     [panel.boards removeAllItems];
     [panel.boards addItemWithTitle:@"No board"];
@@ -210,7 +210,7 @@ int hz_shortcut(int choice) {
             if (!startup) dispatch_async(dispatch_get_main_queue(), ^{
                 NSAlert *alert = [NSAlert new];
                 alert.messageText = @"Shortcut unavailable";
-                alert.informativeText = @"Choose another combination in Horizons → Settings → Quick Capture.";
+                alert.informativeText = @"Choose another combination in Bearing → Settings → Quick Capture.";
                 [alert runModal];
             });
             return active;

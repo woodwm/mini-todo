@@ -7,7 +7,7 @@ pub(crate) fn start(board: Entity<Board>, window: &Window) {
     window.on_next_frame(move |window, _| {
         window.on_next_frame(move |window, cx| {
             eprintln!("trace ready");
-            if std::env::var("HORIZONS_TRACE").as_deref() == Ok("launch") {
+            if std::env::var("BEARING_TRACE").as_deref() == Ok("launch") {
                 cx.quit();
             } else {
                 switch(board, window, 0);

@@ -1,10 +1,10 @@
 use crate::application::{Commands, PreparedCommand};
 use crate::domain::{Change, Horizon, Item, Placement, Project, Repeat, Schedule};
-use chrono::{Datelike, Duration, Local, Months, NaiveDate};
-use horizons_core::{
+use bearing_core::{
     Workspace,
     service::{Assignment, ColumnId, ProjectId},
 };
+use chrono::{Datelike, Duration, Local, Months, NaiveDate};
 #[path = "actions.rs"]
 mod actions;
 #[path = "agenda.rs"]
@@ -282,7 +282,7 @@ pub struct Board {
     selection: selection::Selection,
     guide: bool,
     tools: settings::Tools,
-    ipc_listener: Option<horizons_ipc::Listener>,
+    ipc_listener: Option<bearing_ipc::Listener>,
     db: Workspace,
     items: Vec<Item>,
     projects: Vec<Project>,

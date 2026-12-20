@@ -1,0 +1,21 @@
+[package]
+name = "bearing-cli"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[[bin]]
+name = "bearing"
+path = "src/main.rs"
+
+[dependencies]
+bearing-ipc = { path = "../bearing-ipc" }
+bearing-core = { path = "../bearing-core" }
+chrono = "0.4"
+clap = { version = "4", default-features = false, features = ["derive", "std", "help", "usage", "error-context"] }
+dirs = "5"
+serde_json = "1"
+
+[dev-dependencies]
+bearing-core = { path = "../bearing-core", features = ["test-support"] }
+tempfile = "3"

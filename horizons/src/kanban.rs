@@ -1,7 +1,7 @@
 use super::*;
 use crate::domain::Column;
+use bearing_core::service::{TaskId, children};
 use calendar::Dragged;
-use horizons_core::service::{TaskId, children};
 use std::collections::HashMap;
 
 // Borrow this render's rows. Child links can cross boards, and the first

@@ -1,1 +1,1 @@
-pub(super) use horizons_core::service::search::{Filters, excluded};
+pub(super) use bearing_core::service::search::{Filters, excluded};

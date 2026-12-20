@@ -119,13 +119,13 @@ Run from `horizons/` on an idle Mac. Use the same harnesses on the baseline for 
 
 ```sh
 export TZ=UTC
-cargo test --locked --release -p horizons-core --test performance -- --ignored --nocapture
-cargo test --locked --release -p horizons-core --test scale -- --ignored --nocapture --test-threads=1
-cargo test --locked -p horizons-core --lib read_work_is_bounded -- --nocapture
-cargo test --locked -p horizons-cli --test workflow measure_routes -- --ignored --nocapture
-HORIZONS_TRACE=memory cargo test --locked -p horizons --features preview closing_five_documents -- --nocapture
-cargo test --locked -p horizons --features preview measure_list_draws -- --ignored --nocapture
-cargo build --locked --release -p horizons --features preview
+cargo test --locked --release -p bearing-core --test performance -- --ignored --nocapture
+cargo test --locked --release -p bearing-core --test scale -- --ignored --nocapture --test-threads=1
+cargo test --locked -p bearing-core --lib read_work_is_bounded -- --nocapture
+cargo test --locked -p bearing-cli --test workflow measure_routes -- --ignored --nocapture
+BEARING_TRACE=memory cargo test --locked -p bearing --features preview closing_five_documents -- --nocapture
+cargo test --locked -p bearing --features preview measure_list_draws -- --ignored --nocapture
+cargo build --locked --release -p bearing --features preview
 /usr/bin/time -l python3 scripts/trace-macos.py
 ```
 

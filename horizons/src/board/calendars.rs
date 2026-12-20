@@ -307,7 +307,7 @@ impl Board {
             let text = if self.demo {
                 "Preview sample calendars for this session. No personal data is accessed."
             } else {
-                "macOS requires full access. Horizons reads availability and keeps titles hidden. Only calendar choices are saved. Revoke access in System Settings."
+                "macOS requires full access. Bearing reads availability and keeps titles hidden. Only calendar choices are saved. Revoke access in System Settings."
             };
             return body.child(text).child(
                 div()

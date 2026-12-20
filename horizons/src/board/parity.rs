@@ -1,12 +1,12 @@
 //! Compare desktop command application, fresh reads and mutation-service writes.
 //! IDs are generated independently. Preserve row order while naming IDs by role.
 use super::*;
-use chrono::{DateTime, FixedOffset};
-use horizons_core::{
+use bearing_core::{
     Workspace,
     mutation::{Actor, ActorKind, Clock, Code, ExecutionContext, MutationPolicy, MutationRequest},
     service::{AccessPolicy, GetTaskRequest, HorizonsService, QueryContext, TaskId, TaskSummary},
 };
+use chrono::{DateTime, FixedOffset};
 use serde_json::{Value, json};
 
 struct LeapDay;
