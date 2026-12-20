@@ -84,8 +84,12 @@ jobs:
       - name: Clippy
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
 
-      - name: Tests
-        run: cargo test --workspace --locked --no-fail-fast
+      # The headless suites already ran in isolation. Include any new workspace
+      # members here automatically, without running those suites a second time.
+      - name: Test desktop and remaining workspace members
+        run: >-
+          cargo test --workspace --locked --no-fail-fast
+          --exclude horizons-core --exclude horizons-cli --exclude horizons-ipc
 
       - name: Desktop and calendar interaction tests
         if: runner.os == 'macOS'
