@@ -183,6 +183,7 @@ enum Panel {
     RestoreBackup(std::path::PathBuf),
     When(i64),
     ChooseDate(i64, Horizon),
+    Browse(Horizon),
     Repeat(i64),
     Menu(i64),
     BoardMenu(i64),
@@ -222,6 +223,7 @@ pub struct Board {
     sky: Arc<RenderImage>,
     panel: Option<Panel>,
     picker: Option<NaiveDate>,
+    move_notice: Option<(i64, Task<()>)>,
     details_width: f32,
     full: Option<(i64, details::Editor)>,
     position: Point<Pixels>,
@@ -356,6 +358,7 @@ impl Board {
             sky: landscape(),
             panel: None,
             picker: None,
+            move_notice: None,
             details_width: 440.,
             full: None,
             position: point(px(0.), px(0.)),
@@ -474,6 +477,19 @@ impl Board {
         on_capture: Option<fn(Option<&str>)>,
         cx: &mut Context<Self>,
     ) {
+        let moved = match &change {
+            Change::Edit(id, _, place, _)
+                if matches!(pending, undo::Pending::Push(_))
+                    && self.page == Page::Horizons
+                    && !place.matches(self.item(*id))
+                    && (place.lane == Horizon::Inbox
+                        || place.lane.start(place.date)
+                            != place.lane.start(self.periods[place.lane as usize])) =>
+            {
+                Some(*id)
+            }
+            _ => None,
+        };
         let capture = match &change {
             Change::Create {
                 title,
@@ -531,6 +547,21 @@ impl Board {
                             this.captured = capture;
                         }
                         this.items = saved.items;
+                        this.move_notice = moved.map(|id| {
+                            let timer = cx
+                                .background_executor()
+                                .timer(std::time::Duration::from_secs(6));
+                            (
+                                id,
+                                cx.spawn(async move |this, cx| {
+                                    timer.await;
+                                    let _ = this.update(cx, |b, cx| {
+                                        b.move_notice = None;
+                                        cx.notify()
+                                    });
+                                }),
+                            )
+                        });
                         if on_capture.is_none() {
                             this.selection.ids.clear();
                         }
@@ -563,6 +594,17 @@ impl Board {
         .detach();
         cx.notify()
     }
+    fn view_moved(&mut self, id: i64, cx: &mut Context<Self>) {
+        let item = self.item(id);
+        if item.lane == Horizon::Inbox {
+            self.page = Page::Inbox;
+        } else if let Some(date) = item.period {
+            self.periods[item.lane as usize] = date;
+        }
+        self.move_notice = None;
+        self.open(Panel::Inspect(id, None), self.position, cx)
+    }
+
     fn tick(&self, item: &Item, p: Palette, cx: &mut Context<Self>) -> impl IntoElement {
         let (id, done) = (item.id, item.done);
         div()
@@ -805,22 +847,14 @@ impl Board {
                             .text_size(px(26.))
                             .line_height(px(34.))
                             .when(today, |s| s.text_color(p.accent))
-                            .child(if lane.start(date) == lane.start(today_date()) {
-                                lane.title()
-                            } else {
-                                calendar::name(lane)
-                            }),
+                            .child(calendar::relative_title(lane, date, today_date())),
                     )
                     .when(lane != Horizon::Lifetime, |s| {
                         s.child(self.period_controls(lane, p, cx))
                     })
-                    .child(
-                        div()
-                            .text_size(px(12.))
-                            .text_color(p.muted)
-                            .mt_1()
-                            .child(lane.subtitle(date)),
-                    ),
+                    .when(lane == Horizon::Lifetime, |s| {
+                        s.child(div().text_xs().text_color(p.muted).mt_1().child("Anytime"))
+                    }),
             )
             .child(
                 div()
@@ -983,6 +1017,11 @@ impl Board {
             }
             Panel::When(id) => {
                 content = content.child(self.when_menu(id, p, cx));
+            }
+            Panel::Browse(lane) => {
+                content = content
+                    .child(format!("Show {}", calendar::name(lane).to_lowercase()))
+                    .child(self.picker(Some(self.periods[lane as usize]), true, p, cx));
             }
             Panel::ChooseDate(id, lane) => {
                 content = content.child(self.choose_period(id, lane, p, cx));
@@ -1479,6 +1518,53 @@ impl Render for Board {
                             String::new()
                         }
                     })),
+            )
+            .when(
+                self.page == Page::Horizons
+                    && self.panel.is_none()
+                    && self.full.is_none()
+                    && !self.busy,
+                |s| {
+                    s.when_some(self.move_notice.as_ref(), |s, (id, _)| {
+                        let id = *id;
+                        let item = self.item(id);
+                        let label = planning::when_label(item.lane, item.period, day);
+                        s.child(
+                            div()
+                                .absolute()
+                                .bottom(px(54.))
+                                .left_0()
+                                .right_0()
+                                .flex()
+                                .justify_center()
+                                .child(
+                                    div()
+                                        .occlude()
+                                        .flex()
+                                        .items_center()
+                                        .gap_2()
+                                        .rounded_lg()
+                                        .shadow_lg()
+                                        .bg(p.paper)
+                                        .border_1()
+                                        .border_color(p.line)
+                                        .p_2()
+                                        .text_sm()
+                                        .child(format!("Moved to {label}"))
+                                        .child(
+                                            self.action("View", p, cx, move |b, _, cx| {
+                                                b.view_moved(id, cx)
+                                            })
+                                            .text_color(p.accent),
+                                        )
+                                        .child(
+                                            self.action("Undo", p, cx, |b, _, cx| b.undo_last(cx))
+                                                .text_color(p.accent),
+                                        ),
+                                ),
+                        )
+                    })
+                },
             )
             .when_some(self.full.as_ref(), |s, (id, d)| {
                 s.child(self.document(self.item(*id), d, p, window, cx))

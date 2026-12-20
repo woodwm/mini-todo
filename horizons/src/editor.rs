@@ -336,8 +336,10 @@ impl Board {
             .py_1()
             .child(div().flex().flex_wrap().gap_1().children(choices))
             .when(!task.lane.undated(), |s| {
-                s.child(self.date_editor(task, p, cx))
-                    .child(self.picker(date, false, p, cx))
+                s.when(task.lane == Horizon::Today, |s| {
+                    s.child(self.date_editor(task, p, cx))
+                })
+                .child(self.picker(date, task.lane != Horizon::Today, p, cx))
             })
     }
 

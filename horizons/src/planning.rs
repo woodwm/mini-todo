@@ -321,12 +321,6 @@ impl Board {
                 .text_color(p.muted),
             )
             .child(div().flex().gap_1().children(choices))
-            .when(lane != Horizon::Today, |s| {
-                s.child(div().text_xs().text_color(p.muted).child(format!(
-                    "Pick any day in the {} you want.",
-                    calendar::name(lane).to_lowercase()
-                )))
-            })
             .child(self.picker(self.item(id).period, true, p, cx))
     }
 
@@ -341,6 +335,11 @@ impl Board {
                 |i| Some(i.move_to(Placement::new(Horizon::Today, date))),
                 cx,
             ),
+            Some(Panel::Browse(lane)) => {
+                self.periods[*lane as usize] = date;
+                self.panel = None;
+                self.focus.focus(w, cx);
+            }
             Some(Panel::ChooseDate(id, lane)) => {
                 let (id, lane) = (*id, *lane);
                 self.apply_when(id, Placement::new(lane, date), cx);
@@ -366,35 +365,46 @@ impl Board {
         let today = today_date();
         let month = self.picker.or(selected).unwrap_or(today);
         let expanded = direct || self.picker.is_some();
-        let show_shortcuts =
-            !matches!(self.panel, Some(Panel::ChooseDate(_, lane)) if lane != Horizon::Today);
+        let lane = match &self.panel {
+            Some(Panel::ChooseDate(_, lane) | Panel::Browse(lane)) => *lane,
+            Some(Panel::Task(t)) => t.lane,
+            _ => Horizon::Today,
+        };
+        let shortcuts: &[&str] = match lane {
+            Horizon::Week => &["This week", "Next week"],
+            Horizon::Month => &["This month", "Next month"],
+            Horizon::Year => &["This year", "Next year"],
+            _ => &["Today", "Tomorrow", "Weekend", "Next week"],
+        };
         div()
             .flex()
             .flex_col()
             .gap_1()
             .text_xs()
-            .when(show_shortcuts, |s| {
-                s.child(
-                    div().flex().justify_between().children(
-                        ["Today", "Tomorrow", "Weekend", "Next week"]
-                            .into_iter()
-                            .map(|label| {
-                                self.action(label, p, cx, move |b, w, cx| {
-                                    b.pick_date(parse_date(label, today).unwrap(), w, cx)
-                                })
-                                .px_1()
-                                .text_color(p.accent)
-                            }),
-                    ),
-                )
-            })
+            .child(div().flex().justify_between().children(
+                shortcuts.iter().copied().enumerate().map(|(i, label)| {
+                    let date = if lane == Horizon::Today {
+                        parse_date(label, today).unwrap()
+                    } else {
+                        calendar::shift(today, lane, i as i32)
+                    };
+                    self.action(label, p, cx, move |b, w, cx| b.pick_date(date, w, cx))
+                        .px_1()
+                        .text_color(p.accent)
+                }),
+            ))
             .when(!direct, |s| {
                 s.child(
                     self.action(
                         if expanded {
                             "Hide calendar"
                         } else {
-                            "Choose date…"
+                            match lane {
+                                Horizon::Week => "Choose week…",
+                                Horizon::Month => "Choose month…",
+                                Horizon::Year => "Choose year…",
+                                _ => "Choose date…",
+                            }
                         },
                         p,
                         cx,
@@ -407,28 +417,80 @@ impl Board {
                 )
             })
             .when(expanded, |s| {
-                s.child(
+                let (heading, step) = match lane {
+                    Horizon::Month => (month.year().to_string(), 12),
+                    Horizon::Year => {
+                        let start = month.year() / 10 * 10;
+                        (format!("{} – {}", start.max(1), start + 9), 120)
+                    }
+                    _ => (month.format("%B %Y").to_string(), 1),
+                };
+                let mut arrow = |label, delta| {
+                    let next = calendar::shift(month, Horizon::Month, delta);
+                    let valid = (1..=9999).contains(&next.year());
+                    self.action(label, p, cx, move |b, _, cx| {
+                        if valid {
+                            b.picker = Some(next);
+                            cx.notify()
+                        }
+                    })
+                    .text_lg()
+                    .when(!valid, |s| s.opacity(0.3))
+                };
+                let s = s.child(
                     div()
                         .flex()
                         .items_center()
                         .justify_between()
-                        .child(
-                            self.action("‹", p, cx, move |b, _, cx| {
-                                b.picker = Some(month - Months::new(1));
-                                cx.notify()
-                            })
-                            .text_lg(),
+                        .child(arrow("‹", -step))
+                        .child(heading)
+                        .child(arrow("›", step)),
+                );
+                let cell = |date: NaiveDate| {
+                    let valid = (1..=9999).contains(&date.year());
+                    div()
+                        .id(("date-pick", date.num_days_from_ce() as u64))
+                        .flex_1()
+                        .py_1()
+                        .text_center()
+                        .rounded_md()
+                        .when(lane.start(date) == lane.start(today), |s| {
+                            s.text_color(p.accent).font_weight(FontWeight::BOLD)
+                        })
+                        .when(
+                            lane.start(date) == selected.and_then(|d| lane.start(d)),
+                            |s| s.bg(p.accent).text_color(p.paper),
                         )
-                        .child(month.format("%B %Y").to_string())
-                        .child(
-                            self.action("›", p, cx, move |b, _, cx| {
-                                b.picker = Some(month + Months::new(1));
-                                cx.notify()
-                            })
-                            .text_lg(),
-                        ),
-                )
-                .child(
+                        .when(!valid, |s| s.opacity(0.3))
+                        .when(valid, |s| {
+                            s.cursor_pointer()
+                                .hover(move |s| s.bg(p.ink).text_color(p.paper))
+                        })
+                };
+                if matches!(lane, Horizon::Month | Horizon::Year) {
+                    let years = lane == Horizon::Year;
+                    let columns = if years { 5 } else { 3 };
+                    return s.children((0..if years { 2 } else { 4 }).map(|row| {
+                        div().flex().gap_1().children((0..columns).map(|col| {
+                            let index = row * columns + col;
+                            let date = if years {
+                                NaiveDate::from_ymd_opt(month.year() / 10 * 10 + index, 1, 1)
+                            } else {
+                                month.with_day(1).unwrap().with_month(index as u32 + 1)
+                            }
+                            .unwrap();
+                            cell(date)
+                                .py_2()
+                                .child(date.format(if years { "%Y" } else { "%b" }).to_string())
+                                .on_click(cx.listener(move |b, _, w, cx| {
+                                    if date.year() > 0 {
+                                        b.pick_date(date, w, cx)
+                                    }
+                                }))
+                        }))
+                    }));
+                }
+                s.child(
                     div().flex().children(
                         ["M", "T", "W", "T", "F", "S", "S"].map(|name| {
                             div().flex_1().text_center().text_color(p.muted).child(name)
@@ -436,26 +498,38 @@ impl Board {
                     ),
                 )
                 .children(calendar::weeks(month).into_iter().map(|week| {
-                    div().flex().children((0..7).map(|i| {
-                        let day = week + Duration::days(i);
-                        div()
-                            .id(("date-pick", day.num_days_from_ce() as u64))
-                            .flex_1()
-                            .py_1()
-                            .text_center()
-                            .rounded_md()
-                            .when(day.month() != month.month(), |s| s.text_color(p.muted))
-                            .when(day == today, |s| {
-                                s.text_color(p.accent).font_weight(FontWeight::BOLD)
-                            })
-                            .when(Some(day) == selected, |s| {
-                                s.bg(p.accent).text_color(p.paper)
-                            })
-                            .cursor_pointer()
-                            .hover(move |s| s.bg(p.ink).text_color(p.paper))
-                            .child(day.day().to_string())
-                            .on_click(cx.listener(move |b, _, w, cx| b.pick_date(day, w, cx)))
-                    }))
+                    let days = (0..7).map(|i| week + Duration::days(i));
+                    if lane == Horizon::Week {
+                        return cell(week)
+                            .flex_none()
+                            .flex()
+                            .w_full()
+                            .children(days.map(|day| {
+                                div()
+                                    .flex_1()
+                                    .text_center()
+                                    .when(day == today, |s| s.underline())
+                                    .when(day.month() != month.month(), |s| s.opacity(0.6))
+                                    .child(day.day().to_string())
+                            }))
+                            .on_click(cx.listener(move |b, _, w, cx| b.pick_date(week, w, cx)))
+                            .into_any_element();
+                    }
+                    div()
+                        .flex()
+                        .children(days.map(|day| {
+                            cell(day)
+                                .when(day.month() != month.month() && Some(day) != selected, |s| {
+                                    s.opacity(0.55)
+                                })
+                                .child(day.day().to_string())
+                                .on_click(cx.listener(move |b, _, w, cx| {
+                                    if (1..=9999).contains(&day.year()) {
+                                        b.pick_date(day, w, cx)
+                                    }
+                                }))
+                        }))
+                        .into_any_element()
                 }))
             })
     }
@@ -607,6 +681,69 @@ fn schedule_changes_preserve_the_title_and_undo_independently() {
     win.update(&mut app, |b, _, _| {
         assert_eq!(b.item(id).title, original.0);
         assert_eq!(b.item(id).schedule, original.1);
+    })
+    .unwrap();
+}
+
+#[cfg(all(test, target_os = "macos", feature = "preview"))]
+#[::core::prelude::v1::test]
+fn browse_and_reschedule_are_independent() {
+    let root = tempfile::tempdir().unwrap();
+    let today = today_date();
+    let db = Arc::new(store::open(root.path(), true, today).unwrap());
+    let items = store::load(&db).unwrap();
+    let id = items
+        .iter()
+        .find(|i| i.lane == Horizon::Today && i.schedule == Schedule::default() && !i.done)
+        .unwrap()
+        .id;
+    let mut app = TestAppContext::single();
+    app.update(gpui_kit::init);
+    let win = app.add_window(|w, cx| Board::new(db, items, vec![], true, w, cx));
+    let at = point(px(50.), px(50.));
+    let next = calendar::shift(today, Horizon::Month, 1);
+    let later = calendar::shift(today, Horizon::Month, 2);
+    let idx = Horizon::Month as usize;
+    for lane in [Horizon::Today, Horizon::Week, Horizon::Year, Horizon::Month] {
+        win.update(&mut app, |b, _, cx| {
+            b.page = Page::Horizons;
+            b.open(Panel::Browse(lane), at, cx);
+        })
+        .unwrap();
+        app.update_window(win.into(), |_, w, cx| w.draw(cx).clear(cx))
+            .unwrap();
+    }
+    let original = win
+        .update(&mut app, |b, w, cx| {
+            let original = b.item(id).placement(today);
+            let mut expected = b.periods;
+            expected[idx] = next;
+            b.pick_date(next, w, cx);
+            assert_eq!(b.periods, expected);
+            assert!(original.matches(b.item(id)));
+            assert!(b.undo.is_empty());
+            b.open(Panel::ChooseDate(id, Horizon::Month), at, cx);
+            b.pick_date(later, w, cx);
+            original
+        })
+        .unwrap();
+    app.run_until_parked();
+    app.update_window(win.into(), |_, w, cx| w.draw(cx).clear(cx))
+        .unwrap();
+    win.update(&mut app, |b, _, cx| {
+        assert_eq!(b.periods[idx], next);
+        assert_eq!(b.move_notice.as_ref().map(|n| n.0), Some(id));
+        b.view_moved(id, cx);
+        assert!(Placement::new(Horizon::Month, b.periods[idx]).matches(b.item(id)));
+        assert!(matches!(b.panel,Some(Panel::Inspect(task,_)) if task==id));
+        b.panel = None;
+        b.undo_last(cx);
+    })
+    .unwrap();
+    app.run_until_parked();
+    win.update(&mut app, |b, _, _| {
+        assert!(original.matches(b.item(id)));
+        assert!(b.move_notice.is_none());
     })
     .unwrap();
 }

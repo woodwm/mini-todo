@@ -16,6 +16,20 @@ pub(super) fn shift(date: NaiveDate, lane: Horizon, n: i32) -> NaiveDate {
     }
 }
 
+pub(super) fn relative_title(lane: Horizon, date: NaiveDate, today: NaiveDate) -> &'static str {
+    let period = lane.start(date);
+    if period == lane.start(today) {
+        return lane.title();
+    }
+    if period == lane.start(shift(today, lane, 1)) {
+        return ["Tomorrow", "Next week", "Next month", "Next year"][lane as usize];
+    }
+    if period == lane.start(shift(today, lane, -1)) {
+        return ["Yesterday", "Last week", "Last month", "Last year"][lane as usize];
+    }
+    name(lane)
+}
+
 pub(super) fn weeks(date: NaiveDate) -> Vec<NaiveDate> {
     let first = date.with_day(1).unwrap();
     let start = Horizon::Week.start(first).unwrap();
@@ -103,7 +117,7 @@ impl Board {
                                     field.set_value(date.to_string(), w, cx)
                                 });
                             }
-                            _ => this.periods[id] = advance(this.periods[id], Horizon::ALL[id]),
+                            _ => unreachable!(),
                         }
                         cx.notify()
                     }))
@@ -111,7 +125,79 @@ impl Board {
     }
 
     pub(super) fn period_controls(&self, lane: Horizon, p: Palette, cx: &mut Context<Self>) -> Div {
-        self.controls(lane as usize, p, cx)
+        let index = lane as usize;
+        let date = self.periods[index];
+        let now = today_date();
+        let current = lane.start(date) == lane.start(now);
+        let label = if lane == Horizon::Week {
+            let start = lane.start(date).unwrap();
+            let end = start + Duration::days(6);
+            if start.month() == end.month() {
+                format!("{}–{}", start.day(), end.format("%-d %b"))
+            } else {
+                format!("{}–{}", start.format("%-d %b"), end.format("%-d %b"))
+            }
+        } else {
+            lane.subtitle(date)
+        };
+        let arrow = |step: i32| {
+            div()
+                .id(("lane-step", index * 2 + usize::from(step > 0)))
+                .px_1()
+                .rounded_md()
+                .cursor_pointer()
+                .text_lg()
+                .hover(move |s| s.bg(p.wash))
+                .child(if step < 0 { "‹" } else { "›" })
+                .on_click(cx.listener(move |b, _, _, cx| {
+                    let next = shift(date, lane, step);
+                    if (1..=9999).contains(&next.year()) {
+                        b.periods[index] = next;
+                        cx.notify()
+                    }
+                }))
+        };
+        let left = arrow(-1);
+        let right = arrow(1);
+        div()
+            .flex()
+            .flex_col()
+            .text_xs()
+            .text_color(p.muted)
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .child(left)
+                    .child(
+                        div()
+                            .id(("browse", index))
+                            .cursor_pointer()
+                            .rounded_md()
+                            .py_1()
+                            .hover(move |s| s.text_color(p.accent))
+                            .child(format!("{label} ▾"))
+                            .on_click(cx.listener(move |b, e: &ClickEvent, _, cx| {
+                                b.open(Panel::Browse(lane), e.position(), cx)
+                            })),
+                    )
+                    .child(right),
+            )
+            .when(!current, |s| {
+                s.child(
+                    div()
+                        .id(("return-period", index))
+                        .cursor_pointer()
+                        .text_color(p.accent)
+                        .hover(|s| s.underline())
+                        .child(format!("↩ {}", lane.title()))
+                        .on_click(cx.listener(move |b, _, _, cx| {
+                            b.periods[index] = today_date();
+                            cx.notify()
+                        })),
+                )
+            })
     }
     pub(super) fn date_editor(&self, task: &TaskEditor, p: Palette, cx: &mut Context<Self>) -> Div {
         div()
@@ -388,6 +474,12 @@ impl Board {
 
 #[core::prelude::v1::test]
 fn calendar_boundaries() {
+    let end = "2026-12-31".parse().unwrap();
+    let start = "2027-01-01".parse().unwrap();
+    assert_eq!(relative_title(Horizon::Today, start, end), "Tomorrow");
+    assert_eq!(relative_title(Horizon::Week, start, end), "This week");
+    assert_eq!(relative_title(Horizon::Month, start, end), "Next month");
+    assert_eq!(relative_title(Horizon::Year, end, start), "Last year");
     let leap = "2028-02-29".parse().unwrap();
     assert_eq!(shift(leap, Horizon::Year, 1).to_string(), "2029-02-28");
     assert_eq!(shift(leap, Horizon::Month, -2).to_string(), "2027-12-29");
