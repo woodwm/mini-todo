@@ -21,62 +21,106 @@ impl Render for Reorder {
     }
 }
 
-struct Hint(&'static str);
+struct Hint(SharedString);
 impl Render for Hint {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
         div()
             .bg(rgb(0x292c36))
             .text_color(rgb(0xffffff))
             .text_xs()
+            .max_w(px(320.))
             .rounded_md()
             .px_2()
             .py_1()
-            .child(self.0)
+            .child(self.0.clone())
     }
 }
-pub(super) fn hint(text: &'static str) -> impl Fn(&mut Window, &mut App) -> AnyView {
-    move |_, cx| cx.new(|_| Hint(text)).into()
+pub(super) fn hint(text: impl Into<SharedString>) -> impl Fn(&mut Window, &mut App) -> AnyView {
+    let text = text.into();
+    move |_, cx| cx.new(|_| Hint(text.clone())).into()
+}
+
+pub(super) fn day_label(date: NaiveDate, today: NaiveDate) -> String {
+    date.format(if date.year() == today.year() {
+        "%a %-d %b"
+    } else {
+        "%a %-d %b %Y"
+    })
+    .to_string()
+}
+
+pub(super) fn month_label(date: NaiveDate, today: NaiveDate) -> String {
+    date.format(if date.year() == today.year() {
+        "%b"
+    } else {
+        "%b %Y"
+    })
+    .to_string()
+}
+
+fn range_at(start: NaiveDate, end: NaiveDate, today: NaiveDate) -> String {
+    let cross_year = start.year() != end.year();
+    let same_month = !cross_year && start.month() == end.month();
+    let first = if cross_year {
+        "%-d %b %Y"
+    } else if same_month {
+        "%-d"
+    } else {
+        "%-d %b"
+    };
+    let last = if cross_year || end.year() != today.year() {
+        "%-d %b %Y"
+    } else {
+        "%-d %b"
+    };
+    let dash = if same_month { "–" } else { " – " };
+    format!("{}{dash}{}", start.format(first), end.format(last))
 }
 
 pub(super) fn range_label(start: NaiveDate, end: NaiveDate) -> String {
-    let first = if start.year() != end.year() {
-        "%-d %b %Y"
-    } else if start.month() != end.month() {
-        "%-d %b"
-    } else {
-        "%-d"
-    };
-    format!("{}–{}", start.format(first), end.format("%-d %b %Y"))
+    range_at(start, end, today_date())
 }
 
 pub(super) fn item_when(item: &Item, today: NaiveDate) -> String {
     match item.day_range() {
-        Some((start, end)) if start != end => range_label(start, end),
+        Some((start, end)) if start != end => range_at(start, end, today),
         _ => when_label(item.lane, item.period, today),
     }
 }
 
 pub(super) fn when_label(lane: Horizon, date: Option<NaiveDate>, today: NaiveDate) -> String {
-    match lane {
-        Horizon::Inbox => "Inbox · Unscheduled".into(),
-        Horizon::Lifetime => "Lifetime · Anytime".into(),
-        lane => match date {
-            None => "Choose a date".into(),
-            Some(d) => match lane {
-                Horizon::Today if d == today => format!("Today, {}", d.format("%-d %b")),
-                Horizon::Today if d == today + Duration::days(1) => {
-                    format!("Tomorrow, {}", d.format("%-d %b"))
-                }
-                Horizon::Today => d.format("%a, %-d %b %Y").to_string(),
-                Horizon::Week => lane
-                    .start(d)
-                    .unwrap()
-                    .format("Week of %-d %b %Y")
-                    .to_string(),
-                _ => lane.subtitle(d),
-            },
-        },
+    match (lane, date) {
+        (Horizon::Inbox, _) => "Inbox · Unscheduled".into(),
+        (Horizon::Lifetime, _) => "Lifetime · Anytime".into(),
+        (_, None) => "Choose a date".into(),
+        (Horizon::Today, Some(d)) => day_label(d, today),
+        (Horizon::Week, Some(d)) => {
+            let monday = lane.start(d).unwrap();
+            range_at(monday, monday + Duration::days(6), today)
+        }
+        (Horizon::Month, Some(d)) => month_label(d, today),
+        (Horizon::Year, Some(d)) => d.year().to_string(),
     }
+}
+
+#[::core::prelude::v1::test]
+fn period_formats() {
+    let date = |s: &str| s.parse::<NaiveDate>().unwrap();
+    let today = date("2026-12-20");
+    assert_eq!(day_label(today, today), "Sun 20 Dec");
+    assert_eq!(month_label(date("2027-01-01"), today), "Jan 2027");
+    for (a, b, label) in [
+        ("2026-12-14", "2026-12-20", "14–20 Dec"),
+        ("2025-12-14", "2025-12-20", "14–20 Dec 2025"),
+        ("2026-11-30", "2026-12-06", "30 Nov – 6 Dec"),
+        ("2026-12-28", "2027-01-03", "28 Dec 2026 – 3 Jan 2027"),
+    ] {
+        assert_eq!(range_at(date(a), date(b), today), label);
+    }
+    assert_eq!(
+        when_label(Horizon::Week, Some(date("2027-01-01")), today),
+        "28 Dec 2026 – 3 Jan 2027"
+    );
 }
 
 impl Board {

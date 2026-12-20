@@ -44,7 +44,7 @@ impl Render for SpanDrag {
     fn render(&mut self, w: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
         let (a, b) = self.proposed(w.mouse_position().x);
         let label = if a == b {
-            a.format("%-d %b %Y").to_string()
+            planning::day_label(a, today_date())
         } else {
             planning::range_label(a, b)
         };
