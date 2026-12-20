@@ -59,7 +59,11 @@ pub fn read_snapshot(db: &Database, include_notes: bool) -> Result<(Vec<Item>, V
     })
 }
 
-fn query_items(c: &Connection, only: Option<i64>, include_notes: bool) -> Result<Vec<Item>> {
+pub(crate) fn query_items(
+    c: &Connection,
+    only: Option<i64>,
+    include_notes: bool,
+) -> Result<Vec<Item>> {
     let notes = if include_notes {
         "placements.notes"
     } else {

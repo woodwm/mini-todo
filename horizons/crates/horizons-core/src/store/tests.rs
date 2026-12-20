@@ -7,6 +7,26 @@ use chrono::NaiveDate;
 use mini_todo_core::{Database, ids};
 use rusqlite::Result;
 
+// The v4 and v7 fixtures alter placements, so remove the v9 triggers first.
+pub(super) fn remove_v9_schema(tx: &rusqlite::Transaction<'_>) -> Result<()> {
+    let triggers = tx
+        .prepare(
+            "SELECT name FROM sqlite_schema WHERE type='trigger' AND name GLOB 'hz_revision_*'",
+        )?
+        .query_map([], |row| row.get::<_, String>(0))?
+        .collect::<Result<Vec<_>>>()?;
+    for name in triggers {
+        tx.execute_batch(&format!("DROP TRIGGER {name}"))?;
+    }
+    tx.execute_batch(
+        "DROP TABLE task_revisions;
+         DROP TABLE project_revisions;
+         DROP TABLE mutation_receipts;
+         DROP TABLE workspace_metadata;
+         DELETE FROM horizons_migrations WHERE version>=9;",
+    )
+}
+
 fn populate_large_tasks(db: &Database, count: i64) {
     db.with_transaction(|tx| -> Result<()> {
         let mut insert =
@@ -214,8 +234,9 @@ fn migrate_legacy_email_and_personal_notes_once() {
     .unwrap()[0]
         .id;
     db.with_transaction(|tx|->Result<()>{
+            remove_v9_schema(tx)?;
             tx.execute_batch("ALTER TABLE placements ADD COLUMN email_html TEXT;
-                DELETE FROM horizons_migrations WHERE version=8;
+                DELETE FROM horizons_migrations WHERE version>=8;
                 INSERT INTO horizons_migrations VALUES(7);")?;
             tx.execute("UPDATE placements SET notes='My own edits', email_html='<p>Please <b>review</b></p>' WHERE item=?1",[id])?;
             Ok(())
@@ -639,5 +660,97 @@ fn snapshot_skips_decoding_unrequested_notes() -> Result<()> {
     db.with_connection(|c| c.execute("UPDATE placements SET notes=CAST(x'FF' AS TEXT)", []))?;
     assert!(!super::read_snapshot(&db, false)?.0.is_empty());
     assert!(super::read_snapshot(&db, true).is_err());
+    Ok(())
+}
+
+#[test]
+fn migration_from_v8_is_atomic_and_reopening_does_not_reseed_revisions() -> Result<()> {
+    use super::revisions;
+    let dir = tempfile::tempdir().unwrap();
+    let day = "2028-02-29".parse().unwrap();
+    let db = open(dir.path(), false, day).unwrap();
+    commit(&db, Change::Project(7, Some("Research".into())))?;
+    let task = commit(
+        &db,
+        create("Draft".into(), Placement::new(Today, day), None),
+    )?
+    .created
+    .unwrap();
+    commit(&db, Change::Assign(task, Some((7, None))))?;
+    super::autosave(&db, task, "Draft", "Personal notes", "Work")?;
+    db.with_transaction(|tx| -> Result<()> {
+        remove_v9_schema(tx)?;
+        // A v8 profile may have never used these optional features.
+        tx.execute_batch(
+            "DROP TABLE completion_days;
+             DROP TABLE task_spans;
+             DROP TABLE period_notes;
+             CREATE TRIGGER fail_upgrade BEFORE INSERT ON horizons_migrations
+             WHEN NEW.version=9 BEGIN SELECT RAISE(ABORT,'interrupted'); END;",
+        )
+    })?;
+    drop(db);
+    assert!(open(dir.path(), false, day).is_err());
+    {
+        let c = rusqlite::Connection::open(dir.path().join("data.db"))?;
+        let version: i64 =
+            c.query_row("SELECT max(version) FROM horizons_migrations", [], |r| {
+                r.get(0)
+            })?;
+        assert_eq!(version, 8);
+        assert!(
+            !c.prepare(
+                "SELECT 1 FROM sqlite_schema WHERE name IN ('workspace_metadata','task_revisions',
+             'project_revisions','mutation_receipts','completion_days','task_spans','period_notes')
+             OR name GLOB 'hz_revision_*'",
+            )?
+            .exists([])?
+        );
+        c.execute_batch("DROP TRIGGER fail_upgrade")?;
+    }
+    let snapshot = |db: &Database| {
+        db.with_connection(|c| {
+            Ok((
+                revisions::generation(c)?,
+                revisions::counter(c)?,
+                revisions::task(c, task)?,
+                revisions::project(c, 7)?,
+            ))
+        })
+    };
+    let db = open(dir.path(), false, day).unwrap();
+    let item = load(&db)?.remove(0);
+    assert_eq!(item.id, task);
+    assert_eq!(item.project, Some(7));
+    assert_eq!(item.notes, "Personal notes");
+    assert_eq!(item.tags, "Work");
+    let seeded = snapshot(&db)?;
+    assert_eq!(seeded.0.len(), 32);
+    assert!(seeded.2 > 0 && seeded.3 > 0);
+    commit(&db, Change::Priority(task, true))?;
+    let edited = snapshot(&db)?;
+    assert!(edited.2 > seeded.2);
+    drop(db);
+    let db = open(dir.path(), false, day).unwrap();
+    assert_eq!(snapshot(&db)?, edited);
+    Ok(())
+}
+
+#[test]
+fn unsupported_horizons_version_is_left_intact() -> Result<()> {
+    let dir = tempfile::tempdir().unwrap();
+    let day = "2028-02-29".parse().unwrap();
+    let db = open(dir.path(), false, day).unwrap();
+    let generation = db.with_connection(super::revisions::generation)?;
+    db.with_connection(|c| c.execute_batch("INSERT INTO horizons_migrations VALUES(10)"))?;
+    drop(db);
+    assert!(open(dir.path(), false, day).is_err());
+    let c = rusqlite::Connection::open(dir.path().join("data.db"))?;
+    assert_eq!(super::revisions::generation(&c)?, generation);
+    assert_eq!(
+        c.query_row("SELECT max(version) FROM horizons_migrations", [], |r| r
+            .get::<_, i64>(0))?,
+        10
+    );
     Ok(())
 }

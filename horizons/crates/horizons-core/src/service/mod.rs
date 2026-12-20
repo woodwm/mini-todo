@@ -28,6 +28,8 @@ mod projects;
 pub mod search;
 mod tasks;
 mod types;
+mod versioned;
+pub use versioned::*;
 
 pub use agenda::*;
 pub use context::*;
@@ -75,14 +77,26 @@ impl HorizonsService {
         if notes && !self.policy.allow_task_notes {
             return Err(ServiceError::PermissionDenied);
         }
+        self.validate_date()?;
+        let (items, projects) =
+            store::read_snapshot(&self.database, notes).map_err(|_| ServiceError::StorageError)?;
+        Ok(self.project_snapshot(items, projects))
+    }
+
+    fn validate_date(&self) -> Result<()> {
         let day = self.query.reference_date;
         DateRange {
             start: day,
             end: day,
         }
-        .validate()?;
-        let (mut items, mut projects) =
-            store::read_snapshot(&self.database, notes).map_err(|_| ServiceError::StorageError)?;
+        .validate()
+    }
+
+    fn project_snapshot(
+        &self,
+        mut items: Vec<domain::Item>,
+        mut projects: Vec<domain::Project>,
+    ) -> PlanningSnapshot {
         // Deleting a board clears its name but preserves its tasks and old links for undo.
         // Distinguish those orphan links from boards hidden by policy.
         let allowed = |p: &domain::Project| {
@@ -115,12 +129,12 @@ impl HorizonsService {
         for task in &mut items {
             task.progress = progress.remove(&task.id).unwrap_or_default();
         }
-        Ok(PlanningSnapshot {
+        PlanningSnapshot {
             items,
             projects,
             query: self.query.clone(),
             policy: self.policy,
-        })
+        }
     }
 
     pub fn list_tasks(&self, filter: TaskFilter) -> Result<Page<TaskSummary>> {

@@ -104,7 +104,7 @@ Open **Inbox** or launch with `--inbox`. Type a task and press Return to save it
 
 Choose **Today** to move an item out of Inbox and onto today’s plan, or **When** to choose another date. **Expand Today ↗** opens the same focus view as the Today column in Horizons. Choose **← Horizons** to return to the five columns. Use **Plan from Inbox** below today’s tasks to review the remaining unplanned items. To move a day task back, right-click it and choose **When → Inbox → Apply**. A warning appears if the move will clear a time block or repeat rule. Completed Inbox tasks appear under **Completed**. The sidebar count includes only open Inbox items.
 
-The first launch upgrades the local Horizons schema to version 8 in a transaction. Version 7 email copies are converted to Markdown. When edited notes differ from the message, the original email is appended below them. Plain-text notes remain in place. Existing board tasks start in the first workflow column with their dates and completion states intact. Use this build for upgraded profiles. Older versions do not understand deleted items, boards or schedules.
+The first launch upgrades the local Horizons schema to version 9 in a transaction. Version 9 tracks revisions and request receipts. Restoring a version 8 or 9 snapshot upgrades a private copy and invalidates previous mutation requests. Version 7 email copies are converted to Markdown. When edited notes differ from the message, the original email is appended below them. Plain-text notes remain in place. Existing board tasks start in the first workflow column with their dates and completion states intact. Use this build for upgraded profiles. Older versions do not understand deleted items, boards or schedules.
 
 ## Organising tasks
 

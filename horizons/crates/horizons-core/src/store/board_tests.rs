@@ -30,6 +30,7 @@ fn migrate_board_and_move_cards_without_rescheduling() {
     .unwrap();
     // Reproduce a v4 project with one assigned, scheduled task.
     db.with_transaction(|tx| -> Result<()> {
+        super::tests::remove_v9_schema(tx)?;
         tx.execute_batch(
             "DROP TABLE board_columns;
                 ALTER TABLE placements DROP COLUMN board_column;

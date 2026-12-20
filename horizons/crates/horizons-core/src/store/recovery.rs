@@ -1,6 +1,7 @@
 use super::{
-    load, load_projects,
+    load, load_projects, migrations,
     queries::{projects, read},
+    revisions,
 };
 use chrono::Local;
 use mini_todo_core::Database;
@@ -73,11 +74,14 @@ fn validate(c: &Connection) -> Result<()> {
     })?;
     let invalid:bool=c.query_row("SELECT EXISTS(SELECT 1 FROM placements WHERE lane NOT BETWEEN 0 AND 5 OR cadence NOT BETWEEN 0 AND 4) OR EXISTS(SELECT 1 FROM template_steps WHERE lane NOT BETWEEN 0 AND 5)",[],|r|r.get(0))?;
     if integrity != "ok"
-        || version != 8
+        || !matches!(version, 8 | 9)
         || invalid
         || c.prepare("PRAGMA foreign_key_check")?.exists([])?
     {
         return Err(rusqlite::Error::InvalidQuery);
+    }
+    if version == 9 {
+        revisions::validate(c)?;
     }
     c.prepare("SELECT name,value FROM horizons_preferences")?;
     c.prepare("SELECT owner,child FROM deleted_links")?;
@@ -87,23 +91,29 @@ fn validate(c: &Connection) -> Result<()> {
     Ok(())
 }
 
-pub fn snapshot(db: &Database, kind: &str) -> Outcome<PathBuf> {
+fn snapshot_path(db: &Database, kind: &str) -> Outcome<PathBuf> {
     let dir = directory(db)?.join("Snapshots");
     fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    let path = dir.join(format!(
+    Ok(dir.join(format!(
         "{} {kind}.db",
         Local::now().format("%Y-%m-%d %H-%M-%S%.6f")
-    ));
+    )))
+}
+
+fn write_snapshot(c: &Connection, path: &Path) -> Result<()> {
     let temp = path.with_extension("partial");
-    db.with_connection(|c| {
-        c.backup(DatabaseName::Main, &temp, None)?;
-        validate(&Connection::open_with_flags(
-            &temp,
-            OpenFlags::SQLITE_OPEN_READ_ONLY,
-        )?)
-    })
-    .map_err(|e| e.to_string())?;
-    fs::rename(&temp, &path).map_err(|e| e.to_string())?;
+    c.backup(DatabaseName::Main, &temp, None)?;
+    validate(&Connection::open_with_flags(
+        &temp,
+        OpenFlags::SQLITE_OPEN_READ_ONLY,
+    )?)?;
+    fs::rename(&temp, path).map_err(|_| rusqlite::Error::InvalidPath(path.to_owned()))
+}
+
+pub fn snapshot(db: &Database, kind: &str) -> Outcome<PathBuf> {
+    let path = snapshot_path(db, kind)?;
+    db.with_connection(|c| write_snapshot(c, &path))
+        .map_err(|e| e.to_string())?;
     Ok(path)
 }
 
@@ -143,26 +153,44 @@ pub fn daily(db: &Database) -> Outcome<()> {
     Ok(())
 }
 
+fn copy_database(source: &Connection, destination: &mut Connection) -> Result<()> {
+    let backup = Backup::new(source, destination)?;
+    match backup.step(-1)? {
+        StepResult::Done => Ok(()),
+        _ => Err(rusqlite::Error::InvalidQuery),
+    }
+}
+
+fn prepare_restore(path: &Path) -> Result<Connection> {
+    let source = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+    // An empty SQLite filename creates a private temporary database. Do all
+    // migration and validation there, with no changes to the user's backup.
+    let mut staging = Connection::open("")?;
+    copy_database(&source, &mut staging)?;
+    validate(&staging)?;
+    let tx = staging.transaction()?;
+    migrations::migrate(&tx, false, Local::now().date_naive())?;
+    revisions::rotate(&tx)?;
+    tx.commit()?;
+    validate(&staging)?;
+    Ok(staging)
+}
+
 pub fn restore(db: &Database, path: &Path) -> Outcome<()> {
     if !snapshots(db)?.iter().any(|p| p == path) {
         return Err("Snapshot is missing".into());
     }
-    let source = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)
-        .map_err(|e| e.to_string())?;
-    source.execute_batch("BEGIN").map_err(|e| e.to_string())?;
-    validate(&source).map_err(|e| format!("Invalid Horizons backup: {e}"))?;
-    snapshot(db, "before restore")?;
-    // SQLite replaces the live database atomically, including WAL-backed data.
+    let staging = prepare_restore(path).map_err(|e| format!("Invalid Horizons backup: {e}"))?;
+    let safety = snapshot_path(db, "before restore")?;
+    // Keep the profile connection locked from the safety copy through the
+    // atomic SQLite replacement so no application write can fall in between.
     db.with_connection(|live| {
+        write_snapshot(live, &safety)?;
         let mut dest = Connection::open_with_flags(
             live.path().ok_or(rusqlite::Error::InvalidQuery)?,
             OpenFlags::SQLITE_OPEN_READ_WRITE,
         )?;
-        let backup = Backup::new(&source, &mut dest)?;
-        match backup.step(-1)? {
-            StepResult::Done => Ok(()),
-            _ => Err(rusqlite::Error::InvalidQuery),
-        }
+        copy_database(&staging, &mut dest)
     })
     .map_err(|e| e.to_string())
 }
@@ -314,6 +342,93 @@ mod tests {
         assert_eq!(load(&db).unwrap()[0].title, "Modified");
         assert_eq!(load(&db).unwrap()[0].notes, "Edited");
     }
+    #[test]
+    fn restoring_v8_upgrades_only_the_temporary_copy() {
+        let dir = tempfile::tempdir().unwrap();
+        let day = Local::now().date_naive();
+        let db = open(dir.path(), true, day).unwrap();
+        let id = load(&db).unwrap()[0].id;
+        let backup = snapshot(&db, "legacy").unwrap();
+        {
+            let mut source = Connection::open(&backup).unwrap();
+            let tx = source.transaction().unwrap();
+            crate::store::tests::remove_v9_schema(&tx).unwrap();
+            tx.execute_batch(
+                "DROP TABLE IF EXISTS task_spans;
+                              DROP TABLE IF EXISTS period_notes;
+                              DROP TABLE IF EXISTS completion_days;",
+            )
+            .unwrap();
+            tx.commit().unwrap();
+        }
+        let original = fs::read(&backup).unwrap();
+        let generation = db.with_connection(revisions::generation).unwrap();
+        commit(&db, Change::Priority(id, true)).unwrap();
+        restore(&db, &backup).unwrap();
+        assert_eq!(fs::read(&backup).unwrap(), original);
+        db.with_connection(revisions::validate).unwrap();
+        assert_ne!(
+            generation,
+            db.with_connection(revisions::generation).unwrap()
+        );
+        let revision = || db.with_connection(|c| revisions::task(c, id)).unwrap();
+        let before = revision();
+        let priority = load(&db).unwrap()[0].priority;
+        commit(&db, Change::Priority(id, !priority)).unwrap();
+        assert!(revision() > before);
+    }
+
+    #[test]
+    fn each_restore_starts_a_new_generation_without_replaying_receipts() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = open(dir.path(), true, Local::now().date_naive()).unwrap();
+        db.with_connection(|c| {
+            c.execute("INSERT INTO mutation_receipts(workspace,actor,request_id,digest,generation,change_id,metadata,expires)
+                       VALUES('workspace','actor','request',x'00',?1,'change','{}',100)", [revisions::generation(c)?])?;
+            Ok(())
+        }).unwrap();
+        let backup = snapshot(&db, "manual").unwrap();
+        let original = fs::read(&backup).unwrap();
+        let mut previous = db.with_connection(revisions::generation).unwrap();
+        for _ in 0..2 {
+            restore(&db, &backup).unwrap();
+            let generation = db.with_connection(revisions::generation).unwrap();
+            assert_ne!(generation, previous);
+            previous = generation;
+            assert!(
+                !db.with_connection(|c| c.prepare("SELECT 1 FROM mutation_receipts")?.exists([]))
+                    .unwrap()
+            );
+            assert_eq!(fs::read(&backup).unwrap(), original);
+        }
+    }
+
+    #[test]
+    fn restore_rejects_unknown_versions_and_incomplete_revision_schema_before_replacement() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = open(dir.path(), true, Local::now().date_naive()).unwrap();
+        let generation = db.with_connection(revisions::generation).unwrap();
+        for sql in [
+            "INSERT INTO horizons_migrations VALUES (10)",
+            "DROP TABLE mutation_receipts",
+            "CREATE TABLE bad AS SELECT * FROM mutation_receipts; DROP TABLE mutation_receipts; ALTER TABLE bad RENAME TO mutation_receipts",
+        ] {
+            let backup = snapshot(&db, "manual").unwrap();
+            Connection::open(&backup)
+                .unwrap()
+                .execute_batch(sql)
+                .unwrap();
+            let original = fs::read(&backup).unwrap();
+            assert!(restore(&db, &backup).is_err());
+            assert_eq!(fs::read(&backup).unwrap(), original);
+            assert_eq!(
+                db.with_connection(revisions::generation).unwrap(),
+                generation
+            );
+        }
+        assert_eq!(snapshots(&db).unwrap().len(), 3);
+    }
+
     #[test]
     fn notes_export_and_restore_across_pre_note_snapshots() {
         use crate::domain::{Horizon, Placement};

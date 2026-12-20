@@ -1,7 +1,8 @@
-mod migrations;
+pub(crate) mod migrations;
 mod mutations;
 pub(crate) mod queries;
 pub mod recovery;
+pub(crate) mod revisions;
 
 #[cfg(test)]
 mod board_tests;

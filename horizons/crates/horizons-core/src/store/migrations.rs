@@ -2,37 +2,73 @@ use super::mutations::{insert, write_columns};
 use crate::domain::{Horizon, workflow};
 use chrono::NaiveDate;
 use mini_todo_core::Database;
-use rusqlite::{Connection, Result};
+use rusqlite::{Connection, OpenFlags, Result, Transaction};
 use std::path::Path;
 
+const VERSION: i64 = 9;
+
 pub fn open(dir: &Path, demo: bool, date: NaiveDate) -> std::result::Result<Database, String> {
-    let db = Database::open(&dir.join("data.db"))?;
-    db.with_transaction(|tx| -> Result<()> {
+    let path = dir.join("data.db");
+    // Database::open also runs shared migrations and changes journal mode. Reject
+    // newer Horizons profiles before allowing it to touch the database.
+    if path.try_exists().map_err(|e| e.to_string())? {
+        let c = Connection::open_with_flags(&path, OpenFlags::SQLITE_OPEN_READ_ONLY)
+            .map_err(|e| e.to_string())?;
+        let found = version(&c).map_err(|e| e.to_string())?;
+        if found > VERSION {
+            return Err(format!(
+                "Horizons schema {found} is newer than supported version {VERSION}"
+            ));
+        }
+    }
+    let db = Database::open(&path)?;
+    db.with_transaction(|tx| migrate(tx, demo, date))
+        .map_err(|e| e.to_string())?;
+    Ok(db)
+}
+
+fn version(c: &Connection) -> Result<i64> {
+    if !c
+        .prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='horizons_migrations'")?
+        .exists([])?
+    {
+        return Ok(0);
+    }
+    c.query_row(
+        "SELECT coalesce(max(version),0) FROM horizons_migrations",
+        [],
+        |r| r.get(0),
+    )
+}
+
+pub(crate) fn migrate(tx: &Transaction<'_>, demo: bool, date: NaiveDate) -> Result<()> {
+    let version = version(tx)?;
+    if !(0..=VERSION).contains(&version) {
+        return Err(rusqlite::Error::InvalidQuery);
+    }
+    if version == VERSION {
+        return super::revisions::validate(tx);
+    }
+    tx.execute_batch(
+        "CREATE TABLE IF NOT EXISTS horizons_migrations(version INTEGER PRIMARY KEY)",
+    )?;
+    if version == 0 {
         tx.execute_batch(
-            "CREATE TABLE IF NOT EXISTS horizons_migrations(version INTEGER PRIMARY KEY)",
-        )?;
-        let version: i64 = tx.query_row(
-            "SELECT coalesce(max(version),0) FROM horizons_migrations",
-            [],
-            |r| r.get(0),
-        )?;
-        if version == 0 {
-            tx.execute_batch(
-                "CREATE TABLE placements (
+            "CREATE TABLE placements (
                 item INTEGER PRIMARY KEY REFERENCES todos(id) ON DELETE CASCADE,
                 lane INTEGER NOT NULL CHECK(lane BETWEEN 0 AND 4),
                 period TEXT, parent INTEGER REFERENCES todos(id) ON DELETE SET NULL,
                 CHECK ((lane=4) = (period IS NULL))
             );
             INSERT INTO horizons_migrations VALUES (1);",
-            )?;
-            if demo {
-                seed(tx, date)?;
-            }
+        )?;
+        if demo {
+            seed(tx, date)?;
         }
-        if version<2 {
-            // Preserve the five original lane numbers. Inbox is a separate undated lane.
-            tx.execute_batch("CREATE TABLE placements_v2 (
+    }
+    if version < 2 {
+        // Preserve the five original lane numbers. Inbox is a separate undated lane.
+        tx.execute_batch("CREATE TABLE placements_v2 (
                 item INTEGER PRIMARY KEY REFERENCES todos(id) ON DELETE CASCADE,
                 lane INTEGER NOT NULL CHECK(lane BETWEEN 0 AND 5),
                 period TEXT, parent INTEGER REFERENCES todos(id) ON DELETE SET NULL,
@@ -42,9 +78,9 @@ pub fn open(dir: &Path, demo: bool, date: NaiveDate) -> std::result::Result<Data
             DROP TABLE placements;
             ALTER TABLE placements_v2 RENAME TO placements;
             INSERT INTO horizons_migrations VALUES (2);")?;
-        }
-        if version<3{
-            tx.execute_batch("CREATE TABLE projects(id INTEGER PRIMARY KEY, name TEXT COLLATE NOCASE UNIQUE);
+    }
+    if version < 3 {
+        tx.execute_batch("CREATE TABLE projects(id INTEGER PRIMARY KEY, name TEXT COLLATE NOCASE UNIQUE);
                 ALTER TABLE placements ADD COLUMN project INTEGER REFERENCES projects(id);
                 ALTER TABLE placements ADD COLUMN removed INTEGER NOT NULL DEFAULT 0;
                 ALTER TABLE placements ADD COLUMN cadence INTEGER NOT NULL DEFAULT 0 CHECK(cadence BETWEEN 0 AND 4);
@@ -55,19 +91,22 @@ pub fn open(dir: &Path, demo: bool, date: NaiveDate) -> std::result::Result<Data
                 CREATE UNIQUE INDEX occurrence ON placements(previous);
                 CREATE INDEX placement_parent ON placements(parent);
                 INSERT INTO horizons_migrations VALUES (3);")?;
-        }
-        if version < 4 {
-            tx.execute_batch("ALTER TABLE projects ADD COLUMN style INTEGER NOT NULL DEFAULT 0;
+    }
+    if version < 4 {
+        tx.execute_batch(
+            "ALTER TABLE projects ADD COLUMN style INTEGER NOT NULL DEFAULT 0;
                 ALTER TABLE projects ADD COLUMN favourite INTEGER NOT NULL DEFAULT 0;
                 ALTER TABLE projects ADD COLUMN archived INTEGER NOT NULL DEFAULT 0;
                 CREATE TABLE template_steps(
                     project INTEGER REFERENCES projects(id) ON DELETE CASCADE,
                     position INTEGER, title TEXT NOT NULL, lane INTEGER CHECK(lane BETWEEN 0 AND 5),
                     parent INTEGER, PRIMARY KEY(project,position));
-                INSERT INTO horizons_migrations VALUES (4);")?;
-        }
-        if version<5 {
-            tx.execute_batch("CREATE TABLE board_columns(
+                INSERT INTO horizons_migrations VALUES (4);",
+        )?;
+    }
+    if version < 5 {
+        tx.execute_batch(
+            "CREATE TABLE board_columns(
                 project INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
                 col INTEGER NOT NULL, position INTEGER NOT NULL, name TEXT NOT NULL,
                 color INTEGER NOT NULL, collapsed INTEGER NOT NULL, PRIMARY KEY(project,col));
@@ -75,36 +114,53 @@ pub fn open(dir: &Path, demo: bool, date: NaiveDate) -> std::result::Result<Data
                 ALTER TABLE placements ADD COLUMN deadline TEXT;
                 ALTER TABLE template_steps ADD COLUMN board_column INTEGER NOT NULL DEFAULT 0;
                 UPDATE placements SET board_column=0 WHERE project IS NOT NULL;
-                INSERT INTO horizons_migrations VALUES(5);")?;
-            let boards=tx.prepare("SELECT id,style FROM projects")?.query_map([],|r|Ok((r.get::<_,i64>(0)?,r.get::<_,usize>(1)?)))?.collect::<Result<Vec<_>>>()?;
-            for (id,style) in boards{write_columns(tx,id,&workflow(style))?;}
+                INSERT INTO horizons_migrations VALUES(5);",
+        )?;
+        let boards = tx
+            .prepare("SELECT id,style FROM projects")?
+            .query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, usize>(1)?)))?
+            .collect::<Result<Vec<_>>>()?;
+        for (id, style) in boards {
+            write_columns(tx, id, &workflow(style))?;
         }
-        if version < 6 {
-            tx.execute_batch("ALTER TABLE placements ADD COLUMN notes TEXT NOT NULL DEFAULT '';
+    }
+    if version < 6 {
+        tx.execute_batch(
+            "ALTER TABLE placements ADD COLUMN notes TEXT NOT NULL DEFAULT '';
                 ALTER TABLE placements ADD COLUMN tags TEXT NOT NULL DEFAULT '';
-                INSERT INTO horizons_migrations VALUES(6);")?;
+                INSERT INTO horizons_migrations VALUES(6);",
+        )?;
+    }
+    if version == 7 {
+        // Keep personal edits and import any distinct message into the same document.
+        let legacy = tx
+            .prepare("SELECT item,notes,email_html FROM placements WHERE email_html IS NOT NULL")?
+            .query_map([], |r| {
+                Ok((
+                    r.get::<_, i64>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, String>(2)?,
+                ))
+            })?
+            .collect::<Result<Vec<_>>>()?;
+        for (id, notes, html) in legacy {
+            let markdown = crate::reader::migrate(&notes, &html);
+            tx.execute(
+                "UPDATE placements SET notes=?1 WHERE item=?2",
+                (markdown, id),
+            )?;
         }
-        if version == 7 {
-            // Keep personal edits and import any distinct message into the same document.
-            let legacy = tx.prepare("SELECT item,notes,email_html FROM placements WHERE email_html IS NOT NULL")?
-                .query_map([], |r| Ok((r.get::<_,i64>(0)?,r.get::<_,String>(1)?,r.get::<_,String>(2)?)))?
-                .collect::<Result<Vec<_>>>()?;
-            for (id, notes, html) in legacy {
-                let markdown = crate::reader::migrate(&notes, &html);
-                tx.execute("UPDATE placements SET notes=?1 WHERE item=?2", (markdown,id))?;
-            }
-            tx.execute_batch("ALTER TABLE placements DROP COLUMN email_html;")?;
-        }
-        tx.execute_batch("CREATE TABLE IF NOT EXISTS priorities(item INTEGER PRIMARY KEY REFERENCES todos(id) ON DELETE CASCADE);")?;
-        tx.execute_batch("CREATE TABLE IF NOT EXISTS horizons_preferences(name TEXT PRIMARY KEY,value TEXT NOT NULL);
+        tx.execute_batch("ALTER TABLE placements DROP COLUMN email_html;")?;
+    }
+    tx.execute_batch("CREATE TABLE IF NOT EXISTS priorities(item INTEGER PRIMARY KEY REFERENCES todos(id) ON DELETE CASCADE);")?;
+    tx.execute_batch("CREATE TABLE IF NOT EXISTS horizons_preferences(name TEXT PRIMARY KEY,value TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS deleted_links(owner INTEGER, child INTEGER, PRIMARY KEY(owner,child));")?;
-        if version < 8 {
-            tx.execute_batch("INSERT INTO horizons_migrations VALUES (8);")?;
-        }
-        Ok(())
-    })
-    .map_err(|e| e.to_string())?;
-    Ok(db)
+    if version < 8 {
+        tx.execute_batch("INSERT INTO horizons_migrations VALUES (8);")?;
+    }
+    super::revisions::initialize(tx)?;
+    tx.execute("INSERT INTO horizons_migrations VALUES(?1)", [VERSION])?;
+    super::revisions::validate(tx)
 }
 
 fn seed(c: &Connection, day: NaiveDate) -> Result<()> {
