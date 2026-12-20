@@ -37,7 +37,9 @@ Use **Details** to show or hide scheduling, deadline, board, column, tags and su
 
 Open **Inbox** or launch with `--inbox`. Type a task and press Return to save it without a date. Cmd+Shift+I opens a new Inbox item from any page when no popover is open. Unscheduled items stay separate from Lifetime goals.
 
-Choose **Today** to schedule an item immediately, or **Plan…** to choose another date or horizon. To move a scheduled task back, choose **Schedule… → Inbox → Save**. Completed Inbox tasks appear under **Completed**. The sidebar count includes only open Inbox items.
+**Inbox** holds tasks you haven’t planned yet. **Today** in Horizons shows tasks scheduled for the current day. A deadline alone does not schedule a task.
+
+Choose **Move to Today** to move an item out of Inbox and onto today’s plan, or **Plan…** to choose another date or horizon. **View Today →** opens Horizons at the current day. Use **Plan from Inbox** below today’s tasks to review the remaining unplanned items. To move a day task back, right-click it and choose **Move to Inbox**. Horizons asks before clearing a time block or repeat rule. Completed Inbox tasks appear under **Completed**. The sidebar count includes only open Inbox items.
 
 The first launch upgrades the local Horizons schema to version 8 in a transaction. Version 7 email copies are converted to Markdown. When edited notes differ from the message, the original email is appended below them. Plain-text notes remain in place. Existing board tasks start in the first workflow column with their dates and completion states intact. Use this build for upgraded profiles. Older versions do not understand deleted items, boards or schedules.
 

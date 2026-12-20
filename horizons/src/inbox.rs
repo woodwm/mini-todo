@@ -7,6 +7,28 @@ impl Board {
             .count()
     }
 
+    pub(super) fn open_inbox(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        if self.busy {
+            return;
+        }
+        self.page = Page::Inbox;
+        self.panel = None;
+        self.inline = None;
+        self.capture.update(cx, |field, cx| field.focus(w, cx));
+        cx.notify();
+    }
+
+    fn view_today(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        if self.busy {
+            return;
+        }
+        self.periods[Horizon::Today as usize] = today_date();
+        self.page = Page::Horizons;
+        self.inline = None;
+        self.focus.focus(w, cx);
+        cx.notify();
+    }
+
     pub(super) fn capture_item(&mut self, cx: &mut Context<Self>) {
         if self.busy || self.panel.is_some() {
             return;
@@ -71,7 +93,16 @@ impl Board {
             .p_2()
             .text_color(p.muted)
             .hover(move |s| s.bg(p.wash).text_color(p.accent))
-            .child("＋ Add")
+            .child(
+                if self.page == Page::Horizons
+                    && place.lane == Horizon::Today
+                    && place.date == today_date()
+                {
+                    "＋ Add for today"
+                } else {
+                    "＋ Add"
+                },
+            )
             .on_click(cx.listener(move |this, _, w, cx| {
                 if this.busy {
                     return;
@@ -106,13 +137,9 @@ impl Board {
                         .p_2()
                         .rounded_md()
                         .hover(move |s| s.bg(p.wash).text_color(p.accent))
-                        .child("Today")
+                        .child("Move to Today")
                         .on_click(cx.listener(move |this, _, _, cx| {
-                            this.write(
-                                this.item(id)
-                                    .move_to(Placement::new(Horizon::Today, today_date())),
-                                cx,
-                            )
+                            this.move_task(id, Placement::new(Horizon::Today, today_date()), cx)
                         })),
                 )
             })
@@ -144,19 +171,17 @@ impl Board {
             .flex()
             .items_center()
             .justify_between()
-            .mb_4()
+            .mb_1()
             .child(
                 div()
                     .font_family("Georgia")
                     .text_size(px(28.))
                     .line_height(px(36.))
-                    .child("Unscheduled"),
+                    .child("Unplanned tasks"),
             )
             .child(
-                div()
-                    .text_color(p.muted)
-                    .text_xs()
-                    .child(format!("{count} open")),
+                self.action("View Today →", p, cx, Self::view_today)
+                    .text_color(p.accent),
             );
         let capture = self.capture_bar(p, cx);
         let marker = if self.show_completed { "▾" } else { "▸" };
@@ -171,7 +196,7 @@ impl Board {
                     div()
                         .py_5()
                         .text_color(p.muted)
-                        .child("Drop an email here or type a task above. Choose a date later."),
+                        .child("Type a task above or drop an email here to save it for later."),
                 )
             })
             .children(
@@ -220,6 +245,13 @@ impl Board {
                         px(12.)
                     })
                     .child(heading)
+                    .child(
+                        div()
+                            .text_sm()
+                            .text_color(p.muted)
+                            .mb_4()
+                            .child("Keep tasks here until you decide when to work on them."),
+                    )
                     .child(capture)
                     .child(list)
                     .child(
@@ -231,4 +263,65 @@ impl Board {
                     ),
             )
     }
+}
+
+#[cfg(all(test, target_os = "macos", feature = "preview"))]
+#[core::prelude::v1::test]
+fn planning_from_inbox_keeps_one_task_and_protects_schedules() {
+    let root = tempfile::tempdir().unwrap();
+    let today = today_date();
+    let db = Arc::new(store::open(root.path(), false, today).unwrap());
+    let mut app = TestAppContext::single();
+    app.update(gpui_kit::init);
+    let win = app.add_window(|w, cx| Board::new(db.clone(), vec![], vec![], false, w, cx));
+    win.update(&mut app, |b, w, cx| {
+        b.periods[Horizon::Today as usize] = today + Duration::days(2);
+        b.open_inbox(w, cx);
+        b.capture
+            .update(cx, |f, cx| f.set_value("Review notes", w, cx));
+        b.capture_item(cx);
+    })
+    .unwrap();
+    app.run_until_parked();
+    let day = Placement::new(Horizon::Today, today);
+    let inbox = Placement::new(Horizon::Inbox, today);
+    let id = win
+        .update(&mut app, |b, _, cx| {
+            assert_eq!(b.inbox_count(), 1);
+            assert!(inbox.matches(&b.items[0]));
+            let id = b.items[0].id;
+            b.move_task(id, day, cx);
+            id
+        })
+        .unwrap();
+    app.run_until_parked();
+    win.update(&mut app, |b, w, cx| {
+        assert_eq!(b.inbox_count(), 0);
+        assert_eq!(b.items.len(), 1);
+        assert!(day.matches(b.item(id)));
+        b.view_today(w, cx);
+        assert!(b.page == Page::Horizons);
+        assert_eq!(b.periods[Horizon::Today as usize], today);
+        b.move_task(id, inbox, cx);
+    })
+    .unwrap();
+    app.run_until_parked();
+    let schedule = Schedule {
+        block: Some((540, 600)),
+        repeat: Repeat::Weekly,
+        anchor: None,
+    };
+    win.update(&mut app, |b, _, cx| {
+        assert_eq!(b.inbox_count(), 1);
+        assert!(inbox.matches(b.item(id)));
+        b.write(b.item(id).edit("Review notes".into(), day, schedule), cx);
+    })
+    .unwrap();
+    app.run_until_parked();
+    win.update(&mut app,|b,_,cx|{
+        b.move_task(id,inbox,cx);
+        assert!(matches!(b.panel,Some(Panel::ConfirmMove(task,place)) if task==id && place.lane==Horizon::Inbox));
+        assert_eq!(b.item(id).schedule,schedule);
+        assert!(day.matches(b.item(id)));
+    }).unwrap();
 }

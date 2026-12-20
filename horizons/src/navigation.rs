@@ -223,16 +223,16 @@ impl Board {
                     this.open_planner(page, this.selected, w, cx);
                     return;
                 }
+                if page == Page::Inbox {
+                    this.open_inbox(w, cx);
+                    return;
+                }
                 this.page = page;
                 if page == Page::Hours {
                     this.reveal_hours()
                 }
                 this.panel = None;
-                if page == Page::Inbox {
-                    this.capture.update(cx, |input, cx| input.focus(w, cx))
-                } else {
-                    this.focus.focus(w, cx)
-                }
+                this.focus.focus(w, cx);
                 cx.notify()
             }))
     }

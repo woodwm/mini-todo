@@ -578,6 +578,11 @@ impl Board {
         let today = lane == Horizon::Today;
         let date = self.periods[lane as usize];
         let place = Placement::new(lane, date);
+        let inbox_count = if today && date == today_date() {
+            self.inbox_count()
+        } else {
+            0
+        };
         let earlier = self
             .items
             .iter()
@@ -679,7 +684,21 @@ impl Board {
                             .filter(|i| place.matches(i))
                             .map(|i| self.row(i, p, cx)),
                     )
-                    .child(self.inline_add(place, lane as usize, p, cx)),
+                    .child(self.inline_add(place, lane as usize, p, cx))
+                    .when(inbox_count > 0, |s| {
+                        s.child(
+                            div()
+                                .id("review-inbox")
+                                .cursor_pointer()
+                                .p_2()
+                                .text_xs()
+                                .text_color(p.accent)
+                                .rounded_md()
+                                .hover(move |s| s.bg(p.wash))
+                                .child(format!("Plan from Inbox ({inbox_count})"))
+                                .on_click(cx.listener(|this, _, w, cx| this.open_inbox(w, cx))),
+                        )
+                    }),
             )
     }
     fn popover(
@@ -1027,16 +1046,20 @@ impl Render for Board {
             self.focus.focus(window, cx);
         }
 
-        let now = day;
-        let today = self
-            .items
-            .iter()
-            .filter(|i| Placement::new(Horizon::Today, now).matches(i));
-        let summary = format!(
-            "{} of {} done today",
-            today.clone().filter(|i| i.done).count(),
-            today.count()
-        );
+        let summary = if self.page == Page::Inbox {
+            match self.inbox_count() {
+                1 => "1 unplanned task".to_owned(),
+                n => format!("{n} unplanned tasks"),
+            }
+        } else {
+            let place = Placement::new(Horizon::Today, day);
+            let today = self.items.iter().filter(|i| place.matches(i));
+            format!(
+                "{} of {} done today",
+                today.clone().filter(|i| i.done).count(),
+                today.count()
+            )
+        };
         div()
             .track_focus(&self.focus)
             .on_key_down(cx.listener(Self::keys))

@@ -784,7 +784,12 @@ impl Board {
                 .font_weight(FontWeight::SEMIBOLD)
                 .child(name)
         };
-        let mut plan = calendar::name(item.lane).to_owned();
+        let mut plan = match item.lane {
+            Horizon::Inbox => "Inbox · Unplanned",
+            Horizon::Today if item.period == Some(today_date()) => "Today",
+            lane => calendar::name(lane),
+        }
+        .to_owned();
         if let Some(date) = item.period {
             plan.push_str(&date.format(" · %-d %b %Y").to_string())
         }

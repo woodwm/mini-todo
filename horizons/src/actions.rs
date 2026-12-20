@@ -300,6 +300,11 @@ impl Board {
                         this.add_child(id,w,cx)
                     },
                 ))
+                .when(!done && lane == Horizon::Today, |s| {
+                    s.child(self.action("Move to Inbox", p, cx, move |this, _, cx| {
+                        this.move_task(id, Placement::new(Horizon::Inbox, today_date()), cx)
+                    }))
+                })
                 .child(self.action("Edit and schedule…", p, cx, move |this,w,cx| this.edit_task(id,this.position,w,cx)))
                 .child(self.action("Deadline…",p,cx,move |this,w,cx| this.edit_field(Field::Deadline(id),this.position,w,cx)))
                 .child(self.action(
