@@ -3,7 +3,15 @@ compile_error!("CLI integration tests require isolated debug profiles");
 
 use bearing_core::Workspace;
 use serde_json::Value;
-use std::{path::PathBuf, process::Command};
+use std::{
+    path::PathBuf,
+    process::{Command, Stdio},
+    sync::Mutex,
+};
+
+// Avoid forking another CLI process while a short-lived fixture lock is held.
+// Release before waiting so concurrent commands and the IPC server still overlap.
+static FIXTURE_SPAWN: Mutex<()> = Mutex::new(());
 use tempfile::TempDir;
 
 pub struct Profile {
@@ -21,6 +29,7 @@ impl Profile {
 
     pub fn new() -> Self {
         let profile = Self::uninitialized();
+        let _guard = FIXTURE_SPAWN.lock().unwrap();
         drop(profile.open());
         profile
     }
@@ -45,7 +54,17 @@ impl Profile {
     }
 
     fn invoke(&self, args: &[&str], code: i32) -> Value {
-        let out = self.command().args(args).output().unwrap();
+        let child = {
+            let _guard = FIXTURE_SPAWN.lock().unwrap();
+            self.command()
+                .args(args)
+                .stdin(Stdio::null())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::piped())
+                .spawn()
+                .unwrap()
+        };
+        let out = child.wait_with_output().unwrap();
         assert_eq!(out.status.code(), Some(code), "{args:?}: {out:?}");
         assert!(out.stderr.is_empty(), "{out:?}");
         let json: Value = serde_json::from_slice(&out.stdout).unwrap();
