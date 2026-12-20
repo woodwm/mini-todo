@@ -1,22 +1,71 @@
 //! Version 1 task mutations. The caller supplies an initialized database and a trusted
 //! identity, policy and local clock. This module does not open profiles or expose IPC.
+//!
+//! ```
+//! use horizons_core::{mutation::*, service::{HorizonsService, QueryContext}, store};
+//! use std::sync::Arc;
+//! # fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
+//! let dir = tempfile::tempdir()?;
+//! let now = LocalClock.now();
+//! let day = now.date_naive();
+//! let db = Arc::new(store::open(dir.path(), false, day)?);
+//! let ctx = ExecutionContext {
+//!     workspace_id: "demo".into(),
+//!     actor: Actor { id: "sample".into(), kind: ActorKind::DesktopUser },
+//!     policy: MutationPolicy::full(),
+//!     timezone: "Local".into(),
+//! };
+//! let reads = HorizonsService::new(db.clone(), QueryContext {
+//!     reference_date: day, timezone: ctx.timezone.clone(),
+//! }, ctx.policy.read);
+//! let writes = MutationService::new(db, ctx, Arc::new(LocalClock));
+//! let request = MutationRequest::from_json(&serde_json::to_vec(&serde_json::json!({
+//!     "api_version": 1, "generation": reads.generation()?,
+//!     "request_id": format!("{}-demo1", now.timestamp()),
+//!     "operations": [
+//!         {"op":"create_task", "ref":"draft", "title":"Draft proposal"},
+//!         {"op":"create_task", "title":"Collect figures", "parent":{"temp_ref":"draft"}}
+//!     ]
+//! }))?)?;
+//! let preview = writes.preview(request.clone())?;
+//! assert_eq!(preview.changes.len(), 2);
+//! // Present the summaries and warnings before accepting the plan.
+//! let applied = writes.apply_preview(preview.plan)?;
+//! assert_eq!(applied.status, Status::Applied);
+//! assert!(writes.apply(request.clone())?.replayed);
+//! writes.undo(&applied.change_set.id)?;
+//! assert_eq!(writes.apply(request)?.status, Status::Undone);
+//! # Ok(())
+//! # }
+//! ```
 mod engine;
 mod error;
 mod policy;
+mod preview;
 mod receipt;
 mod request;
 mod types;
+mod undo;
 mod validation;
 
 pub use error::*;
 pub use policy::*;
+pub use preview::*;
 pub use request::*;
 pub use types::*;
 
 use crate::store::revisions;
 use chrono::{DateTime, FixedOffset, Local, Utc};
 use mini_todo_core::Database;
-use std::sync::Arc;
+use std::{
+    collections::VecDeque,
+    sync::{Arc, Mutex},
+};
+struct PreviewGuard {
+    counter: i64,
+    date: chrono::NaiveDate,
+    offset: FixedOffset,
+}
 
 pub trait Clock: Send + Sync {
     /// Return the current instant with the workspace's applicable UTC offset.
@@ -33,6 +82,7 @@ pub struct MutationService {
     database: Arc<Database>,
     context: ExecutionContext,
     clock: Arc<dyn Clock>,
+    history: Mutex<VecDeque<undo::UndoEntry>>,
 }
 
 impl MutationRequest {
@@ -50,6 +100,7 @@ impl MutationService {
             database,
             context,
             clock,
+            history: Mutex::default(),
         }
     }
 
@@ -66,40 +117,80 @@ impl MutationService {
     }
 
     pub fn apply(&self, request: MutationRequest) -> Result<MutationResult> {
-        let now = self.clock.now();
-        let key = self.validate(&request, now)?;
-        self.database.with_transaction(|tx| {
-            if request.generation != revisions::generation(tx)? {
-                return Err(Code::ProfileGenerationChanged.into());
+        self.apply_checked(request, None)
+    }
+
+    fn apply_checked(
+        &self,
+        request: MutationRequest,
+        guard: Option<PreviewGuard>,
+    ) -> Result<MutationResult> {
+        // Serialize the commit and publication of the inverse with session undo.
+        let mut history = self.history.lock().map_err(|_| Code::StorageError)?;
+        let mut entry = None;
+        let result = self
+            .database
+            .with_transaction(|tx| -> Result<MutationResult> {
+                let now = self.clock.now();
+                let key = self.validate(&request, now)?;
+
+                if request.generation != revisions::generation(tx)? {
+                    return Err(Code::ProfileGenerationChanged.into());
+                }
+                if let Some(replayed) = key.replay(tx, &self.context, &request)? {
+                    return Ok(replayed);
+                }
+                let before = revisions::counter(tx)?;
+                if let Some(plan) = guard
+                    && (plan.counter != before
+                        || plan.date != now.date_naive()
+                        || plan.offset != *now.offset())
+                {
+                    return Err(Code::PreviewStale.into());
+                }
+                let result = engine::run(
+                    tx,
+                    &request.operations,
+                    &self.context.policy,
+                    now.date_naive(),
+                )?;
+                let changed = result.inverse.is_some();
+                let changes = ChangeSet {
+                    id: tx.query_row("SELECT lower(hex(randomblob(16)))", [], |r| r.get(0))?,
+                    workspace_id: self.context.workspace_id.clone(),
+                    actor: self.context.actor.clone(),
+                    created_at: now.with_timezone(&Utc),
+                    operations: result.results,
+                };
+                key.record(tx, &request, &changes, now.timestamp())?;
+                if self.context.policy.allow_undo
+                    && let Some(inverse) = result.inverse
+                {
+                    entry = Some(undo::UndoEntry::capture(
+                        tx,
+                        before,
+                        &changes,
+                        &request.generation,
+                        inverse,
+                    )?);
+                }
+                Ok(MutationResult {
+                    api_version: 1,
+                    status: if changed {
+                        Status::Applied
+                    } else {
+                        Status::Unchanged
+                    },
+                    change_set: changes,
+                    replayed: false,
+                })
+            })?;
+        if let Some(entry) = entry {
+            if history.len() == 100 {
+                history.pop_front();
             }
-            if let Some(replayed) = key.replay(tx, &self.context, &request)? {
-                return Ok(replayed);
-            }
-            let result = engine::run(
-                tx,
-                &request.operations,
-                &self.context.policy,
-                now.date_naive(),
-            )?;
-            let changed = result.inverse.is_some();
-            let changes = ChangeSet {
-                id: tx.query_row("SELECT lower(hex(randomblob(16)))", [], |r| r.get(0))?,
-                workspace_id: self.context.workspace_id.clone(),
-                actor: self.context.actor.clone(),
-                created_at: now.with_timezone(&Utc),
-                operations: result.results,
-            };
-            key.record(tx, &request, &changes, now.timestamp())?;
-            Ok(MutationResult {
-                api_version: 1,
-                status: if changed {
-                    Status::Applied
-                } else {
-                    Status::Unchanged
-                },
-                change_set: changes,
-                replayed: false,
-            })
-        })
+            history.push_back(entry);
+        }
+        Ok(result)
     }
 }
