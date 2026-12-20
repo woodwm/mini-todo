@@ -313,6 +313,60 @@ mod tests {
     };
 
     #[test]
+    fn rejected_restore_preserves_rows_and_generation_at_each_stage() {
+        let dir = tempfile::tempdir().unwrap();
+        let day = Local::now().date_naive();
+        let db = open(dir.path(), true, day).unwrap();
+        let id = load(&db).unwrap()[0].id;
+        let original = snapshot(&db, "manual").unwrap();
+        let generation = db.with_connection(revisions::generation).unwrap();
+        commit(
+            &db,
+            Change::Details(id, "Keep".into(), "Latest".into(), "work".into()),
+        )
+        .unwrap();
+
+        let check = |path: &Path| {
+            let c = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap();
+            assert_eq!(revisions::generation(&c).unwrap(), generation);
+            let item = read(&c).unwrap().into_iter().find(|i| i.id == id).unwrap();
+            assert_eq!(item.title, "Keep");
+            assert_eq!(item.notes, "Latest");
+        };
+        let live = dir.path().join("data.db");
+        let invalid = original.with_file_name("broken.db");
+        fs::write(&invalid, "broken").unwrap();
+        let initial = snapshots(&db).unwrap();
+        assert!(restore(&db, &invalid).is_err());
+        check(&live);
+        assert_eq!(snapshots(&db).unwrap(), initial);
+
+        // Invalidate only the live database so staging succeeds but the
+        // safety snapshot fails validation and cannot be published.
+        db.with_connection(|c| c.execute("INSERT INTO horizons_migrations VALUES (10)", []))
+            .unwrap();
+        assert!(restore(&db, &original).is_err());
+        check(&live);
+        assert_eq!(snapshots(&db).unwrap(), initial);
+        db.with_connection(|c| c.execute("DELETE FROM horizons_migrations WHERE version=10", []))
+            .unwrap();
+
+        // Allow the safety read, then deny the SQLite backup its write lock.
+        let blocker = Connection::open(&live).unwrap();
+        blocker.execute_batch("BEGIN IMMEDIATE").unwrap();
+        assert!(restore(&db, &original).is_err());
+        drop(blocker);
+        drop(db);
+        check(&live);
+        let reopened = open(dir.path(), false, day).unwrap();
+        let files = snapshots(&reopened).unwrap();
+        assert_eq!(files.len(), initial.len() + 1);
+        let safety = files.iter().find(|p| !initial.contains(p)).unwrap();
+        assert!(safety.to_string_lossy().ends_with("before restore.db"));
+        check(safety);
+    }
+
+    #[test]
     fn restore_preserves_safety_copy_and_rejects_bad_snapshot() {
         let dir = tempfile::tempdir().unwrap();
         let today = Local::now().date_naive();
