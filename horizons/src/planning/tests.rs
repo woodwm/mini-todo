@@ -38,7 +38,14 @@ fn priority_and_order_persist_and_undo() {
     draw(cx);
     let id = ids[1];
     assert!(cx.debug_bounds("task-priority").is_none());
-    assert!(cx.debug_bounds("reorder-task").is_some());
+    // The handle in the lane gutter must remain inside the scroll hit area.
+    let handle = cx.debug_bounds("reorder-task").unwrap().center();
+    let drag = handle + point(px(0.), px(7.));
+    cx.simulate_mouse_down(handle, MouseButton::Left, Modifiers::default());
+    cx.simulate_mouse_move(drag, MouseButton::Left, Modifiers::default());
+    cx.update(|_, cx| assert!(cx.has_active_drag()));
+    cx.simulate_mouse_up(drag, MouseButton::Left, Modifiers::default());
+    draw(cx);
     cx.update(|_, cx| {
         board.update(cx, |b, cx| {
             b.open(Panel::Inspect(id, None), point(px(20.), px(80.)), cx);

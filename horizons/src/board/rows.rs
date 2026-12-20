@@ -37,12 +37,13 @@ impl Board {
         let selected = matches!(self.editors.inspector.as_ref().or(self.editors.panel.as_ref()), Some(Panel::Inspect(i, _)) if *i == id);
         div()
             .group("task-row")
+            .relative()
             .flex()
             .items_start()
             .gap_1()
             .py_1()
             .px_1()
-            .when(self.page == Page::Horizons, |s| s.px_0())
+            .when(self.page == Page::Horizons, |s| s.pr_0())
             .rounded_md()
             .when(selected, |s| s.bg(p.wash))
             .when(
@@ -56,11 +57,10 @@ impl Board {
                             | Page::Horizons
                     ),
                 |row| {
-                    if item.done {
-                        row.child(div().w(px(16.)).flex_shrink_0())
-                    } else {
-                        row.child(Self::reorder_handle(id, p))
-                    }
+                    // Keep the handle inside the gutter, without an extra flex gap.
+                    row.pl_4().when(!item.done, |row| {
+                        row.child(Self::reorder_handle(id, p).absolute().left_0().top_1())
+                    })
                 },
             )
             .child(self.tick(item, p, cx))
@@ -232,7 +232,7 @@ impl Board {
             .flex_shrink_0()
             .w(relative(1. / count as f32))
             .h_full()
-            .px_3()
+            .pr_3()
             .pt_3()
             .border_r_1()
             .border_color(p.line)
@@ -240,7 +240,8 @@ impl Board {
             .child(
                 div()
                     .group("period-header")
-                    .mx_2()
+                    .ml_5()
+                    .mr_2()
                     .pb_3()
                     .mb_2()
                     .border_b_1()
@@ -309,6 +310,7 @@ impl Board {
             .child(
                 div()
                     .id(("items", lane as usize))
+                    .pl_3()
                     .drag_over::<calendar::Dragged>(move |s, _, _, _| s.bg(p.wash))
                     .on_drop(cx.listener(move |this, d: &calendar::Dragged, _, cx| {
                         this.move_task(d.0, place, cx)
@@ -360,7 +362,8 @@ impl Board {
                         self.items
                             .iter()
                             .filter(|i| place.shows(i))
-                            .map(|i| self.row(i, p, cx)),
+                            // Extend into the scroll area's padding so the handle stays hittable.
+                            .map(|i| self.row(i, p, cx).ml(px(-12.))),
                     )
                     .child(self.inline_add(place, lane as usize, p, cx))
                     .when(inbox_count > 0, |s| {
