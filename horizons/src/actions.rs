@@ -71,7 +71,7 @@ impl Board {
         p: Palette,
         cx: &mut Context<Self>,
     ) -> Div {
-        let filter = query.read(cx).value().to_lowercase();
+        let filter = query.read(cx).value().trim().to_lowercase();
         let banned = child
             .map(|id| excluded(&self.items, id))
             .unwrap_or_default();
@@ -80,9 +80,15 @@ impl Board {
             .iter()
             .filter(|item| {
                 !banned.contains(&item.id)
-                    && [&item.title, &item.tags, &item.notes]
-                        .iter()
-                        .any(|text| text.to_lowercase().contains(filter.trim()))
+                    && (item.title.to_lowercase().contains(&filter)
+                        || item.notes.to_lowercase().contains(&filter)
+                        || if filter.starts_with('#') {
+                            details::display_tags(&item.tags)
+                                .to_lowercase()
+                                .contains(&filter)
+                        } else {
+                            item.tags.to_lowercase().contains(&filter)
+                        })
             })
             .collect();
         results.sort_by_key(|i| i.done);

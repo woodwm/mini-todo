@@ -12,8 +12,17 @@ fn normalize_tags(value: &str) -> String {
     let mut seen = std::collections::HashSet::new();
     value
         .split(',')
-        .map(str::trim)
+        .map(|tag| tag.trim().trim_start_matches(['#', ' ', '\t']))
         .filter(|s| !s.is_empty() && seen.insert(s.to_lowercase()))
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+pub(super) fn display_tags(value: &str) -> String {
+    normalize_tags(value)
+        .split(", ")
+        .filter(|tag| !tag.is_empty())
+        .map(|tag| format!("#{tag}"))
         .collect::<Vec<_>>()
         .join(", ")
 }
@@ -37,8 +46,8 @@ impl Board {
         });
         let tags = cx.new(|cx| {
             InputState::new(w, cx)
-                .placeholder("work, calls, errands")
-                .default_value(item.tags.clone())
+                .placeholder("#work, #calls, #errands")
+                .default_value(display_tags(&item.tags))
         });
         for field in [&title, &tags] {
             cx.subscribe_in(field, w, |this, _, event: &InputEvent, _, cx| {
@@ -69,7 +78,7 @@ impl Board {
         let item = self.item(*id);
         d.title.read(cx).value().as_ref() != item.title
             || d.notes.read(cx).value().as_ref() != item.notes
-            || d.tags.read(cx).value().as_ref() != item.tags
+            || d.tags.read(cx).value().as_ref() != display_tags(&item.tags)
     }
 
     fn save_details(&mut self, cx: &mut Context<Self>) {
@@ -123,7 +132,7 @@ impl Board {
                 )
                 .child(Input::new(&d.tags).disabled(self.busy));
         }
-        let tags = normalize_tags(&d.tags.read(cx).value());
+        let tags = display_tags(&d.tags.read(cx).value());
         let row = div().flex().flex_wrap().items_center().gap_1().text_xs();
         if tags.is_empty() {
             return row.child(
@@ -216,4 +225,13 @@ fn tags_keep_first_spelling_and_order() {
         normalize_tags(" Home, ,work, home,WORK, next week, "),
         "Home, work, next week"
     );
+}
+
+#[core::prelude::v1::test]
+fn hashtags_round_trip_with_one_prefix() {
+    let tags = "work, #Work, ##home, #, C#, next week";
+    let shown = display_tags(tags);
+    assert_eq!(shown, "#work, #home, #C#, #next week");
+    assert_eq!(normalize_tags(&shown), "work, home, C#, next week");
+    assert_eq!(display_tags(" #, , ##"), "");
 }

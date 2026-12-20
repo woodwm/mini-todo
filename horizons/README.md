@@ -19,6 +19,10 @@ Choose **＋ Add** in a Horizons, Days, Weeks or Months column and press Return 
 
 **New item** or Cmd/Ctrl+N opens a compact editor using the active view. Select **Plan…** to change the period, date, time or repetition. Selecting a time slot in Hours opens the expanded editor.
 
+## Task details
+
+Click a task to edit its title and multiline notes. Tags are optional. Choose **＋ Add tags** or click a tag to edit the comma-separated list. Enter `work` or `#work` to create the same searchable `#work` tag. Clear the field to remove all tags. Select **Save changes** or press Return in the title or tags field. Escape discards edits. Use **Schedule…** to change the planning period. Search matches titles, notes and tags. Repeating tasks carry notes and tags into the next occurrence.
+
 ## Inbox
 
 Open **Inbox** or launch with `--inbox`. Type a task and press Return to save it without a date. Cmd+Shift+I opens a new Inbox item from any page when no popover is open. Unscheduled items stay separate from Lifetime goals.
@@ -32,7 +36,7 @@ The first launch upgrades the local Horizons schema to version 5 in a transactio
 - Drag a task title between Horizons columns to place it in the destination column’s displayed period. The original item and its links are preserved. Click a dated column heading to open Hours, Days, Weeks or Months.
 - Right-click a title or open **More…** in its details. Rename, edit, complete, add a child or delete the item. Deleting a parent leaves its immediate children independent. Undo restores their links. Deleted tasks are hidden locally and retained in the database.
 - Choose **Link to parent…** or **Change parent…** to find an existing parent. You can also unlink it. Parent changes preserve placement. The picker excludes the task and its descendants.
-- **Search** or Cmd+F finds task titles across all periods, including completed items and Inbox. Results show up to 100 matches. Select one to open details.
+- **Search** or Cmd+F finds titles, notes and tags across all periods, including completed items and Inbox. Results show up to 100 matches. Select one to open details.
 
 ## Project boards
 
