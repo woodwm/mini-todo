@@ -257,6 +257,8 @@ mod history;
 mod ipc;
 pub(crate) mod launch;
 mod notes;
+#[cfg(test)]
+mod parity;
 mod popover;
 mod rows;
 mod ui;
