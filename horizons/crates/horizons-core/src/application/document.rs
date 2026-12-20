@@ -3,6 +3,30 @@ use crate::{domain::Item, store};
 use mini_todo_core::Database;
 use std::sync::Arc;
 
+/// Validate user content independently of any transport limits.
+pub fn task_title(value: &str) -> Result<&str, &'static str> {
+    let text = value.trim();
+    if text.is_empty() {
+        Err("Enter a title to save")
+    } else if text.contains('\0') {
+        Err("Remove the null character from the title.")
+    } else {
+        Ok(text)
+    }
+}
+
+pub fn note_text(value: &str) -> Result<&str, &'static str> {
+    if value.contains('\0') {
+        Err("Remove the null character from the note.")
+    } else {
+        Ok(value)
+    }
+}
+
+pub fn tags_changed(current: &str, displayed: &str) -> bool {
+    normalize_tags(displayed) != normalize_tags(current)
+}
+
 pub fn normalize_tags(value: &str) -> String {
     let mut seen = std::collections::HashSet::new();
     value
@@ -30,11 +54,25 @@ impl DocumentSave {
         notes: &str,
         tags: &str,
     ) -> Result<Option<Self>, &'static str> {
-        let title = title.trim();
-        if title.is_empty() {
-            return Err("Enter a title to save");
+        // The editor displays normalized tags. Preserve older representations
+        // and validate only changed fields when editing unrelated content.
+        let title = if title.trim() == item.title.trim() {
+            item.title.as_str()
+        } else {
+            task_title(title)?
+        };
+        if notes != item.notes {
+            note_text(notes)?;
         }
-        let tags = normalize_tags(tags);
+        let tags = if tags_changed(&item.tags, tags) {
+            let normalized = normalize_tags(tags);
+            if normalized.chars().any(char::is_control) {
+                return Err("Remove control characters from tags.");
+            }
+            normalized
+        } else {
+            item.tags.clone()
+        };
         if item.title == title && item.notes == notes && item.tags == tags {
             return Ok(None);
         }
@@ -108,6 +146,45 @@ impl DocumentSession {
 mod tests {
     use super::*;
     use chrono::NaiveDate;
+
+    #[test]
+    fn editing_notes_preserves_legacy_title_and_tags() {
+        let root = tempfile::tempdir().unwrap();
+        let db = store::open(root.path(), true, "2028-02-29".parse().unwrap()).unwrap();
+        let id = store::load(&db).unwrap()[0].id;
+        let legacy = format!("  {} ", "世".repeat(1100));
+        let raw = " #Work, work,  资料 ";
+        store::autosave(&db, id, &legacy, "Before", raw).unwrap();
+        let item = store::load(&db)
+            .unwrap()
+            .into_iter()
+            .find(|i| i.id == id)
+            .unwrap();
+        let snapshot = |title: &str, notes: &str, tags: &str| {
+            DocumentSave::snapshot(&item, title, notes, tags)
+        };
+        assert!(snapshot("　 ", "", "").is_err());
+        assert!(snapshot("a\0b", "", "").is_err());
+        assert!(snapshot("Title", "a\0b", "").is_err());
+        assert!(snapshot("Title", "", "a\0b").is_err());
+        let displayed = "#Work, #资料";
+        assert!(snapshot(&legacy, "Before", displayed).unwrap().is_none());
+        let save = snapshot(&legacy, "After", displayed).unwrap().unwrap();
+        save.persist(&db).as_ref().unwrap();
+        let saved = store::load(&db)
+            .unwrap()
+            .into_iter()
+            .find(|i| i.id == id)
+            .unwrap();
+        assert_eq!(saved.title, legacy);
+        assert_eq!(saved.notes, "After");
+        assert_eq!(saved.tags, raw);
+        let edit = snapshot("　新しい　", "", " #Été, été, #资料 ")
+            .unwrap()
+            .unwrap();
+        assert_eq!(edit.title, "新しい");
+        assert_eq!(edit.tags, "Été, 资料");
+    }
 
     #[test]
     fn flush_consumes_only_the_current_save_and_retains_one_undo() {
