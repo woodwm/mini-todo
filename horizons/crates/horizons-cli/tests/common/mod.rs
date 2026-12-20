@@ -1,7 +1,7 @@
 #[cfg(not(debug_assertions))]
 compile_error!("CLI integration tests require isolated debug profiles");
 
-use horizons_core::store;
+use horizons_core::Workspace;
 use serde_json::Value;
 use std::process::Command;
 use tempfile::TempDir;
@@ -11,7 +11,7 @@ pub struct Profile {
 }
 
 impl Profile {
-    // Fixtures that seed through store::open should acquire the lock just once.
+    // Fixtures that seed through Workspace::open should acquire the lock just once.
     // A parallel subprocess can briefly inherit an open lock across fork/exec.
     pub fn uninitialized() -> Self {
         Self {
@@ -21,8 +21,8 @@ impl Profile {
 
     pub fn new() -> Self {
         let profile = Self::uninitialized();
-        store::open(
-            &store::profile(profile.root.path(), false),
+        Workspace::open(
+            &Workspace::profile(profile.root.path(), false),
             false,
             chrono::Local::now().date_naive(),
         )

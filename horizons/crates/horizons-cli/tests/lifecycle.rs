@@ -2,7 +2,7 @@
 
 mod common;
 use common::Profile;
-use horizons_core::store::{self, recovery};
+use horizons_core::Workspace;
 use std::{fs, process::Stdio};
 
 #[test]
@@ -24,7 +24,7 @@ fn help_and_errors_do_not_create_profiles() {
         assert_eq!(p.err(args, 1)["code"], "profile_not_initialized");
     }
     assert!(!p.root.path().join("Horizons").exists());
-    let dir = store::profile(p.root.path(), false);
+    let dir = Workspace::profile(p.root.path(), false);
     fs::create_dir_all(&dir).unwrap();
     let file = dir.join("data.db");
     fs::write(&file, []).unwrap();
@@ -36,9 +36,9 @@ fn help_and_errors_do_not_create_profiles() {
 fn desktop_ownership_and_profile_isolation() {
     let p = Profile::uninitialized();
     let day = chrono::Local::now().date_naive();
-    let personal = store::profile(p.root.path(), false);
-    let db = store::open(&personal, false, day).unwrap();
-    store::open(&store::profile(p.root.path(), true), true, day).unwrap();
+    let personal = Workspace::profile(p.root.path(), false);
+    let db = Workspace::open(&personal, false, day).unwrap();
+    Workspace::open(&Workspace::profile(p.root.path(), true), true, day).unwrap();
     assert_eq!(
         p.ok(&["--profile", "demo", "--pretty", "status"])["profile"],
         "demo"
@@ -52,23 +52,23 @@ fn desktop_ownership_and_profile_isolation() {
         assert_eq!(err["code"], "profile_busy");
         assert_eq!(err["retryable"], true);
     }
-    assert!(store::load(&db).unwrap().is_empty());
+    assert!(db.load().unwrap().is_empty());
     drop(db);
     let title = "论文 🦀 \"$HOME\" ';& | <输出>";
     p.ok(&["task", "create", title]);
-    let db = store::open(&personal, false, day).unwrap();
-    assert_eq!(store::load(&db).unwrap()[0].title, title);
-    let backups = recovery::snapshots(&db).unwrap();
+    let db = Workspace::open(&personal, false, day).unwrap();
+    assert_eq!(db.load().unwrap()[0].title, title);
+    let backups = db.snapshots().unwrap();
     assert_eq!(backups.len(), 1);
-    recovery::restore(&db, &backups[0]).unwrap();
-    assert!(store::load(&db).unwrap().is_empty());
+    db.restore(&backups[0]).unwrap();
+    assert!(db.load().unwrap().is_empty());
 }
 
 #[test]
 fn restart_after_restore_rejects_receipts_from_the_old_generation() {
     let p = Profile::new();
     let day = chrono::Local::now().date_naive();
-    let dir = store::profile(p.root.path(), false);
+    let dir = Workspace::profile(p.root.path(), false);
     let status = p.ok(&["status", "--new-request-id"]);
     let create = [
         "task",
@@ -80,12 +80,12 @@ fn restart_after_restore_rejects_receipts_from_the_old_generation() {
         status["request_id"].as_str().unwrap(),
     ];
     p.ok(&create);
-    let db = store::open_profile(&dir, false, day).unwrap();
-    let backup = recovery::snapshot(&db, "manual").unwrap();
+    let db = Workspace::open(&dir, false, day).unwrap();
+    let backup = db.snapshot("manual").unwrap();
     drop(db);
     p.ok(&["task", "create", "After snapshot"]);
-    let db = store::open_profile(&dir, false, day).unwrap();
-    recovery::restore(&db, &backup).unwrap();
+    let db = Workspace::open(&dir, false, day).unwrap();
+    db.restore(&backup).unwrap();
     drop(db);
 
     let restored = p.ok(&["status"]);
@@ -120,7 +120,7 @@ fn lost_response_replays_even_when_backup_storage_is_unavailable() {
             .unwrap()
             .success()
     );
-    let dir = store::profile(p.root.path(), false);
+    let dir = Workspace::profile(p.root.path(), false);
     fs::rename(dir.join("Snapshots"), dir.join("old")).unwrap();
     fs::write(dir.join("Snapshots"), "unavailable").unwrap();
     assert_eq!(p.ok(&args)["replayed"], true);
@@ -129,8 +129,8 @@ fn lost_response_replays_even_when_backup_storage_is_unavailable() {
         "backup_failed"
     );
     assert_eq!(p.ok(&["task", "list"])["total"], 1);
-    let db = store::open(&dir, false, chrono::Local::now().date_naive()).unwrap();
-    recovery::set(&db, "daily", "off").unwrap();
+    let db = Workspace::open(&dir, false, chrono::Local::now().date_naive()).unwrap();
+    db.set("daily", "off").unwrap();
     drop(db);
     p.ok(&["task", "create", "new"]);
     assert_eq!(p.ok(&["task", "list"])["total"], 2);
@@ -143,7 +143,7 @@ fn interrupted_batch_can_be_retried_without_partial_or_duplicate_tasks() {
     use std::time::{Duration, Instant};
     let p = Profile::new();
     let status = p.ok(&["status", "--new-request-id"]);
-    let dir = store::profile(p.root.path(), false);
+    let dir = Workspace::profile(p.root.path(), false);
     let snapshots = dir.join("Snapshots");
     assert!(!snapshots.exists());
     let operations: Vec<_> = (0..100)
