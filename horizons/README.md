@@ -15,9 +15,17 @@ Select **Draft proposal**, choose **Edit**, select **Day** and **Current**, and 
 
 ## Quick capture
 
+On macOS, press **Option+Space** from any app while Horizons is running, or choose **Horizons → Quick Capture…**. Type a title and press Return to save to Inbox. Optionally pick a board to also put the task in its first column. Escape discards the draft. The floating panel uses the open Horizons profile and leaves your current editor and inline drafts in place.
+
+Choose **Horizons → Global shortcut** to switch to Control+Option+Space or turn the shortcut off. If another app owns the shortcut, the menu shows it as unavailable.
+
 Choose **＋ Add** in a Horizons, Days, Weeks or Months column and press Return to save a title in that period. Keep typing to add more. Escape closes the inline field. Inbox and the project List view have a permanent entry field. In Board view use **＋ Add card** in the target column. Unsubmitted inline drafts stay separate by board or period during the session.
 
 **New item** or Cmd/Ctrl+N opens a compact editor using the active view. Select **Plan…** to change the period, date, time or repetition. Selecting a time slot in Hours opens the expanded editor.
+
+## Search
+
+Press **Cmd/Ctrl+F** on the board or choose **Search**. Each word can match a different part of the task. For example, `report review #work` finds a task titled “Report” with “review” in its notes and a saved or inline `#work` tag. Tag matching ignores case and distinguishes `#work` from `#workshop`. Escape closes search.
 
 ## Create a task from email
 

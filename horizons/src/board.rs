@@ -3,6 +3,9 @@ use chrono::{Datelike, Duration, Local, Months, NaiveDate};
 use store::{Placement, Project, Repeat, Schedule};
 #[path = "actions.rs"]
 mod actions;
+#[cfg(target_os = "macos")]
+#[path = "capture.rs"]
+pub(crate) mod capture;
 #[path = "calendar.rs"]
 mod calendar;
 #[path = "days.rs"]
@@ -374,6 +377,16 @@ impl Board {
         }
     }
     fn commit(&mut self, change: Change, pending: undo::Pending, cx: &mut Context<Self>) {
+        self.commit_with_capture(change, pending, None, cx)
+    }
+
+    fn commit_with_capture(
+        &mut self,
+        change: Change,
+        pending: undo::Pending,
+        on_capture: Option<fn(Option<&str>)>,
+        cx: &mut Context<Self>,
+    ) {
         let capture = match &change {
             Change::Create {
                 title,
@@ -383,7 +396,9 @@ impl Board {
             _ => None,
         };
         self.busy = true;
-        self.error = None;
+        if on_capture.is_none() {
+            self.error = None;
+        }
         let db = self.db.clone();
         let keep_panel =
             matches!(change, Change::Complete(..)) && !matches!(self.panel, Some(Panel::Menu(_)));
@@ -425,18 +440,29 @@ impl Board {
                             this.page = Page::Horizons
                         }
 
-                        this.captured = capture;
+                        if on_capture.is_none() {
+                            this.captured = capture;
+                        }
                         this.items = saved.items;
                         if let Some((id, _)) = &this.full {
                             if !this.items.iter().any(|i| i.id == *id) {
                                 this.full = None;
                             }
                         }
-                        if !keep_panel {
+                        if let Some(finish) = on_capture {
+                            finish(None);
+                        } else if !keep_panel {
                             this.panel = next;
                         }
                     }
-                    Err(err) => this.error = Some(format!("Save failed: {err}")),
+                    Err(err) => {
+                        let message = format!("Save failed: {err}");
+                        if let Some(finish) = on_capture {
+                            finish(Some(&message));
+                        } else {
+                            this.error = Some(message);
+                        }
+                    }
                 }
                 cx.notify()
             });

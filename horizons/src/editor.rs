@@ -56,7 +56,7 @@ impl Board {
             return;
         }
         let query =
-            cx.new(|cx| InputState::new(w, cx).placeholder("Search titles, notes and tags…"));
+            cx.new(|cx| InputState::new(w, cx).placeholder("Search titles, notes and #tags…"));
         cx.subscribe_in(&query, w, |_, _, _: &InputEvent, _, cx| cx.notify())
             .detach();
         query.update(cx, |field, cx| field.focus(w, cx));

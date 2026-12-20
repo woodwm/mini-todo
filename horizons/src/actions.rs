@@ -18,6 +18,56 @@ fn excluded(items: &[Item], root: i64) -> HashSet<i64> {
     seen
 }
 
+// Each term may match a different field. A leading # requires a whole tag.
+fn matches_search(title: &str, notes: &str, tags: &str, query_lower: &str) -> bool {
+    if query_lower.is_empty() {
+        return true;
+    }
+    let title = title.to_lowercase();
+    let notes = notes.to_lowercase();
+    let tags = tags.to_lowercase();
+    let tag_char = |c: char| c.is_alphanumeric() || matches!(c, '_' | '-');
+    query_lower.split_whitespace().all(|term| {
+        if let Some(tag) = term.strip_prefix('#').filter(|t| !t.is_empty()) {
+            tags.split(',')
+                .any(|s| s.trim().trim_start_matches('#') == tag)
+                || [&title, &notes].iter().any(|field| {
+                    field.match_indices(term).any(|(start, _)| {
+                        !field[..start].ends_with(tag_char)
+                            && !field[start + term.len()..].starts_with(tag_char)
+                    })
+                })
+        } else {
+            title.contains(term) || notes.contains(term) || tags.contains(term)
+        }
+    })
+}
+
+#[cfg(test)]
+#[::core::prelude::v1::test]
+fn search_combines_fields_and_matches_whole_tags() {
+    let found = |q| {
+        matches_search(
+            "Report #Team-A",
+            "Review (#项目) #Workshop",
+            "Work, Travel",
+            q,
+        )
+    };
+    assert!(found("report review #work #项目"));
+    assert!(found("  #team-a  travel "));
+    assert!(found(""));
+    assert!(!found("#team"));
+    assert!(!found("#wor"));
+    assert!(!found("report missing #work"));
+    assert!(!matches_search(
+        "report",
+        "x#work #work_item #workshop",
+        "",
+        "#work"
+    ));
+}
+
 impl Board {
     pub(super) fn project_name(&self, id: i64) -> &str {
         self.projects
@@ -80,15 +130,7 @@ impl Board {
             .iter()
             .filter(|item| {
                 !banned.contains(&item.id)
-                    && (item.title.to_lowercase().contains(&filter)
-                        || item.notes.to_lowercase().contains(&filter)
-                        || if filter.starts_with('#') {
-                            details::display_tags(&item.tags)
-                                .to_lowercase()
-                                .contains(&filter)
-                        } else {
-                            item.tags.to_lowercase().contains(&filter)
-                        })
+                    && matches_search(&item.title, &item.notes, &item.tags, &filter)
             })
             .collect();
         results.sort_by_key(|i| i.done);
@@ -115,7 +157,11 @@ impl Board {
                     .overflow_y_scroll()
                     .children(results.into_iter().take(100).map(|item| {
                         let id = item.id;
-                        let when = self.item_details(item);
+                        let mut when = self.item_details(item);
+                        if !item.tags.is_empty() {
+                            when.push_str(" · ");
+                            when.push_str(&details::display_tags(&item.tags));
+                        }
                         div()
                             .id(("result", id as u64))
                             .cursor_pointer()

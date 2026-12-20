@@ -41,6 +41,7 @@ fn main() -> Result<(), String> {
                 KeyBinding::new("cmd-q", Quit, None),
                 KeyBinding::new("cmd-w", Quit, None),
             ]);
+            #[cfg(not(target_os = "macos"))]
             cx.set_menus(vec![
                 Menu::new("Horizons").items([MenuItem::action("Quit Horizons", Quit)]),
             ]);
@@ -94,6 +95,8 @@ fn main() -> Result<(), String> {
                 });
                 #[cfg(target_os = "macos")]
                 promises::install(window, cx, board.downgrade());
+                #[cfg(target_os = "macos")]
+                board::capture::install(cx, board.downgrade());
                 #[cfg(all(target_os = "macos", feature = "preview"))]
                 if demo && std::env::args().any(|arg| arg == "--preview") {
                     window.on_next_frame(|window, _| {
