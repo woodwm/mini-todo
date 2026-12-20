@@ -1,6 +1,11 @@
 use super::*;
 use std::{cell::Cell, rc::Rc};
 
+#[cfg(all(test, debug_assertions, target_os = "macos", feature = "preview"))]
+thread_local! {
+    pub(super) static DRAWN: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 #[derive(Default)]
 pub(super) struct Selection {
     pub page: Option<Page>,
@@ -8,8 +13,46 @@ pub(super) struct Selection {
     pub review: bool,
     pub help: bool,
     pub scroll: ScrollHandle,
+    pub rows: Option<TaskRows>,
     pub reveal: Rc<Cell<Option<i64>>>,
 }
+// Retain identities and layout only. Renderers borrow current tasks by
+// position, without keeping notes, editors or stale task copies alive.
+pub(super) struct TaskRows {
+    pub state: ListState,
+    ids: Vec<Option<i64>>,
+}
+
+impl TaskRows {
+    fn sync(&mut self, ids: Vec<Option<i64>>, reveal: Option<i64>) {
+        if self.ids != ids {
+            let mut top = self.state.logical_scroll_top();
+            let anchor = self.ids.get(top.item_ix).copied().flatten();
+            self.state.reset(ids.len());
+            // Keep the top task in place across insertion, reorder and undo.
+            if top.item_ix != 0 {
+                top.item_ix = anchor
+                    .and_then(|id| ids.iter().position(|&key| key == Some(id)))
+                    .unwrap_or_else(|| top.item_ix.min(ids.len().saturating_sub(1)));
+                self.state.scroll_to(top);
+            }
+            self.ids = ids;
+        }
+        if let Some(id) = reveal
+            && let Some(index) = self.ids.iter().position(|&key| key == Some(id))
+        {
+            if self.state.bounds_for_item(index).is_some() {
+                self.state.scroll_to_reveal_item(index);
+            } else {
+                self.state.scroll_to(ListOffset {
+                    item_ix: index,
+                    offset_in_item: px(0.),
+                });
+            }
+        }
+    }
+}
+
 impl Selection {
     pub fn marker(&self) -> impl IntoElement + use<> {
         let scroll = self.scroll.clone();
@@ -39,6 +82,43 @@ impl Selection {
     }
 }
 impl Board {
+    // None is a section heading. The list measures variable-height rows
+    // as they enter the viewport, plus a small margin for scrolling.
+    pub(super) fn task_rows(
+        &mut self,
+        rows: Vec<Option<usize>>,
+        p: Palette,
+        cx: &mut Context<Self>,
+        heading: impl Fn(&Self, &mut Context<Self>) -> AnyElement + 'static,
+    ) -> List {
+        let ids = rows
+            .iter()
+            .map(|row| row.map(|i| self.items[i].id))
+            .collect();
+        let cache = self.selection.rows.get_or_insert_with(|| TaskRows {
+            state: ListState::new(0, ListAlignment::Top, px(160.)),
+            ids: Vec::new(),
+        });
+        cache.sync(ids, self.selection.reveal.take());
+        list(
+            cache.state.clone(),
+            cx.processor(move |board, index: usize, _, cx| {
+                #[cfg(all(test, debug_assertions, target_os = "macos", feature = "preview"))]
+                DRAWN.set(DRAWN.get() + 1);
+                match rows[index] {
+                    Some(i) => board
+                        .agenda_row(&board.items[i], p, cx)
+                        .w_full()
+                        .into_any_element(),
+                    None => heading(board, cx),
+                }
+            }),
+        )
+        .w_full()
+        .flex_1()
+        .min_h_0()
+    }
+
     pub(super) fn list_ids(&self) -> Vec<i64> {
         let today = today_date();
         match self.page {
@@ -281,4 +361,70 @@ fn range_completion_and_undo_include_generated_occurrences() {
             .filter(|i| ids.contains(&i.id))
             .all(|i| !i.done)
     );
+}
+
+#[cfg(all(test, debug_assertions, target_os = "macos", feature = "preview"))]
+#[::core::prelude::v1::test]
+fn virtual_lists_reveal_ranges_and_preserve_the_top_task() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = Workspace::open(dir.path(), false, today_date()).unwrap();
+    db.seed_context_tasks(250).unwrap();
+    let mut app = TestAppContext::single();
+    app.update(gpui_kit::init);
+    let (board, cx) = app.add_window_view(|w, cx| {
+        let mut b = Board::new(db.clone(), db.load().unwrap(), vec![], false, w, cx);
+        b.guide = false;
+        b.page = Page::Inbox;
+        b.items[149].title = "A long title with several lines of text. ".repeat(8);
+        b
+    });
+    let draw = |cx: &mut VisualTestContext| {
+        cx.run_until_parked();
+        cx.update(|w, cx| w.draw(cx).clear(cx));
+    };
+    cx.simulate_resize(size(px(560.), px(680.)));
+    draw(cx);
+    cx.update(|w, cx| {
+        board.update(cx, |b, cx| {
+            let rows = b.selection.rows.as_ref().unwrap();
+            assert_eq!(rows.ids.len(), 250);
+            assert!(rows.state.bounds_for_item(0).unwrap().size.height > px(0.));
+            assert!(rows.state.bounds_for_item(100).is_none());
+            b.selection.ids = vec![151];
+            assert!(b.list_keys("down", w, cx));
+            assert_eq!(b.selection.ids, [150]);
+        })
+    });
+    draw(cx);
+    cx.update(|w, cx| {
+        board.update(cx, |b, cx| {
+            let rows = b.selection.rows.as_ref().unwrap();
+            assert_eq!(rows.state.logical_scroll_top().item_ix, 100);
+            assert!(
+                rows.state.bounds_for_item(100).unwrap().size.height
+                    > rows.state.bounds_for_item(101).unwrap().size.height
+            );
+            assert!(b.select_row(145, true, w, cx));
+            assert_eq!(b.selection.ids, [150, 149, 148, 147, 146, 145]);
+            b.items[249].done = true;
+            b.show_completed = false;
+            cx.notify();
+        })
+    });
+    cx.simulate_resize(size(px(900.), px(680.)));
+    draw(cx);
+    cx.update(|_, cx| {
+        board.update(cx, |b, cx| {
+            let rows = b.selection.rows.as_ref().unwrap();
+            assert_eq!(rows.ids[rows.state.logical_scroll_top().item_ix], Some(150));
+            b.page = Page::Completed;
+            cx.notify();
+        })
+    });
+    draw(cx);
+    cx.update(|_, cx| {
+        let rows = board.read(cx).selection.rows.as_ref().unwrap();
+        assert_eq!(rows.ids, [None, Some(250)]);
+        assert!(rows.state.bounds_for_item(1).is_some());
+    });
 }

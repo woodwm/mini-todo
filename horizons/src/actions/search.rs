@@ -43,6 +43,23 @@ impl Board {
             .collect();
         results.sort_by_key(|i| i.done);
         let count = results.len();
+        results.truncate(100);
+        // Resolve only displayed parent labels. Avoid an index or another
+        // pass for flat results, and stop as soon as all parents are found.
+        let mut parents: std::collections::HashMap<_, _> = results
+            .iter()
+            .filter_map(|item| item.parent.map(|id| (id, None)))
+            .collect();
+        let mut missing = parents.len();
+        for item in &self.items {
+            if missing == 0 {
+                break;
+            }
+            if let Some(slot) = parents.get_mut(&item.id) {
+                *slot = Some(item.title.as_str());
+                missing -= 1;
+            }
+        }
         div()
             .flex()
             .flex_col()
@@ -74,15 +91,15 @@ impl Board {
                     .id("matches")
                     .max_h(px(250.))
                     .overflow_y_scroll()
-                    .children(results.into_iter().take(100).map(|item| {
+                    .children(results.into_iter().map(|item| {
                         let id = item.id;
                         let mut when = self.item_details(item);
                         if let Some(parent) = item
                             .parent
-                            .and_then(|id| self.items.iter().find(|i| i.id == id))
+                            .and_then(|id| parents.get(&id).copied().flatten())
                         {
                             when.push_str(" · Under ");
-                            when.push_str(&parent.title);
+                            when.push_str(parent);
                         }
                         if !item.tags.is_empty() {
                             when.push_str(" · ");

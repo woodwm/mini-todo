@@ -243,12 +243,16 @@ pub fn commit(db: &Database, change: Change) -> Result<Saved> {
 
 // Keep the mutation, any next occurrence and the refreshed views in one transaction.
 pub(super) fn commit_inner(db: &Database, change: Change, incremental: bool) -> Result<Saved> {
-    db.with_transaction(|tx| execute_in(tx, change, incremental))
+    db.with_transaction(|tx| execute_in_observing(tx, change, incremental, None, |_, _| Ok(())))
 }
 
-/// Run inside the caller's transaction so validation and mutation see the same rows.
-pub(crate) fn execute_in(tx: &Transaction<'_>, change: Change, incremental: bool) -> Result<Saved> {
-    execute_in_observing(tx, change, incremental, None, |_, _| Ok(()))
+/// Service undo returns only receipt metadata. The desktop command path
+/// still refreshes its view in the same transaction as the write.
+pub(crate) fn apply_inverse(
+    tx: &Transaction<'_>,
+    inverse: Change,
+) -> Result<Vec<OperationOutcome>> {
+    Ok(write_operations(tx, inverse, None, |_, _| Ok(()))?.outcomes)
 }
 
 /// Observe each effective operation before it runs, including earlier changes
@@ -258,7 +262,7 @@ pub(crate) fn execute_in_observing(
     change: Change,
     incremental: bool,
     completion_day: Option<NaiveDate>,
-    mut before: impl FnMut(&Connection, &Change) -> Result<()>,
+    before: impl FnMut(&Connection, &Change) -> Result<()>,
 ) -> Result<Saved> {
     // Structural operations, deletes and batches still need the full view.
     let mut refresh = match &change {
@@ -282,6 +286,47 @@ pub(crate) fn execute_in_observing(
     {
         ids.push(parent);
     }
+    let Applied {
+        outcomes,
+        created,
+        started,
+    } = write_operations(tx, change, completion_day, before)?;
+    let incremental = refresh.is_some();
+    let (items, projects) = if let Some(mut ids) = refresh {
+        ids.extend(created);
+        let mut items = Vec::with_capacity(ids.len());
+        for id in ids {
+            let row = read_items(tx, Some(id))?
+                .pop()
+                .ok_or(rusqlite::Error::QueryReturnedNoRows)?;
+            items.push(row);
+        }
+        (items, Vec::new())
+    } else {
+        (read(tx)?, projects(tx)?)
+    };
+    Ok(Saved {
+        incremental,
+        outcomes,
+        items,
+        projects,
+        created,
+        started,
+    })
+}
+
+struct Applied {
+    outcomes: Vec<OperationOutcome>,
+    created: Option<i64>,
+    started: Option<(i64, Vec<i64>)>,
+}
+
+fn write_operations(
+    tx: &Transaction<'_>,
+    change: Change,
+    completion_day: Option<NaiveDate>,
+    mut before: impl FnMut(&Connection, &Change) -> Result<()>,
+) -> Result<Applied> {
     let mut created = None;
     let mut started = None;
     let (changes, batch) = match change {
@@ -514,25 +559,8 @@ pub(crate) fn execute_in_observing(
         }
         outcomes.push(outcome);
     }
-    let incremental = refresh.is_some();
-    let (items, projects) = if let Some(mut ids) = refresh {
-        ids.extend(created);
-        let mut items = Vec::with_capacity(ids.len());
-        for id in ids {
-            let row = read_items(tx, Some(id))?
-                .pop()
-                .ok_or(rusqlite::Error::QueryReturnedNoRows)?;
-            items.push(row);
-        }
-        (items, Vec::new())
-    } else {
-        (read(tx)?, projects(tx)?)
-    };
-    Ok(Saved {
-        incremental,
+    Ok(Applied {
         outcomes,
-        items,
-        projects,
         created,
         started,
     })

@@ -109,7 +109,9 @@ fn main() -> Result<(), String> {
                 #[cfg(target_os = "macos")]
                 board::capture::install(cx, board.downgrade());
                 #[cfg(all(target_os = "macos", feature = "preview"))]
-                if launch.render {
+                if launch.render && std::env::var_os("HORIZONS_TRACE").is_some() {
+                    board::performance::start(board.clone(), window);
+                } else if launch.render {
                     window.on_next_frame(|window, _| {
                         window.on_next_frame(|window, cx| {
                             let image = window.render_to_image().expect("render board");

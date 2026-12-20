@@ -127,14 +127,25 @@ impl MutationService {
             .filter(|p| policy.can_see(p))
             .map(|p| p.id)
             .collect();
+        // A completion can create an occurrence with inherited notes. All
+        // other note changes go through a details edit.
+        let compare_notes = policy.read.allow_task_notes
+            && request.operations.iter().any(|op| {
+                matches!(
+                    op,
+                    Operation::UpdateTask { .. }
+                        | Operation::SetCompletion {
+                            completed: true,
+                            ..
+                        }
+                )
+            });
         let read = || -> Result<HashMap<i64, Item>> {
-            Ok(
-                queries::query_items(&tx, None, policy.read.allow_task_notes)?
-                    .into_iter()
-                    .filter(visible)
-                    .map(|i| (i.id, i))
-                    .collect(),
-            )
+            Ok(queries::query_items(&tx, None, compare_notes)?
+                .into_iter()
+                .filter(visible)
+                .map(|i| (i.id, i))
+                .collect())
         };
         let before = read()?;
         let execution = engine::run(&tx, &request.operations, policy, day)?;

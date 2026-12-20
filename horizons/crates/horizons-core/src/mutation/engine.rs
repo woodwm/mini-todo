@@ -122,7 +122,17 @@ pub(super) fn run(
     day: NaiveDate,
 ) -> Result<Execution> {
     policy.authorize(ops)?;
-    let mut items = queries::read(tx)?;
+    let details: Vec<_> = ops
+        .iter()
+        .filter_map(|op| match op {
+            Operation::UpdateTask {
+                target: Target::Existing { id, .. },
+                ..
+            } => Some(id.0),
+            _ => None,
+        })
+        .collect();
+    let mut items = queries::mutation_items(tx, &details)?;
     let mut projects = queries::projects(tx)?;
     preflight(tx, ops, policy, &items, &projects)?;
     let mut commands = Commands::default();
@@ -208,6 +218,79 @@ pub(super) fn run(
 mod tests {
     use super::*;
     use crate::store;
+
+    #[test]
+    fn read_work_is_bounded_for_detail_and_batch() -> Result<()> {
+        // Count completed top-level SQLite statements, never their text.
+        thread_local! {
+            static SQL: std::cell::Cell<usize> = const {std::cell::Cell::new(0)};
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let day = "2028-02-29".parse().unwrap();
+        let db = store::open(dir.path(), false, day).unwrap();
+        db.with_connection(|c| {
+            c.execute_batch(
+                "WITH RECURSIVE ids(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM ids WHERE i<1000)
+             INSERT INTO todos(id,title,sort_order) SELECT i,'Task',i FROM ids;
+             INSERT INTO placements(item,lane,notes) SELECT id,5,printf('%04096d',id) FROM todos;",
+            )
+        })?;
+        drop(db);
+        let mut c = rusqlite::Connection::open(dir.path().join("data.db"))?;
+        c.execute_batch("PRAGMA foreign_keys=ON")?;
+        c.profile(Some(|_, _| SQL.set(SQL.get() + 1)));
+        let counts = |case: &str| {
+            let work = queries::DECODED.take();
+            eprintln!(
+                "{case} statements={} task_rows={} note_bytes={}",
+                SQL.take(),
+                work.0,
+                work.1
+            );
+            work
+        };
+        queries::DECODED.take();
+        for notes in [false, true] {
+            let tx = c.transaction()?;
+            queries::task_snapshot(&tx, 1, notes)?;
+            revisions::generation(&tx)?;
+            revisions::task(&tx, 1)?;
+            tx.commit()?;
+            assert_eq!(counts("detail"), (1, if notes { 4096 } else { 0 }));
+        }
+        let tx = c.transaction()?;
+        queries::query_items(&tx, None, false)?;
+        queries::projects(&tx)?;
+        tx.commit()?;
+        assert_eq!(counts("list/search"), (1000, 0));
+        let ops = (0..100)
+            .map(|i| create(&format!("new{i}"), None))
+            .collect::<Vec<_>>();
+        let tx = c.transaction()?;
+        run(&tx, &ops, &MutationPolicy::full(), day)?;
+        tx.rollback()?;
+        assert_eq!(counts("100 creates"), (1100, 0));
+        let edit = Operation::UpdateTask {
+            target: Target::Existing {
+                id: TaskId(3),
+                expected_revision: revisions::task(&c, 3)?.to_string(),
+            },
+            title: Patch::Set("Updated".into()),
+            notes: Patch::Unchanged,
+            add_tags: vec![],
+            remove_tags: vec![],
+        };
+        SQL.take();
+        let tx = c.transaction()?;
+        let edit = run(&tx, &[edit], &MutationPolicy::full(), day)?;
+        // One existing body for undo, one refreshed row after the write.
+        assert_eq!(counts("update"), (1001, 8192));
+        let outcomes = store::apply_inverse(&tx, edit.inverse.unwrap())?;
+        assert!(outcomes[0].changed);
+        tx.rollback()?;
+        assert_eq!(counts("inverse"), (0, 0));
+        Ok(())
+    }
 
     fn create(name: &str, parent: Option<Target>) -> Operation {
         Operation::CreateTask {

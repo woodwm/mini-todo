@@ -59,7 +59,57 @@ impl Board {
         groups
     }
 
-    pub(super) fn daily_page(&self, p: Palette, cx: &mut Context<Self>) -> impl IntoElement {
+    pub(super) fn daily_page(&mut self, p: Palette, cx: &mut Context<Self>) -> Stateful<Div> {
+        if self.page == Page::Completed {
+            let mut rows = vec![None];
+            rows.extend(
+                self.items
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, i)| i.done)
+                    .map(|(index, _)| Some(index)),
+            );
+            let count = rows.len() - 1;
+            let list = self.task_rows(rows, p, cx, move |_, _| {
+                let title = div()
+                    .font_family("Georgia")
+                    .text_size(px(28.))
+                    .line_height(px(36.))
+                    .mb_3()
+                    .child("Completed tasks");
+                let summary = div().text_color(p.muted);
+                let summary =
+                    if count == 0 {
+                        summary.rounded_lg().bg(p.wash).p_4().mt_3().child(
+                            "Completed tasks will appear here. Click a checkmark to reopen one.",
+                        )
+                    } else {
+                        summary
+                            .mt_4()
+                            .mb_1()
+                            .text_sm()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child(format!("All completed   {count}"))
+                    };
+                div()
+                    .pt_6()
+                    .flex()
+                    .flex_col()
+                    .child(title)
+                    .child(summary)
+                    .into_any_element()
+            });
+            return div()
+                .id("daily-Completed")
+                .flex()
+                .flex_col()
+                .items_center()
+                .flex_1()
+                .min_w_0()
+                .min_h_0()
+                .px_5()
+                .child(list.max_w(px(740.)).pb_6());
+        }
         let today = today_date();
         let page = self.page;
         let review = page == Page::Today && self.selection.review;
@@ -97,8 +147,7 @@ impl Board {
                             .child(match page {
                                 Page::Today if review=>"Plan & review".into(),
                                 Page::Today => today.format("%A, %-d %B").to_string(),
-                                Page::Agenda => "Agenda".into(),
-                                _ => "Completed tasks".into(),
+                                _ => "Agenda".into(),
                             }),
                     )
                     .when(page == Page::Today, |s| {
@@ -180,12 +229,7 @@ impl Board {
                             Page::Today => {
                                 "Nothing outstanding today. Add a task above to plan your day."
                             }
-                            Page::Agenda => {
-                                "No upcoming tasks. Schedule one for tomorrow or a later date."
-                            }
-                            _ => {
-                                "Completed tasks will appear here. Click a checkmark to reopen one."
-                            }
+                            _ => "No upcoming tasks. Schedule one for tomorrow or a later date.",
                         })
                         .when(page==Page::Agenda,|s|s.child(div().mt_2().flex().child(self.action("Add for tomorrow",p,cx,move|b,w,cx| {
                             b.add_at(Placement::new(Horizon::Today,today+Duration::days(1)),point(px(240.),px(100.)),w,cx)
@@ -198,7 +242,6 @@ impl Board {
                 Page::Today if review => {
                     ["Overdue", "Inbox", "Open goals through this week"][section].into()
                 }
-                Page::Completed => "All completed".into(),
                 _ => ["Overdue", "Focus", "Scheduled", "Today"][section].into(),
             };
             body = body

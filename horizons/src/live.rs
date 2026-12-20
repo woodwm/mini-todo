@@ -2,6 +2,10 @@
 // source byte offsets, including Markdown hidden from the current line of sight.
 use super::*;
 use gpui_kit::base::input::{EditorState, RopeExt, TextDecoration, TextDecorationCollection};
+#[cfg(all(test, target_os = "macos", feature = "preview"))]
+thread_local! {
+    pub(super) static PARSES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
 use markdown::mdast::Node;
 use std::ops::Range;
 
@@ -356,6 +360,8 @@ impl Live {
         ));
         if parse {
             self.marks.clear();
+            #[cfg(all(test, target_os = "macos", feature = "preview"))]
+            PARSES.set(PARSES.get() + 1);
             if let Some(root) = mini_todo_markdown::parse(source) {
                 collect(&root, source, &mut self.marks, p)
             }

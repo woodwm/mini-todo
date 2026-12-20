@@ -263,6 +263,8 @@ mod notes;
 mod operations;
 #[cfg(test)]
 mod parity;
+#[cfg(all(target_os = "macos", feature = "preview"))]
+pub(crate) mod performance;
 mod popover;
 mod rows;
 mod ui;

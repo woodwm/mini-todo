@@ -2,6 +2,45 @@ use super::*;
 use crate::domain::Column;
 use calendar::Dragged;
 use horizons_core::service::{TaskId, children};
+use std::collections::HashMap;
+
+// Borrow this render's rows. Child links can cross boards, and the first
+// two previews must follow the same order as the complete task list.
+struct Cards<'a> {
+    board: i64,
+    columns: HashMap<i64, Vec<&'a Item>>,
+    previews: HashMap<i64, Vec<&'a Item>>,
+}
+
+impl<'a> Cards<'a> {
+    fn new(board: i64, items: &'a [Item]) -> Self {
+        let mut cards = Self {
+            board,
+            columns: HashMap::new(),
+            previews: HashMap::new(),
+        };
+        for item in items {
+            if item.project == Some(board)
+                && let Some(col) = item.column
+            {
+                cards.columns.entry(col).or_default().push(item);
+            }
+            if let Some(parent) = item.parent {
+                let preview = cards
+                    .previews
+                    .entry(parent)
+                    .or_insert_with(|| Vec::with_capacity(2));
+                if preview.len() < 2 {
+                    preview.push(item);
+                }
+            }
+        }
+        cards
+    }
+    fn preview(&self, id: i64) -> impl Iterator<Item = &'a Item> + '_ {
+        self.previews.get(&id).into_iter().flatten().copied()
+    }
+}
 
 const COLORS: [u32; 6] = [0x8492a6, 0xb69a6b, 0x9c8dad, 0x7797a9, 0x769989, 0xb88376];
 // Stored alongside palette indices, independent of future palette additions.
@@ -316,7 +355,7 @@ impl Board {
     pub(super) fn preview_card(&self, item: &Item, items: &[Item], p: Palette) -> Stateful<Div> {
         self.card_face(
             item,
-            items,
+            children(items, TaskId(item.id)).take(2),
             div().p_1().child(
                 div()
                     .size(px(17.))
@@ -328,10 +367,10 @@ impl Board {
         )
     }
 
-    fn card_face(
+    fn card_face<'a>(
         &self,
         item: &Item,
-        items: &[Item],
+        preview: impl Iterator<Item = &'a Item>,
         tick: impl IntoElement,
         p: Palette,
     ) -> Stateful<Div> {
@@ -406,7 +445,7 @@ impl Board {
                             ),
                         ),
                 )
-                .children(children(items, TaskId(id)).take(2).map(|child| {
+                .children(preview.map(|child| {
                     div()
                         .mt_1()
                         .text_xs()
@@ -420,9 +459,15 @@ impl Board {
                 }))
             })
     }
-    fn card(&self, item: &Item, p: Palette, cx: &mut Context<Self>) -> Stateful<Div> {
+    fn card(
+        &self,
+        item: &Item,
+        cards: &Cards<'_>,
+        p: Palette,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
         let id = item.id;
-        self.card_face(item, &self.items, self.tick(item, p, cx), p)
+        self.card_face(item, cards.preview(id), self.tick(item, p, cx), p)
             .cursor_pointer()
             .hover(move |s| s.border_color(p.muted))
             .on_mouse_down(
@@ -470,18 +515,20 @@ impl Board {
     }
     fn stack(
         &self,
-        board: i64,
+        cards: &Cards<'_>,
         column: &Column,
         width: Pixels,
         p: Palette,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
+        let board = cards.board;
         let col = column.id;
-        let items = self
-            .items
-            .iter()
-            .filter(|i| i.project == Some(board) && i.column == Some(col));
-        let count = items.clone().count();
+        let items = cards
+            .columns
+            .get(&col)
+            .map(Vec::as_slice)
+            .unwrap_or_default();
+        let count = items.len();
 
         let title = div()
             .flex()
@@ -571,7 +618,7 @@ impl Board {
                     .flex_1()
                     .min_h_0()
                     .overflow_y_scroll()
-                    .children(items.map(|item| self.card(item, p, cx))),
+                    .children(items.iter().map(|item| self.card(item, cards, p, cx))),
             )
             .child(add)
     }
@@ -587,11 +634,12 @@ impl Board {
         let count = self.project(id).columns.len() as f32;
         let width =
             ((viewport - px(32.) - px(12.) * (count - 1.)) / count).clamp(px(180.), px(290.));
+        let cards = Cards::new(id, &self.items);
         let stacks = self
             .project(id)
             .columns
             .iter()
-            .map(|col| self.stack(id, col, width, p, cx))
+            .map(|col| self.stack(&cards, col, width, p, cx))
             .collect::<Vec<_>>();
         div()
             .id(("kanban", id as u64))
@@ -604,5 +652,37 @@ impl Board {
             .pb_4()
             .overflow_x_scroll()
             .children(stacks)
+    }
+}
+
+#[cfg(test)]
+#[::core::prelude::v1::test]
+fn cards_preserve_column_order_and_cross_board_previews() {
+    let root = tempfile::tempdir().unwrap();
+    let db = Workspace::open(root.path(), false, "2028-02-29".parse().unwrap()).unwrap();
+    db.seed_context_tasks(100).unwrap();
+    let mut items = db.load().unwrap();
+    for item in &mut items {
+        item.project = Some(item.id % 2);
+        item.column = Some(item.id % 3);
+        item.parent = (item.id % 4 != 1).then_some(item.id - (item.id - 1) % 4);
+    }
+    for _ in 0..2 {
+        let cards = Cards::new(1, &items);
+        for col in 0..3 {
+            let expected = items
+                .iter()
+                .filter(|i| i.project == Some(1) && i.column == Some(col));
+            assert!(cards.columns[&col].iter().copied().eq(expected));
+        }
+        for item in &items {
+            assert!(
+                cards
+                    .preview(item.id)
+                    .eq(children(&items, TaskId(item.id)).take(2))
+            );
+        }
+        items.reverse();
+        items[0].parent = None;
     }
 }

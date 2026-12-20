@@ -354,3 +354,71 @@ fn measure_cli_context_and_batch_preview() {
         }
     }
 }
+
+#[test]
+#[ignore = "debug-only process timings on isolated direct and live IPC profiles"]
+fn measure_routes() {
+    use std::sync::Arc;
+    for remote in [false, true] {
+        for trial in 0..5 {
+            let p = Profile::uninitialized();
+            let db = Arc::new(p.open());
+            db.seed_context_tasks(10_000).unwrap();
+            let owner = Arc::downgrade(&db);
+            let _listener = if remote {
+                let listener = horizons_ipc::serve(&p.dir(), move |call| {
+                    let db = owner.upgrade().unwrap();
+                    let response = call.execute(&db, false);
+                    if response.changed() {
+                        let start = Instant::now();
+                        let (items, _) = db.read_snapshot(true).unwrap();
+                        eprintln!("refresh={} us", start.elapsed().as_micros());
+                        assert_eq!(items.len(), 10_001);
+                    }
+                    response.send();
+                })
+                .unwrap();
+                Some((listener, db))
+            } else {
+                drop(db);
+                None
+            };
+            if trial == 0 {
+                for args in [&["status"][..], &["task", "get", "5"], &["task", "list"]] {
+                    p.ok(args);
+                    let mut samples = Vec::new();
+                    for _ in 0..30 {
+                        let start = Instant::now();
+                        p.ok(args);
+                        samples.push(start.elapsed().as_micros());
+                    }
+                    samples.sort_unstable();
+                    eprintln!(
+                        "ipc={remote} {args:?} median={} p95={} us {samples:?}",
+                        (samples[14] + samples[15]) / 2,
+                        samples[28]
+                    );
+                }
+            }
+            plan(&p, vec![json!({"op":"create_task","title":"New task"})]);
+            let time = |name: &str, args: &[&str]| {
+                let start = Instant::now();
+                let response = p.ok(args);
+                eprintln!("ipc={remote} {name}={} us", start.elapsed().as_micros());
+                response
+            };
+            let preview = time("preview", &["preview", "--file", "plan.json"]);
+            let args = [
+                "apply",
+                "--file",
+                "plan.json",
+                "--expect-preview",
+                preview["preview_token"].as_str().unwrap(),
+            ];
+            let applied = time("apply", &args);
+            let replay = time("replay", &args);
+            assert_eq!(applied["change_set"], replay["change_set"]);
+            assert_eq!(replay["replayed"], true);
+        }
+    }
+}

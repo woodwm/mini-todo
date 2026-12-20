@@ -105,8 +105,8 @@ impl UndoEntry {
         if count != 1 {
             return Err(Code::UndoConflict.into());
         }
-        let saved = store::execute_in(tx, self.inverse.clone(), false)?;
-        if saved.outcomes.iter().any(|operation| !operation.changed) {
+        let outcomes = store::apply_inverse(tx, self.inverse.clone())?;
+        if outcomes.iter().any(|operation| !operation.changed) {
             return Err(Code::UndoConflict.into());
         }
         Ok(())

@@ -139,7 +139,7 @@ impl HorizonsService {
         self.read(false)?.list_tasks(filter)
     }
     pub fn get_task(&self, request: GetTaskRequest) -> Result<TaskDetail> {
-        self.read(request.include_notes)?.get_task(request)
+        self.versioned_task(request).map(|version| version.data)
     }
     pub fn search_tasks(&self, request: SearchRequest) -> Result<Page<TaskSummary>> {
         self.read(request.include_notes)?.search_tasks(request)

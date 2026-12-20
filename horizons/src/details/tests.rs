@@ -598,3 +598,56 @@ fn flush_and_tools_return_while_the_profile_is_locked() {
         "Trace"
     );
 }
+
+#[cfg(all(test, target_os = "macos", feature = "preview"))]
+#[core::prelude::v1::test]
+fn closing_five_documents_releases_input_entities() {
+    let root = tempfile::tempdir().unwrap();
+    let db = Workspace::open(root.path(), false, today_date()).unwrap();
+    db.seed_context_tasks(5).unwrap();
+    let mut app = TestAppContext::single();
+    app.update(gpui_kit::init);
+    let (board, cx) = app
+        .add_window_view(|w, cx| Board::new(db.clone(), db.load().unwrap(), vec![], false, w, cx));
+    for id in 1..=5 {
+        live::PARSES.take();
+        let notes = cx.update(|w, cx| {
+            board.update(cx, |b, cx| {
+                b.open(Panel::Inspect(id, None), point(px(60.), px(90.)), cx);
+                b.prepare_details(w, cx);
+                b.expand_document(w, cx);
+                let editor = &b.editors.full.as_ref().unwrap().1;
+                editor.title.update(cx, |field, cx| {
+                    field.set_value(format!("Edited {id}"), w, cx)
+                });
+                editor.notes.downgrade()
+            })
+        });
+        cx.run_until_parked();
+        cx.update(|w, cx| board.update(cx, |b, cx| b.leave_document(false, w, cx)));
+        cx.run_until_parked();
+        // Clear the previous frame's input listeners.
+        for _ in 0..2 {
+            cx.update(|w, cx| w.draw(cx).clear(cx));
+        }
+        assert!(notes.upgrade().is_none(), "retained editor {id}");
+        assert_eq!(live::PARSES.take(), 1, "reparsed unchanged Markdown");
+        if std::env::var("HORIZONS_TRACE").as_deref() == Ok("memory") {
+            let stats = std::process::Command::new("/bin/ps")
+                .args(["-o", "rss=", "-p", &std::process::id().to_string()])
+                .output()
+                .unwrap();
+            assert!(stats.status.success());
+            eprintln!(
+                "cycle={id} rss_kib={}",
+                String::from_utf8_lossy(&stats.stdout).trim()
+            );
+        }
+    }
+    assert!(
+        db.load()
+            .unwrap()
+            .iter()
+            .all(|i| i.title == format!("Edited {}", i.id))
+    );
+}

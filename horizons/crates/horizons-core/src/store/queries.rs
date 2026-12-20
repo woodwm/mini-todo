@@ -64,16 +64,82 @@ pub(crate) fn query_items(
     only: Option<i64>,
     include_notes: bool,
 ) -> Result<Vec<Item>> {
-    let notes = if include_notes {
-        "placements.notes"
+    select_items(
+        c,
+        only.map_or(Selection::All, Selection::One),
+        if include_notes {
+            "placements.notes"
+        } else {
+            "''"
+        },
+    )
+}
+
+/// Only an existing details target needs its old note for translation and
+/// undo. Newly created rows come from the ordered command refresh instead.
+pub(crate) fn mutation_items(c: &Connection, targets: &[i64]) -> Result<Vec<Item>> {
+    if targets.is_empty() {
+        return query_items(c, None, false);
+    }
+    // At most 100 typed integer keys after mutation authorization.
+    let ids = targets
+        .iter()
+        .map(i64::to_string)
+        .collect::<Vec<_>>()
+        .join(",");
+    select_items(
+        c,
+        Selection::All,
+        &format!("CASE WHEN item IN ({ids}) THEN placements.notes ELSE '' END"),
+    )
+}
+
+enum Selection {
+    All,
+    One(i64),
+    Family(i64),
+}
+
+/// The policy projection needs the direct parent and children, including links
+/// across boards. It recomputes progress after removing invisible children.
+pub(crate) fn task_snapshot(
+    c: &Connection,
+    id: i64,
+    notes: bool,
+) -> Result<(Vec<Item>, Vec<Project>)> {
+    let body = if notes {
+        "CASE WHEN item=?1 THEN placements.notes ELSE '' END"
     } else {
         "''"
     };
-    // Keep both sides of the progress join indexed for single-task edits.
-    let (children, tasks) = if only.is_some() {
-        ("parent=?1", "AND item=?1")
+    let items = select_items(c, Selection::Family(id), body)?;
+    let mut ids: Vec<_> = items.iter().filter_map(|i| i.project).collect();
+    ids.sort_unstable();
+    ids.dedup();
+    let boards = if ids.is_empty() {
+        Vec::new()
     } else {
-        ("parent IS NOT NULL", "")
+        read_projects(c, Some(&ids))?
+    };
+    Ok((items, boards))
+}
+
+#[cfg(test)]
+thread_local! {
+    pub(crate) static DECODED: std::cell::Cell<(usize,usize)> = const { std::cell::Cell::new((0,0)) };
+}
+
+fn select_items(c: &Connection, selection: Selection, notes: &str) -> Result<Vec<Item>> {
+    let (only, children, tasks) = match selection {
+        Selection::All => (None, "parent IS NOT NULL", ""),
+        Selection::One(id) => (Some(id), "parent=?1", "AND item=?1"),
+        Selection::Family(id) => (
+            Some(id),
+            "0",
+            "AND item IN (
+            SELECT ?1 UNION ALL SELECT parent FROM placements WHERE item=?1
+            UNION ALL SELECT item FROM placements WHERE parent=?1)",
+        ),
     };
     // Snapshots created before completion tracking have no dates to report.
     let completion = if c
@@ -150,6 +216,11 @@ pub(crate) fn query_items(
             {
                 return Err(rusqlite::Error::InvalidQuery);
             }
+            #[cfg(test)]
+            DECODED.with(|counts| {
+                let (rows, bytes) = counts.get();
+                counts.set((rows + 1, bytes + item.notes.len()));
+            });
             Ok(item)
         })?
         .collect()
@@ -160,10 +231,25 @@ pub fn load(db: &Database) -> Result<Vec<Item>> {
 }
 
 pub(crate) fn projects(c: &Connection) -> Result<Vec<Project>> {
+    read_projects(c, None)
+}
+
+fn read_projects(c: &Connection, ids: Option<&[i64]>) -> Result<Vec<Project>> {
+    // Only integer database keys are interpolated. Avoid a host parameter
+    // limit for a parent whose children span many different boards.
+    let restrict = |column: &str| match ids {
+        None => String::new(),
+        Some(ids) => format!(
+            " AND {column} IN ({})",
+            ids.iter().map(i64::to_string).collect::<Vec<_>>().join(",")
+        ),
+    };
     let mut layouts = std::collections::HashMap::<i64, Vec<Column>>::new();
-    let mut cols = c.prepare(
-        "SELECT project,col,name,color,collapsed FROM board_columns ORDER BY project,position",
-    )?;
+    let mut cols = c.prepare(&format!(
+        "SELECT project,col,name,color,collapsed FROM board_columns
+         WHERE 1 {} ORDER BY project,position",
+        restrict("project"),
+    ))?;
     let mut rows = cols.query([])?;
     while let Some(row) = rows.next()? {
         layouts.entry(row.get(0)?).or_default().push(Column {
@@ -174,10 +260,12 @@ pub(crate) fn projects(c: &Connection) -> Result<Vec<Project>> {
         });
     }
     let mut templates = std::collections::HashMap::<i64, Vec<Step>>::new();
-    let mut query = c.prepare(
+    let mut query = c.prepare(&format!(
         "SELECT s.project,s.title,s.lane,s.parent,s.board_column FROM template_steps s
-        JOIN projects p ON p.id=s.project WHERE p.name IS NOT NULL ORDER BY s.project,s.position",
-    )?;
+         JOIN projects p ON p.id=s.project WHERE p.name IS NOT NULL {}
+         ORDER BY s.project,s.position",
+        restrict("s.project"),
+    ))?;
     let mut rows = query.query([])?;
     while let Some(row) = rows.next()? {
         templates.entry(row.get(0)?).or_default().push(Step {
@@ -189,19 +277,24 @@ pub(crate) fn projects(c: &Connection) -> Result<Vec<Project>> {
             column: row.get(4)?,
         });
     }
-    c.prepare("SELECT id,name,style,favourite,archived FROM projects WHERE name IS NOT NULL ORDER BY archived,favourite DESC,name,id")?
-        .query_map([], |r| {
-            let id=r.get(0)?;
-            Ok(Project {
-                id,
-                name: r.get(1)?,
-                style: r.get(2)?,columns:layouts.remove(&id).ok_or(rusqlite::Error::InvalidQuery)?,
-                favourite: r.get(3)?,
-                archived: r.get(4)?,
-                template:templates.remove(&id),
-            })
-        })?
-        .collect()
+    c.prepare(&format!(
+        "SELECT id,name,style,favourite,archived FROM projects WHERE name IS NOT NULL {}
+         ORDER BY archived,favourite DESC,name,id",
+        restrict("id"),
+    ))?
+    .query_map([], |r| {
+        let id = r.get(0)?;
+        Ok(Project {
+            id,
+            name: r.get(1)?,
+            style: r.get(2)?,
+            columns: layouts.remove(&id).ok_or(rusqlite::Error::InvalidQuery)?,
+            favourite: r.get(3)?,
+            archived: r.get(4)?,
+            template: templates.remove(&id),
+        })
+    })?
+    .collect()
 }
 pub fn load_projects(db: &Database) -> Result<Vec<Project>> {
     db.with_connection(projects)

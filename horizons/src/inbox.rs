@@ -149,14 +149,31 @@ impl Board {
     }
 
     pub(super) fn inbox_page(
-        &self,
+        &mut self,
         p: Palette,
         w: &Window,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
-        let count = self.inbox_count();
-        let items = self.items.iter().rev().filter(|i| i.lane == Horizon::Inbox);
-        let completed = items.clone().filter(|i| i.done).count();
+        let items = self
+            .items
+            .iter()
+            .enumerate()
+            .rev()
+            .filter(|(_, i)| i.lane == Horizon::Inbox);
+        let mut rows: Vec<_> = items
+            .clone()
+            .filter(|(_, i)| !i.done)
+            .map(|(index, _)| Some(index))
+            .collect();
+        let empty = rows.is_empty();
+        let done = items.filter(|(_, i)| i.done);
+        let completed = done.clone().count();
+        if empty || completed > 0 {
+            rows.push(None);
+        }
+        if self.show_completed {
+            rows.extend(done.map(|(index, _)| Some(index)));
+        }
         let heading = div()
             .flex()
             .items_center()
@@ -175,44 +192,42 @@ impl Board {
             );
         let capture = self.capture_bar(p, cx);
         let marker = if self.show_completed { "▾" } else { "▸" };
-        let list =
-            div()
-                .id("inbox-items")
-                .flex_1()
-                .min_h_0()
-                .track_scroll(&self.selection.scroll)
-                .overflow_y_scroll()
-                .pb_4()
-                .when(count == 0, |s| {
-                    s.child(div().rounded_lg().bg(p.wash).p_4().mt_3()
-                        .text_color(p.muted).child(
-                    "Your inbox is clear. Type above or drop an email here to add a task.",
-                ))
-                })
-                .children(
-                    items
-                        .clone()
-                        .filter(|i| !i.done)
-                        .map(|i| self.agenda_row(i, p, cx)),
-                )
-                .when(completed > 0, |s| {
-                    s.child(
-                        div()
-                            .id("completed")
-                            .cursor_pointer()
-                            .py_3()
-                            .text_color(p.muted)
-                            .child(format!("{marker} Completed ({completed})"))
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.selection.ids.clear();
-                                this.show_completed = !this.show_completed;
-                                cx.notify()
-                            })),
-                    )
-                })
-                .when(self.show_completed, |s| {
-                    s.children(items.filter(|i| i.done).map(|i| self.agenda_row(i, p, cx)))
-                });
+        let list = self
+            .task_rows(rows, p, cx, move |_, cx| {
+                div()
+                    .flex()
+                    .flex_col()
+                    .when(empty, |s| {
+                        let message =
+                            "Your inbox is clear. Type above or drop an email here to add a task.";
+                        s.child(
+                            div()
+                                .rounded_lg()
+                                .bg(p.wash)
+                                .p_4()
+                                .mt_3()
+                                .text_color(p.muted)
+                                .child(message),
+                        )
+                    })
+                    .when(completed > 0, |s| {
+                        s.child(
+                            div()
+                                .id("completed")
+                                .cursor_pointer()
+                                .py_3()
+                                .text_color(p.muted)
+                                .child(format!("{marker} Completed ({completed})"))
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.selection.ids.clear();
+                                    this.show_completed = !this.show_completed;
+                                    cx.notify()
+                                })),
+                        )
+                    })
+                    .into_any_element()
+            })
+            .pb_4();
         div()
             .id("email-inbox")
             .email_drop(Destination::Inbox, p, cx)
@@ -365,4 +380,57 @@ fn clicking_away_dismisses_inline_add_and_preserves_the_draft() {
         assert_eq!(b.items.len(), count);
         assert_eq!(b.capture.read(cx).value().as_ref(), "abc");
     });
+}
+
+#[cfg(all(test, debug_assertions, target_os = "macos", feature = "preview"))]
+#[::core::prelude::v1::test]
+#[ignore = "manual headless GPUI draw timings on synthetic profiles"]
+fn measure_list_draws() {
+    for count in [100, 1000, 10000] {
+        let dir = tempfile::tempdir().unwrap();
+        let db = Workspace::open(dir.path(), false, "2028-02-29".parse().unwrap()).unwrap();
+        db.seed_context_tasks(count).unwrap();
+        let mut app = TestAppContext::single();
+        app.update(gpui_kit::init);
+        let (board, cx) = app.add_window_view(|w, cx| {
+            let mut b = Board::new(db.clone(), db.load().unwrap(), vec![], false, w, cx);
+            b.guide = false;
+            b.page = Page::Inbox;
+            b
+        });
+        cx.simulate_resize(size(px(1180.), px(680.)));
+        for page in [Page::Inbox, Page::Completed] {
+            cx.update(|_, cx| {
+                board.update(cx, |b, cx| {
+                    b.page = page;
+                    for item in &mut b.items {
+                        item.done = page == Page::Completed;
+                    }
+                    cx.notify();
+                })
+            });
+            cx.run_until_parked();
+            let mut samples = Vec::new();
+            let mut max_rows = 0;
+            for _ in 0..31 {
+                selection::DRAWN.take();
+                let start = std::time::Instant::now();
+                cx.update(|w, cx| {
+                    board.update(cx, |_, cx| cx.notify());
+                    w.draw(cx).clear(cx);
+                });
+                samples.push(start.elapsed().as_micros());
+                max_rows = max_rows.max(selection::DRAWN.take());
+            }
+            eprintln!("max rows per draw={max_rows}");
+            let times = &mut samples[1..];
+            times.sort_unstable();
+            eprintln!(
+                "{} {count} median={} p95={} us {times:?}",
+                page.title(),
+                (times[14] + times[15]) / 2,
+                times[28]
+            );
+        }
+    }
 }

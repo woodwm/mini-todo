@@ -2,10 +2,38 @@ use super::*;
 
 const WEEK_WIDTH: f32 = 44.;
 
+// One slot per displayed day and week. Only scheduled work contributes
+// dots. Any unfinished task takes precedence over completed tasks.
+fn dots(items: &[Item], mondays: &[NaiveDate]) -> Vec<Option<bool>> {
+    let first = mondays[0];
+    let days = mondays.len() * 7;
+    let mut dots = vec![None; days + mondays.len()];
+    let mut mark = |index: usize, done: bool| {
+        dots[index] = Some(dots[index].unwrap_or(true) && done);
+    };
+    for item in items {
+        if let Some((start, end)) = item.day_range() {
+            let lo = (start - first).num_days().max(0);
+            let hi = (end - first).num_days().min(days as i64 - 1);
+            for offset in lo..=hi {
+                mark(offset as usize, item.done);
+            }
+        } else if item.lane == Horizon::Week
+            && let Some(date) = item.period
+            && let Ok(index) = mondays.binary_search(&date)
+        {
+            mark(days + index, item.done);
+        }
+    }
+    dots
+}
+
 impl Board {
     pub(super) fn compact_grid(&self, p: Palette, w: &Window, cx: &mut Context<Self>) -> Div {
         let today = today_date();
         let mondays = weeks(self.selected);
+        let dots = dots(&self.items, &mondays);
+        let days = mondays.len() * 7;
         // Reserve space for the toolbar, summaries and selected-day list even
         // when a short window must fit all six weeks.
         let height = f32::from(workspace_size(w).height);
@@ -31,16 +59,28 @@ impl Board {
                             .map(|label| div().flex_1().text_center().child(label)),
                     ),
             )
-            .children(mondays.into_iter().map(|monday| {
+            .children(mondays.into_iter().enumerate().map(|(week, monday)| {
                 div()
                     .flex()
                     .h(px(row_height))
                     .border_t_1()
                     .border_color(p.line)
-                    .child(self.compact_cell(Placement::new(Horizon::Week, monday), today, p, cx))
+                    .child(self.compact_cell(
+                        Placement::new(Horizon::Week, monday),
+                        dots[days + week],
+                        today,
+                        p,
+                        cx,
+                    ))
                     .children((0..7).map(|n| {
                         let date = monday + Duration::days(n);
-                        self.compact_cell(Placement::new(Horizon::Today, date), today, p, cx)
+                        self.compact_cell(
+                            Placement::new(Horizon::Today, date),
+                            dots[week * 7 + n as usize],
+                            today,
+                            p,
+                            cx,
+                        )
                     }))
             }))
     }
@@ -48,6 +88,7 @@ impl Board {
     fn compact_cell(
         &self,
         place: Placement,
+        dot: Option<bool>,
         today: NaiveDate,
         p: Palette,
         cx: &mut Context<Self>,
@@ -61,11 +102,6 @@ impl Board {
         } else {
             format!("W{}", date.iso_week().week())
         };
-        // An unfinished task takes precedence over any number of completed tasks.
-        let mut matching = self.items.iter().filter(|item| place.shows(item));
-        let dot = matching
-            .next()
-            .map(|first| first.done && matching.all(|item| item.done));
         let key = date.num_days_from_ce().cast_unsigned() as usize * 5 + lane as usize;
         div()
             .id(("compact-cell", key))
@@ -144,5 +180,47 @@ impl Board {
                 s.debug_selector(|| format!("calendar-dot-{lane:?}-{state}-{date}"))
                     .bg(if done { p.muted } else { p.accent })
             }))
+    }
+}
+
+#[cfg(test)]
+#[::core::prelude::v1::test]
+fn compact_dots_match_placement_scans_across_month_boundaries() {
+    let root = tempfile::tempdir().unwrap();
+    let day: NaiveDate = "2026-03-01".parse().unwrap();
+    let db = Workspace::open(root.path(), false, day).unwrap();
+    db.seed_context_tasks(6).unwrap();
+    let mut items = db.load().unwrap();
+    items[0].deadline = Some(day);
+    items[1].lane = Horizon::Today;
+    items[1].period = Some(day - Duration::days(10));
+    items[1].schedule.extra_days = 12;
+    items[1].done = true;
+    items[2].lane = Horizon::Today;
+    items[2].period = Some(day);
+    items[3].lane = Horizon::Week;
+    items[3].period = Horizon::Week.start(day);
+    items[4].lane = Horizon::Today;
+    items[4].period = Some(day + Duration::days(29));
+    items[4].schedule.extra_days = 300;
+    for date in [day, day + Duration::days(31), day - Duration::days(30)] {
+        let mondays = weeks(date);
+        let actual = dots(&items, &mondays);
+        let days = mondays.len() * 7;
+        assert_eq!(actual.len(), mondays.len() * 8);
+        for (index, dot) in actual.into_iter().enumerate() {
+            let place = if index < days {
+                Placement::new(Horizon::Today, mondays[0] + Duration::days(index as i64))
+            } else {
+                Placement::new(Horizon::Week, mondays[index - days])
+            };
+            let mut matching = items.iter().filter(|i| place.shows(i));
+            assert_eq!(
+                dot,
+                matching.next().map(|i| i.done && matching.all(|i| i.done)),
+                "{place:?}"
+            );
+        }
+        items[2].done = true;
     }
 }

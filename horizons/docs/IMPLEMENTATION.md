@@ -1,6 +1,6 @@
 # Horizons implementation plan • Phases 1–5
 
-**Status** — Phases 1–3 and the Phase 3.5 test cleanup implemented. See the verification records for platform coverage.
+**Status** — Phases 1–3 and the Phase 3.5 test cleanup implemented. Phase 4 performance changes are under verification. See the verification records for platform coverage.
 **Reviewed baseline** — `codex/horizons` at `4b1758591c899fdbea9367ad0f71aa59a11e7332`. Paths below are relative to `horizons/` unless prefixed with `../`.
 
 **Goal** — Make profile changes safe, remove proven duplication, then separate the desktop from storage while preserving planning semantics. Measure and improve performance, then refine everyday workflows and accessibility.
@@ -197,6 +197,8 @@ CI runs core, CLI and IPC independently of the desktop. The subsequent workspace
 
 **Outcome** — Keep everyday work responsive as profiles grow. Start from the integrated Phase 3 revision. The source paths below identify the reviewed implementation. Remap them to their new owners before assigning work.
 
+See [measurements, reproduction steps and remaining checks](performance.md). The local demo measures GPUI frame callbacks. Presentation timing and allocation attribution remain open.
+
 ### [ ] P1. Establish reproducible measurements and budgets
 
 **A** owns core fixtures and `crates/horizons-core/tests/performance.rs`. **B** owns desktop instrumentation and repeatable GPUI journeys. **C** owns the CLI/IPC runner, environment manifest and `docs/performance.md`.
@@ -221,7 +223,7 @@ cargo test --locked --release -p horizons-core --test performance -- --ignored -
 
 These targets are proposals. Establish actual results in wave 4a. In wave 4a the coordinator records the reference device, baseline variability and agreed thresholds before optimization. Flag a repeatable regression above 10% and outside baseline noise for investigation. Use deterministic work-count assertions in routine CI and reserve timing gates for a stable runner. The earlier debug CLI sample is exploratory only.
 
-### [ ] P2. Reduce unnecessary database reads
+### [x] P2. Reduce unnecessary database reads
 
 **A** — core service, store queries, command results and tests. **C** measures direct and live IPC routes with isolated profiles.
 
@@ -230,7 +232,7 @@ These targets are proposals. Establish actual results in wave 4a. In wave 4a the
 - Compare optimized results with the Phase 3 reference query across archived and deleted boards, hidden parents, denied notes, duplicate titles, stale revisions and replay. Retain full snapshots for multi-query consistency. Propose schema changes separately only if measurements justify them.
 - Measure refresh after external writes. Use existing change information only where complete. Preserve a full reload for replacement, ambiguous changes and recovery. Never trade away durable receipts, backups or transactional checks.
 
-### [ ] P3. Reduce rendering work and retained memory
+### [x] P3. Reduce rendering work and retained memory
 
 **B** — desktop views, search, editor and calendar tests. **A** owns shared indexes and their parity tests if needed. Agree on the lookup interface before wave 4b.
 
@@ -340,7 +342,7 @@ Check wide and compact layouts, keyboard navigation, inline creation, Markdown a
 | Phase 2 | `a2d9f9b` | Workspace 183 passed, 5 ignored. Preview 98 passed. Windows preview 102 passed. No failures. | macOS 27.3 arm64, four demo render comparisons and release signing | [CI passed](https://github.com/woodwm/mini-todo/actions/runs/50622067352) on Windows, macOS and Ubuntu, including Ubuntu 26.04 package launches. |
 | Phase 3 | `499da27` | Workspace 192 passed, 5 ignored. Preview 102 passed. Windows preview 106 passed. No failures. | macOS 27.3 arm64, isolated demo, release signing | [CI passed](https://github.com/woodwm/mini-todo/actions/runs/50624469939) on Windows, macOS and Ubuntu, including Ubuntu 26.04 package launches. |
 | Phase 3.5 | `ff99b2c` | Workspace 186 passed, 5 ignored. Preview 101 passed. Windows preview 105 passed. | macOS 27.3 arm64, isolated demo and release signing | Updated CI pending push. |
-| Phase 4 | Pending | Pending | Pending | |
+| Phase 4 | Working changes on `c69df5c` | Workspace 191 passed, 8 ignored. Preview 105 passed, 1 ignored. Windows preview 109 passed, 1 ignored. | macOS 27.3 arm64, isolated Demo launch, navigation, search, resize and scroll | Native Windows and Linux, compositor timings and allocation profiling pending. |
 | Phase 5 | Pending | Pending | Pending | |
 
 
@@ -377,3 +379,11 @@ The workspace total excludes the nested run of the profile-lock helper. Four man
 - On macOS the isolated suites passed 115 core and 28 CLI/IPC tests. The remaining workspace command passed 43. Their combined test names, multiplicities and ignored cases matched the full workspace run. Counting the two previews, CI runs 392 enabled test cases instead of 548, a 28.5% reduction in executions. Counts exclude the nested lock helper.
 - With the cache warm on `aae748b`, the full workspace step took 28.4 seconds locally versus 2.2 seconds excluding already tested packages. This comparison uses the same source revision and excludes compilation warm-up. Hosted end-to-end savings require a new CI run.
 - Formatting, Clippy, dependency checks, release CLI, strict app signature verification and the EventKit-disabled build passed. Both demo widths passed the isolated live CLI, quit and reopen check.
+
+### Phase 4 verification record
+
+- The [performance report](performance.md) separates the v8 migration benchmark from migrated fixtures, debug subprocess timings and native macOS traces. The [raw samples](performance-samples.csv) contain only aggregate case names and elapsed times.
+- Focused core tests passed 118 cases and CLI/IPC passed 28. Workspace counts exclude the nested profile-lock helper. The three additional ignored workspace cases measure steady reads, first open and daily backup, and process routes. Each preview adds an ignored long-list draw probe. All four new probes ran separately.
+- Compared task detail with the full snapshot under both note and archive policies. Counted transaction statements, decoded tasks and note bytes. Confirmed ordered outcomes and conflict checks for undo without a discarded service snapshot. The desktop still reloads after an effective external change.
+- Formatting, Clippy with warnings denied, dependency checks, the EventKit-disabled check, release CLI, debug and release app bundles and strict signature verification passed. The existing Cargo future compatibility warning for `block 0.1.6` remains. The debug Demo passed live CLI status, clean quit and direct reopen on Inbox and Calendar with a temporary home.
+- Verified variable-height rows, keyboard range selection, scroll anchoring after removal and resize, cross-board child order, month-boundary dots, recurring completion and undo. Five edit cycles released all tested note inputs. The native demo used synthetic data with personal calendars disconnected. Keep final sign-off open for the remaining checks in the report.

@@ -21,6 +21,7 @@ impl HorizonsService {
     pub fn versioned_task(&self, request: GetTaskRequest) -> Result<Versioned<TaskDetail>> {
         let id = request.id;
         self.versioned(
+            Some(id),
             request.include_notes,
             |snapshot| snapshot.get_task(request),
             |tx| revisions::task(tx, id.0),
@@ -29,6 +30,7 @@ impl HorizonsService {
 
     pub fn versioned_project(&self, id: ProjectId) -> Result<Versioned<ProjectDetail>> {
         self.versioned(
+            None,
             false,
             |snapshot| snapshot.get_project(id),
             |tx| revisions::project(tx, id.0),
@@ -37,6 +39,7 @@ impl HorizonsService {
 
     fn versioned<T>(
         &self,
+        task: Option<TaskId>,
         notes: bool,
         project: impl FnOnce(&PlanningSnapshot) -> Result<T>,
         revision: impl FnOnce(&rusqlite::Connection) -> rusqlite::Result<i64>,
@@ -49,8 +52,13 @@ impl HorizonsService {
             .database
             .with_connection(|c| {
                 let tx = c.unchecked_transaction()?;
-                let items = queries::query_items(&tx, None, notes)?;
-                let boards = queries::projects(&tx)?;
+                let (items, boards) = match task {
+                    Some(id) => queries::task_snapshot(&tx, id.0, notes)?,
+                    None => (
+                        queries::query_items(&tx, None, notes)?,
+                        queries::projects(&tx)?,
+                    ),
+                };
                 let generation = revisions::generation(&tx)?;
                 // Check visibility before reporting any lookup failure for a hidden target.
                 let rev = revision(&tx);

@@ -754,3 +754,33 @@ fn unsupported_horizons_version_is_left_intact() -> Result<()> {
     );
     Ok(())
 }
+
+#[test]
+fn task_snapshot_decodes_only_immediate_links_and_one_requested_note() -> Result<()> {
+    let dir = tempfile::tempdir().unwrap();
+    let db = open(dir.path(), false, "2028-02-29".parse().unwrap()).unwrap();
+    populate_large_tasks(&db, 100);
+    db.with_transaction(|tx| {
+        tx.execute_batch(
+            "UPDATE placements SET parent=1 WHERE item IN (2,3);
+            UPDATE placements SET parent=2 WHERE item IN (4,5);
+            UPDATE placements SET parent=4 WHERE item=6;
+            UPDATE placements SET removed=1 WHERE item=5;
+            INSERT INTO projects(id,name) VALUES(1,'Linked'),(2,'Unrelated');
+            INSERT INTO board_columns SELECT id,0,0,'Ready',0,0 FROM projects;
+            UPDATE placements SET project=CASE WHEN item=4 THEN 1 ELSE 2 END WHERE item>3;",
+        )?;
+        for notes in [false, true] {
+            let (items, boards) = super::queries::task_snapshot(tx, 2, notes)?;
+            assert_eq!(items.iter().map(|i| i.id).collect::<Vec<_>>(), [1, 2, 4]);
+            assert_eq!(boards.iter().map(|b| b.id).collect::<Vec<_>>(), [1]);
+            for item in items {
+                assert_eq!(
+                    item.notes.len(),
+                    if notes && item.id == 2 { 4096 } else { 0 }
+                );
+            }
+        }
+        Ok(())
+    })
+}
