@@ -52,7 +52,7 @@ impl Board {
         } else {
             max_width.min(320.)
         };
-        let underneath = details && self.inspector.is_some();
+        let underneath = details && self.editors.inspector.is_some();
         let mut content = div()
             .id(if details { "task-inspector" } else { "popover" })
             .max_h(workspace_size(window).height - px(24.))
@@ -78,11 +78,11 @@ impl Board {
                 if !underneath
                     && !this.busy()
                     && this.flush_before(cx, |b, _, cx| {
-                        b.panel = None;
+                        b.editors.panel = None;
                         cx.notify()
                     })
                 {
-                    this.panel = None;
+                    this.editors.panel = None;
                     cx.notify()
                 }
             }));
@@ -348,7 +348,7 @@ impl Board {
         } else {
             self.position
         };
-        if !details && self.inspector.is_some() {
+        if !details && self.editors.inspector.is_some() {
             // Keep the task visible beside the picker. On compact windows
             // the anchored element clamps to the available viewport.
             at.x =

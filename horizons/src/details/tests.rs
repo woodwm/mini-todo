@@ -35,7 +35,7 @@ fn full_editor_autosaves_and_returns_to_original_view() {
         b.open(Panel::Inspect(id, None), point(px(60.), px(90.)), cx);
         b.prepare_details(w, cx);
         b.expand_document(w, cx);
-        let d = &b.full.as_ref().unwrap().1;
+        let d = &b.editors.full.as_ref().unwrap().1;
         d.title.update(cx, |v, cx| v.set_value("New draft", w, cx));
         d.notes.update(cx, |v, cx| {
             v.set_value("Draft", w, cx);
@@ -53,39 +53,46 @@ fn full_editor_autosaves_and_returns_to_original_view() {
     assert_eq!(db.load().unwrap()[0].notes, "**Draft**");
     win.update(&mut app, |b, w, cx| {
         b.toggle_source(w, cx);
-        assert!(!b.full.as_ref().unwrap().1.editing);
+        assert!(!b.editors.full.as_ref().unwrap().1.editing);
     })
     .unwrap();
     app.update_window(win.into(), |_, w, cx| w.draw(cx).clear(cx))
         .unwrap();
     win.update(&mut app, |b, w, cx| {
         b.toggle_source(w, cx);
-        b.full
+        b.editors
+            .full
             .as_ref()
             .unwrap()
             .1
             .notes
             .update(cx, |v, cx| v.set_value("Final draft", w, cx));
-        b.full.as_ref().unwrap().1.title.update(cx, |field, cx| {
-            field.set_value("Title before schedule", w, cx)
-        });
+        b.editors
+            .full
+            .as_ref()
+            .unwrap()
+            .1
+            .title
+            .update(cx, |field, cx| {
+                field.set_value("Title before schedule", w, cx)
+            });
         b.open_when(id, point(px(20.), px(20.)), w, cx);
         assert!(b.busy());
     })
     .unwrap();
     app.run_until_parked();
     win.update(&mut app, |b, w, cx| {
-        assert!(matches!(b.panel, Some(Panel::When(..))));
+        assert!(matches!(b.editors.panel, Some(Panel::When(..))));
         assert_eq!(b.item(id).title, "Title before schedule");
-        b.panel = None;
+        b.editors.panel = None;
         b.prepare_details(w, cx);
         b.leave_document(true, w, cx);
-        assert!(matches!(b.panel, Some(Panel::Inspect(_, Some(_)))));
+        assert!(matches!(b.editors.panel, Some(Panel::Inspect(_, Some(_)))));
         assert_eq!(b.item(id).notes, "Final draft");
         assert_eq!(b.commands.labels().len(), 1);
         b.expand_document(w, cx);
         b.leave_document(false, w, cx);
-        assert!(b.full.is_none() && b.page == Page::CalendarGrid);
+        assert!(b.editors.full.is_none() && b.page == Page::CalendarGrid);
         b.undo_last(cx);
     })
     .unwrap();
@@ -109,7 +116,7 @@ fn live_shortcuts_preserve_markdown() {
         b.open(Panel::Inspect(id, None), point(px(55.), px(90.)), cx);
         b.prepare_details(w, cx);
         b.expand_document(w, cx);
-        let d = &b.full.as_ref().unwrap().1;
+        let d = &b.editors.full.as_ref().unwrap().1;
         d.notes.update(cx, |v, cx| {
             v.set_value("Go **bold** [here](https://example.org)", w, cx);
             v.set_selected_range(0..2, cx);
@@ -125,7 +132,7 @@ fn live_shortcuts_preserve_markdown() {
     };
     keys(&mut app, "enter");
     win.update(&mut app, |b, _, cx| {
-        let d = &b.full.as_ref().unwrap().1;
+        let d = &b.editors.full.as_ref().unwrap().1;
         assert!(d.editing);
         let f = &d.live.as_ref().unwrap().field;
         assert_eq!(f.read(cx).value().as_ref(), "Go bold here");
@@ -133,7 +140,7 @@ fn live_shortcuts_preserve_markdown() {
     .unwrap();
     keys(&mut app, "cmd-b");
     win.update(&mut app, |b, _, cx| {
-        let d = &b.full.as_ref().unwrap().1;
+        let d = &b.editors.full.as_ref().unwrap().1;
         assert_eq!(
             d.notes.read(cx).value().as_ref(),
             "**Go** **bold** [here](https://example.org)"
@@ -144,7 +151,7 @@ fn live_shortcuts_preserve_markdown() {
     keys(&mut app, "cmd-i");
     let check = |app: &mut TestAppContext, prefix: &str| {
         win.update(app, |b, _, cx| {
-            let d = &b.full.as_ref().unwrap().1;
+            let d = &b.editors.full.as_ref().unwrap().1;
             assert_eq!(
                 d.notes.read(cx).value().as_ref(),
                 format!("{prefix} **bold** [here](https://example.org)")
@@ -158,7 +165,16 @@ fn live_shortcuts_preserve_markdown() {
     keys(&mut app, "cmd-shift-z");
     check(&mut app, "*Go*");
     win.update(&mut app, |b, _, cx| {
-        let f = &b.full.as_ref().unwrap().1.live.as_ref().unwrap().field;
+        let f = &b
+            .editors
+            .full
+            .as_ref()
+            .unwrap()
+            .1
+            .live
+            .as_ref()
+            .unwrap()
+            .field;
         f.update(cx, |v, cx| {
             let at = v.value().find("bold").unwrap() + 2;
             v.set_selected_range(at..at, cx);
@@ -167,13 +183,22 @@ fn live_shortcuts_preserve_markdown() {
     .unwrap();
     app.run_until_parked();
     win.update(&mut app, |b, _, cx| {
-        let f = &b.full.as_ref().unwrap().1.live.as_ref().unwrap().field;
+        let f = &b
+            .editors
+            .full
+            .as_ref()
+            .unwrap()
+            .1
+            .live
+            .as_ref()
+            .unwrap()
+            .field;
         assert_eq!(f.read(cx).value().as_ref(), "Go **bold** here");
     })
     .unwrap();
     keys(&mut app, "x");
     win.update(&mut app, |b, _, cx| {
-        let d = &b.full.as_ref().unwrap().1;
+        let d = &b.editors.full.as_ref().unwrap().1;
         assert_eq!(
             d.notes.read(cx).value().as_ref(),
             "*Go* **boxld** [here](https://example.org)"
@@ -184,11 +209,11 @@ fn live_shortcuts_preserve_markdown() {
     check(&mut app, "*Go*");
     keys(&mut app, "escape");
     win.update(&mut app, |b, _, _| {
-        assert!(!b.full.as_ref().unwrap().1.editing)
+        assert!(!b.editors.full.as_ref().unwrap().1.editing)
     })
     .unwrap();
     keys(&mut app, "escape");
-    win.update(&mut app, |b, _, _| assert!(b.full.is_none()))
+    win.update(&mut app, |b, _, _| assert!(b.editors.full.is_none()))
         .unwrap();
 }
 
@@ -218,7 +243,8 @@ fn long_email_click_and_scroll_survive_editing() {
             b.open(Panel::Inspect(id, None), point(px(55.), px(90.)), cx);
             b.prepare_details(w, cx);
             b.expand_document(w, cx);
-            b.full
+            b.editors
+                .full
                 .as_ref()
                 .unwrap()
                 .1
@@ -273,7 +299,7 @@ fn long_email_click_and_scroll_survive_editing() {
     cx.simulate_click(here, Modifiers::default());
     draw(cx);
     cx.update(|_, cx| {
-        let d = &board.read(cx).full.as_ref().unwrap().1;
+        let d = &board.read(cx).editors.full.as_ref().unwrap().1;
         assert!(d.editing);
         assert_eq!(
             d.notes.read(cx).cursor(),
@@ -286,7 +312,7 @@ fn long_email_click_and_scroll_survive_editing() {
     cx.simulate_keystrokes("escape");
     draw(cx);
     cx.update(|_, cx| {
-        let d = &board.read(cx).full.as_ref().unwrap().1;
+        let d = &board.read(cx).editors.full.as_ref().unwrap().1;
         assert!(!d.editing);
         assert_eq!(field.read(cx).scroll_offset(), before);
         assert!(d.notes.read(cx).value().as_ref() == email.notes.replace(section, "Secxtion 310"));
@@ -324,19 +350,19 @@ fn compact_editor_autosaves_and_guards_empty_titles() {
             .title
             .update(cx, |field, cx| field.set_value("", w, cx));
         b.save_details(cx);
-        assert!(b.panel.is_some());
+        assert!(b.editors.panel.is_some());
         assert!(b.error.is_some());
         b.active_editor()
             .unwrap()
             .title
             .update(cx, |field, cx| field.set_value("Finished", w, cx));
         b.save_details(cx);
-        assert!(b.busy() && b.panel.is_some());
+        assert!(b.busy() && b.editors.panel.is_some());
     })
     .unwrap();
     app.run_until_parked();
     win.update(&mut app, |b, _, _| {
-        assert!(!b.busy() && b.panel.is_none());
+        assert!(!b.busy() && b.editors.panel.is_none());
     })
     .unwrap();
     assert_eq!(db.load().unwrap()[0].title, "Finished");
@@ -358,7 +384,7 @@ fn task_without_board_keeps_edits_and_independent_deadline() {
     let inbox = Placement::new(Horizon::Inbox, today);
     win.update(&mut app, |b, w, cx| {
         b.add_at(inbox, at, w, cx);
-        let Some(Panel::Task(task)) = &b.panel else {
+        let Some(Panel::Task(task)) = &b.editors.panel else {
             panic!()
         };
         task.title.update(cx, |f, cx| f.set_value("Draft", w, cx));
@@ -381,7 +407,7 @@ fn task_without_board_keeps_edits_and_independent_deadline() {
     .unwrap();
     app.run_until_parked();
     win.update(&mut app, |b, w, cx| {
-        let Some(Panel::Field(_, input)) = &b.panel else {
+        let Some(Panel::Field(_, input)) = &b.editors.panel else {
             panic!()
         };
         input.update(cx, |f, cx| f.set_value(today.to_string(), w, cx));
@@ -394,17 +420,17 @@ fn task_without_board_keeps_edits_and_independent_deadline() {
         let id = b.items[0].id;
         let title = b.active_editor().unwrap().title.clone();
         b.open_when(id, at, w, cx);
-        assert!(b.inspector.is_some());
+        assert!(b.editors.inspector.is_some());
         assert_eq!(title.read(cx).value().as_ref(), "Final title");
     })
     .unwrap();
     app.update_window(win.into(), |_, w, cx| w.draw(cx).clear(cx))
         .unwrap();
     win.update(&mut app, |b, w, cx| {
-        b.panel = None;
+        b.editors.panel = None;
         b.prepare_details(w, cx);
-        assert!(matches!(b.panel, Some(Panel::Inspect(_, Some(_)))));
-        assert!(b.inspector.is_none());
+        assert!(matches!(b.editors.panel, Some(Panel::Inspect(_, Some(_)))));
+        assert!(b.editors.inspector.is_none());
     })
     .unwrap();
     let saved = db.load().unwrap();
@@ -434,12 +460,12 @@ fn closing_during_autosave_keeps_latest_text_and_one_undo() {
         b.start_autosave(cx);
         title.update(cx, |f, cx| f.set_value("Latest", w, cx));
         b.save_details(cx);
-        assert!(b.busy() && b.panel.is_some());
+        assert!(b.busy() && b.editors.panel.is_some());
     })
     .unwrap();
     app.run_until_parked();
     win.update(&mut app, |b, _, _| {
-        assert!(!b.busy() && b.panel.is_none());
+        assert!(!b.busy() && b.editors.panel.is_none());
     })
     .unwrap();
     app.run_until_parked();
@@ -484,7 +510,7 @@ fn deadline_toggles_calendar_and_input_without_committing_the_draft() {
     draw(cx);
     assert!(cx.debug_bounds("deadline-calendar").is_none());
     cx.update(|w, cx| {
-        let Some(Panel::Field(_, field)) = &board.read(cx).panel else {
+        let Some(Panel::Field(_, field)) = &board.read(cx).editors.panel else {
             panic!()
         };
         assert!(field.focus_handle(cx).is_focused(w));
@@ -499,7 +525,7 @@ fn deadline_toggles_calendar_and_input_without_committing_the_draft() {
     assert!(cx.debug_bounds("clear-deadline").is_none());
     cx.simulate_keystrokes("escape");
     draw(cx);
-    cx.update(|_, cx| assert!(board.read(cx).panel.is_none()));
+    cx.update(|_, cx| assert!(board.read(cx).editors.panel.is_none()));
     assert_eq!(db.load().unwrap()[0].deadline, original);
 }
 
@@ -550,7 +576,7 @@ fn flush_and_tools_return_while_the_profile_is_locked() {
     app.run_until_parked();
     win.update(&mut app, |b, w, cx| {
         let field = cx.new(|cx| InputState::new(w, cx).default_value("Trace"));
-        b.note_editor = Some((Placement::new(Horizon::Week, day).period_start(), field));
+        b.editors.note_editor = Some((Placement::new(Horizon::Week, day).period_start(), field));
         trace("note", &mut || {
             b.flush_before(cx, |_, _, _| {});
         });

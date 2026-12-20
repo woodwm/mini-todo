@@ -34,7 +34,7 @@ impl Board {
         let (id, lane) = (item.id, item.lane);
         let (done, total) = item.progress;
         let current = lane.start(today_date());
-        let selected = matches!(self.inspector.as_ref().or(self.panel.as_ref()), Some(Panel::Inspect(i, _)) if *i == id);
+        let selected = matches!(self.editors.inspector.as_ref().or(self.editors.panel.as_ref()), Some(Panel::Inspect(i, _)) if *i == id);
         div()
             .flex()
             .items_start()
@@ -102,7 +102,7 @@ impl Board {
                             },
                         ))
                     })
-                    .when(self.panel.is_none(), |s| {
+                    .when(self.editors.panel.is_none(), |s| {
                         if self.page == Page::CalendarGrid {
                             let offset = item
                                 .day_range()
@@ -114,7 +114,7 @@ impl Board {
                     })
                     .when(
                         item.schedule.extra_days == 0
-                            && !(self.page == Page::CalendarGrid && self.panel.is_none())
+                            && !(self.page == Page::CalendarGrid && self.editors.panel.is_none())
                             && ((self.page != Page::Horizons
                                 && !self.page.is_planner()
                                 && item.period != current

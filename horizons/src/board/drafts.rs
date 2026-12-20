@@ -240,9 +240,7 @@ impl Board {
         };
         self.drafts.review = None;
         self.error = None;
-        self.full = None;
-        self.inspector = None;
-        self.panel = None;
+        self.editors.close_tasks();
         self.drafts.close_inputs();
         self.selection = Default::default();
         let day = today_date();

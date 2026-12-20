@@ -13,7 +13,7 @@ impl Board {
         }
         self.page = Page::Inbox;
         self.sync_capture(today_date(), w, cx);
-        self.panel = None;
+        self.editors.panel = None;
         self.drafts.inline = None;
         self.capture.update(cx, |field, cx| field.focus(w, cx));
         cx.notify();
@@ -31,7 +31,7 @@ impl Board {
     }
 
     pub(super) fn capture_item(&mut self, cx: &mut Context<Self>) {
-        if self.busy() || self.panel.is_some() {
+        if self.busy() || self.editors.panel.is_some() {
             return;
         }
         let text = self.capture.read(cx).value();
@@ -312,7 +312,7 @@ fn planning_from_inbox_keeps_one_task_and_protects_schedules() {
     app.run_until_parked();
     win.update(&mut app,|b,_,cx|{
         b.move_task(id,inbox,cx);
-        assert!(matches!(b.panel,Some(Panel::ConfirmMove(task,place)) if task==id && place.lane==Horizon::Inbox));
+        assert!(matches!(b.editors.panel,Some(Panel::ConfirmMove(task,place)) if task==id && place.lane==Horizon::Inbox));
         assert_eq!(b.item(id).schedule,schedule);
         assert!(day.matches(b.item(id)));
     }).unwrap();

@@ -286,7 +286,7 @@ impl Board {
     pub(super) fn move_task(&mut self, id: i64, place: Placement, cx: &mut Context<Self>) {
         let item = self.item(id);
         if place.lane != Horizon::Today && item.schedule != Schedule::default() {
-            self.panel = Some(Panel::ConfirmMove(id, place));
+            self.editors.panel = Some(Panel::ConfirmMove(id, place));
             cx.notify();
         } else if !place.matches(item) {
             self.write(item.move_to(place), cx)
@@ -764,6 +764,6 @@ fn today_badge_stays_on_today_and_opens_the_day_list() {
     cx.update(|_, cx| {
         let b = board.read(cx);
         assert_eq!(b.selected, today);
-        assert!(matches!(b.panel, Some(Panel::List(place)) if place.date == today));
+        assert!(matches!(b.editors.panel, Some(Panel::List(place)) if place.date == today));
     });
 }

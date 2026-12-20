@@ -380,7 +380,7 @@ impl Board {
             .debug_selector(|| "external-event".into())
             .block_mouse_except_scroll()
             // Capture before the popover's outside-click listener can discard a draft.
-            .when(self.panel.is_some(), |s| {
+            .when(self.editors.panel.is_some(), |s| {
                 s.capture_any_mouse_down(|_, _, cx| cx.stop_propagation())
             })
             .cursor_pointer()
@@ -425,7 +425,7 @@ impl Board {
             .child(
                 div()
                     .id("calendar-all-day")
-                    .when(self.panel.is_some(), |s| {
+                    .when(self.editors.panel.is_some(), |s| {
                         s.capture_any_mouse_down(|_, _, cx| cx.stop_propagation())
                     })
                     .debug_selector(|| "calendar-all-day".into())
@@ -827,7 +827,7 @@ fn full_width_meeting_inspects_and_accepts_only_explicit_slot_drop() {
                 w,
                 cx,
             );
-            let Some(Panel::Task(t)) = &b.panel else {
+            let Some(Panel::Task(t)) = &b.editors.panel else {
                 panic!()
             };
             t.title
@@ -840,7 +840,7 @@ fn full_width_meeting_inspects_and_accepts_only_explicit_slot_drop() {
     draw(cx);
     cx.update(|w, cx| {
         board.update(cx, |b, cx| {
-            let Some(Panel::Task(t)) = &b.panel else {
+            let Some(Panel::Task(t)) = &b.editors.panel else {
                 panic!("Event click dismissed draft")
             };
             assert_eq!(t.title.read(cx).value().as_ref(), "Unsaved draft");
@@ -857,7 +857,7 @@ fn full_width_meeting_inspects_and_accepts_only_explicit_slot_drop() {
     cx.update(|_, cx| {
         let b = board.read(cx);
         assert_eq!(b.external.detail.as_deref(), Some("only-meeting"));
-        assert!(b.panel.is_none() && !b.commands.can_undo());
+        assert!(b.editors.panel.is_none() && !b.commands.can_undo());
     });
     cx.simulate_keystrokes("escape");
     draw(cx);
@@ -919,7 +919,7 @@ fn compact_day_can_expand_collapse_and_add_without_losing_the_timeline() {
     draw(cx);
     assert!(cx.debug_bounds("more-untimed").is_none());
     click(cx, "add-untimed");
-    cx.update(|_, cx| assert!(matches!(board.read(cx).panel, Some(Panel::Task(_)))));
+    cx.update(|_, cx| assert!(matches!(board.read(cx).editors.panel, Some(Panel::Task(_)))));
 }
 
 #[cfg(all(test, target_os = "macos", feature = "preview"))]

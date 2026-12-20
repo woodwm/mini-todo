@@ -103,22 +103,18 @@ pub(super) fn display_tags(value: &str) -> String {
 
 impl Board {
     pub(super) fn prepare_details(&mut self, w: &mut Window, cx: &mut Context<Self>) {
-        if let Some(Panel::Inspect(id, _)) = &self.inspector
-            && (self.panel.is_none()
-                || matches!(&self.panel, Some(Panel::Inspect(next, None)) if next == id))
-        {
-            self.panel = self.inspector.take();
+        if self.editors.restore_inspector() {
             self.focus.focus(w, cx);
         }
-        if matches!((&self.full,&self.panel),(Some((current,_)),Some(Panel::Inspect(id,None))) if current==id)
+        if matches!((&self.editors.full,&self.editors.panel),(Some((current,_)),Some(Panel::Inspect(id,None))) if current==id)
         {
-            self.panel = None;
+            self.editors.panel = None;
             self.focus.focus(w, cx);
         }
         // Secondary panels (planning, deadline, board) can change the title.
-        if let Some((id, d)) = &self.full
+        if let Some((id, d)) = &self.editors.full
             && !self.busy()
-            && self.panel.is_none()
+            && self.editors.panel.is_none()
             && d.refresh_title
         {
             let title = self.item(*id).title.clone();
@@ -126,9 +122,9 @@ impl Board {
                 d.title
                     .update(cx, |field, cx| field.set_value(title, w, cx));
             }
-            self.full.as_mut().unwrap().1.refresh_title = false;
+            self.editors.full.as_mut().unwrap().1.refresh_title = false;
         }
-        let Some(Panel::Inspect(id, None)) = self.panel else {
+        let Some(Panel::Inspect(id, None)) = self.editors.panel else {
             return;
         };
         let item = self.item(id);
@@ -154,7 +150,7 @@ impl Board {
             cx.subscribe_in(field, w, move |this, _, event: &InputEvent, w, cx| {
                 match event {
                     InputEvent::Change => this.queue_save(cx),
-                    InputEvent::PressEnter { .. } if this.full.is_some() => {
+                    InputEvent::PressEnter { .. } if this.editors.full.is_some() => {
                         if heading {
                             this.start_live(w, cx);
                         } else {
@@ -188,19 +184,19 @@ impl Board {
             origin: self.position,
             refresh_title: false,
         };
-        if self.full.is_some() {
-            self.panel = None;
+        if self.editors.full.is_some() {
+            self.editors.panel = None;
             editor.prepare_document(w, cx);
-            self.full = Some((id, editor));
+            self.editors.full = Some((id, editor));
             self.focus.focus(w, cx);
             cx.notify();
         } else {
-            self.panel = Some(Panel::Inspect(id, Some(Box::new(editor))));
+            self.editors.panel = Some(Panel::Inspect(id, Some(Box::new(editor))));
         }
     }
 
     pub(super) fn details_changed(&self, cx: &Context<Self>) -> bool {
-        let Some(Panel::Inspect(id, Some(d))) = &self.panel else {
+        let Some(Panel::Inspect(id, Some(d))) = &self.editors.panel else {
             return false;
         };
         let item = self.item(*id);
@@ -211,7 +207,7 @@ impl Board {
 
     fn save_details(&mut self, cx: &mut Context<Self>) {
         if self.flush_before(cx, |b, _, cx| b.save_details(cx)) {
-            self.panel = None;
+            self.editors.panel = None;
             cx.notify();
         }
     }
@@ -280,7 +276,7 @@ impl Board {
     }
 
     fn active_editor(&mut self) -> Option<&mut Editor> {
-        Editor::active(&mut self.full, &mut self.panel)
+        Editor::active(&mut self.editors.full, &mut self.editors.panel)
     }
 
     fn queue_save(&mut self, cx: &mut Context<Self>) {
@@ -346,7 +342,7 @@ impl Board {
     }
 
     fn document_snapshot(&mut self, cx: &mut Context<Self>) -> Result<Option<DocumentSave>, ()> {
-        let (id, d) = match (&self.full, &self.panel) {
+        let (id, d) = match (&self.editors.full, &self.editors.panel) {
             (Some((id, d)), _) => (*id, d),
             (_, Some(Panel::Inspect(id, Some(d)))) => (*id, d.as_ref()),
             _ => return Ok(None),
@@ -368,7 +364,8 @@ impl Board {
 
     pub(super) fn finish_save(&mut self, save: &DocumentSave, cx: &mut Context<Self>) -> bool {
         cx.notify();
-        let editor = Editor::active(&mut self.full, &mut self.panel).expect("active editor");
+        let editor =
+            Editor::active(&mut self.editors.full, &mut self.editors.panel).expect("active editor");
         self.error = self
             .db
             .finish_document(
@@ -386,9 +383,9 @@ impl Board {
         if self.busy() {
             return;
         }
-        if let Some(Panel::Inspect(id, Some(mut d))) = self.panel.take() {
+        if let Some(Panel::Inspect(id, Some(mut d))) = self.editors.panel.take() {
             d.prepare_document(w, cx);
-            self.full = Some((id, *d));
+            self.editors.full = Some((id, *d));
             self.focus.focus(w, cx);
             cx.notify();
             self.queue_save(cx);
@@ -399,7 +396,7 @@ impl Board {
         if !self.flush_before(cx, move |b, w, cx| b.leave_document(compact, w, cx)) {
             return;
         }
-        if let Some((id, mut d)) = self.full.take() {
+        if let Some((id, mut d)) = self.editors.full.take() {
             d.timer = None;
             self.position = d.origin;
             if compact {
@@ -411,7 +408,7 @@ impl Board {
                 d.title.update(cx, |field, cx| {
                     field.set_value(self.item(id).title.clone(), w, cx)
                 });
-                self.panel = Some(Panel::Inspect(id, Some(Box::new(d))));
+                self.editors.panel = Some(Panel::Inspect(id, Some(Box::new(d))));
             }
             self.focus.focus(w, cx);
             cx.notify()
@@ -422,7 +419,9 @@ impl Board {
         if self.busy() {
             return;
         }
-        let Some((_, d)) = &mut self.full else { return };
+        let Some((_, d)) = &mut self.editors.full else {
+            return;
+        };
         let Some(live) = &mut d.live else { return };
         if !d.editing {
             d.editing = true;
@@ -433,13 +432,15 @@ impl Board {
     }
 
     fn live_changed(&mut self, field: Entity<EditorState>, w: &mut Window, cx: &mut Context<Self>) {
-        let Some((_, d)) = &mut self.full else { return };
+        let Some((_, d)) = &mut self.editors.full else {
+            return;
+        };
         let Some(live) = &mut d.live else { return };
         if live.field != field {
             return;
         }
         if !d.editing {
-            if !field.read(cx).focus_handle(cx).is_focused(w) || self.panel.is_some() {
+            if !field.read(cx).focus_handle(cx).is_focused(w) || self.editors.panel.is_some() {
                 return;
             }
             d.editing = true;
@@ -452,7 +453,9 @@ impl Board {
     }
 
     fn finish_edit(&mut self, w: &mut Window, cx: &mut Context<Self>) {
-        let Some((_, d)) = &mut self.full else { return };
+        let Some((_, d)) = &mut self.editors.full else {
+            return;
+        };
 
         if d.editing
             || d.title.read(cx).focus_handle(cx).is_focused(w)
@@ -469,7 +472,7 @@ impl Board {
     }
 
     fn live_history(&mut self, redo: bool, w: &mut Window, cx: &mut Context<Self>) {
-        if let Some((_, d)) = &mut self.full
+        if let Some((_, d)) = &mut self.editors.full
             && d.editing
             && let Some(live) = &mut d.live
         {
@@ -481,10 +484,12 @@ impl Board {
     }
 
     fn document_keys(&mut self, e: &KeyDownEvent, w: &mut Window, cx: &mut Context<Self>) {
-        if self.panel.is_some() {
+        if self.editors.panel.is_some() {
             return;
         }
-        let Some((_, d)) = &mut self.full else { return };
+        let Some((_, d)) = &mut self.editors.full else {
+            return;
+        };
         let key = e.keystroke.key.as_str();
         let mods = e.keystroke.modifiers;
         if key == "escape" {
@@ -507,7 +512,7 @@ impl Board {
         w.prevent_default();
     }
     fn toggle_source(&mut self, w: &mut Window, cx: &mut Context<Self>) {
-        if let Some((_, d)) = &mut self.full {
+        if let Some((_, d)) = &mut self.editors.full {
             if d.editing {
                 d.read_document(w, cx);
                 self.focus.focus(w, cx);
@@ -537,7 +542,7 @@ impl Board {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.full.is_some() {
+        if self.editors.full.is_some() {
             self.start_live(w, cx);
         }
         let Some(d) = self.active_editor() else {

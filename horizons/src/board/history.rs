@@ -3,8 +3,8 @@ use super::*;
 impl Board {
     pub(super) fn show_history(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         if self.busy()
-            || self.panel.is_some()
-            || self.full.is_some()
+            || self.editors.panel.is_some()
+            || self.editors.full.is_some()
             || !self.commands.can_undo()
             || !self.flush_before(cx, Self::show_history)
         {
@@ -21,7 +21,7 @@ impl Board {
 
     pub(super) fn confirm_history(&mut self, cx: &mut Context<Self>) {
         if !self.busy()
-            && let Some(Panel::UndoHistory(count)) = self.panel
+            && let Some(Panel::UndoHistory(count)) = self.editors.panel
             && let Some(command) = self.commands.undo_count(count)
         {
             self.dispatch(command, None, cx);
@@ -63,7 +63,7 @@ impl Board {
                 .child(div().flex_1().min_w_0().truncate().child(label.to_owned()))
                 .on_click(cx.listener(move |b, _, _, cx| {
                     if !b.busy() {
-                        b.panel = Some(Panel::UndoHistory(i + 1));
+                        b.editors.panel = Some(Panel::UndoHistory(i + 1));
                         cx.notify();
                     }
                 }))

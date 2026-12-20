@@ -83,22 +83,7 @@ impl Board {
             return Err(Refusal::Busy);
         }
         // Open editors can own a pending autosave even when their text looks clean.
-        let editing = !matches!(
-            self.panel,
-            None | Some(
-                Panel::Pages
-                    | Panel::Earlier(_)
-                    | Panel::List(_)
-                    | Panel::Browse(_)
-                    | Panel::Search(None, _)
-                    | Panel::Boards(None)
-                    | Panel::Menu(_)
-                    | Panel::BoardMenu(_)
-                    | Panel::ColumnMenu(..)
-            )
-        ) || self.inspector.is_some()
-            || self.full.is_some()
-            || self.note_editor.is_some()
+        let editing = self.editors.blocks_external_writes()
             || self.drafts.review.is_some()
             || self.draft_count(cx) > 0;
         if write {
@@ -213,10 +198,11 @@ mod tests {
                 b.prepare_details(w, cx);
                 assert_eq!(b.begin_ipc(false, cx), Ok(true));
                 assert_eq!(b.begin_ipc(true, cx), Err(Refusal::Editing));
-                b.panel = None;
-                b.note_editor = Some((Placement::new(Horizon::Week, today), b.capture.clone()));
+                b.editors.panel = None;
+                b.editors.note_editor =
+                    Some((Placement::new(Horizon::Week, today), b.capture.clone()));
                 assert_eq!(b.begin_ipc(true, cx), Err(Refusal::Editing));
-                b.note_editor = None;
+                b.editors.note_editor = None;
                 b.page = Page::Inbox;
                 b.sync_capture(today, w, cx);
                 b.capture
@@ -235,7 +221,7 @@ mod tests {
                 assert_eq!(b.begin_ipc(false, cx), Ok(false));
                 assert_eq!(b.begin_ipc(true, cx), Ok(false));
                 b.open(Panel::Inspect(id, None), point(px(20.), px(80.)), cx);
-                assert!(b.panel.is_none());
+                assert!(b.editors.panel.is_none());
                 b.finish_ipc(
                     Some(Err(horizons_core::WorkspaceError::storage(
                         "failed refresh",

@@ -158,7 +158,7 @@ impl Board {
         let ids = &self.selection.ids;
         if ids.iter().any(|id| !visible.contains(id)) {
             self.selection.ids.clear();
-            self.panel = None;
+            self.editors.panel = None;
             self.error = Some("The list changed. Select tasks again.".into());
             cx.notify();
             return;
@@ -167,13 +167,13 @@ impl Board {
         if !changes.is_empty() {
             self.write(Change::Batch(changes), cx)
         } else {
-            self.panel = None;
+            self.editors.panel = None;
             self.selection.ids.clear();
             cx.notify()
         }
     }
     pub(super) fn apply_tags(&mut self, cx: &mut Context<Self>) {
-        let Some(Panel::BatchTag(input)) = &self.panel else {
+        let Some(Panel::BatchTag(input)) = &self.editors.panel else {
             return;
         };
         let tags = details::normalize_tags(&input.read(cx).value());

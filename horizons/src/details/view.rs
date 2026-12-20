@@ -85,7 +85,7 @@ impl Board {
                     if b.menu_click(event) {
                         return;
                     }
-                    if let Some((_, d)) = &mut b.full
+                    if let Some((_, d)) = &mut b.editors.full
                         && d.editing
                     {
                         d.read_document(w, cx);
@@ -103,7 +103,7 @@ impl Board {
                         .on_mouse_down(
                             MouseButton::Left,
                             cx.listener(|b, e: &MouseDownEvent, _, cx| {
-                                if let Some((_, d)) = &mut b.full
+                                if let Some((_, d)) = &mut b.editors.full
                                     && let Some(live) = &mut d.live
                                 {
                                     live.pending_link =
@@ -116,7 +116,7 @@ impl Board {
                             }),
                         )
                         .on_click(cx.listener(|b, _, w, cx| {
-                            if let Some((_, d)) = &mut b.full
+                            if let Some((_, d)) = &mut b.editors.full
                                 && let Some(live) = &mut d.live
                                 && let Some(url) = live.pending_link.take()
                                 && live.field.read(cx).selected_range().is_empty()
@@ -302,7 +302,7 @@ impl Board {
                         s.child(
                             self.action("Discard unsaved changes", p, cx, |b, w, cx| {
                                 if !b.busy() {
-                                    b.panel = None;
+                                    b.editors.panel = None;
                                     b.error = None;
                                     b.focus.focus(w, cx);
                                     cx.notify()
@@ -496,7 +496,7 @@ impl Board {
                 p,
                 cx,
                 move |b, _, cx| {
-                    if let Some((_, d)) = &mut b.full {
+                    if let Some((_, d)) = &mut b.editors.full {
                         d.sidebar = Some(!show);
                         cx.notify()
                     }

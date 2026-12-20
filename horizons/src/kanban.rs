@@ -95,15 +95,15 @@ impl Board {
     }
     pub(super) fn toggle_deadline_input(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         if !self.busy()
-            && let Some(Panel::Field(Field::Deadline(_), field)) = &self.panel
+            && let Some(Panel::Field(Field::Deadline(_), field)) = &self.editors.panel
         {
-            self.typing_deadline = !self.typing_deadline;
-            if self.typing_deadline {
+            self.editors.typing_deadline = !self.editors.typing_deadline;
+            if self.editors.typing_deadline {
                 field.update(cx, |f, cx| f.focus(w, cx));
             } else {
                 self.focus.focus(w, cx);
             }
-            self.picker = None;
+            self.editors.picker = None;
             cx.notify();
         }
     }
@@ -116,7 +116,7 @@ impl Board {
     ) -> Div {
         let value = field.read(cx).value();
         let body = div().flex().flex_col().gap_1();
-        let body = if self.typing_deadline {
+        let body = if self.editors.typing_deadline {
             body.child(ui::field(field, self.busy(), p))
         } else {
             let date = planning::parse_date(&value, today_date());
@@ -125,7 +125,7 @@ impl Board {
                     .debug_selector(|| "deadline-calendar".to_string()),
             )
         };
-        let toggle = if self.typing_deadline {
+        let toggle = if self.editors.typing_deadline {
             "Show calendar"
         } else {
             "Type date…"
@@ -138,10 +138,10 @@ impl Board {
                 s.child(
                     self.action("Clear deadline", p, cx, |b, w, cx| {
                         if !b.busy()
-                            && let Some(Panel::Field(Field::Deadline(_), field)) = &b.panel
+                            && let Some(Panel::Field(Field::Deadline(_), field)) = &b.editors.panel
                         {
                             field.update(cx, |f, cx| f.set_value("", w, cx));
-                            b.picker = None;
+                            b.editors.picker = None;
                             b.error = None;
                             cx.notify()
                         }
@@ -200,7 +200,7 @@ impl Board {
                                 if this.item(item).column != Some(id) {
                                     this.write(Change::Assign(item, Some((board, Some(id)))), cx)
                                 } else {
-                                    this.panel = None;
+                                    this.editors.panel = None;
                                     cx.notify()
                                 }
                             }))

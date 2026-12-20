@@ -123,7 +123,7 @@ fn desktop_autosave_and_undo_invalidate_old_agent_revisions() {
         assert_eq!(next.project, Some(42));
         assert_eq!(next.title, "Edited");
         assert_eq!(next.period, Some(day + Duration::days(7)));
-        b.panel = Some(Panel::UndoHistory(2));
+        b.editors.panel = Some(Panel::UndoHistory(2));
         b.confirm_history(cx);
     })
     .unwrap();

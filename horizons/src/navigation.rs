@@ -18,7 +18,7 @@ impl Board {
             return;
         }
         if page == Page::Today {
-            self.panel = None;
+            self.editors.panel = None;
             self.view_today(w, cx);
             return;
         }
@@ -33,7 +33,7 @@ impl Board {
         if page == Page::Day {
             self.reveal_hours()
         }
-        self.panel = None;
+        self.editors.panel = None;
         self.focus.focus(w, cx);
         cx.notify()
     }
@@ -68,7 +68,7 @@ impl Board {
             return;
         }
         self.page = page;
-        self.panel = None;
+        self.editors.panel = None;
         self.selected = date;
         if page == Page::Day {
             self.reveal_hours()
@@ -103,15 +103,15 @@ impl Board {
         if e.keystroke.modifiers.shift
             && (e.keystroke.modifiers.platform || e.keystroke.modifiers.control)
             && key == "d"
-            && self.panel.is_none()
-            && self.full.is_none()
+            && self.editors.panel.is_none()
+            && self.editors.full.is_none()
             && self.draft_count(cx) > 0
         {
             self.review_drafts(drafts::Review::Browse, cx);
             cx.stop_propagation();
             return;
         }
-        if let Some(Panel::UndoHistory(count)) = self.panel {
+        if let Some(Panel::UndoHistory(count)) = self.editors.panel {
             if self.busy() {
                 return;
             }
@@ -124,7 +124,7 @@ impl Board {
                     } else {
                         (count + 1).min(self.commands.labels().len())
                     };
-                    self.panel = Some(Panel::UndoHistory(next));
+                    self.editors.panel = Some(Panel::UndoHistory(next));
                     self.history_scroll.scroll_to_item(next - 1);
                     cx.notify();
                 }
@@ -134,8 +134,8 @@ impl Board {
             return;
         }
         if self.page == Page::Day
-            && self.panel.is_none()
-            && self.full.is_none()
+            && self.editors.panel.is_none()
+            && self.editors.full.is_none()
             && !cx.has_active_drag()
         {
             if key == "escape"
@@ -156,45 +156,45 @@ impl Board {
                 return;
             }
         }
-        if self.note_editor.is_some() {
+        if self.editors.note_editor.is_some() {
             if key == "escape" {
-                self.note_editor = None;
+                self.editors.note_editor = None;
                 self.focus.focus(w, cx);
                 cx.notify();
             }
             return;
         }
-        if self.full.is_some() && self.panel.is_none() {
+        if self.editors.full.is_some() && self.editors.panel.is_none() {
             if key == "escape" {
                 self.leave_document(false, w, cx);
             }
             return;
         }
         if key == "escape" {
-            if matches!(self.panel, Some(Panel::When(..) | Panel::Task(_))) {
+            if matches!(self.editors.panel, Some(Panel::When(..) | Panel::Task(_))) {
                 self.cancel_plan(w, cx);
                 return;
             }
-            if self.panel.is_none() {
+            if self.editors.panel.is_none() {
                 self.selection.ids.clear();
             }
             cx.stop_active_drag(w);
             if !self.busy()
                 && self.flush_before(cx, |b, w, cx| {
-                    b.panel = None;
+                    b.editors.panel = None;
                     b.drafts.close_inputs();
                     b.focus.focus(w, cx);
                     cx.notify()
                 })
             {
-                self.panel = None;
+                self.editors.panel = None;
                 self.drafts.close_inputs();
                 self.focus.focus(w, cx);
                 cx.notify()
             }
             return;
         }
-        if self.panel.is_some() {
+        if self.editors.panel.is_some() {
             return;
         }
         let typing = self.capture.read(cx).focus_handle(cx).is_focused(w);

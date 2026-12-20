@@ -37,13 +37,13 @@ impl Board {
             Err(()) => return None,
             Ok(Some(save)) => Save::Document(save),
             Ok(None) => {
-                let Some((place, field)) = &self.note_editor else {
+                let Some((place, field)) = &self.editors.note_editor else {
                     return Some(value);
                 };
                 let old = self.period_notes.get(place).cloned().unwrap_or_default();
                 let new = field.read(cx).value().trim().replace(['\r', '\n'], " ");
                 if old == new {
-                    self.note_editor = None;
+                    self.editors.note_editor = None;
                     cx.notify();
                     return Some(value);
                 }

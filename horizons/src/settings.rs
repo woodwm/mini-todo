@@ -158,7 +158,7 @@ impl Board {
         true
     }
     pub(super) fn load_profile_preferences(&mut self) {
-        self.note_editor = None;
+        self.editors.note_editor = None;
         self.period_notes.clear();
         match self.db.load_period_notes() {
             Ok(notes) => self.period_notes = notes,
@@ -247,12 +247,7 @@ impl Board {
         self.lists.clear();
         self.drafts = Default::default();
         self.tools = Default::default();
-        self.panel = None;
-        self.inspector = None;
-        self.full = None;
-        self.note_editor = None;
-        self.picker = None;
-        self.typing_deadline = false;
+        self.editors = Default::default();
         self.task_drag = None;
         self.pending_timeline = None;
         self.any_time = Default::default();
@@ -332,7 +327,7 @@ impl Board {
             job
         };
         self.operations.start();
-        self.panel = None;
+        self.editors.panel = None;
         self.error = None;
         self.tools.export_status = matches!(job, Job::Export);
         self.tools.note = "Working…".into();
@@ -423,7 +418,7 @@ impl Board {
 
     fn request_restore(&mut self, path: PathBuf, cx: &mut Context<Self>) {
         if self.draft_count(cx) > 0 {
-            self.panel = None;
+            self.editors.panel = None;
             self.review_drafts(drafts::Review::Restore(path), cx);
         } else {
             self.run_job(Job::Restore(path), cx);
@@ -454,7 +449,7 @@ impl Board {
                     .child(
                         ui::secondary("cancel-restore", "Cancel", p).on_click(cx.listener(
                             |b, _, _, cx| {
-                                b.panel = None;
+                                b.editors.panel = None;
                                 cx.notify()
                             },
                         )),
