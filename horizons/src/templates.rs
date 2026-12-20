@@ -1,4 +1,15 @@
 use super::*;
+use gpui_kit::component::scroll::{Scrollbar, ScrollbarMode};
+
+const COLUMN_GAP: Pixels = px(12.);
+const MIN_COLUMN_WIDTH: Pixels = px(186.);
+const DIALOG_INSET: Pixels = px(32.);
+
+fn chooser_width(viewport: Pixels, columns: usize) -> Pixels {
+    let preferred =
+        px(198.) * columns as f32 + COLUMN_GAP * columns.saturating_sub(1) as f32 + DIALOG_INSET;
+    (viewport - DIALOG_INSET).min(preferred.max(px(860.)))
+}
 use crate::domain::{Column, Step, workflow};
 
 const STYLES: [(&str, u32); 6] = [
@@ -19,6 +30,7 @@ pub(super) struct Draft {
     saving_template: bool,
     source: String,
     selected: Option<usize>,
+    preview_scroll: ScrollHandle,
 }
 
 fn starter(style: usize) -> Vec<Step> {
@@ -189,6 +201,7 @@ impl Board {
             source: self.project_name(id).to_owned(),
             columns: self.project(id).columns.clone(),
             selected: None,
+            preview_scroll: ScrollHandle::default(),
             saving_template: template,
             dated: false,
             steps: items
@@ -260,12 +273,10 @@ impl Board {
             .iter()
             .filter(|b| b.template.is_some())
             .map(|b| (b.name.clone(), b.style, Some(b.id)));
-        div()
+        ui::segments(p)
             .id("templates")
-            .flex()
             .flex_wrap()
-            .gap_2()
-            .max_h(px(82.))
+            .max_h(px(72.))
             .flex_shrink_0()
             .overflow_y_scroll()
             .children(
@@ -280,15 +291,19 @@ impl Board {
                             .id(("template", index))
                             .flex()
                             .items_center()
-                            .gap_2()
+                            .gap_1()
                             .px_3()
-                            .py_2()
+                            .h(px(28.))
+                            .text_sm()
                             .max_w(px(220.))
                             .rounded_md()
-                            .bg(p.wash)
                             .cursor_pointer()
-                            .hover(move |s| s.bg(p.line).text_color(p.ink))
-                            .when(selected, |s| s.bg(p.ink).text_color(p.paper))
+                            .hover(move |s| s.text_color(p.accent))
+                            .when(selected, |s| {
+                                s.bg(p.paper)
+                                    .text_color(p.accent)
+                                    .font_weight(FontWeight::SEMIBOLD)
+                            })
                             .child(div().text_color(rgb(color)).child(icon))
                             .child(div().min_w_0().truncate().child(label.clone()))
                             .on_click(cx.listener(move |this, _, _, cx| {
@@ -321,28 +336,25 @@ impl Board {
             )
     }
 
-    fn board_preview(
-        &self,
-        draft: &Draft,
-        columns: &[Column],
-        width: Pixels,
-        p: Palette,
-    ) -> Stateful<Div> {
+    fn board_preview(&self, draft: &Draft, columns: &[Column], width: Pixels, p: Palette) -> Div {
         let items = draft.preview(today_date());
-        let count = columns.len() as f32;
-        let card_width = ((width - px(12.) * (count - 1.)) / count).clamp(px(186.), px(290.));
+        let count = columns.len().max(1) as f32;
+        let gaps = COLUMN_GAP * (count - 1.);
+        let card_width = ((width - gaps) / count).clamp(MIN_COLUMN_WIDTH, px(290.));
+        let overflow = width < MIN_COLUMN_WIDTH * count + gaps;
         let empty_hint = div()
             .flex_1()
             .min_w(px(125.))
             .p_3()
             .text_color(p.muted)
             .child("Start with one empty column. You can rename it and add more after creation.");
-        div()
+        let grid = div()
             .id(("preview", draft.selected.unwrap_or(usize::MAX)))
-            .flex_1()
-            .min_h_0()
+            .size_full()
             .flex()
-            .gap_3()
+            .gap(COLUMN_GAP)
+            .track_scroll(&draft.preview_scroll)
+            .when(overflow, |s| s.pb_3())
             .overflow_x_scroll()
             .children(columns.iter().map(|column| {
                 let cards = items.iter().filter(|i| i.column == Some(column.id));
@@ -370,7 +382,7 @@ impl Board {
                             .child(Self::column_label(column, count, p)),
                     );
                 if column.collapsed {
-                    return stack.h(px(54.)).w(px(180.));
+                    return stack.h(px(54.));
                 }
                 stack.h_full().child(
                     div()
@@ -383,6 +395,21 @@ impl Board {
             }))
             .when(items.is_empty() && columns.len() == 1, |s| {
                 s.child(empty_hint)
+            });
+        div()
+            .relative()
+            .flex_1()
+            .min_h_0()
+            .child(grid)
+            .when(overflow, |s| {
+                s.child(
+                    div().absolute().inset_0().child(
+                        Scrollbar::horizontal(&draft.preview_scroll)
+                            .id("board-preview-scroll")
+                            .mode(ScrollbarMode::Always)
+                            .viewport_from_layout(),
+                    ),
+                )
             })
     }
 
@@ -395,16 +422,11 @@ impl Board {
         cx: &mut Context<Self>,
     ) -> Div {
         let view = w.viewport_size();
-        let width = (view.width - px(32.)).min(px(1180.));
-        let height = (view.height - px(32.)).min(px(850.));
+        let columns = draft.layout();
+        let width = chooser_width(view.width, columns.len());
+        let height = (view.height - px(32.)).min(px(476.));
 
         let saving = draft.saving_template;
-        let columns = draft.layout();
-        let name = if saving {
-            "Template name"
-        } else {
-            "Board name"
-        };
         let heading = if saving {
             "Save as template"
         } else {
@@ -428,24 +450,17 @@ impl Board {
             .items_center()
             .gap_3()
             .flex_shrink_0()
-            .child(
-                div()
-                    .font_family("Georgia")
-                    .text_size(px(25.))
-                    .line_height(px(34.))
-                    .child(heading),
-            )
+            .child(div().font_weight(FontWeight::SEMIBOLD).child(heading))
             .child(div().flex_1())
-            .child(div().text_xs().text_color(p.muted).child(name))
+            .when(saving, |s| {
+                s.child(div().text_xs().text_color(p.muted).child("Template name"))
+            })
             .child(
                 div()
-                    .w((width * 0.45).min(px(380.)))
-                    .child(Input::new(field).disabled(self.busy)),
+                    .w((width * 0.55).min(px(380.)))
+                    .child(ui::field(field, self.busy, p)),
             );
-        let footer = div()
-            .flex()
-            .items_center()
-            .gap_2()
+        let footer = ui::footer(p)
             .flex_shrink_0()
             .when(
                 !saving && draft.steps.iter().any(|step| !step.lane.undated()),
@@ -473,30 +488,21 @@ impl Board {
                 },
             )
             .child(div().flex_1())
-            .child(self.action("Cancel", p, cx, |this, w, cx| {
-                if !this.busy {
-                    this.panel = None;
-                    this.error = None;
-                    this.focus.focus(w, cx);
-                    cx.notify()
-                }
-            }))
             .child(
-                div()
-                    .id("create-board")
-                    .rounded_md()
-                    .px_4()
-                    .py_2()
-                    .cursor_pointer()
-                    .bg(p.ink)
-                    .text_color(p.paper)
-                    .hover(move |s| s.bg(p.accent))
-                    .child(if saving {
+                ui::secondary("cancel-board", "Cancel", p)
+                    .on_click(cx.listener(|b, _, w, cx| b.cancel_plan(w, cx))),
+            )
+            .child(
+                ui::primary(
+                    "create-board",
+                    if saving {
                         "Save template"
                     } else {
                         "Create board"
-                    })
-                    .on_click(cx.listener(|this, _, _, cx| this.save(cx))),
+                    },
+                    p,
+                )
+                .on_click(cx.listener(|this, _, _, cx| this.save(cx))),
             );
         div()
             .absolute()
@@ -533,13 +539,22 @@ impl Board {
                                 s.child(div().flex_1()).child("Unscheduled in Inbox")
                             }),
                     )
-                    .child(self.board_preview(draft, &columns, width - px(32.), p))
+                    .child(self.board_preview(draft, &columns, width - DIALOG_INSET, p))
                     .when_some(self.error.clone(), |s, e| {
                         s.child(div().text_color(p.accent).text_xs().child(e))
                     })
                     .child(footer),
             )
     }
+}
+
+#[core::prelude::v1::test]
+fn chooser_fits_research_columns_when_space_allows() {
+    let count = workflow(1).len();
+    let required = MIN_COLUMN_WIDTH * count as f32 + COLUMN_GAP * (count - 1) as f32;
+    assert!(chooser_width(px(1180.), count) - DIALOG_INSET >= required);
+    assert_eq!(chooser_width(px(560.), count), px(528.));
+    assert_eq!(chooser_width(px(1180.), 1), px(860.));
 }
 
 #[core::prelude::v1::test]

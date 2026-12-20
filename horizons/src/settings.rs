@@ -242,11 +242,32 @@ impl Board {
         cx: &mut Context<Self>,
     ) -> Div {
         let path = file.to_owned();
-        div().flex().flex_col().gap_3().child("Restore this backup?")
-        .child(backup_label(&path))
-        .child("Replaces tasks, boards, Trash and settings in this profile. Undo history will be cleared. A safety copy is made first.")
-        .child(self.action("Cancel",p,cx,|b,_,cx|{b.panel=None;cx.notify()}))
-        .child(self.action("Restore backup",p,cx,move|b,_,cx|b.run_job(Job::Restore(path.clone()),cx)).text_color(p.accent))
+        let warning = "Replaces tasks, boards, Trash and settings in this profile. Undo history will be cleared. A safety copy is made first.";
+        div()
+            .flex()
+            .flex_col()
+            .gap_3()
+            .child(
+                div()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child("Restore this backup?"),
+            )
+            .child(backup_label(&path))
+            .child(div().text_sm().text_color(p.muted).child(warning))
+            .child(
+                ui::footer(p)
+                    .child(
+                        ui::secondary("cancel-restore", "Cancel", p).on_click(cx.listener(
+                            |b, _, _, cx| {
+                                b.panel = None;
+                                cx.notify()
+                            },
+                        )),
+                    )
+                    .child(ui::danger("restore-backup", "Restore backup", p).on_click(
+                        cx.listener(move |b, _, _, cx| b.run_job(Job::Restore(path.clone()), cx)),
+                    )),
+            )
     }
     pub(super) fn tools_page(&self, p: Palette, cx: &mut Context<Self>) -> impl IntoElement {
         let heading = |text: &'static str| {
@@ -284,12 +305,8 @@ impl Board {
                     .border_color(p.line)
                     .child(div().flex_1().child(title.clone()))
                     .child(
-                        div()
-                            .id(("recover", id as u64))
-                            .p_2()
+                        ui::secondary(("recover", id as u64), "Restore", p)
                             .text_color(p.accent)
-                            .cursor_pointer()
-                            .child("Restore")
                             .on_click(cx.listener(move |b, _, _, cx| {
                                 b.write(Change::Restore(id, vec![]), cx)
                             })),
@@ -297,40 +314,151 @@ impl Board {
             }))
         } else {
             let daily = self.tools.daily;
-            body.child(div().flex().justify_between().items_center().child(heading("Startup"))
-                .child(self.action("Getting started",p,cx,|b,_,cx|{b.guide=true;cx.notify()}).text_color(p.accent)))
-            .child(div().text_color(p.muted).mb_2().child("Choose the view that opens when you launch Horizons."))
-            .child(div().flex().gap_2().children(["Horizons","Today","Inbox"].into_iter().map(|name|{
-                self.action(if name=="Today" {"Today focus"} else {name},p,cx,move|b,_,cx|b.preference("startup",name,cx)).border_1().border_color(p.line).when(self.tools.startup==name,|s|s.border_color(p.accent).bg(p.today).text_color(p.accent))
-            })))
+            let startup = ui::segments(p).w_full().max_w(px(320.)).children(
+                ["Horizons", "Today", "Inbox"].into_iter().map(|name| {
+                    let label = if name == "Today" { "Today focus" } else { name };
+                    ui::segment(name, label, self.tools.startup == name, p)
+                        .on_click(cx.listener(move |b, _, _, cx| b.preference("startup", name, cx)))
+                }),
+            );
+            let backup_actions = div()
+                .flex()
+                .flex_wrap()
+                .gap_2()
+                .items_center()
+                .child(
+                    ui::secondary(
+                        "daily-backups",
+                        if daily {
+                            "✓ Daily backups on"
+                        } else {
+                            "Turn on daily backups"
+                        },
+                        p,
+                    )
+                    .text_color(if daily { p.accent } else { p.ink })
+                    .when(daily, |s| s.bg(p.today))
+                    .on_click(cx.listener(move |b, _, _, cx| {
+                        b.preference("daily", if daily { "off" } else { "on" }, cx)
+                    })),
+                )
+                .child(
+                    ui::secondary("backup-now", "Back up now", p)
+                        .bg(p.wash)
+                        .on_click(cx.listener(|b, _, _, cx| b.run_job(Job::Backup, cx))),
+                )
+                .child(
+                    ui::secondary("backup-folder", "Open folder", p).on_click(cx.listener(
+                        |b, _, _, cx| {
+                            if let Ok(dir) = data::directory(&b.db)
+                                && let Ok(url) = url::Url::from_directory_path(dir)
+                            {
+                                cx.open_url(url.as_str())
+                            }
+                        },
+                    )),
+                );
+            let backup_summary = "Horizons keeps the latest seven daily backups and all manual and safety copies on this device.";
+            let backups = self
+                .tools
+                .files
+                .iter()
+                .enumerate()
+                .map(|(idx, file)| {
+                    let path = file.clone();
+                    div()
+                        .flex()
+                        .items_center()
+                        .py_1()
+                        .border_b_1()
+                        .border_color(p.line)
+                        .child(div().flex_1().child(backup_label(&path)))
+                        .child(
+                            ui::secondary(("restore-copy", idx), "Restore…", p)
+                                .text_color(p.accent)
+                                .on_click(cx.listener(move |b, e: &ClickEvent, _, cx| {
+                                    b.open(Panel::RestoreBackup(path.clone()), e.position(), cx)
+                                })),
+                        )
+                })
+                .collect::<Vec<_>>();
+            body.child(
+                div()
+                    .flex()
+                    .justify_between()
+                    .items_center()
+                    .child(heading("Startup"))
+                    .child(
+                        ui::secondary("getting-started", "Getting started", p)
+                            .text_color(p.accent)
+                            .on_click(cx.listener(|b, _, _, cx| {
+                                b.guide = true;
+                                cx.notify()
+                            })),
+                    ),
+            )
+            .child(
+                div()
+                    .text_color(p.muted)
+                    .mb_2()
+                    .child("Choose the view that opens when you launch Horizons."),
+            )
+            .child(startup)
             .child(div().mt_4().border_t_1().border_color(p.line))
             .child(heading("Backups and recovery"))
-            .child(div().text_color(p.muted).mb_2().child("Horizons keeps the latest seven daily backups and all manual and safety copies on this device."))
-            .child(div().flex().flex_wrap().gap_2()
-                .child(self.action(if daily{"✓ Daily backups on"}else{"Turn on daily backups"},p,cx,move|b,_,cx|b.preference("daily",if daily{"off"}else{"on"},cx)).text_color(p.accent))
-                .child(self.action("Back up now",p,cx,|b,_,cx|b.run_job(Job::Backup,cx)).bg(p.wash))
-                .child(self.action("Open folder",p,cx,|b,_,cx|{
-                    if let Ok(dir)=data::directory(&b.db) && let Ok(url)=url::Url::from_directory_path(dir){cx.open_url(url.as_str())}
-                })))
-            .when(!self.tools.export_status && !self.tools.note.is_empty(), |s|s.child(div().my_2().text_color(p.accent).child(self.tools.note.clone())))
-            .child(div().mt_4().font_weight(FontWeight::SEMIBOLD).child("Available backups"))
-            .when(self.tools.files.is_empty(),|s|s.child("No backups yet."))
-            .children(self.tools.files.iter().enumerate().map(|(idx,file)|{
-                let path=file.clone();
-                div().flex().items_center().py_2().border_b_1().border_color(p.line)
-                .child(div().flex_1().child(backup_label(&path)))
-                .child(div().id(("restore-copy",idx)).p_2().text_color(p.accent).cursor_pointer().child("Restore…")
-                .on_click(cx.listener(move|b,e:&ClickEvent,_,cx|b.open(Panel::RestoreBackup(path.clone()),e.position(),cx))))
-            }))
+            .child(div().text_color(p.muted).mb_2().child(backup_summary))
+            .child(backup_actions)
+            .when(
+                !self.tools.export_status && !self.tools.note.is_empty(),
+                |s| {
+                    s.child(
+                        div()
+                            .my_2()
+                            .text_color(p.accent)
+                            .child(self.tools.note.clone()),
+                    )
+                },
+            )
+            .child(
+                div()
+                    .mt_4()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child("Available backups"),
+            )
+            .when(self.tools.files.is_empty(), |s| s.child("No backups yet."))
+            .children(backups)
             .child(div().mt_4().border_t_1().border_color(p.line))
             .child(heading("Your data"))
-            .child(div().flex().items_center().justify_between().flex_wrap().child(self.action("Export Markdown, CSV and JSON",p,cx,|b,_,cx|b.run_job(Job::Export,cx)).text_color(p.accent))
-            .child(self.action("Open Trash →",p,cx,|b,_,cx| {
-                b.page = Page::Trash;
-                b.refresh_tools();
-                cx.notify()
-            }).text_color(p.accent)))
-            .when(self.tools.export_status,|s|s.child(div().debug_selector(||"export-status".into()).my_2().text_color(p.accent).child(self.tools.note.clone())))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .flex_wrap()
+                    .child(
+                        ui::secondary("export", "Export Markdown, CSV and JSON", p)
+                            .text_color(p.accent)
+                            .on_click(cx.listener(|b, _, _, cx| b.run_job(Job::Export, cx))),
+                    )
+                    .child(
+                        ui::secondary("trash", "Open Trash →", p)
+                            .text_color(p.accent)
+                            .on_click(cx.listener(|b, _, _, cx| {
+                                b.page = Page::Trash;
+                                b.refresh_tools();
+                                cx.notify()
+                            })),
+                    ),
+            )
+            .when(self.tools.export_status, |s| {
+                s.child(
+                    div()
+                        .debug_selector(|| "export-status".into())
+                        .my_2()
+                        .text_color(p.accent)
+                        .child(self.tools.note.clone()),
+                )
+            })
         };
         div()
             .id("profile-tools")

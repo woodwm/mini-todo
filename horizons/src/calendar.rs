@@ -86,6 +86,30 @@ impl Render for Dragged {
     }
 }
 
+fn period_arrow(id: impl Into<ElementId>, step: i32, p: Palette) -> Stateful<Div> {
+    div()
+        .id(id)
+        .flex()
+        .flex_shrink_0()
+        .items_center()
+        .justify_center()
+        .size(px(28.))
+        .rounded_md()
+        .cursor_pointer()
+        .hover(move |s| s.bg(p.wash))
+        .child(
+            icon(
+                if step < 0 {
+                    "chevron-left"
+                } else {
+                    "chevron-right"
+                },
+                p.muted,
+            )
+            .size(px(14.)),
+        )
+}
+
 impl Board {
     pub(super) fn controls(&self, id: usize, p: Palette, cx: &mut Context<Self>) -> Div {
         div()
@@ -93,43 +117,35 @@ impl Board {
             .gap_1()
             .items_center()
             .children([-1, 0, 1].into_iter().map(|step| {
-                div()
-                    .id(("period-step", id * 3 + (step + 1) as usize))
-                    .px_2()
-                    .py_1()
-                    .cursor_pointer()
-                    .rounded_md()
-                    .hover(move |s| s.bg(p.line))
-                    .text_color(p.muted)
-                    .text_size(px(if step == 0 { 12. } else { 19. }))
-                    .child(match step {
-                        -1 => "‹",
-                        1 => "›",
-                        _ => "Today",
-                    })
-                    .on_click(cx.listener(move |this, _, w, cx| {
-                        let now = today_date();
-                        let advance = |d, l| if step == 0 { now } else { shift(d, l, step) };
+                let key = ("period-step", id * 3 + (step + 1) as usize);
+                let control = if step == 0 {
+                    ui::secondary(key, "Today", p).text_xs()
+                } else {
+                    period_arrow(key, step, p)
+                };
+                control.on_click(cx.listener(move |this, _, w, cx| {
+                    let now = today_date();
+                    let advance = |d, l| if step == 0 { now } else { shift(d, l, step) };
 
-                        if this.page == Page::Hours {
-                            this.selected = advance(this.selected, Horizon::Today);
-                            this.reveal_hours();
-                        } else if this.page == Page::Months {
-                            this.selected = advance(this.selected, Horizon::Year);
-                            this.reveal_month(w);
-                        } else if this.page == Page::Days {
-                            this.selected = advance(this.selected, Horizon::Week);
-                            this.reveal_period();
-                        } else {
-                            this.selected = advance(this.selected, Horizon::Month);
-                            if this.page == Page::Weeks {
-                                this.reveal_period()
-                            }
+                    if this.page == Page::Hours {
+                        this.selected = advance(this.selected, Horizon::Today);
+                        this.reveal_hours();
+                    } else if this.page == Page::Months {
+                        this.selected = advance(this.selected, Horizon::Year);
+                        this.reveal_month(w);
+                    } else if this.page == Page::Days {
+                        this.selected = advance(this.selected, Horizon::Week);
+                        this.reveal_period();
+                    } else {
+                        this.selected = advance(this.selected, Horizon::Month);
+                        if this.page == Page::Weeks {
+                            this.reveal_period()
                         }
-                        this.focus.focus(w, cx);
+                    }
+                    this.focus.focus(w, cx);
 
-                        cx.notify()
-                    }))
+                    cx.notify()
+                }))
             }))
     }
 
@@ -140,14 +156,8 @@ impl Board {
         let current = lane.start(date) == lane.start(now);
         let label = period_label(lane, date, now);
         let arrow = |step: i32| {
-            div()
-                .id(("lane-step", index * 2 + usize::from(step > 0)))
-                .px_1()
-                .rounded_md()
-                .cursor_pointer()
-                .text_lg()
-                .hover(move |s| s.bg(p.wash))
-                .child(if step < 0 { "‹" } else { "›" })
+            period_arrow(("lane-step", index * 2 + usize::from(step > 0)), step, p)
+                .w(px(20.))
                 .on_click(cx.listener(move |b, _, _, cx| {
                     let next = shift(date, lane, step);
                     if (1..=9999).contains(&next.year()) {
@@ -177,7 +187,12 @@ impl Board {
                             .rounded_md()
                             .py_1()
                             .hover(move |s| s.text_color(p.accent))
-                            .child(format!("{label} ▾"))
+                            .flex()
+                            .min_w_0()
+                            .items_center()
+                            .gap_1()
+                            .child(div().min_w_0().child(label))
+                            .child(icon("chevron-down", p.muted).size(px(12.)))
                             .on_click(cx.listener(move |b, e: &ClickEvent, _, cx| {
                                 b.open(Panel::Browse(lane), e.position(), cx)
                             })),

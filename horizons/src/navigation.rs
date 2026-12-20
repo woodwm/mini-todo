@@ -301,20 +301,10 @@ impl Board {
         p: Palette,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
-        div()
-            .id("new")
-            .cursor_pointer()
+        ui::primary_button("new", p)
             .tooltip(planning::hint("New task · ⌘N"))
-            .bg(p.accent)
-            .text_color(p.paper)
-            .font_weight(FontWeight::SEMIBOLD)
-            .rounded_md()
-            .px_3()
-            .py_2()
-            .flex()
-            .items_center()
+            .when(compact, |s| s.px_2())
             .gap_1()
-            .hover(move |s| s.opacity(0.88))
             .child(icon("plus", p.paper))
             .when(!compact, |s| s.child("New task"))
             .on_click(cx.listener(|this, e: &ClickEvent, w, cx| this.new_item(e.position(), w, cx)))

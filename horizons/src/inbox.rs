@@ -54,18 +54,17 @@ impl Board {
             .items_center()
             .gap_2()
             .mb_3()
-            .child(div().flex_1().min_w_0().child(Input::new(&self.capture)))
             .child(
                 div()
-                    .id("capture")
-                    .cursor_pointer()
-                    .rounded_md()
+                    .flex_1()
+                    .min_w_0()
+                    .child(ui::field(&self.capture, false, p)),
+            )
+            .child(
+                ui::secondary("capture", "Add", p)
                     .bg(p.wash)
                     .text_color(p.accent)
-                    .px_4()
-                    .py_2()
-                    .hover(move |s| s.bg(p.line))
-                    .child("Add")
+                    .font_weight(FontWeight::SEMIBOLD)
                     .on_click(cx.listener(|this, _, _, cx| this.capture_item(cx))),
             )
     }
@@ -104,7 +103,7 @@ impl Board {
                     });
                 }))
                 .py_1()
-                .child(Input::new(&self.capture))
+                .child(ui::field(&self.capture, false, p))
                 .into_any_element();
         }
         div()
