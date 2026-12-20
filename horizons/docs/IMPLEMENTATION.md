@@ -38,6 +38,8 @@ Use one coordinator and up to three implementation agents. Start each wave from 
 | 3b | A3 core command consolidation | A1 desktop migration | A1 IPC and CLI migration | A, C, B |
 | 3c | A4 query and domain boundaries | A5 desktop state extraction | A6 dependency and compatibility checks | A, B, C |
 | 3d | A4 query parity review | A4 desktop adoption, then A5 platform isolation | A6 release verification | B, C, final gate |
+| 3.5a–c | Core test consolidation and fixtures | Desktop test consolidation and fixtures | CLI and IPC workflow consolidation and fixtures | Inventory, A, B, C |
+| 3.5d–e | Review | Review | Review | CI timings, full gate and coverage record |
 | 4a | P1 scale fixtures and core baseline | P1 interaction traces | P1 CLI and IPC baseline | A, B, C, agree budgets |
 | 4b | P2 targeted reads and P3 lookup support | P3 measured rendering changes | P2 direct and IPC comparison tests | A, B, C |
 | 4c | P4 correctness comparisons | P4 native traces | P4 performance report | A, B, C, full gate |
@@ -156,6 +158,26 @@ Isolate EventKit, Quick Capture, menus and email drops behind small platform mod
 **C** — CI and CLI integration tests. Coordinator owns manifest changes. Check direct normal dependencies using Cargo metadata or depth-one trees. Check the entire core and CLI dependency trees for GPUI. Exercise both desktop-owned and directly opened profiles. Verify v1 fixtures, release CLI, default and EventKit-disabled macOS builds, Windows menu tests and existing Linux packaging checks.
 
 **Phase 3 exit** — Core owns persistence and shared planning rules. Desktop and IPC have no direct storage dependency. Existing profile fixtures migrate and reopen. Database, CLI and GUI parity tests pass. Record platform results and any deferred work in the handoff.
+
+## Phase 3.5 • Simplify tests
+
+### [x] Inventory and ownership
+
+Baseline `aae748b` has 257 Rust test declarations across all configurations plus two core documentation examples. These are source counts. The same test can run under several configurations. Keep each scenario at the layer that can detect its failure. Retain cross-layer tests where dispatch, state refresh, serialization or ownership could change the outcome.
+
+| Owner | Baseline | Coverage to retain |
+|---|---:|---|
+| Core unit | 71 | Domain dates and ordering, application history and document saves, mutation validation and policy, parsing and search, SQLite transactions, migration, recovery and workspace ownership |
+| Core integration | 50 | Public service queries and permissions, revision and approval contracts, receipts, undo, concurrent access and cross-process locking |
+| Desktop | 106 | Board state, focus and navigation, layout, editor and draft interactions, calendar rendering and providers, menu dispatch, imports, recovery and live refresh |
+| CLI | 23 | Dependency boundaries, v1 arguments, JSON and exit status, privacy, profile lifecycle, retries, direct and IPC workflows |
+| IPC | 7 | Refusal codes, framing, malformed requests, listener ownership, shutdown and platform-specific socket protections |
+
+Four ignored cases are manual timing probes for snapshot reads, refresh, mutations and CLI workflows. The fifth is the child process for the profile-lock tests. Keep it out of the normal test runner. Its parent tests exercise normal and abrupt exit.
+
+### [ ] Consolidate overlapping scenarios and simplify fixtures
+
+### [ ] Verify CI coverage and timings
 
 ## Phase 4 • Performance at realistic scale
 
