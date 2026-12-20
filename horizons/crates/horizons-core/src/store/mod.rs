@@ -1,5 +1,6 @@
-pub(crate) mod migrations;
+mod migrations;
 mod mutations;
+mod profile;
 pub(crate) mod queries;
 pub mod recovery;
 pub(crate) mod revisions;
@@ -9,12 +10,22 @@ mod board_tests;
 #[cfg(test)]
 mod tests;
 
-pub use migrations::open;
+pub use profile::{ProfileError, open_profile};
+
 pub use mutations::{Saved, autosave, commit, commit_for_board};
 pub(crate) use mutations::{execute_in, execute_in_observing, resolve_assignment};
 pub(crate) use queries::read_items;
 pub use queries::{load, load_period_notes, load_projects, read_snapshot};
 use std::path::{Path, PathBuf};
+
+/// Compatibility entry point. Use [open_profile] to distinguish lock contention.
+pub fn open(
+    dir: &Path,
+    demo: bool,
+    date: chrono::NaiveDate,
+) -> Result<mini_todo_core::Database, String> {
+    open_profile(dir, demo, date).map_err(|error| error.to_string())
+}
 
 pub fn profile(base: &Path, demo: bool) -> PathBuf {
     base.join("Horizons")

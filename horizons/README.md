@@ -236,10 +236,31 @@ cargo clippy --workspace --locked --all-targets -- -D warnings
 ```
 
 The standalone core disables the shared Markdown crate's default GUI feature.
-Use temporary profiles for tests. This extraction does not coordinate concurrent
-writers, so avoid opening a live desktop profile from another process.
+Use temporary profiles for tests.
 
 On macOS, `cargo run --locked --features preview -- --demo --preview` renders the current demo board to `target/preview.png` and exits. Add `--calendar` for the calendar and `--narrow` for a compact preview. Only the preview build enables GPUI's renderer test support.
+
+## Profile ownership
+
+One Horizons process can use a given local profile at a time. Personal, Demo
+and BoardDemo are independent. A second launch for the same profile exits
+before opening a window. If you launched from a desktop icon, the startup
+error may only be visible in the console. Close the first instance and retry.
+After an unexpected exit you can reopen the profile normally.
+Leave the empty `.horizons.lock` file in place. Deleting it while Horizons
+is open can let two processes claim the same profile.
+
+Use `store::open_profile(dir, demo, day)` in new hosts. It acquires a
+nonblocking OS lock before inspecting or migrating the database. Match
+`ProfileError::Busy` or use `error.code()` for `profile_busy`. Other opening
+errors return `storage_error`. The existing `store::open` uses the same lock
+and returns string errors for compatibility. Share one `Arc<Database>` among
+services and background jobs. Closing the last handle releases ownership.
+
+This coordinates cooperating builds on a local filesystem. Older releases
+and raw SQLite connections can bypass it. Keep the database and its lock
+together in one directory and avoid sharing the live file via links, network
+mounts or cloud sync. Use snapshots to transfer data between devices.
 
 ## Read-only planning service
 

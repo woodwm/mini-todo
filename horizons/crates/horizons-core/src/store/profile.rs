@@ -1,0 +1,128 @@
+//! Exclusive profile ownership for cooperating Horizons processes.
+use chrono::NaiveDate;
+use mini_todo_core::Database;
+use std::{
+    error::Error,
+    fmt,
+    fs::{self, OpenOptions, TryLockError},
+    io,
+    path::Path,
+};
+
+const LOCK_FILE: &str = ".horizons.lock";
+
+#[derive(Debug)]
+pub enum ProfileError {
+    Busy,
+    Io(io::Error),
+    Open(String),
+}
+
+impl ProfileError {
+    pub fn code(&self) -> &'static str {
+        match self {
+            Self::Busy => "profile_busy",
+            Self::Io(_) | Self::Open(_) => "storage_error",
+        }
+    }
+}
+
+impl fmt::Display for ProfileError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Busy => f.write_str(
+                "This Horizons profile is already in use. Close the other instance and try again.",
+            ),
+            Self::Io(error) => write!(f, "Could not lock the Horizons profile. {error}"),
+            Self::Open(message) => f.write_str(message),
+        }
+    }
+}
+
+impl Error for ProfileError {
+    fn source(&self) -> Option<&(dyn Error + 'static)> {
+        match self {
+            Self::Io(error) => Some(error),
+            _ => None,
+        }
+    }
+}
+
+/// Acquire ownership before even probing the database schema. The database
+/// owns the locked handle until its connection closes. Never unlink the file:
+/// a competing opener could otherwise lock a different inode at the same path.
+pub fn open_profile(dir: &Path, demo: bool, date: NaiveDate) -> Result<Database, ProfileError> {
+    fs::create_dir_all(dir).map_err(ProfileError::Io)?;
+    let file = OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(dir.join(LOCK_FILE))
+        .map_err(ProfileError::Io)?;
+    file.try_lock().map_err(|error| match error {
+        TryLockError::WouldBlock => ProfileError::Busy,
+        TryLockError::Error(error) => ProfileError::Io(error),
+    })?;
+    super::migrations::open(dir, demo, date, file).map_err(ProfileError::Open)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn day() -> NaiveDate {
+        NaiveDate::from_ymd_opt(2028, 2, 29).unwrap()
+    }
+
+    #[test]
+    fn contention_precedes_database_creation_and_leaves_lock_file_intact() {
+        let dir = tempfile::tempdir().unwrap();
+        let lock = dir.path().join(LOCK_FILE);
+        fs::write(&lock, "existing").unwrap();
+        let owner = OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(&lock)
+            .unwrap();
+        owner.try_lock().unwrap();
+        let error = open_profile(dir.path(), true, day()).err().unwrap();
+        assert!(matches!(error, ProfileError::Busy));
+        assert_eq!(error.code(), "profile_busy");
+        assert!(!error.to_string().contains(dir.path().to_str().unwrap()));
+        assert!(!dir.path().join("data.db").exists());
+        drop(owner);
+        let db = open_profile(dir.path(), false, day()).unwrap();
+        assert!(matches!(
+            open_profile(dir.path(), false, day()),
+            Err(ProfileError::Busy)
+        ));
+        drop(db);
+        assert_eq!(fs::read_to_string(lock).unwrap(), "existing");
+        open_profile(dir.path(), false, day()).unwrap();
+    }
+
+    #[test]
+    fn failed_database_open_releases_the_handle() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("data.db");
+        fs::write(&path, "not a database").unwrap();
+        let error = open_profile(dir.path(), false, day()).err().unwrap();
+        assert!(matches!(error, ProfileError::Open(_)));
+        assert_eq!(error.code(), "storage_error");
+        assert_eq!(fs::read_to_string(&path).unwrap(), "not a database");
+        fs::remove_file(path).unwrap();
+        open_profile(dir.path(), false, day()).unwrap();
+    }
+
+    #[test]
+    fn unavailable_lock_does_not_fall_back_to_unlocked_open() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::create_dir(dir.path().join(LOCK_FILE)).unwrap();
+        let error = open_profile(dir.path(), false, day()).err().unwrap();
+        assert!(matches!(error, ProfileError::Io(_)));
+        assert_eq!(error.code(), "storage_error");
+        assert!(error.source().is_some());
+        assert!(!dir.path().join("data.db").exists());
+    }
+}

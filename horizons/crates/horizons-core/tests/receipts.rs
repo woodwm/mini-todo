@@ -198,7 +198,10 @@ fn overlapping_connections_commit_only_one_copy() {
         })
     };
     let a = spawn(db.clone());
-    let b = spawn(open(dir.path()));
+    // Bypass profile ownership to test receipt serialization across SQLite connections.
+    let b = spawn(Arc::new(
+        Database::open(&dir.path().join("data.db")).unwrap(),
+    ));
     let (a, b) = (a.join().unwrap(), b.join().unwrap());
     assert_ne!(a.replayed, b.replayed);
     assert_eq!(a.change_set, b.change_set);

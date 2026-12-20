@@ -26,11 +26,12 @@ fn main() -> Result<(), String> {
     } else {
         store::profile(&base, demo)
     };
-    let seed_board = board_demo && !dir.join("data.db").exists();
     paths::set_app_data_dir(dir.clone())?;
     let day = Local::now().date_naive();
-    let db = Arc::new(store::open(&dir, demo && !board_demo, day)?);
-    if seed_board {
+    let db =
+        Arc::new(store::open_profile(&dir, demo && !board_demo, day).map_err(|e| e.to_string())?);
+    // Check the pre-migration version observed under the profile lock.
+    if board_demo && db.schema_version_at_open() == 0 {
         board::seed_board_demo(&db, day).map_err(|e| e.to_string())?;
     }
     let backup_error = store::recovery::daily(&db).err();

@@ -145,6 +145,7 @@ fn refresh_preserves_schedule_draft_and_month_end_undo() {
         assert_eq!(format!("{:?}", store::load(&db).unwrap()), before);
     }
     app.quit();
+    drop(app);
     drop(db);
     let reopened = store::open(root.path(), false, day).unwrap();
     assert_eq!(format!("{:?}", store::load(&reopened).unwrap()), before);

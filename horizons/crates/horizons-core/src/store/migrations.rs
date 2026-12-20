@@ -7,7 +7,12 @@ use std::path::Path;
 
 const VERSION: i64 = 9;
 
-pub fn open(dir: &Path, demo: bool, date: NaiveDate) -> std::result::Result<Database, String> {
+pub(super) fn open(
+    dir: &Path,
+    demo: bool,
+    date: NaiveDate,
+    guard: std::fs::File,
+) -> std::result::Result<Database, String> {
     let path = dir.join("data.db");
     // Database::open also runs shared migrations and changes journal mode. Reject
     // newer Horizons profiles before allowing it to touch the database.
@@ -21,7 +26,7 @@ pub fn open(dir: &Path, demo: bool, date: NaiveDate) -> std::result::Result<Data
             ));
         }
     }
-    let db = Database::open(&path)?;
+    let db = Database::open_with_file_guard(&path, guard)?;
     db.with_transaction(|tx| migrate(tx, demo, date))
         .map_err(|e| e.to_string())?;
     Ok(db)

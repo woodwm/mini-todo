@@ -68,10 +68,11 @@ fn target(reader: &HorizonsService, id: TaskId) -> Target {
 #[test]
 fn concurrent_edits_of_the_same_revision_have_exactly_one_winner() {
     let dir = tempfile::tempdir().unwrap();
-    let open = || Arc::new(store::open(dir.path(), false, "2028-02-29".parse().unwrap()).unwrap());
-    let db = open();
+    let db = Arc::new(store::open(dir.path(), false, "2028-02-29".parse().unwrap()).unwrap());
     let (reader, first) = api(&db);
-    let (other, second) = api(&open());
+    // Bypass profile ownership only to exercise SQLite-level races on an initialized database.
+    let connection = Arc::new(Database::open(&dir.path().join("data.db")).unwrap());
+    let (other, second) = api(&connection);
     let id = first
         .apply(request(&reader, "create", create(None)))
         .unwrap()
@@ -162,7 +163,8 @@ fn stale_board_and_pre_restore_generation_cannot_create_tasks() {
         })),
     );
     let backup = store::recovery::snapshot(&db, "manual").unwrap();
-    let other = store::open(dir.path(), false, day).unwrap();
+    // Simulate a SQLite writer outside Horizons' profile lock.
+    let other = Database::open(&dir.path().join("data.db")).unwrap();
     store::commit(&other, Change::Project(42, Some("Renamed".into()))).unwrap();
     assert_eq!(
         writer.apply(stale.clone()).unwrap_err().code,

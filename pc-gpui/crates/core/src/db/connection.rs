@@ -8,6 +8,9 @@ pub struct Database {
     conn: Mutex<Connection>,
     /// 本次打开时、执行迁移之前的库结构版本（0 = 全新的库），见 [`Database::schema_version_at_open`]
     schema_version_at_open: i32,
+    // Fields drop in declaration order. Release the optional profile lock
+    // only after the SQLite connection has closed, including the last Arc.
+    _file_guard: Option<std::fs::File>,
 }
 
 impl Database {
@@ -25,6 +28,21 @@ impl Database {
     ///
     /// 错误信息面向用户（启动失败时直接展示），不 panic。
     pub fn open(db_path: &Path) -> std::result::Result<Self, String> {
+        Self::open_inner(db_path, None)
+    }
+
+    /// Keep a caller-acquired file lock alive for this connection's lifetime.
+    pub fn open_with_file_guard(
+        db_path: &Path,
+        guard: std::fs::File,
+    ) -> std::result::Result<Self, String> {
+        Self::open_inner(db_path, Some(guard))
+    }
+
+    fn open_inner(
+        db_path: &Path,
+        guard: Option<std::fs::File>,
+    ) -> std::result::Result<Self, String> {
         if let Some(parent) = db_path.parent() {
             std::fs::create_dir_all(parent).map_err(|e| format!("创建数据目录失败: {}", e))?;
         }
@@ -42,6 +60,7 @@ impl Database {
         Ok(Self {
             conn: Mutex::new(conn),
             schema_version_at_open,
+            _file_guard: guard,
         })
     }
 
@@ -94,6 +113,7 @@ impl Database {
         Ok(Self {
             conn: Mutex::new(conn),
             schema_version_at_open: 0,
+            _file_guard: None,
         })
     }
 }
