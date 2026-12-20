@@ -15,8 +15,10 @@ The [Horizons CLI](crates/horizons-cli/README.md) provides JSON queries,
 previews and atomic updates for scripts and AI tools. Build it with
 `cargo build --locked --release -p horizons-cli`. Initialize the profile in
 the desktop app. Leave it running for live updates or close it to work directly
-with the profile. **A change made through the CLI clears the open board's Undo
-history.** Finish any edits before applying changes.
+with the profile. An effective CLI change clears the open board’s Undo
+history. Rejected, unchanged and replayed requests preserve it. While an editor
+or draft is open, queries and previews use saved data and flag excluded edits.
+Finish editing or resolve [pending drafts](#pending-drafts) before applying changes.
 
 ## Try it
 
@@ -80,6 +82,12 @@ Choose **Horizons → Settings…** (⌘,) and look under **Quick Capture** to s
 Choose **＋ Add** in a Horizons, Week, Month or Year column and press Return to save a title in that period. Keep typing to add more. Escape closes the inline field. Inbox and the project List view have a permanent entry field. In Board view use **＋ Add card** in the target column. Unsubmitted inline drafts stay separate by board or period during the session.
 
 **New task** in the toolbar or Cmd/Ctrl+N opens a compact editor using the active view. Select **When** to change the period, date, time or repetition. Selecting a time slot in Calendar → Day opens the expanded editor.
+
+## Pending drafts
+
+The footer shows **Drafts** and a count when you have unsubmitted inline text. Navigating away or pressing Escape preserves that text for this session. Open **Drafts** or press **Cmd/Ctrl+Shift+D** on the board to review each destination. Use ↑ and ↓ to select a draft, Return to resume, Delete to discard or Escape to cancel. If the destination has disappeared, choose **Move to Inbox**. Finish any existing Inbox draft first.
+
+Before quitting or restoring a backup, resume and save any drafts you need. To proceed without them, choose **Discard all and quit** or **Discard all and restore**. A rejected restore keeps your drafts. Quick Capture is separate and Escape discards its text.
 
 ## Search
 
@@ -216,6 +224,8 @@ Click the note to edit it. Clear the text and press Return to remove it. Undo re
 
 Daily backups are enabled by default. Horizons makes a local SQLite snapshot on the first launch each day and checks again at day rollover. It keeps seven daily snapshots plus all manual and pre-restore copies. Choose **Back up now** before a large change. **Restore…** checks the selected file and creates a safety copy before replacing the current profile, including preferences and Trash. Restoring clears session Undo. To reverse a restore, select the corresponding **before restore** copy.
 
+If Horizons rejects a backup, the current workspace and Undo history remain available. If the restore succeeds but the view fails to load, editing is paused. Choose **Retry reload** to read the restored profile again, or **Quit** and reopen it. Retry never replaces the database again. The same controls are available after a saved CLI change fails to refresh the desktop.
+
 **Open folder** shows the profile directory. Copy its `Snapshots` folder to another device for protection against disk loss. **Export Markdown, CSV and JSON** writes readable copies of active and completed tasks to `Exports`. When period notes exist, the Markdown file includes them and separate CSV and JSON files contain them. Use the SQLite snapshots for full recovery. These files include private notes, so keep them in a trusted location.
 
 ## Local macOS build
@@ -227,6 +237,16 @@ open target/debug/Horizons.app --args --demo
 
 This creates a local, ad hoc signed development app. Opening the app without arguments uses the personal profile.
 
+## Development references
+
+Use the [implementation checklist](docs/IMPLEMENTATION.md) for current work. The [initial roadmap](docs/history/PLAN.md), [interaction sketches](docs/history/INTERACTIONS.md) and [calendar proposal](docs/history/CALENDAR-INTEGRATION.md) are historical.
+
+Keep these rules when changing the planner.
+
+- Moving a task changes its placement and preserves its identity. Creating a child leaves the parent in place. Child progress counts direct children and never completes a parent automatically.
+- Use local dates and Monday-based weeks. A task moved from the week of 28 December 2026 to 1 January 2027 should appear once on Friday with its original deadline and parent, including after restart.
+- Calendar refreshes can update availability without changing tasks, open edits or Undo. Keep event data out of task snapshots and calendar selection separate from the database. See [Day view](#calendar-availability-in-day-view) for supported sources and privacy controls.
+
 ## Rust workspace
 
 The root package builds the Horizons desktop app. The `horizons-core` library in
@@ -234,20 +254,20 @@ The root package builds the Horizons desktop app. The `horizons-core` library in
 document saves, Markdown conversion, SQLite migrations and recovery. The desktop
 retains the windows, calendar integration and native build steps.
 
-Run these commands from `horizons/` to test the library independently and then
-verify both packages together.
+The `horizons-ipc` package connects the desktop and the `horizons-cli` client.
+Run these commands from `horizons/` to check the core and then all four packages.
 
 ```sh
 cargo test --locked -p horizons-core
 cargo test --locked --workspace
-cargo fmt -p horizons -p horizons-core -p horizons-cli --check
+cargo fmt -p horizons -p horizons-core -p horizons-cli -p horizons-ipc --check
 cargo clippy --workspace --locked --all-targets -- -D warnings
 ```
 
 The standalone core disables the shared Markdown crate's default GUI feature.
 Use temporary profiles for tests.
 
-On macOS, `cargo run --locked --features preview -- --demo --preview` renders the current demo board to `target/preview.png` and exits. Add `--calendar` for the calendar and `--narrow` for a compact preview. Only the preview build enables GPUI's renderer test support.
+On macOS, `cargo run --locked --features preview -- --demo --preview` renders the current demo board to `target/preview.png` and exits. Add `--calendar` for the calendar and `--narrow` for a compact preview. With the preview feature and a demo profile, `--review` opens Today review and `--find` opens search. Always include `--demo` or `--board-demo` for sample data. Run the full renderer tests with `cargo test --locked -p horizons --features preview`. The `windows-preview` feature also exercises Windows menus on macOS.
 
 ## Profile ownership
 
