@@ -131,13 +131,45 @@ pub struct Schedule {
 }
 
 impl Schedule {
+    pub(crate) fn valid_block(start: u16, end: u16) -> bool {
+        start < end && end <= 1440
+    }
+
+    pub(crate) fn single_day(place: Placement, extra_days: u32) -> bool {
+        place.lane == Horizon::Today && extra_days == 0
+    }
+
+    /// Validate the parsed plan before the editor or mutation adapter saves it.
+    pub fn validate_for(self, place: Placement) -> Result<(), &'static str> {
+        if !place.lane.undated() && !Placement::valid_date(place.date) {
+            return Err("Choose a date between years 1 and 9999.");
+        }
+        if place.lane != Horizon::Today && self != Self::default() {
+            return Err("Choose a day to set a time, end date or repeat rule.");
+        }
+        if (self.block.is_some() || self.repeat != Repeat::Off)
+            && !Self::single_day(place, self.extra_days)
+        {
+            return Err("Remove the time and repeat rule before adding an end date.");
+        }
+        if self.extra_days > 0 && !self.valid_span(place.date) {
+            return Err("Choose an earlier date.");
+        }
+        if let Some((start, end)) = self.block
+            && !Self::valid_block(start, end)
+        {
+            return Err("Enter a start and a later end on the same day, e.g. 09:00 to 10:30.");
+        }
+        Ok(())
+    }
+
     pub fn valid_span(self, start: NaiveDate) -> bool {
         self.repeat == Repeat::Off
             && self.block.is_none()
-            && start.year() >= 1
+            && Placement::valid_date(start)
             && start
                 .checked_add_days(Days::new(self.extra_days.into()))
-                .is_some_and(|d| d.year() <= 9999)
+                .is_some_and(Placement::valid_date)
     }
 }
 
@@ -148,6 +180,10 @@ pub struct Placement {
 }
 
 impl Placement {
+    pub(crate) fn valid_date(date: NaiveDate) -> bool {
+        (1..=9999).contains(&date.year())
+    }
+
     pub fn new(lane: Horizon, date: NaiveDate) -> Self {
         Self { lane, date }
     }
