@@ -85,7 +85,8 @@ impl Board {
                     .child(
                         div()
                             .font_family("Georgia")
-                            .text_size(px(30.))
+                            .text_size(px(28.))
+                            .line_height(px(36.))
                             .child(match page {
                                 Page::Today => today.format("%A, %-d %B").to_string(),
                                 Page::Upcoming => "Upcoming".into(),
@@ -224,7 +225,7 @@ impl Board {
             )
     }
 
-    fn agenda_row(&self, item: &Item, p: Palette, cx: &mut Context<Self>) -> Div {
+    pub(super) fn agenda_row(&self, item: &Item, p: Palette, cx: &mut Context<Self>) -> Div {
         let id = item.id;
         div()
             .flex()
@@ -234,18 +235,30 @@ impl Board {
             .border_color(p.line)
             .py_1()
             .child(div().flex_1().min_w_0().child(self.row(item, p, cx)))
-            .when_some(item.deadline, |s, date| {
+            .when(!item.done && self.page == Page::Inbox, |s| {
                 s.child(
                     div()
-                        .text_xs()
-                        .text_color(p.accent)
-                        .child(date.format("Due %-d %b").to_string()),
+                        .id(("today", id as u64))
+                        .cursor_pointer()
+                        .text_sm()
+                        .text_color(p.muted)
+                        .p_2()
+                        .rounded_md()
+                        .hover(move |s| s.bg(p.wash).text_color(p.accent))
+                        .child("Today")
+                        .tooltip(planning::hint("Move to Today"))
+                        .on_click(cx.listener(move |b, _, _, cx| {
+                            b.move_task(id, Placement::new(Horizon::Today, today_date()), cx)
+                        })),
                 )
             })
             .when(!item.done, |s| {
                 s.child(
                     div()
                         .id(("plan-agenda", id as u64))
+                        .rounded_md()
+                        .flex_shrink_0()
+                        .hover(move |s| s.bg(p.wash))
                         .cursor_pointer()
                         .p_2()
                         .text_color(p.accent)

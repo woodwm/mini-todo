@@ -341,7 +341,7 @@ impl Board {
             sky: landscape(),
             panel: None,
             picker: None,
-            details_width: 600.,
+            details_width: 440.,
             full: None,
             position: point(px(0.), px(0.)),
             #[cfg(target_os = "macos")]
@@ -611,23 +611,18 @@ impl Board {
                             this.open(Panel::Menu(id), e.position, cx)
                         }),
                     )
-                    .when_some(
-                        item.deadline.filter(|_| {
-                            !matches!(self.page, Page::Today | Page::Upcoming | Page::Completed)
-                        }),
-                        |s, day| {
-                            s.child(
-                                div()
-                                    .text_xs()
-                                    .text_color(if day <= today_date() {
-                                        p.accent
-                                    } else {
-                                        p.muted
-                                    })
-                                    .child(day.format("Due %-d %b").to_string()),
-                            )
-                        },
-                    )
+                    .when_some(item.deadline, |s, day| {
+                        s.child(
+                            div()
+                                .text_xs()
+                                .text_color(if day <= today_date() {
+                                    p.accent
+                                } else {
+                                    p.muted
+                                })
+                                .child(day.format("Due %-d %b").to_string()),
+                        )
+                    })
                     .when(item.schedule != Schedule::default(), |s| {
                         s.child(
                             div()
@@ -1281,6 +1276,9 @@ impl Render for Board {
                     .child(
                         div()
                             .id("find")
+                            .tooltip(planning::hint("Search tasks · ⌘F"))
+                            .rounded_md()
+                            .hover(move |s| s.bg(p.wash))
                             .cursor_pointer()
                             .text_color(p.muted)
                             .p_1()
@@ -1292,6 +1290,10 @@ impl Render for Board {
                     .child(
                         div()
                             .id("undo")
+                            .tooltip(planning::hint("Undo last change · ⌘Z"))
+                            .py_1()
+                            .rounded_md()
+                            .when(!self.undo.is_empty(), |s| s.hover(move |s| s.bg(p.wash)))
                             .cursor_pointer()
                             .text_color(p.muted)
                             .when(self.undo.is_empty(), |s| s.opacity(0.45))
@@ -1302,6 +1304,8 @@ impl Render for Board {
                     .child(
                         div()
                             .id("new")
+                            .cursor_pointer()
+                            .tooltip(planning::hint("New task · ⌘N"))
                             .bg(p.wash)
                             .text_color(p.accent)
                             .rounded_md()

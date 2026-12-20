@@ -118,47 +118,6 @@ impl Board {
             .into_any_element()
     }
 
-    fn inbox_row(&self, item: &Item, p: Palette, cx: &mut Context<Self>) -> Div {
-        let id = item.id;
-        div()
-            .flex()
-            .items_center()
-            .gap_1()
-            .py_2()
-            .border_b_1()
-            .border_color(p.line)
-            .child(div().flex_1().min_w_0().child(self.row(item, p, cx)))
-            .when(!item.done, |s| {
-                s.child(
-                    div()
-                        .id(("today", id as u64))
-                        .cursor_pointer()
-                        .text_xs()
-                        .text_color(p.muted)
-                        .p_2()
-                        .rounded_md()
-                        .hover(move |s| s.bg(p.wash).text_color(p.accent))
-                        .child("Move to Today")
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            this.move_task(id, Placement::new(Horizon::Today, today_date()), cx)
-                        })),
-                )
-            })
-            .child(
-                div()
-                    .id(("schedule", id as u64))
-                    .cursor_pointer()
-                    .text_xs()
-                    .text_color(p.accent)
-                    .p_2()
-                    .rounded_md()
-                    .hover(move |s| s.bg(p.wash))
-                    .child("Plan…")
-                    .on_click(cx.listener(move |this, e: &ClickEvent, _, cx| {
-                        this.open(Panel::Schedule(id), e.position(), cx)
-                    })),
-            )
-    }
     pub(super) fn inbox_page(
         &self,
         p: Palette,
@@ -193,7 +152,8 @@ impl Board {
             .overflow_y_scroll()
             .pb_4()
             .when(count == 0, |s| {
-                s.child(div().py_5().text_color(p.muted).child(
+                s.child(div().rounded_lg().bg(p.wash).p_4().mt_3()
+                        .text_color(p.muted).child(
                     "Inbox is clear. Type above or drop an email here to capture your next task.",
                 ))
             })
@@ -201,7 +161,7 @@ impl Board {
                 items
                     .clone()
                     .filter(|i| !i.done)
-                    .map(|i| self.inbox_row(i, p, cx)),
+                    .map(|i| self.agenda_row(i, p, cx)),
             )
             .when(completed > 0, |s| {
                 s.child(
@@ -218,7 +178,7 @@ impl Board {
                 )
             })
             .when(self.show_completed, |s| {
-                s.children(items.filter(|i| i.done).map(|i| self.inbox_row(i, p, cx)))
+                s.children(items.filter(|i| i.done).map(|i| self.agenda_row(i, p, cx)))
             });
         div()
             .id("email-inbox")
@@ -232,13 +192,13 @@ impl Board {
             .child(
                 div()
                     .w_full()
-                    .max_w(px(720.))
+                    .max_w(px(740.))
                     .flex()
                     .flex_col()
                     .flex_1()
                     .min_h_0()
                     .pt(if w.viewport_size().height > px(550.) {
-                        px(40.)
+                        px(24.)
                     } else {
                         px(12.)
                     })
