@@ -1,7 +1,4 @@
-use super::{
-    Saved, commit, commit_for_board, load, load_projects, mutations::commit_inner, open, profile,
-    recovery,
-};
+use super::{Saved, commit, load, load_projects, mutations::commit_inner, open, profile, recovery};
 use crate::domain::{Change, Horizon::*, Item, Placement, Repeat, Schedule};
 use chrono::NaiveDate;
 use mini_todo_core::{Database, ids};
@@ -108,27 +105,35 @@ fn incremental_commit_refreshes_only_changed_rows_and_direct_progress() {
     let mut items = load(&db).unwrap();
     let mut projects = load_projects(&db).unwrap();
     let parent = items[0].id;
-    let saved = commit_for_board(
-        &db,
-        Change::Create {
-            title: "Repeat".into(),
-            place: Placement::new(Today, day),
-            parent: Some(parent),
-            schedule: Schedule {
-                repeat: Repeat::Daily,
-                ..Default::default()
-            },
-            project: None,
+    let (done, total) = items[0].progress;
+    let incremental = |change| commit_inner(&db, change, true).unwrap();
+    let saved = incremental(Change::Create {
+        title: "Repeat".into(),
+        place: Placement::new(Today, day),
+        parent: Some(parent),
+        schedule: Schedule {
+            repeat: Repeat::Daily,
+            ..Default::default()
         },
-    )
-    .unwrap();
+        project: None,
+    });
     let child = saved.created.unwrap();
     assert_eq!(saved.items.len(), 2);
     saved.update(&mut items, &mut projects);
-    let saved = commit_for_board(&db, Change::Complete(child, true)).unwrap();
+    assert_eq!(items[0].progress, (done, total + 1));
+    let saved = incremental(Change::Complete(child, true));
+    let next = saved.outcomes[0].occurrence.unwrap();
+    assert_eq!(saved.created, Some(next));
+    assert!(
+        saved
+            .items
+            .iter()
+            .any(|i| i.id == next && i.parent == Some(parent))
+    );
     assert_eq!(saved.items.len(), 3);
     saved.update(&mut items, &mut projects);
-    let saved = commit_for_board(&db, Change::Priority(child, true)).unwrap();
+    assert_eq!(items[0].progress, (done + 1, total + 2));
+    let saved = incremental(Change::Priority(child, true));
     assert_eq!(saved.items.len(), 1);
     saved.update(&mut items, &mut projects);
     let expected = load(&db).unwrap();
@@ -139,6 +144,12 @@ fn incremental_commit_refreshes_only_changed_rows_and_direct_progress() {
             (b.id, b.done, b.progress, b.priority)
         );
     }
+    // A structural change must still return the entire snapshot.
+    let saved = incremental(Change::Project(42, Some("Board".into())));
+    assert_eq!(saved.items.len(), items.len());
+    assert!(saved.projects.iter().any(|p| p.id == 42));
+    saved.update(&mut items, &mut projects);
+    assert_eq!(projects.len(), load_projects(&db).unwrap().len());
     drop(db);
     std::fs::remove_dir_all(dir).unwrap();
 }

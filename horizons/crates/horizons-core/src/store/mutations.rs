@@ -198,9 +198,10 @@ pub struct Saved {
     incremental: bool,
     /// One result per requested operation, including skipped no-ops.
     pub outcomes: Vec<OperationOutcome>,
-    pub occurrences: std::collections::HashMap<i64, i64>,
     pub items: Vec<Item>,
     pub projects: Vec<Project>,
+    /// Latest task or email created, or the next occurrence for a standalone
+    /// completion. Use outcomes for individual operations in a batch.
     pub created: Option<i64>,
     pub started: Option<(i64, Vec<i64>)>,
 }
@@ -225,10 +226,6 @@ impl Saved {
 
 pub fn commit(db: &Database, change: Change) -> Result<Saved> {
     commit_inner(db, change, false)
-}
-
-pub fn commit_for_board(db: &Database, change: Change) -> Result<Saved> {
-    commit_inner(db, change, true)
 }
 
 // Keep the mutation, any next occurrence and the refreshed views in one transaction.
@@ -274,7 +271,6 @@ pub(crate) fn execute_in_observing(
     }
     let mut created = None;
     let mut started = None;
-    let mut occurrences = std::collections::HashMap::new();
     let (changes, batch) = match change {
         Change::Batch(changes) => (changes, true),
         one => (vec![one], false),
@@ -489,11 +485,7 @@ pub(crate) fn execute_in_observing(
             Change::Complete(id, done) => {
                 let next = complete(tx, id, done, completion_day)?;
                 outcome.occurrence = next;
-                if batch {
-                    if let Some(next) = next {
-                        occurrences.insert(id, next);
-                    }
-                } else {
+                if !batch {
                     created = next;
                 }
             }
@@ -529,7 +521,6 @@ pub(crate) fn execute_in_observing(
     Ok(Saved {
         incremental,
         outcomes,
-        occurrences,
         items,
         projects,
         created,
@@ -564,24 +555,38 @@ mod tests {
                 Change::Complete(id, true),
                 create(),
                 Change::Complete(id, false),
+                Change::Complete(id, true),
             ]);
             execute_in_observing(tx, batch, false, None, |c, _| {
                 observations.push(read_items(c, Some(id))?[0].done);
                 Ok(())
             })
         })?;
-        assert_eq!(observations, [false, true, true]);
-        assert_eq!(saved.outcomes.len(), 4);
-        let [first, skipped, created, reopened] = &saved.outcomes[..] else {
+        assert_eq!(observations, [false, true, true, false]);
+        assert_eq!(saved.outcomes.len(), 5);
+        let [first, skipped, created, reopened, completed_again] = &saved.outcomes[..] else {
             unreachable!()
         };
         assert!(first.changed && first.created.is_none());
-        assert_eq!(first.occurrence, Some(saved.occurrences[&id]));
+        let next = first.occurrence.unwrap();
+        assert_eq!(saved.items.len(), 3);
+        assert!(
+            saved
+                .items
+                .iter()
+                .any(|i| i.id == next && i.period == day.succ_opt())
+        );
+        assert!(saved.items.iter().any(|i| i.id == id && i.done));
         assert!(!skipped.changed && skipped.occurrence.is_none() && skipped.created.is_none());
         assert!(created.changed && created.occurrence.is_none());
+        assert!(created.created.is_some());
         assert_eq!(created.created, saved.created);
         assert_ne!(created.created, first.occurrence);
         assert!(reopened.changed && reopened.created.is_none() && reopened.occurrence.is_none());
+        // Completing the same task again reuses its existing next occurrence.
+        assert!(completed_again.changed);
+        assert_eq!(completed_again.occurrence, None);
+        assert_eq!(completed_again.created, None);
         Ok(())
     }
 

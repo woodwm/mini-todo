@@ -12,7 +12,7 @@ mod tests;
 
 pub use profile::{ProfileError, open_existing_profile, open_profile};
 
-pub use mutations::{Saved, autosave, commit, commit_for_board};
+pub use mutations::{Saved, autosave, commit};
 pub(crate) use mutations::{execute_in, execute_in_observing, resolve_assignment};
 pub(crate) use queries::read_items;
 pub use queries::{load, load_period_notes, load_projects, read_snapshot};
