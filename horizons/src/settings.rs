@@ -50,13 +50,22 @@ fn setting_choice(
         .focus_visible(move |s| s.border_color(p.ink))
 }
 
-fn daily_switch(daily: bool, p: Palette) -> Stateful<Div> {
+fn setting_switch(
+    id: &'static str,
+    label: &'static str,
+    enabled: bool,
+    p: Palette,
+) -> Stateful<Div> {
     div()
-        .id("daily-backups")
-        .debug_selector(|| "daily-backups".into())
+        .id(id)
+        .debug_selector(move || id.into())
         .role(Role::Switch)
-        .aria_label("Daily backups")
-        .aria_toggled(if daily { Toggled::True } else { Toggled::False })
+        .aria_label(label)
+        .aria_toggled(if enabled {
+            Toggled::True
+        } else {
+            Toggled::False
+        })
         .tab_index(0)
         .cursor_pointer()
         .flex()
@@ -69,17 +78,17 @@ fn daily_switch(daily: bool, p: Palette) -> Stateful<Div> {
         .border_color(p.paper)
         .focus_visible(move |s| s.border_color(p.ink))
         .hover(move |s| s.bg(p.wash))
-        .child("Daily backups")
+        .child(label)
         .child(
             div()
                 .flex()
                 .items_center()
-                .when(daily, |s| s.justify_end())
+                .when(enabled, |s| s.justify_end())
                 .w(px(38.))
                 .h(px(22.))
                 .p(px(2.))
                 .rounded_full()
-                .bg(if daily { p.accent } else { p.muted })
+                .bg(if enabled { p.accent } else { p.muted })
                 .child(div().size(px(18.)).rounded_full().bg(p.paper)),
         )
 }
@@ -538,6 +547,114 @@ impl Board {
         self.navigate_to(Page::Settings, w, cx);
     }
 
+    fn update_settings(&self, p: Palette, cx: &mut Context<Self>) -> Div {
+        let updates = &self.updates;
+        let last_check = updates
+            .prefs
+            .last_checked
+            .and_then(|timestamp| chrono::DateTime::from_timestamp(timestamp, 0))
+            .map(|date| {
+                format!(
+                    "Last checked {}",
+                    date.with_timezone(&Local).format("%b %-d, %Y at %H:%M")
+                )
+            })
+            .unwrap_or_else(|| "No checks yet".to_owned());
+        let controls = div()
+            .flex()
+            .flex_wrap()
+            .gap_2()
+            .items_center()
+            .child(
+                setting_switch(
+                    "automatic-updates",
+                    "Automatically check for updates",
+                    updates.prefs.automatic,
+                    p,
+                )
+                .on_click(cx.listener(|b, _, _, cx| b.toggle_updates(cx))),
+            )
+            .when_else(
+                updates.checking,
+                |row| row.child(div().text_color(p.muted).child("Checking…")),
+                |row| {
+                    row.child(
+                        ui::secondary("check-updates", "Check for updates", p)
+                            .bg(p.wash)
+                            .on_click(cx.listener(|b, _, _, cx| b.check_updates(cx))),
+                    )
+                },
+            );
+        let section = div()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .child(format!("Bearing {} · {last_check}", env!("CARGO_PKG_VERSION")))
+            .child(controls)
+            .child(div().text_color(p.muted).child(
+                "Checks GitHub on startup at most once a day. This setting applies to all profiles.",
+            ))
+            .when_some(updates.message.clone(), |s, message| s.child(message));
+        let Some(release) = &updates.prefs.release else {
+            return section;
+        };
+        let url = format!(
+            "https://github.com/woodwm/mini-todo/releases/tag/v{}",
+            release.version
+        );
+        let actions = div()
+            .flex()
+            .flex_wrap()
+            .gap_2()
+            .items_center()
+            .children(
+                release
+                    .downloads
+                    .iter()
+                    .enumerate()
+                    .map(|(index, (label, link))| {
+                        let link = link.clone();
+                        let label = format!("Download {label}");
+                        ui::primary_button(("download-update", index), p)
+                            .aria_label(label.clone())
+                            .child(label)
+                            .on_click(move |_, _, cx| cx.open_url(&link))
+                    }),
+            )
+            .child(
+                ui::secondary("release-notes", "Release notes ↗", p)
+                    .on_click(move |_, _, cx| cx.open_url(&url)),
+            )
+            .when_else(
+                updates.snoozed(),
+                |row| {
+                    row.child(
+                        div()
+                            .text_color(p.muted)
+                            .child("Reminder paused for 24 hours"),
+                    )
+                },
+                |row| {
+                    row.child(
+                        ui::secondary("snooze-update", "Remind me later", p)
+                            .debug_selector(|| "snooze-update".into())
+                            .on_click(cx.listener(|b, _, _, cx| b.snooze_update(cx))),
+                    )
+                },
+            );
+        section
+            .child(
+                div()
+                    .mt_1()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child(format!("Bearing {} is available", release.version)),
+            )
+            .when(!release.notes.is_empty(), |s| {
+                s.child(div().line_clamp(4).child(release.notes.clone()))
+            })
+            .child(actions)
+    }
+
     pub(super) fn tools_page(&self, p: Palette, cx: &mut Context<Self>) -> impl IntoElement {
         let heading = |text: &'static str| {
             div()
@@ -618,9 +735,11 @@ impl Board {
                 .gap_2()
                 .items_center()
                 .child(
-                    daily_switch(daily, p).on_click(cx.listener(move |b, _, _, cx| {
-                        b.preference("daily", if daily { "off" } else { "on" }, cx)
-                    })),
+                    setting_switch("daily-backups", "Daily backups", daily, p).on_click(
+                        cx.listener(move |b, _, _, cx| {
+                            b.preference("daily", if daily { "off" } else { "on" }, cx)
+                        }),
+                    ),
                 )
                 .child(
                     ui::secondary("backup-now", "Back up now", p)
@@ -759,6 +878,9 @@ impl Board {
             )
             .when(self.tools.files.is_empty(), |s| s.child("No backups yet."))
             .children(backups)
+            .child(div().mt_4().border_t_1().border_color(p.line))
+            .child(heading("About & Updates"))
+            .child(self.update_settings(p, cx))
             .child(div().mt_4().border_t_1().border_color(p.line))
             .child(heading("Your data"))
             .child(
@@ -1121,4 +1243,49 @@ fn restoring_last_task_replaces_trash_instructions_with_empty_state() {
     assert!(cx.debug_bounds("trash-instructions").is_none());
     assert!(cx.debug_bounds("trash-restore").is_none());
     assert_eq!(db.load().unwrap()[0].period, Some(today));
+}
+
+#[cfg(all(
+    test,
+    debug_assertions,
+    target_os = "macos",
+    target_arch = "aarch64",
+    feature = "preview"
+))]
+#[::core::prelude::v1::test]
+fn update_controls_on_narrow_windows() {
+    let root = tempfile::tempdir().unwrap();
+    let db = Workspace::open(root.path(), false, today_date()).unwrap();
+    let mut app = TestAppContext::single();
+    app.update(gpui_kit::init);
+    let (board, cx) = app.add_window_view(|w, cx| Board::new(db, vec![], vec![], true, w, cx));
+    cx.simulate_resize(size(px(480.), px(850.)));
+    cx.update(|w, cx| {
+        board.update(cx, |b, cx| {
+            b.navigate_to(Page::Settings, w, cx);
+            b.updates.prefs.release = Some(crate::updates::github::Release {
+                version: "99.0.0".into(),
+                notes: "Release notes. ".repeat(40),
+                downloads: vec![("DMG".into(), "https://github.com/woodwm/mini-todo/releases/download/v99.0.0/Bearing-99.0.0.dmg".into())],
+            });
+            b.updates.prefs.save().unwrap();
+        });
+        w.draw(cx).clear(cx);
+        board.read(cx).tools.scroll.scroll_to_bottom();
+        w.draw(cx).clear(cx);
+    });
+    for control in ["automatic-updates", "snooze-update"] {
+        let bounds = cx.debug_bounds(control).unwrap();
+        assert!(
+            bounds.left() >= px(0.) && bounds.right() <= px(480.),
+            "{bounds:?}"
+        );
+        cx.simulate_click(bounds.center(), Modifiers::default());
+        cx.update(|w, cx| w.draw(cx).clear(cx));
+    }
+    cx.update(|_, cx| {
+        let updates = &board.read(cx).updates;
+        assert!(!updates.prefs.automatic);
+        assert!(updates.snoozed());
+    });
 }

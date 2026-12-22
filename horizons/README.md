@@ -236,9 +236,22 @@ Hover over a week or month heading on Horizons or in Calendar and click the penc
 
 Click the note to edit it. Clear the text and press Return to remove it. Undo restores the previous text. A week that spans two months has the same note in both. Notes stay with their dates and do not affect task counts or progress.
 
+## Checking for updates
+
+Open **Settings → About & Updates** to check for a new stable Bearing release.
+By default, Bearing checks GitHub at startup at most once every 24 hours.
+You can switch off automatic checks and still check manually. These settings
+and cached release details are shared across profiles in `Bearing/updates.json`
+in the local application data directory. No tasks or calendar data are sent.
+
+A dot beside Settings indicates an available update. **Remind me later**
+hides the dot for that version for 24 hours. Download the package through
+your browser, quit Bearing and install it manually. On Linux choose the
+package format that matches your installation.
+
 ## Settings, Trash and recovery
 
-**Settings** lets you start on Horizons, Today focus or Inbox. Preferences and data stay separate for each profile. Open **Settings → Trash** to recover a deleted task after restarting. Restoring a parent reconnects children that are still available and unassigned.
+**Settings** lets you start on Horizons, Today focus or Inbox. Planner preferences and data stay separate for each profile. Open **Settings → Trash** to recover a deleted task after restarting. Restoring a parent reconnects children that are still available and unassigned.
 
 Daily backups are enabled by default. Bearing makes a local SQLite snapshot on the first launch each day and checks again at day rollover. It keeps seven daily snapshots plus all manual and pre-restore copies. Choose **Back up now** before a large change. **Restore…** checks the selected file and creates a safety copy before replacing the current profile, including preferences and Trash. Restoring clears session Undo. To reverse a restore, select the corresponding **before restore** copy.
 

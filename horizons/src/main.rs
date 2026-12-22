@@ -10,6 +10,7 @@ mod eventkit;
 mod external;
 #[cfg(target_os = "macos")]
 mod promises;
+mod updates;
 
 use bearing_core::{Workspace, application, domain, reader};
 use board::launch::Profile;
@@ -87,6 +88,7 @@ fn main() -> Result<(), String> {
                     let capture = false;
                     if !board_demo && !capture {
                         board.start_ipc(&dir, cx);
+                        board.start_updates(cx);
                     }
                     if let Some(error) = backup_error {
                         board.error = Some(format!("Backup failed: {error}"));

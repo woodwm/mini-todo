@@ -446,6 +446,15 @@ impl Board {
                 },
             )
             .child(page.title())
+            .when(
+                page == Page::Settings
+                    && self.updates.prefs.release.is_some()
+                    && !self.updates.snoozed(),
+                |s| {
+                    s.aria_label("Settings, update available")
+                        .child(div().size(px(7.)).rounded_full().bg(p.accent))
+                },
+            )
             .when(page == Page::Inbox && self.inbox_count() > 0, |s| {
                 s.child(div().flex_1()).child(
                     div()
