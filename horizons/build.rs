@@ -13,7 +13,10 @@ fn main() {
         println!("cargo:rerun-if-changed=src/capture.m");
         println!("cargo:rerun-if-changed=src/menu.m");
         println!("cargo:rustc-link-lib=framework=Carbon");
+        println!("cargo:rerun-if-changed=src/notifications.m");
+        println!("cargo:rustc-link-lib=framework=UserNotifications");
         let mut native = cc::Build::new();
+        native.file("src/notifications.m");
         #[cfg(feature = "eventkit")]
         {
             println!("cargo:rerun-if-changed=src/eventkit.m");

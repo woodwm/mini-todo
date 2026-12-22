@@ -244,6 +244,7 @@ impl Board {
                     b.edit_field(Field::Deadline(id), e.position(), w, cx)
                 })),
             )
+            .child(self.reminder_row(item, p, cx))
             .when(has_boards || item.project.is_some(), |s| {
                 let board = item
                     .project

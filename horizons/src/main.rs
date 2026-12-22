@@ -9,6 +9,8 @@ mod email;
 mod eventkit;
 mod external;
 #[cfg(target_os = "macos")]
+mod notifications;
+#[cfg(target_os = "macos")]
 mod promises;
 mod updates;
 
@@ -36,6 +38,10 @@ fn main() -> Result<(), String> {
     }
     let backup_error = db.daily().err();
     let (items, projects) = db.read_snapshot(true).map_err(|e| e.to_string())?;
+    #[cfg(target_os = "macos")]
+    if launch.profile == Profile::Personal {
+        notifications::install();
+    }
     gpui_kit::application()
         .with_assets(assets::Assets)
         .with_quit_mode(QuitMode::LastWindowClosed)
@@ -89,6 +95,7 @@ fn main() -> Result<(), String> {
                     if !board_demo && !capture {
                         board.start_ipc(&dir, cx);
                         board.start_updates(cx);
+                        board.start_reminders(cx);
                     }
                     if let Some(error) = backup_error {
                         board.error = Some(format!("Backup failed: {error}"));

@@ -281,6 +281,9 @@ mod parity;
 #[cfg(all(target_os = "macos", feature = "preview"))]
 pub(crate) mod performance;
 mod popover;
+mod reminder_cards;
+mod reminder_ui;
+mod reminders;
 mod rows;
 mod ui;
 mod view;
@@ -297,6 +300,7 @@ pub struct Board {
     selection: selection::Selection,
     guide: bool,
     tools: settings::Tools,
+    reminders: reminders::State,
     pub(crate) updates: crate::updates::Updates,
     ipc_listener: Option<bearing_ipc::Listener>,
     db: Workspace,
@@ -451,6 +455,7 @@ impl Board {
             selection: Default::default(),
             guide: false,
             tools: Default::default(),
+            reminders: Default::default(),
             updates: Default::default(),
             db,
             projects,

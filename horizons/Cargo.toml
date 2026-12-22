@@ -37,6 +37,9 @@ resvg = { version = "0.45", default-features = false }
 image = { version = "0.25", default-features = false }
 mail-parser = { version = "1.0.6", features = ["full_encoding"] }
 
+[target.'cfg(not(target_os = "macos"))'.dependencies]
+notify-rust = "4"
+
 [dev-dependencies]
 bearing-core = { path = "crates/bearing-core", features = ["test-support"] }
 

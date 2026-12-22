@@ -87,6 +87,7 @@ impl Board {
                             this.editors.panel = None;
                         }
                         this.after_save(effects, on_capture, cx);
+                        this.reminder_items_changed(cx);
                     }
                     Err(err) => {
                         let message = format!("Save failed: {err}");

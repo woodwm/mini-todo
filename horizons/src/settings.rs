@@ -50,7 +50,7 @@ fn setting_choice(
         .focus_visible(move |s| s.border_color(p.ink))
 }
 
-fn setting_switch(
+pub(super) fn setting_switch(
     id: &'static str,
     label: &'static str,
     enabled: bool,
@@ -475,6 +475,7 @@ impl Board {
                                     b.tools.daily = profile.daily;
                                     b.ensure_valid_page();
                                     b.operations.reloaded();
+                                    b.reload_reminders(cx);
                                 }
                                 Err(error) => {
                                     b.tools.note = error.to_string();
@@ -928,6 +929,9 @@ impl Board {
                 };
                 body
             })
+            .child(div().mt_4().border_t_1().border_color(p.line))
+            .child(heading("Notifications"))
+            .child(self.reminder_preferences(p, cx))
             .child(div().mt_4().border_t_1().border_color(p.line))
             .child(heading("Backups and recovery"))
             .child(div().text_color(p.muted).mb_2().child(backup_summary))

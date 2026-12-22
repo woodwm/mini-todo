@@ -104,6 +104,7 @@ impl Board {
             match snapshot {
                 Ok((items, projects)) => {
                     self.items = items;
+                    self.reminder_items_changed(cx);
                     self.projects = projects;
                     self.ensure_valid_page();
                     if matches!(self.page, Page::Settings | Page::Trash) {

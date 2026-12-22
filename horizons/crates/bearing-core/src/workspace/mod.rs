@@ -111,6 +111,15 @@ impl Workspace {
             .finish(save, &self.db, commands, items)
             .map_err(WorkspaceError::storage)
     }
+    // Include trashed tasks so restore retains their reminders.
+    pub(crate) fn reminder_lineage(&self) -> Result<HashMap<i64, Option<i64>>> {
+        Ok(self.db.with_connection(|c| {
+            c.prepare("SELECT item, previous FROM placements")?
+                .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
+                .collect()
+        })?)
+    }
+
     pub fn preference(&self, key: &str) -> Option<String> {
         recovery::preference(&self.db, key)
     }

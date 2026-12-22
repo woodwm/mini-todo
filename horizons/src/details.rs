@@ -417,6 +417,7 @@ impl Board {
             )
             .err()
             .map(|e| e.to_string());
+        self.reminders.next = 0;
         self.error.is_none()
     }
 

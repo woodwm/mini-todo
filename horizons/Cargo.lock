@@ -569,6 +569,7 @@ dependencies = [
  "mail-parser",
  "markdown",
  "mini-todo-markdown",
+ "notify-rust",
  "raw-window-handle",
  "reqwest",
  "resvg 0.45.1",

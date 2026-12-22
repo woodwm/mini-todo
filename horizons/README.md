@@ -236,6 +236,34 @@ Hover over a week or month heading on Horizons or in Calendar and click the penc
 
 Click the note to edit it. Clear the text and press Return to remove it. Undo restores the previous text. A week that spans two months has the same note in both. Notes stay with their dates and do not affect task counts or progress.
 
+## Task reminders
+
+Turn on **Settings → Notifications** and select **Send test notification**.
+Notifications are off by default. Choose **System notifications** or
+**Bearing cards**. A timed task defaults to a reminder ten minutes before
+it starts. A deadline defaults to 9 am local time on its date. You can
+change either default or turn it off.
+
+Open a task and expand **Reminder**. Select one or more lead times, or
+choose **Off** to skip relative reminders. On tasks without a start time,
+lead times count back from the deadline reminder. For a separate one-time
+alert, enter a local date and time such as `2030-05-14 15:30` and select
+**Set time**. This works even for Inbox tasks. Recurring tasks copy the
+relative settings to the next occurrence created on completion.
+
+**Bearing cards** appear while the desktop app is running. Open a task,
+complete it, dismiss the card, or snooze for 5, 10, 30 or 60 minutes.
+The demo uses cards only. With missed reminder recovery enabled, Bearing
+checks the preceding 24 hours for missed reminders.
+
+For native macOS banners, launch **Bearing.app** and allow notifications.
+The app submits up to 60 upcoming reminders to Notification Center. Those
+can fire after quitting. Click to open, or choose **Complete** or
+**Snooze 10 min**. Launch Bearing again to refresh the queue after CLI
+changes made while it was closed. A bare development executable or denied
+permission falls back to cards. Windows and Linux system notifications
+require the app to be running. System settings can silence notifications.
+
 ## Checking for updates
 
 Open **Settings → About & Updates** to check for a new stable Bearing release.
