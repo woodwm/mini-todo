@@ -12,7 +12,7 @@ impl Board {
         el: Stateful<Div>,
         item: &Item,
         p: Palette,
-        cx: &mut Context<Self>,
+        cx: &Context<Self>,
     ) -> Stateful<Div> {
         let id = item.id;
         ui::keyboard_control(el, p)
@@ -23,40 +23,50 @@ impl Board {
             )
     }
 
-    pub(super) fn tick(&self, item: &Item, p: Palette, cx: &mut Context<Self>) -> impl IntoElement {
+    pub(super) fn tick(&self, item: &Item, p: Palette, cx: &Context<Self>) -> Stateful<Div> {
         let (id, done) = (item.id, item.done);
-        div()
+        Self::tick_view(done, p)
             .id(("tick", id as u64))
             .role(Role::CheckBox)
             .map(|el| ui::keyboard_control(el, p))
             .aria_label(item.title.clone())
             .aria_toggled(if done { Toggled::True } else { Toggled::False })
             .cursor_pointer()
-            .p_1()
-            .rounded_md()
             .hover(move |s| s.bg(p.line))
-            .child(
-                div()
-                    .size(px(17.))
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .rounded_full()
-                    .border_1()
-                    .border_color(if done { p.accent } else { p.muted })
-                    .when(done, |s| {
-                        s.bg(p.accent)
-                            .text_color(p.paper)
-                            .text_size(px(12.))
-                            .child("✓")
-                    }),
-            )
             .on_click(cx.listener(move |this, _, _, cx| {
                 cx.stop_propagation();
                 this.write(Change::Complete(id, !done), cx)
             }))
     }
+
+    fn tick_view(done: bool, p: Palette) -> Div {
+        div().p_1().rounded_md().child(
+            div()
+                .size(px(17.))
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded_full()
+                .border_1()
+                .border_color(if done { p.accent } else { p.muted })
+                .when(done, |s| {
+                    s.bg(p.accent)
+                        .text_color(p.paper)
+                        .text_size(px(12.))
+                        .child("✓")
+                }),
+        )
+    }
+
     pub(super) fn row(&self, item: &Item, p: Palette, cx: &mut Context<Self>) -> Div {
+        self.task_row(item, p, Some(cx))
+    }
+
+    pub(super) fn reorder_preview_row(&self, item: &Item, p: Palette) -> Div {
+        self.task_row(item, p, None)
+    }
+
+    fn task_row(&self, item: &Item, p: Palette, cx: Option<&Context<Self>>) -> Div {
         let (id, lane) = (item.id, item.lane);
         let (done, total) = item.progress;
         let focus_list = matches!(self.page, Page::Inbox | Page::Review);
@@ -70,9 +80,10 @@ impl Board {
             .map(|id| self.project_name(id))
             .filter(|name| !name.is_empty());
         let current = lane.start(today_date());
-        let selected = matches!(self.editors.inspector.as_ref().or(self.editors.panel.as_ref()), Some(Panel::Inspect(i, _)) if *i == id);
+        let selected = cx.is_some()
+            && matches!(self.editors.inspector.as_ref().or(self.editors.panel.as_ref()), Some(Panel::Inspect(i, _)) if *i == id);
         div()
-            .group("task-row")
+            .when(cx.is_some(), |s| s.group("task-row"))
             .relative()
             .flex()
             .items_start()
@@ -90,29 +101,25 @@ impl Board {
                 |row| {
                     // Keep the handle inside the gutter, without an extra flex gap.
                     row.pl_4().when(!item.done, |row| {
-                        row.child(Self::reorder_handle(id, p).absolute().left_0().top_1())
+                        if let Some(cx) = cx {
+                            self.reorder_row(row, id, p, cx)
+                        } else {
+                            row.child(Self::reorder_grip(p))
+                        }
                     })
                 },
             )
-            .child(self.tick(item, p, cx))
+            .child(match cx {
+                Some(cx) => self.tick(item, p, cx).into_any_element(),
+                None => Self::tick_view(item.done, p).into_any_element(),
+            })
             .child(
                 div()
-                    .id(("item", id as u64))
-                    .map(|el| self.task_control(el, item, p, cx))
-                    .map(|el| self.sort_target(el, id, p, cx))
                     .flex_1()
                     .min_w_0()
-                    .cursor_pointer()
                     .py(px(3.))
                     .rounded_md()
-                    .hover(move |s| s.text_color(p.accent))
                     .child(ui::task_title(item, p))
-                    .on_mouse_down(
-                        MouseButton::Right,
-                        cx.listener(move |this, e: &MouseDownEvent, _, cx| {
-                            this.open(Panel::Menu(id), e.position, cx)
-                        }),
-                    )
                     .when_some(item.deadline, |s, day| {
                         s.child(
                             div()
@@ -155,16 +162,6 @@ impl Board {
                                 }),
                         )
                     })
-                    .when(self.editors.panel.is_none(), |s| {
-                        if self.page == Page::CalendarGrid {
-                            let offset = item
-                                .day_range()
-                                .map_or(Duration::zero(), |(start, _)| self.selected - start);
-                            self.task_drag_at(s, item, offset, cx)
-                        } else {
-                            self.task_drag_source(s, item, cx)
-                        }
-                    })
                     .when(
                         item.schedule.extra_days == 0
                             && !(self.page == Page::CalendarGrid && self.editors.panel.is_none())
@@ -203,18 +200,21 @@ impl Board {
                     .when_some(
                         item.parent.filter(|_| self.page == Page::Review),
                         |s, parent| {
-                            s.child(
-                                div()
+                            let link = div()
+                                .text_xs()
+                                .text_color(p.accent)
+                                .truncate()
+                                .child(format!("↗ {}", self.item(parent).title));
+                            s.child(match cx {
+                                Some(cx) => link
                                     .id(("goal", id as u64))
-                                    .text_xs()
-                                    .text_color(p.accent)
-                                    .truncate()
-                                    .child(format!("↗ {}", self.item(parent).title))
                                     .on_click(cx.listener(move |b, e: &ClickEvent, _, cx| {
                                         cx.stop_propagation();
                                         b.open(Panel::Inspect(parent, None), e.position(), cx)
-                                    })),
-                            )
+                                    }))
+                                    .into_any_element(),
+                                None => link.into_any_element(),
+                            })
                         },
                     )
                     .when(total > 0, |s| {
@@ -259,16 +259,42 @@ impl Board {
                                 }),
                         )
                     })
-                    .on_click(cx.listener(move |this, e: &ClickEvent, w, cx| {
-                        let mods = e.modifiers();
-                        if (mods.platform || mods.control || mods.shift)
-                            && this.select_row(id, mods.shift, w, cx)
-                        {
-                            return;
-                        }
-                        this.selection.ids.clear();
-                        this.open(Panel::Inspect(id, None), e.position(), cx)
-                    })),
+                    .map(|body| {
+                        let Some(cx) = cx else {
+                            return body.into_any_element();
+                        };
+                        self.task_control(body.id(("item", id as u64)), item, p, cx)
+                            .cursor_pointer()
+                            .hover(move |s| s.text_color(p.accent))
+                            .on_mouse_down(
+                                MouseButton::Right,
+                                cx.listener(move |b, e: &MouseDownEvent, _, cx| {
+                                    b.open(Panel::Menu(id), e.position, cx)
+                                }),
+                            )
+                            .when(self.editors.panel.is_none(), |s| {
+                                if self.page == Page::CalendarGrid {
+                                    let offset =
+                                        item.day_range().map_or(Duration::zero(), |(start, _)| {
+                                            self.selected - start
+                                        });
+                                    self.task_drag_at(s, item, offset, cx)
+                                } else {
+                                    self.task_drag_source(s, item, cx)
+                                }
+                            })
+                            .on_click(cx.listener(move |b, e: &ClickEvent, w, cx| {
+                                let mods = e.modifiers();
+                                if (mods.platform || mods.control || mods.shift)
+                                    && b.select_row(id, mods.shift, w, cx)
+                                {
+                                    return;
+                                }
+                                b.selection.ids.clear();
+                                b.open(Panel::Inspect(id, None), e.position(), cx)
+                            }))
+                            .into_any_element()
+                    }),
             )
     }
     pub(super) fn lane(

@@ -80,6 +80,105 @@ fn priority_and_order_persist_and_undo() {
     assert!(!rows.iter().find(|i| i.id == ids[1]).unwrap().priority);
 }
 
+#[cfg(debug_assertions)]
+#[core::prelude::v1::test]
+fn reorder_drag_matches_the_task_row_and_accepts_the_row_gutter() {
+    let root = tempfile::tempdir().unwrap();
+    let day = today_date();
+    let db = Workspace::open(root.path(), false, day).unwrap();
+    for lane in [Horizon::Today, Horizon::Inbox] {
+        for title in [
+            "Work on the initial draft of the paper and incorporate reviewer feedback",
+            "Send manuscript to coauthors",
+        ] {
+            db.commit(Change::Create {
+                title: title.into(),
+                place: Placement::new(lane, day),
+                parent: None,
+                schedule: Schedule::default(),
+                project: None,
+            })
+            .unwrap();
+        }
+    }
+    let items = db.load().unwrap();
+    let mut app = TestAppContext::single();
+    app.update(gpui_kit::init);
+    let (board, cx) =
+        app.add_window_view(|w, cx| Board::new(db.clone(), items, vec![], false, w, cx));
+    let draw = |cx: &mut VisualTestContext| {
+        cx.run_until_parked();
+        cx.update(|w, cx| w.draw(cx).clear(cx));
+    };
+    let point_in_gutter = |cx: &mut VisualTestContext, selector| {
+        let row = cx.debug_bounds(selector).unwrap();
+        row.origin + point(px(8.), px(12.))
+    };
+    for (page, lane, width, height, cancel) in [
+        (Page::Horizons, Horizon::Today, 760., 540., true),
+        (Page::Inbox, Horizon::Inbox, 480., 440., false),
+    ] {
+        let order = || {
+            db.load()
+                .unwrap()
+                .into_iter()
+                .filter(|item| item.lane == lane)
+                .map(|item| item.id)
+                .collect::<Vec<_>>()
+        };
+        let ids = order();
+        let (first, second) = (ids[0], ids[1]);
+        let source_row: &'static str = format!("reorder-row-{first}").leak();
+        let destination_row: &'static str = format!("reorder-row-{second}").leak();
+
+        board.update(cx, |b, cx| {
+            b.page = page;
+            cx.notify();
+        });
+        cx.simulate_resize(size(px(width), px(height)));
+        draw(cx);
+        let source_bounds = cx.debug_bounds(source_row).unwrap();
+        let target_bounds = cx.debug_bounds(destination_row).unwrap();
+        let source = point_in_gutter(cx, source_row);
+        let destination = point_in_gutter(cx, destination_row);
+        cx.simulate_mouse_down(source, MouseButton::Left, Modifiers::default());
+        cx.simulate_mouse_move(destination, MouseButton::Left, Modifiers::default());
+        draw(cx);
+
+        let preview = cx.debug_bounds("reorder-drag-preview").unwrap();
+        assert_eq!(preview.size, source_bounds.size);
+        assert!(
+            !preview.intersects(&target_bounds),
+            "{preview:?} covers {target_bounds:?}"
+        );
+        if cancel {
+            assert!(preview.left() > target_bounds.right());
+        } else {
+            assert!(
+                preview.bottom() < target_bounds.top() || preview.top() > target_bounds.bottom(),
+                "{preview:?} {target_bounds:?}",
+            );
+        }
+        assert_eq!(cx.debug_bounds(destination_row).unwrap(), target_bounds);
+
+        if cancel {
+            cx.simulate_mouse_move(source, MouseButton::Left, Modifiers::default());
+            draw(cx);
+            let preview = cx.debug_bounds("reorder-drag-preview").unwrap();
+            assert_eq!(preview.origin, source + point(px(10.), px(12.)));
+            cx.simulate_keystrokes("escape");
+        }
+        cx.simulate_mouse_up(destination, MouseButton::Left, Modifiers::default());
+        draw(cx);
+        assert!(cx.debug_bounds("reorder-drag-preview").is_none());
+        if cancel {
+            assert_eq!(order(), [first, second]);
+        } else {
+            assert_eq!(order(), [second, first]);
+        }
+    }
+}
+
 #[core::prelude::v1::test]
 fn schedule_draft_applies_and_undoes_as_one_change() {
     let root = tempfile::tempdir().unwrap();
