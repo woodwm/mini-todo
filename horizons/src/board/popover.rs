@@ -76,7 +76,19 @@ impl Board {
         let underneath = details && self.editors.inspector.is_some();
         // Leave the toolbar and a bottom gutter clear even after snapping a tall menu.
         let top = px(52.);
-        let reserve = top + px(12.);
+        let height = workspace_size(window).height;
+        let reserve = if matches!(panel, Panel::Browse(_)) {
+            // Allow for the toolbar, the board banner or lane tabs, and the lane header.
+            if visible_lanes(content_width(window, self.sidebar)) < Horizon::BOARD.len() {
+                px(200.)
+            } else if height < px(610.) {
+                px(236.)
+            } else {
+                px(272.)
+            }
+        } else {
+            top + px(12.)
+        };
         let mut content = div()
             .id(if details { "task-inspector" } else { "popover" })
             .debug_selector(move || {
@@ -86,7 +98,7 @@ impl Board {
                     "property-panel".into()
                 }
             })
-            .max_h((workspace_size(window).height - reserve).max(px(1.)))
+            .max_h((height - reserve).max(px(1.)))
             .overflow_y_scroll()
             .w(px(width))
             .p_4()
@@ -199,9 +211,7 @@ impl Board {
                 content = content.child(self.picker(Some(self.selected), p, cx));
             }
             Panel::Browse(lane) => {
-                content = content
-                    .child(format!("Show {}", calendar::name(lane).to_lowercase()))
-                    .child(self.picker(Some(self.periods[lane as usize]), p, cx));
+                content = content.child(self.picker(Some(self.periods[lane as usize]), p, cx));
             }
             Panel::Earlier(lane) => {
                 content = content.child("Earlier unfinished items").child(
@@ -476,7 +486,7 @@ impl Board {
                 );
         }
         let anchor = match panel {
-            Panel::DatePicker => anchored().offset(point(px(0.), px(6.))),
+            Panel::DatePicker | Panel::Browse(_) => anchored().offset(point(px(0.), px(6.))),
             Panel::Pages => anchored().offset(point(px(0.), px(14.))),
             Panel::Search(None, _) => anchored()
                 .anchor(Anchor::TopRight)

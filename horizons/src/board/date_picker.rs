@@ -22,6 +22,15 @@ impl Board {
         cx: &mut Context<Self>,
     ) -> Div {
         let scale = self.page.calendar_scale();
+        // Reserve space for the longest labels, including cross-year week ranges.
+        let label_width = font_size
+            * match scale {
+                Horizon::Today => 8.5,
+                Horizon::Week => 14.5,
+                Horizon::Month => 9.,
+                Horizon::Year => 3.,
+                _ => unreachable!("only dated calendar pages have period headings"),
+            };
         let arrow = |step| {
             let next = calendar::shift(self.selected, scale, step);
             let valid = (1..=9999).contains(&next.year());
@@ -52,7 +61,17 @@ impl Board {
                     s
                 }
             })
+            .child(
+                ui::secondary("period-current", scale.title(), p)
+                    .debug_selector(|| "period-current".into())
+                    .mr_1()
+                    .border_1()
+                    .border_color(p.field_border)
+                    .text_color(p.ink)
+                    .on_click(cx.listener(|b, _, w, cx| b.select_period(today_date(), w, cx))),
+            )
             .child(prev)
+            .child(next)
             .child(
                 div()
                     .id("period-heading")
@@ -67,6 +86,7 @@ impl Board {
                     .flex()
                     .items_center()
                     .min_w_0()
+                    .w(px(label_width))
                     .gap_1()
                     .px_1()
                     .h(px(font_size + 10.))
@@ -86,13 +106,6 @@ impl Board {
                     .on_click(cx.listener(|b, e: &ClickEvent, _, cx| {
                         b.open(Panel::DatePicker, e.position(), cx)
                     })),
-            )
-            .child(next)
-            .child(
-                ui::secondary("period-current", scale.title(), p)
-                    .text_xs()
-                    .px_1()
-                    .on_click(cx.listener(|b, _, w, cx| b.select_period(today_date(), w, cx))),
             )
     }
 }
@@ -122,6 +135,8 @@ fn heading_picker_selects_dates_across_months_and_scales() {
         });
         draw(cx);
         let heading = cx.debug_bounds("period-heading").unwrap();
+        let current = cx.debug_bounds("period-current").unwrap();
+        assert!(current.right() <= px(480.));
         cx.simulate_click(heading.center(), Modifiers::default());
         draw(cx);
         let panel = cx.debug_bounds("property-panel").unwrap();
@@ -141,6 +156,13 @@ fn heading_picker_selects_dates_across_months_and_scales() {
             assert_eq!(format!("pick-{}", b.selected), target);
             assert!(b.editors.panel.is_none());
         });
+        assert_eq!(cx.debug_bounds("period-heading").unwrap(), heading);
+        assert_eq!(cx.debug_bounds("period-current").unwrap(), current);
+        cx.simulate_click(current.center(), Modifiers::default());
+        draw(cx);
+        board.update(cx, |b, _| {
+            assert_eq!(b.selected, today_date());
+        });
     }
     // Six calendar rows must fit below the trigger, including the Windows title bar.
     let start = NaiveDate::from_ymd_opt(2026, 8, 1).unwrap();
@@ -155,6 +177,13 @@ fn heading_picker_selects_dates_across_months_and_scales() {
         picker.top() > heading.bottom() && last.bottom() <= picker.bottom(),
         "{heading:?} {picker:?} {last:?}"
     );
+    // A shorter month keeps the panel and its controls in the same place.
+    let previous_month = cx.debug_bounds("picker-previous").unwrap();
+    cx.simulate_click(previous_month.center(), Modifiers::default());
+    draw(cx);
+    assert!(cx.debug_bounds("pick-2026-07-01").is_some());
+    assert_eq!(cx.debug_bounds("property-panel").unwrap(), picker);
+    assert_eq!(cx.debug_bounds("picker-previous").unwrap(), previous_month);
     cx.simulate_keystrokes("escape");
     draw(cx);
     board.update(cx, |b, _| {

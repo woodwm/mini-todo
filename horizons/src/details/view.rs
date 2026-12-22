@@ -258,9 +258,86 @@ impl Board {
             })
     }
 
+    fn deadline_row(
+        &self,
+        item: &Item,
+        d: &Editor,
+        p: Palette,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        let id = item.id;
+        let dirty = d.deadline.read(cx).value().as_ref() != deadline_text(item.deadline);
+        div()
+            .id("deadline-row")
+            .px_2()
+            .flex()
+            .flex_col()
+            .gap_1()
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .child(
+                        svg()
+                            .data(FLAG_ICON)
+                            .size(px(16.))
+                            .text_color(p.muted)
+                            .flex_shrink_0(),
+                    )
+                    .child("Deadline")
+                    .child(
+                        ui::field(&d.deadline, self.busy(), p)
+                            .debug_selector(|| "deadline-input".into())
+                            .flex_1()
+                            .min_w_0(),
+                    )
+                    .child(
+                        div()
+                            .id("deadline-calendar-button")
+                            .debug_selector(|| "deadline-calendar-button".into())
+                            .role(Role::Button)
+                            .map(|s| ui::keyboard_control(s, p))
+                            .aria_label("Choose deadline from calendar")
+                            .aria_expanded(matches!(self.editors.panel, Some(Panel::Field(Field::Deadline(task), _)) if task == id))
+                            .tooltip(planning::hint("Choose deadline from calendar"))
+                            .size(px(28.))
+                            .flex()
+                            .flex_shrink_0()
+                            .items_center()
+                            .justify_center()
+                            .rounded_md()
+                            .cursor_pointer()
+                            .hover(move |s| s.bg(p.wash))
+                            .child(icon("calendar", p.muted))
+                            .on_click(cx.listener(move |b, e: &ClickEvent, w, cx| {
+                                b.edit_field(Field::Deadline(id), e.position(), w, cx)
+                            })),
+                    )
+                    .when(dirty, |s| {
+                        s.child(
+                            ui::secondary("apply-inline-deadline", "Apply", p)
+                                .debug_selector(|| "apply-inline-deadline".into())
+                                .text_color(p.accent)
+                                .on_click(cx.listener(move |b, _, _, cx| b.apply_inline_deadline(id, cx))),
+                        )
+                    }),
+            )
+            .when(d.invalid_deadline.is_some(), |s| {
+                s.child(
+                    div()
+                        .debug_selector(|| "deadline-error".into())
+                        .text_xs()
+                        .text_color(p.accent)
+                        .child(editor::DEADLINE_DATE_HINT),
+                )
+            })
+    }
+
     fn task_properties(
         &self,
         item: &Item,
+        d: &Editor,
         compact: bool,
         p: Palette,
         window: &Window,
@@ -268,27 +345,9 @@ impl Board {
     ) -> Div {
         let id = item.id;
         let when = planning::item_when(item, today_date());
-        let deadline = item
-            .deadline
-            .map(|day| planning::day_label(day, today_date()))
-            .unwrap_or_else(|| "Add deadline".into());
         let when_row = ui::row("when", "When", when, icon("calendar", p.muted), p).on_click(
             cx.listener(move |b, e: &ClickEvent, w, cx| b.open_when(id, e.position(), w, cx)),
         );
-        let deadline_row = ui::row(
-            "deadline",
-            "Deadline",
-            deadline,
-            svg()
-                .data(FLAG_ICON)
-                .size(px(16.))
-                .text_color(p.muted)
-                .flex_shrink_0(),
-            p,
-        )
-        .on_click(cx.listener(move |b, e: &ClickEvent, w, cx| {
-            b.edit_field(Field::Deadline(id), e.position(), w, cx)
-        }));
         div()
             .flex()
             .flex_col()
@@ -316,7 +375,7 @@ impl Board {
             )
             .child(self.detail_property_row(
                 "detail-deadline",
-                deadline_row,
+                self.deadline_row(item, d, p, cx),
                 compact,
                 p,
                 window,
@@ -396,7 +455,7 @@ impl Board {
                     }))
             })
             .child(ui::field(&d.title, self.busy(), p))
-            .child(self.task_properties(item, true, p, window, cx))
+            .child(self.task_properties(item, d, true, p, window, cx))
             .child(self.notes_view(item.id, d, false, p, cx))
             .child(self.tag_controls(d, p, cx))
             .when_some(self.error.clone(), |s, message| {
@@ -472,7 +531,7 @@ impl Board {
             .flex_col()
             .gap_2()
             .text_sm()
-            .child(self.task_properties(item, false, p, window, cx))
+            .child(self.task_properties(item, d, false, p, window, cx))
             .child(self.priority_action(item, p, cx))
             .when_some(self.task_column(item), |s, (board, name)| {
                 let row = ui::row(

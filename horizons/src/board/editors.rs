@@ -11,7 +11,6 @@ pub(super) struct Editors {
     pub(super) inspector: Option<Panel>,
     pub(super) full: Option<(i64, details::Editor)>,
     pub(super) picker: Option<NaiveDate>,
-    pub(super) typing_deadline: bool,
     pub(super) note_editor: Option<(Placement, Entity<InputState>)>,
 }
 
@@ -27,7 +26,6 @@ impl Editors {
             self.inspector = self.panel.take();
         }
         self.picker = None;
-        self.typing_deadline = false;
         if matches!(panel, Panel::Search(..)) {
             self.search_selected = None;
             self.search_scroll = ScrollHandle::new();

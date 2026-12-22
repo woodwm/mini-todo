@@ -6,6 +6,7 @@ struct SaveEffects {
     moved: Option<i64>,
     capture: Option<(drafts::CaptureKey, String)>,
     keep_panel: bool,
+    deadline: Option<i64>,
     deleted_index: Option<usize>,
     reordered: Option<i64>,
     inspect: Option<i64>,
@@ -132,7 +133,7 @@ impl Board {
         };
         let keep_panel = match change {
             Change::Complete(..) => !matches!(self.editors.panel, Some(Panel::Menu(_))),
-            Change::Priority(id, _) => {
+            Change::Priority(id, _) | Change::Deadline(id, _) => {
                 matches!(&self.editors.panel, Some(Panel::Inspect(open, _)) if open == id)
             }
             _ => false,
@@ -172,6 +173,10 @@ impl Board {
             moved,
             capture,
             keep_panel,
+            deadline: match change {
+                Change::Deadline(id, _) => Some(*id),
+                _ => None,
+            },
             deleted_index,
             reordered: match (change, self.selection.ids.as_slice()) {
                 (Change::Order(ids), [id]) if ids.contains(id) => Some(*id),
@@ -193,6 +198,7 @@ impl Board {
             moved,
             capture,
             keep_panel,
+            deadline,
             deleted_index,
             reordered,
             inspect,
@@ -260,6 +266,9 @@ impl Board {
             finish(None);
         } else if !keep_panel {
             self.editors.panel = inspect.map(|id| Panel::Inspect(id, None));
+        }
+        if let Some(id) = deadline {
+            self.refresh_deadline(id);
         }
     }
 

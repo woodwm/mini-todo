@@ -149,21 +149,6 @@ impl Board {
         edit(&mut columns, index);
         self.write(Change::Layout(id, columns, vec![]), cx)
     }
-    pub(super) fn toggle_deadline_input(&mut self, w: &mut Window, cx: &mut Context<Self>) {
-        if !self.busy()
-            && let Some(Panel::Field(Field::Deadline(_), field)) = &self.editors.panel
-        {
-            self.editors.typing_deadline = !self.editors.typing_deadline;
-            if self.editors.typing_deadline {
-                field.update(cx, |f, cx| f.focus(w, cx));
-            } else {
-                self.focus.focus(w, cx);
-            }
-            self.editors.picker = None;
-            cx.notify();
-        }
-    }
-
     fn deadline_editor(
         &self,
         field: &Entity<InputState>,
@@ -171,25 +156,15 @@ impl Board {
         cx: &mut Context<Self>,
     ) -> Div {
         let value = field.read(cx).value();
-        let body = div().flex().flex_col().gap_1();
-        let body = if self.editors.typing_deadline {
-            body.child(ui::field(field, self.busy(), p))
-        } else {
-            let date = planning::parse_date(&value, today_date());
-            body.child(
-                self.picker(date, p, cx)
-                    .debug_selector(|| "deadline-calendar".to_string()),
-            )
-        };
-        let toggle = if self.editors.typing_deadline {
-            "Show calendar"
-        } else {
-            "Type date…"
-        };
-        let tools = div()
+        let date = planning::parse_date(&value, today_date());
+        div()
             .flex()
-            .items_center()
-            .text_xs()
+            .flex_col()
+            .gap_1()
+            .child(
+                self.picker(date, p, cx)
+                    .debug_selector(|| "deadline-calendar".into()),
+            )
             .when(!value.is_empty(), |s| {
                 s.child(
                     self.action("Clear deadline", p, cx, |b, w, cx| {
@@ -202,16 +177,11 @@ impl Board {
                             cx.notify()
                         }
                     })
-                    .debug_selector(|| "clear-deadline".to_string())
+                    .debug_selector(|| "clear-deadline".into())
+                    .text_xs()
                     .text_color(p.accent),
                 )
             })
-            .child(div().flex_1())
-            .child(
-                self.action(toggle, p, cx, Self::toggle_deadline_input)
-                    .text_color(p.muted),
-            );
-        body.child(tools)
     }
 
     pub(super) fn column_panel(&self, panel: &Panel, p: Palette, cx: &mut Context<Self>) -> Div {
@@ -225,18 +195,29 @@ impl Board {
                     _ => "Rename column",
                 };
                 let body = body.child(div().font_weight(FontWeight::SEMIBOLD).child(title));
+                let submit =
+                    ui::primary("submit-field", if deadline { "Apply" } else { "Save" }, p)
+                        .when(deadline, |s| s.track_focus(&self.deadline_apply))
+                        .on_click(cx.listener(|b, _, _, cx| b.save(cx)));
                 let body = if deadline {
                     body.child(self.deadline_editor(field, p, cx))
                 } else {
                     body.child(ui::field(field, self.busy(), p))
-                };
-                let submit =
-                    ui::primary("submit-field", if deadline { "Apply" } else { "Save" }, p)
-                        .on_click(cx.listener(|b, _, _, cx| b.save(cx)));
-                body.when_some(self.error.clone(), |s, e| {
+                }
+                .when_some(self.error.clone(), |s, e| {
                     s.child(div().text_xs().text_color(p.accent).child(e))
                 })
-                .child(self.dialog_actions(submit, p, cx))
+                .child(self.dialog_actions(submit, p, cx));
+                if deadline {
+                    div().child(
+                        body.id("deadline-picker")
+                            .track_focus(&field.focus_handle(cx))
+                            .tab_group()
+                            .tab_stop(false),
+                    )
+                } else {
+                    body
+                }
             }
             Panel::MoveCard(board, item) => {
                 body.child("Move to column")

@@ -56,6 +56,7 @@ impl Board {
         let today = today_date();
         let month = self.editors.picker.or(selected).unwrap_or(today);
         let navigating = matches!(self.editors.panel, Some(Panel::DatePicker));
+        let browsing = matches!(self.editors.panel, Some(Panel::Browse(_)));
         let lane = match &self.editors.panel {
             Some(Panel::DatePicker) => self.page.calendar_scale(),
             Some(Panel::Browse(lane)) => *lane,
@@ -93,6 +94,7 @@ impl Board {
                     self.action(label, p, cx, move |b, w, cx| b.pick_date(date, w, cx))
                         .debug_selector(|| format!("date-shortcut-{label}"))
                         .px_1()
+                        .when(navigating || browsing, |s| s.text_size(px(13.)).px_2())
                         .text_color(p.accent)
                 }),
             ))
@@ -115,6 +117,9 @@ impl Board {
                         }
                     })
                     .text_lg()
+                    .when(navigating && delta < 0, |s| {
+                        s.debug_selector(|| "picker-previous".into())
+                    })
                     .when(!valid, |s| s.opacity(0.3))
                 };
                 let s = s.child(
@@ -134,12 +139,15 @@ impl Board {
                         .when(!navigating || lane != Horizon::Week, |s| {
                             s.debug_selector(|| format!("pick-{date}"))
                         })
-                        .when(navigating && valid && lane != Horizon::Week, |s| {
-                            ui::keyboard_control(s, p)
-                                .role(Role::Button)
-                                .aria_label(date.to_string())
-                                .aria_selected(picked)
-                        })
+                        .when(
+                            valid && (browsing || navigating && lane != Horizon::Week),
+                            |s| {
+                                ui::keyboard_control(s, p)
+                                    .role(Role::Button)
+                                    .aria_label(date.to_string())
+                                    .aria_selected(picked)
+                            },
+                        )
                         .flex_1()
                         .py(px(3.))
                         .text_center()
@@ -183,6 +191,12 @@ impl Board {
                         }))
                     }));
                 }
+                let mut weeks = calendar::weeks(month);
+                if navigating || browsing {
+                    // Keep the popup height steady as the user browses months.
+                    let first = weeks[0];
+                    weeks.extend((weeks.len()..6).map(|i| first + Duration::weeks(i as i64)));
+                }
                 s.child(
                     div().flex().children(
                         ["M", "T", "W", "T", "F", "S", "S"].map(|name| {
@@ -190,7 +204,7 @@ impl Board {
                         }),
                     ),
                 )
-                .children(calendar::weeks(month).into_iter().map(|week| {
+                .children(weeks.into_iter().map(|week| {
                     let days = (0..7).map(|i| week + Duration::days(i));
                     if lane == Horizon::Week {
                         // Planning assigns a week by its Monday. Navigation keeps the

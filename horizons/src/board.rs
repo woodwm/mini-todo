@@ -344,6 +344,7 @@ pub struct Board {
     periods: [NaiveDate; 5],
     last_day: NaiveDate,
     focus: FocusHandle,
+    deadline_apply: FocusHandle,
     commands: Commands,
     history_scroll: ScrollHandle,
     #[cfg(target_os = "macos")]
@@ -483,6 +484,7 @@ impl Board {
             periods: [now; 5],
             last_day: now,
             focus,
+            deadline_apply: cx.focus_handle(),
             commands: Commands::default(),
             history_scroll: ScrollHandle::new(),
             items,

@@ -276,6 +276,7 @@ impl Board {
         lane: Horizon,
         count: usize,
         p: Palette,
+        w: &Window,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
         let today = lane == Horizon::Today;
@@ -309,6 +310,8 @@ impl Board {
             .child(
                 div()
                     .group("period-header")
+                    .debug_selector(|| format!("lane-header-{}", calendar::name(lane)))
+                    .relative()
                     .ml_5()
                     .mr_2()
                     .pb_3()
@@ -389,6 +392,21 @@ impl Board {
                         } else {
                             div().h(px(20.))
                         })
+                    })
+                    .map(|s| {
+                        if let Some(panel @ Panel::Browse(active)) = &self.editors.panel
+                            && *active == lane
+                        {
+                            s.child(
+                                div()
+                                    .absolute()
+                                    .left_0()
+                                    .top(relative(1.))
+                                    .child(self.popover(panel, p, w, cx)),
+                            )
+                        } else {
+                            s
+                        }
                     }),
             )
             .child(

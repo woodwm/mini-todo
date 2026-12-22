@@ -165,9 +165,7 @@ impl Board {
     pub(super) fn period_controls(&self, lane: Horizon, p: Palette, cx: &mut Context<Self>) -> Div {
         let index = lane as usize;
         let date = self.periods[index];
-        let now = today_date();
-        let current = lane.start(date) == lane.start(now);
-        let label = period_label(lane, date, now);
+        let label = period_label(lane, date, today_date());
         let arrow = |step: i32| {
             period_arrow(("lane-step", index * 2 + usize::from(step > 0)), step, p)
                 .w(px(20.))
@@ -179,53 +177,41 @@ impl Board {
                     }
                 }))
         };
-        let left = arrow(-1);
-        let right = arrow(1);
         div()
             .flex()
-            .flex_col()
+            .items_center()
+            .h(px(28.))
             .text_xs()
             .text_color(p.muted)
+            .child(arrow(-1))
             .child(
                 div()
-                    .flex()
-                    .items_center()
-                    .justify_between()
-                    .child(left)
-                    .child(
-                        div()
-                            .id(("browse", index))
-                            .text_center()
-                            .cursor_pointer()
-                            .rounded_md()
-                            .py_1()
-                            .hover(move |s| s.text_color(p.accent))
-                            .flex()
-                            .min_w_0()
-                            .items_center()
-                            .gap_1()
-                            .child(div().min_w_0().child(label))
-                            .child(icon("chevron-down", p.muted).size(px(12.)))
-                            .on_click(cx.listener(move |b, e: &ClickEvent, _, cx| {
-                                b.open(Panel::Browse(lane), e.position(), cx)
-                            })),
+                    .id(("browse", index))
+                    .role(Role::Button)
+                    .map(|s| ui::keyboard_control(s, p))
+                    .aria_label(format!("Change {}, {label}", name(lane).to_lowercase()))
+                    .aria_expanded(
+                        matches!(self.editors.panel, Some(Panel::Browse(active)) if active == lane),
                     )
-                    .child(right),
+                    .debug_selector(|| format!("lane-browse-{}", name(lane)))
+                    .tooltip(planning::hint(label.clone()))
+                    .cursor_pointer()
+                    .rounded_md()
+                    .h_full()
+                    .hover(move |s| s.bg(p.wash).text_color(p.accent))
+                    .flex()
+                    .flex_1()
+                    .min_w_0()
+                    .items_center()
+                    .justify_center()
+                    .gap_1()
+                    .child(div().min_w_0().truncate().child(label))
+                    .child(icon("chevron-down", p.muted).size(px(12.)))
+                    .on_click(cx.listener(move |b, _: &ClickEvent, _, cx| {
+                        b.open(Panel::Browse(lane), Point::default(), cx)
+                    })),
             )
-            .when(!current, |s| {
-                s.child(
-                    div()
-                        .id(("return-period", index))
-                        .cursor_pointer()
-                        .text_color(p.accent)
-                        .hover(|s| s.underline())
-                        .child(format!("↩ {}", lane.title()))
-                        .on_click(cx.listener(move |b, _, _, cx| {
-                            b.periods[index] = today_date();
-                            cx.notify()
-                        })),
-                )
-            })
+            .child(arrow(1))
     }
 
     pub(super) fn task_drag_source(
@@ -902,5 +888,75 @@ fn compact_period_headings_preserve_the_day_selected_in_a_cross_year_week() {
         {
             assert!(manage.left() >= heading.right() && manage.right() <= px(480.));
         }
+    }
+}
+
+#[cfg(all(test, debug_assertions, target_os = "macos", feature = "preview"))]
+#[::core::prelude::v1::test]
+fn lane_picker_stays_below_the_header_without_resizing_the_lane() {
+    let root = tempfile::tempdir().unwrap();
+    let today = today_date();
+    let db = Workspace::open(root.path(), false, today).unwrap();
+    let mut app = TestAppContext::single();
+    app.update(gpui_kit::init);
+    let (board, cx) = app.add_window_view(|w, cx| Board::new(db, vec![], vec![], false, w, cx));
+    let draw = |cx: &mut VisualTestContext| cx.update(|w, cx| w.draw(cx).clear(cx));
+
+    for width in [480., 1180.] {
+        cx.simulate_resize(size(px(width), px(440.)));
+        draw(cx);
+        board.update(cx, |b, cx| {
+            b.guide = false;
+            b.reveal_lane(Horizon::Week);
+            cx.notify();
+        });
+        draw(cx);
+
+        let trigger = cx.debug_bounds("lane-browse-Week").unwrap();
+        let header = cx.debug_bounds("lane-header-Week").unwrap();
+        let neighbour = cx.debug_bounds("lane-header-Month").unwrap();
+        assert_eq!(header.bottom(), neighbour.bottom());
+
+        cx.simulate_click(
+            point(trigger.left() + px(4.), trigger.center().y),
+            Modifiers::default(),
+        );
+        draw(cx);
+        let picker = cx.debug_bounds("property-panel").unwrap();
+        assert!(
+            picker.top() > header.bottom() && picker.bottom() <= px(440.),
+            "{width}: {header:?} {picker:?}"
+        );
+        assert!(picker.left() >= px(0.) && picker.right() <= px(width));
+        cx.simulate_keystrokes("escape");
+        draw(cx);
+
+        let right = point(trigger.right() - px(4.), trigger.center().y);
+        cx.simulate_click(right, Modifiers::default());
+        draw(cx);
+        assert_eq!(cx.debug_bounds("property-panel").unwrap(), picker);
+        let next = cx.debug_bounds("date-shortcut-Next week").unwrap();
+        cx.simulate_click(next.center(), Modifiers::default());
+        draw(cx);
+        assert!(cx.debug_bounds("property-panel").is_none());
+        assert_eq!(cx.debug_bounds("lane-header-Week").unwrap(), header);
+        board.update(cx, |b, _| {
+            assert_eq!(
+                b.periods[Horizon::Week as usize],
+                today + Duration::weeks(1)
+            );
+        });
+
+        cx.simulate_click(right, Modifiers::default());
+        draw(cx);
+        assert_eq!(cx.debug_bounds("property-panel").unwrap(), picker);
+        let current = cx.debug_bounds("date-shortcut-This week").unwrap();
+        cx.simulate_click(current.center(), Modifiers::default());
+        draw(cx);
+        assert!(cx.debug_bounds("property-panel").is_none());
+        assert_eq!(cx.debug_bounds("lane-header-Week").unwrap(), header);
+        board.update(cx, |b, _| {
+            assert_eq!(b.periods[Horizon::Week as usize], today)
+        });
     }
 }

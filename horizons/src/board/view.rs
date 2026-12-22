@@ -360,7 +360,7 @@ impl Render for Board {
                                                 .min_h_0()
                                                 .overflow_x_scroll()
                                                 .children(Horizon::BOARD.into_iter().map(|lane| {
-                                                    self.lane(lane, lane_count, p, cx)
+                                                    self.lane(lane, lane_count, p, window, cx)
                                                 })),
                                         ),
                                 )
@@ -476,7 +476,7 @@ impl Render for Board {
             .when_some(self.editors.panel.as_ref(), |s, panel| {
                 if matches!(
                     panel,
-                    Panel::Pages | Panel::Search(None, _) | Panel::DatePicker
+                    Panel::Pages | Panel::Search(None, _) | Panel::DatePicker | Panel::Browse(_)
                 ) || self.detail_picker(window).is_some()
                 {
                     // These menus render at their controls.

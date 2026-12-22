@@ -20,6 +20,10 @@ pub(super) struct Editor {
     title: Entity<InputState>,
     notes: Entity<TextareaState>,
     tags: Entity<InputState>,
+    deadline: Entity<InputState>,
+    // None requests a refresh after Apply, even when the saved date stayed the same.
+    synced_deadline: Option<Option<NaiveDate>>,
+    invalid_deadline: Option<SharedString>,
     editing_tags: bool,
     pub(super) refresh_title: bool,
     editing: bool,
@@ -92,6 +96,10 @@ fn confirm_link(url: &str, w: &mut Window, cx: &mut App) {
     .detach();
 }
 
+fn deadline_text(deadline: Option<NaiveDate>) -> String {
+    deadline.map(|day| day.to_string()).unwrap_or_default()
+}
+
 pub(super) fn display_tags(value: &str) -> String {
     normalize_tags(value)
         .split(", ")
@@ -123,6 +131,24 @@ impl Board {
                     .update(cx, |field, cx| field.set_value(title, w, cx));
             }
             self.editors.full.as_mut().unwrap().1.refresh_title = false;
+        }
+        let deadline_id = match (&self.editors.full, &self.editors.panel) {
+            (Some((id, _)), _) | (_, Some(Panel::Inspect(id, Some(_)))) => Some(*id),
+            _ => None,
+        };
+        if let Some(id) = deadline_id {
+            let saved = self.item(id).deadline;
+            let editor = self.active_editor().unwrap();
+            if editor.synced_deadline != Some(saved) {
+                editor.synced_deadline = Some(saved);
+                editor.invalid_deadline = None;
+                let value = deadline_text(saved);
+                if editor.deadline.read(cx).value().as_ref() != value {
+                    editor
+                        .deadline
+                        .update(cx, |field, cx| field.set_value(value, w, cx));
+                }
+            }
         }
         let Some(Panel::Inspect(id, None)) = self.editors.panel else {
             return;
@@ -171,10 +197,41 @@ impl Board {
             cx.notify()
         })
         .detach();
+        let saved_deadline = self.item(id).deadline;
+        let deadline = cx.new(|cx| {
+            InputState::new(w, cx)
+                .placeholder("YYYY-MM-DD")
+                .default_value(deadline_text(saved_deadline))
+        });
+        cx.subscribe_in(
+            &deadline,
+            w,
+            move |b, field, event: &InputEvent, _, cx| match event {
+                InputEvent::Change => {
+                    if let Some(d) = b.active_editor()
+                        && d.deadline == *field
+                    {
+                        if d.invalid_deadline
+                            .as_ref()
+                            .is_some_and(|value| *value != field.read(cx).value())
+                        {
+                            d.invalid_deadline = None;
+                        }
+                        cx.notify();
+                    }
+                }
+                InputEvent::PressEnter { .. } => b.apply_inline_deadline(id, cx),
+                _ => {}
+            },
+        )
+        .detach();
         let mut editor = Editor {
             title,
             notes,
             tags,
+            deadline,
+            synced_deadline: Some(saved_deadline),
+            invalid_deadline: None,
             editing_tags: false,
             editing,
             live: None,
@@ -318,6 +375,44 @@ impl Board {
 
     fn active_editor(&mut self) -> Option<&mut Editor> {
         Editor::active(&mut self.editors.full, &mut self.editors.panel)
+    }
+
+    fn apply_inline_deadline(&mut self, id: i64, cx: &mut Context<Self>) {
+        if self.busy() {
+            return;
+        }
+        let Some(editor) = self.active_editor() else {
+            return;
+        };
+        let value = editor.deadline.read(cx).value();
+        let Ok(date) = editor::deadline_date(&value) else {
+            editor.invalid_deadline = Some(value);
+            cx.notify();
+            return;
+        };
+        if date == self.item(id).deadline {
+            self.refresh_deadline(id);
+            cx.notify();
+        } else {
+            self.write(Change::Deadline(id, date), cx);
+        }
+    }
+
+    pub(super) fn refresh_deadline(&mut self, id: i64) {
+        match (
+            &mut self.editors.full,
+            &mut self.editors.panel,
+            &mut self.editors.inspector,
+        ) {
+            (Some((task, d)), _, _) if *task == id => d.synced_deadline = None,
+            (_, Some(Panel::Inspect(task, Some(d))), _)
+            | (_, _, Some(Panel::Inspect(task, Some(d))))
+                if *task == id =>
+            {
+                d.synced_deadline = None
+            }
+            _ => {}
+        }
     }
 
     fn queue_save(&mut self, cx: &mut Context<Self>) {

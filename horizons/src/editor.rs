@@ -46,6 +46,17 @@ pub(super) struct TaskEditor {
 
 const CLOCK_ICON: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9.5"/><path d="M12 6.5V12l4 2"/></svg>"#;
 const TIME_ROW: f32 = 30.;
+pub(super) const DEADLINE_DATE_HINT: &str = "Enter a deadline as YYYY-MM-DD.";
+
+pub(super) fn deadline_date(value: &str) -> Result<Option<NaiveDate>, &'static str> {
+    if value.trim().is_empty() {
+        Ok(None)
+    } else {
+        planning::parse_date(value, today_date())
+            .map(Some)
+            .ok_or(DEADLINE_DATE_HINT)
+    }
+}
 impl Plan {
     fn new(place: Placement, schedule: Schedule, w: &mut Window, cx: &mut Context<Board>) -> Self {
         let (start, end) = schedule
@@ -273,7 +284,7 @@ impl Board {
         };
         let field = input(value, hint, w, cx);
         if matches!(target, Field::Deadline(_)) {
-            self.focus.focus(w, cx);
+            field.focus_handle(cx).focus(w, cx);
         } else {
             field.update(cx, |field, cx| field.focus(w, cx));
         }
@@ -438,13 +449,27 @@ impl Board {
         if self.busy() || mods.platform || mods.control || mods.alt {
             return;
         }
-        if matches!(
-            self.editors.panel,
-            Some(Panel::Field(Field::Deadline(_), _))
-        ) {
+        if let Some(Panel::Field(Field::Deadline(_), field)) = &self.editors.panel {
+            let scope = field.focus_handle(cx);
             match e.keystroke.key.as_str() {
-                "tab" => self.toggle_deadline_input(w, cx),
-                "enter" if !self.editors.typing_deadline => self.save(cx),
+                "tab" if mods.shift => {
+                    if scope.contains_focused(w, cx) {
+                        w.focus_prev(cx);
+                    }
+                    if !scope.contains_focused(w, cx) || scope.is_focused(w) {
+                        self.deadline_apply.focus(w, cx);
+                    }
+                }
+                "tab" => {
+                    if scope.contains_focused(w, cx) {
+                        w.focus_next(cx);
+                    }
+                    if !scope.contains_focused(w, cx) {
+                        scope.focus(w, cx);
+                        w.focus_next(cx);
+                    }
+                }
+                "enter" if scope.is_focused(w) || self.focus.is_focused(w) => self.save(cx),
                 _ => return,
             }
             cx.stop_propagation();
@@ -962,17 +987,13 @@ impl Board {
         .trim()
         .to_owned();
         if let Some(Panel::Field(Field::Deadline(id), _)) = self.editors.panel {
-            let date = if value.is_empty() {
-                None
-            } else if let Some(day) = planning::parse_date(&value, today_date()) {
-                Some(day)
-            } else {
-                self.editors.typing_deadline = true;
-                self.error = Some("Enter a deadline as YYYY-MM-DD".into());
-                cx.notify();
-                return;
-            };
-            self.write(Change::Deadline(id, date), cx);
+            match deadline_date(&value) {
+                Ok(date) => self.write(Change::Deadline(id, date), cx),
+                Err(message) => {
+                    self.error = Some(message.into());
+                    cx.notify();
+                }
+            }
             return;
         }
         if matches!(self.editors.panel, Some(Panel::Task(_))) {

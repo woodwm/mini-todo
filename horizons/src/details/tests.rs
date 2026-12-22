@@ -522,52 +522,119 @@ fn closing_during_autosave_keeps_latest_text_and_one_undo() {
 
 #[cfg(all(test, target_os = "macos", feature = "preview"))]
 #[core::prelude::v1::test]
-fn deadline_toggles_calendar_and_input_without_committing_the_draft() {
+fn deadline_can_be_typed_in_details_or_picked_from_the_calendar() {
     let root = tempfile::tempdir().unwrap();
     let day = today_date();
     let db = Workspace::open(root.path(), true, day).unwrap();
     let items = db.load().unwrap();
     let id = items[0].id;
     let original = items[0].deadline;
+    let typed = day + Duration::days(53);
     let mut app = TestAppContext::single();
     app.update(gpui_kit::init);
     let (board, cx) =
         app.add_window_view(|w, cx| Board::new(db.clone(), items, vec![], true, w, cx));
+    cx.simulate_resize(size(px(1100.), px(900.)));
     let draw = |cx: &mut VisualTestContext| {
         cx.run_until_parked();
         cx.update(|w, cx| w.draw(cx).clear(cx));
     };
+    let click = |cx: &mut VisualTestContext, selector: &'static str| {
+        let point = cx.debug_bounds(selector).unwrap().center();
+        cx.simulate_click(point, Modifiers::default());
+    };
+    let saved = || {
+        db.load()
+            .unwrap()
+            .iter()
+            .find(|item| item.id == id)
+            .unwrap()
+            .deadline
+    };
     cx.update(|w, cx| {
         board.update(cx, |b, cx| {
-            b.edit_field(Field::Deadline(id), point(px(20.), px(20.)), w, cx);
+            b.open(Panel::Inspect(id, None), point(px(20.), px(90.)), cx);
+            b.prepare_details(w, cx);
         })
     });
     draw(cx);
-    let today = cx.debug_bounds("date-shortcut-Today").unwrap().center();
-    cx.simulate_click(today, Modifiers::default());
+    let replace_date = |cx: &mut VisualTestContext, value: &str| {
+        click(cx, "deadline-input");
+        cx.simulate_keystrokes("cmd-a");
+        cx.simulate_input(value);
+    };
+
+    replace_date(cx, "invalid");
     draw(cx);
-    assert!(cx.debug_bounds("deadline-calendar").is_some());
-    cx.simulate_keystrokes("tab");
-    draw(cx);
-    assert!(cx.debug_bounds("deadline-calendar").is_none());
     cx.update(|w, cx| {
-        let Some(Panel::Field(_, field)) = &board.read(cx).editors.panel else {
-            panic!()
-        };
-        assert!(field.focus_handle(cx).is_focused(w));
-        assert_eq!(field.read(cx).value().as_ref(), day.to_string());
+        board.update(cx, |b, cx| {
+            let editor = b.active_editor().unwrap();
+            assert!(editor.deadline.read(cx).focus_handle(cx).is_focused(w));
+            assert_eq!(editor.deadline.read(cx).value().as_ref(), "invalid");
+        })
     });
+    cx.simulate_keystrokes("enter");
+    draw(cx);
+    board.update(cx, |b, cx| {
+        let editor = b.active_editor().unwrap();
+        assert!(
+            editor.invalid_deadline.is_some(),
+            "deadline={:?}",
+            editor.deadline.read(cx).value()
+        );
+    });
+    assert!(cx.debug_bounds("deadline-error").is_some());
+    assert!(cx.debug_bounds("property-panel").is_none());
+    assert_eq!(saved(), original);
+
+    replace_date(cx, &typed.to_string());
+    cx.simulate_keystrokes("enter");
+    draw(cx);
+    assert_eq!(saved(), Some(typed));
+    assert!(cx.debug_bounds("deadline-error").is_none());
+    assert!(cx.debug_bounds("deadline-input").is_some());
+
+    click(cx, "deadline-calendar-button");
+    draw(cx);
+    cx.simulate_keystrokes("shift-tab");
+    draw(cx);
+    cx.update(|w, cx| assert!(board.read(cx).deadline_apply.is_focused(w)));
     cx.simulate_keystrokes("tab");
     draw(cx);
-    assert!(cx.debug_bounds("deadline-calendar").is_some());
-    let clear = cx.debug_bounds("clear-deadline").unwrap().center();
-    cx.simulate_click(clear, Modifiers::default());
+    cx.update(|w, cx| {
+        let Some(Panel::Field(Field::Deadline(_), field)) = &board.read(cx).editors.panel else {
+            panic!("deadline calendar closed while tabbing");
+        };
+        assert!(field.focus_handle(cx).contains_focused(w, cx));
+        assert!(!board.read(cx).deadline_apply.is_focused(w));
+    });
+    click(cx, "date-shortcut-Today");
     draw(cx);
-    assert!(cx.debug_bounds("clear-deadline").is_none());
+    assert_eq!(saved(), Some(typed));
     cx.simulate_keystrokes("escape");
     draw(cx);
-    cx.update(|_, cx| assert!(board.read(cx).editors.panel.is_none()));
-    assert_eq!(db.load().unwrap()[0].deadline, original);
+    assert!(cx.debug_bounds("deadline-calendar").is_none());
+    assert_eq!(saved(), Some(typed));
+
+    click(cx, "deadline-calendar-button");
+    draw(cx);
+    click(cx, "date-shortcut-Today");
+    draw(cx);
+    cx.simulate_keystrokes("enter");
+    draw(cx);
+    assert_eq!(saved(), Some(day));
+    board.update(cx, |b, cx| {
+        let editor = b.active_editor().unwrap();
+        assert_eq!(editor.deadline.read(cx).value().as_ref(), day.to_string());
+    });
+
+    replace_date(cx, "");
+    cx.simulate_keystrokes("backspace");
+    draw(cx);
+    click(cx, "apply-inline-deadline");
+    draw(cx);
+    assert_eq!(saved(), None);
+    assert!(cx.debug_bounds("deadline-input").is_some());
 }
 
 #[cfg(all(target_os = "macos", feature = "preview"))]
@@ -729,11 +796,15 @@ fn task_property_pickers_follow_their_rows() {
                 continue;
             }
             let row = cx.debug_bounds(key).unwrap();
-            // Click on the label. The menu should open below the value at the other end.
-            cx.simulate_click(
-                point(row.left() + px(12.), row.center().y),
-                Modifiers::default(),
-            );
+            let trigger = if key == "detail-deadline" {
+                cx.debug_bounds("deadline-calendar-button")
+                    .unwrap()
+                    .center()
+            } else {
+                // Click the label to verify the picker still aligns with the value.
+                point(row.left() + px(12.), row.center().y)
+            };
+            cx.simulate_click(trigger, Modifiers::default());
             draw(cx);
             for (width, height) in [
                 (1100., 900.),
@@ -744,7 +815,16 @@ fn task_property_pickers_follow_their_rows() {
                 draw(cx);
                 let row = cx.debug_bounds(key).unwrap();
                 let panel = cx.debug_bounds("property-panel").unwrap();
-                assert!(panel.top() >= row.bottom(), "{key}: {panel:?} {row:?}");
+                if panel.top() >= row.bottom() {
+                    assert!((panel.top() - row.bottom() - px(4.)).abs() <= px(1.));
+                } else {
+                    // The Windows title bar can leave too little room below the row.
+                    assert!(px(height) - row.bottom() - px(14.) < px(72.));
+                    assert!(
+                        (row.top() - panel.bottom() - px(4.)).abs() <= px(1.),
+                        "{key}: {panel:?} {row:?}"
+                    );
+                }
                 assert!(panel.bottom() <= px(height), "{key}: {panel:?}");
                 assert!(
                     (panel.right() - row.right()).abs() <= px(1.),
