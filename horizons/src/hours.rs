@@ -405,7 +405,10 @@ impl Board {
         let color = source.map_or(p.muted, |s| rgb(s.color));
         let name = source.map_or("Calendar", |s| s.name.as_str());
         let id = event.id.clone();
-        let label = if event.busy { "Busy" } else { "Event" };
+        let label = event
+            .title
+            .as_deref()
+            .unwrap_or(if event.busy { "Busy" } else { "Event" });
         div()
             .id(SharedString::from(format!("event-{id}")))
             .debug_selector(|| "external-event".into())
@@ -741,25 +744,23 @@ impl Board {
                         w,
                         cx,
                     ))
-                    .when(self.calendars_supported(), |s| {
-                        s.child(
-                            ui::secondary(
-                                "manage-calendars",
-                                if compact {
-                                    "Calendars…"
-                                } else {
-                                    "Manage calendars…"
-                                },
-                                p,
-                            )
-                            .role(Role::Button)
-                            .aria_label("Manage calendars")
-                            .debug_selector(|| "calendar-manage".into())
-                            .bg(p.wash)
-                            .text_xs()
-                            .on_click(cx.listener(|b, _, w, cx| b.open_calendar_settings(w, cx))),
+                    .child(
+                        ui::secondary(
+                            "manage-calendars",
+                            if compact {
+                                "Calendars…"
+                            } else {
+                                "Manage calendars…"
+                            },
+                            p,
                         )
-                    }),
+                        .role(Role::Button)
+                        .aria_label("Manage calendars")
+                        .debug_selector(|| "calendar-manage".into())
+                        .bg(p.wash)
+                        .text_xs()
+                        .on_click(cx.listener(|b, _, w, cx| b.open_calendar_settings(w, cx))),
+                    ),
             )
             .when(empty_timeline, |s| {
                 s.child(
@@ -833,6 +834,8 @@ fn short_events_do_not_extend_busy_intervals() {
     assert!(overlaps((540, 545), (544, 550)));
     let event = Event {
         id: "event".into(),
+        day: NaiveDate::default(),
+        title: None,
         source: "source".into(),
         start: 540,
         end: 545,
@@ -877,6 +880,8 @@ fn full_width_meeting_inspects_and_accepts_only_explicit_slot_drop() {
         let mut data = crate::external::demo(day);
         data.events = vec![Event {
             id: "only-meeting".into(),
+            day,
+            title: None,
             source: "sample-work".into(),
             start: 120,
             end: 180,

@@ -46,20 +46,35 @@ New profiles show a short guide. Dismiss it at any time and reopen it from **Set
 
 ## Calendar availability in Day view
 
-On the demo board, open **Settings → Calendars → Use samples** and select University or Personal. Return to **Calendar → Day** to see sample availability. Samples never use your accounts and reset on restart. Select an event to see its time and calendar. Escape closes the details. **List** shows overlapping entries together. Busy indicators are advisory and leave task scheduling unchanged.
+Open **Settings → Calendars** and choose **Google Calendar**, **Outlook / Microsoft 365** or **Apple Calendar**. Select the calendars to display. On the demo board, **Use samples** offers University and Personal without accessing any accounts.
 
-On macOS, default builds include EventKit. Connecting personal calendars requires macOS 14 or later and the app bundle, which carries the system permission description. To try it, quit Bearing and run these commands from this directory.
+**Day** shows events alongside tasks. Click an event for details, press Escape to close it, or choose **List** for overlapping entries. **Week** and **Month** summarize busy time, counting overlapping intervals once. Click a calendar count in the grid to open that day. Bearing never writes to your calendars or moves tasks to avoid conflicts.
+
+Titles are off by default. Turn on **Show event titles** for this session to include them. Calendar choices live in `Personal/calendar-selection.json` outside the task database. Cloud identifiers are hashed. Event data, account labels and tokens stay in memory. Avoid selecting the same calendar through both Apple and a direct connection if you want to see each event only once.
+
+In Day, use **Calendars** to temporarily hide individual sources or refresh. **Hide** pauses all reads and keeps your choices. In Settings, **Sign out** removes one cloud account and its selections. **Disconnect** clears all calendar selections and sessions. Manage provider permissions separately in your Google or Microsoft account or **System Settings → Privacy & Security → Calendars** on macOS.
+
+### Google Calendar and Microsoft Outlook
+
+Sign in through your browser once per session. Repeat for additional accounts. Reopen Settings after restarting Bearing and sign in again to reuse saved selections. Direct Microsoft access covers Outlook.com and Microsoft 365 / Exchange Online. For an on-premises Exchange account on macOS, use Apple Calendar if the account is available there.
+
+For a development build, configure each provider you want to use before launching Bearing.
+
+- Enable the Google Calendar API and create a [Desktop app OAuth client](https://developers.google.com/identity/protocols/oauth2/native-app). Set `BEARING_GOOGLE_CLIENT_ID` and, when issued, `BEARING_GOOGLE_CLIENT_SECRET` from the desktop client credentials. The app requests read-only calendar list and event scopes. Add test users if your consent screen is in testing.
+- Register a Microsoft Entra application supporting organizational and personal Microsoft accounts. Under **Mobile and desktop applications**, add the [loopback redirect](https://learn.microsoft.com/en-us/entra/identity-platform/reply-url) `http://localhost`. Grant delegated [Calendars.ReadBasic](https://learn.microsoft.com/en-us/graph/api/user-list-calendars?view=graph-rest-1.0) and allow `offline_access` for token refresh. Set `BEARING_MICROSOFT_CLIENT_ID`. No Microsoft secret is used.
+
+Supply these variables in the environment of the running process, for example by launching `cargo run --locked` from the configured shell. Both public IDs can also be set at build time. The Google secret is read only at runtime. Keep credentials out of source control. Browser sign-in uses PKCE and a temporary loopback port. An organization may require administrator approval.
+
+### Apple Calendar on macOS
+
+Default macOS builds include EventKit. Apple Calendar needs macOS 14 or newer and the bundled app for the system permission prompt. Quit Bearing and run these commands from `horizons/`.
 
 ```sh
 ./bundle-macos.sh
 open target/debug/Bearing.app
 ```
 
-Calendar access stays off until you choose **Settings → Calendars → Connect**. Launching the bare executable with `cargo run` cannot request permission. To build without EventKit, use `BEARING_EVENTKIT=0 ./bundle-macos.sh`.
-
-macOS requires full calendar permission. Bearing reads availability from calendars configured in macOS and keeps event titles hidden. In **Settings → Calendars**, select the calendars to include. Bearing stores only their identifiers in `Personal/calendar-selection.json`, separate from tasks. After restarting, choose **Show** in Day or **Resume** in Settings to load them again.
-
-In **Calendar → Day**, use **Calendars** to temporarily hide individual sources, refresh availability or open **Manage calendars…**. **Hide** stops refreshing all calendars and keeps your selection. **Disconnect** in Settings clears the saved selection and session data. To revoke system access, use **System Settings → Privacy & Security → Calendars**.
+Choose **Apple Calendar** and grant full calendar permission when prompted. Bearing only reads events. After restarting, choose **Show** in Day or **Resume** in Settings. To build without EventKit, use `BEARING_EVENTKIT=0 ./bundle-macos.sh`.
 
 ## Windows menus
 

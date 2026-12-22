@@ -556,6 +556,7 @@ name = "bearing"
 version = "0.1.0"
 dependencies = [
  "async-channel",
+ "base64",
  "bearing-core",
  "bearing-ipc",
  "cc",

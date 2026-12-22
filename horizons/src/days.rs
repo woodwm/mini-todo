@@ -192,6 +192,7 @@ impl Board {
                         }),
                 )
             })
+            .children(self.availability(date, p, cx))
             .when(!header_add, |s| {
                 s.child(tasks.child(self.inline_add(Placement::new(lane, target), key, p, cx)))
             })
@@ -327,7 +328,8 @@ impl Board {
                                 w,
                                 cx,
                             ))
-                            .child(self.note_pencil(place, p, cx)),
+                            .child(self.note_pencil(place, p, cx))
+                            .children(self.availability_status(p, cx)),
                     )
                     .when(self.has_note(place), |s| {
                         s.child(

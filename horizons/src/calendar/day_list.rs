@@ -33,6 +33,7 @@ impl Board {
                             .truncate()
                             .child(planning::day_label(self.selected, today_date())),
                     )
+                    .children(self.availability(self.selected, p, cx))
                     .when(!empty, |s| {
                         s.child(
                             div()

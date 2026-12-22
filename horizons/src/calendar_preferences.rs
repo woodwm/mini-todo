@@ -1,5 +1,4 @@
 //! Only selected calendar identifiers persist. Visibility and event data are session state.
-#[cfg(all(target_os = "macos", feature = "eventkit"))]
 mod native {
     use std::fs;
     use std::io::{self, ErrorKind};
@@ -111,15 +110,4 @@ mod native {
     }
 }
 
-#[cfg(all(target_os = "macos", feature = "eventkit"))]
 pub(crate) use native::{load, save};
-
-#[cfg(not(all(target_os = "macos", feature = "eventkit")))]
-pub(crate) fn load(_demo: bool) -> Vec<String> {
-    Vec::new()
-}
-
-#[cfg(not(all(target_os = "macos", feature = "eventkit")))]
-pub(crate) fn save(_demo: bool, _selected: &[String]) -> Result<(), String> {
-    Ok(())
-}

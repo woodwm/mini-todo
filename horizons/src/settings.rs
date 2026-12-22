@@ -541,7 +541,7 @@ impl Board {
             )
     }
     pub(super) fn open_calendar_settings(&mut self, w: &mut Window, cx: &mut Context<Self>) {
-        if self.busy() || !self.calendars_supported() {
+        if self.busy() {
             return;
         }
         self.tools.scroll.set_offset(Default::default());
@@ -785,16 +785,15 @@ impl Board {
                     )
             }))
         } else {
-            let body = body.when(self.calendars_supported(), |s| {
-                s.child(heading("Calendars"))
-                    .child(
-                        div()
-                            .w_full()
-                            .min_w_0()
-                            .child(self.calendar_management(p, cx)),
-                    )
-                    .child(div().mt_4().border_t_1().border_color(p.line))
-            });
+            let body = body
+                .child(heading("Calendars"))
+                .child(
+                    div()
+                        .w_full()
+                        .min_w_0()
+                        .child(self.calendar_management(p, cx)),
+                )
+                .child(div().mt_4().border_t_1().border_color(p.line));
             let daily = self.tools.daily;
             let startup = ui::segments(p).w_full().max_w(px(320.)).children(
                 ["Horizons", "Today", "Inbox"].into_iter().map(|name| {

@@ -105,6 +105,11 @@ impl Board {
     ) -> Stateful<Div> {
         let Placement { lane, date } = place;
         let daily = lane == Horizon::Today;
+        let events = if daily {
+            self.external.events(date)
+        } else {
+            &[]
+        };
         let selected = daily && date == self.selected;
         let current = daily && date == today;
         let selected_week = !daily && date.iso_week() == self.selected.iso_week();
@@ -117,7 +122,15 @@ impl Board {
         div()
             .id(("compact-cell", key))
             .role(Role::GridCell)
-            .aria_label(period_label(lane, date, today))
+            .aria_label(if events.is_empty() {
+                period_label(lane, date, today)
+            } else {
+                format!(
+                    "{}, {} calendar events",
+                    period_label(lane, date, today),
+                    events.len()
+                )
+            })
             .debug_selector(|| format!("calendar-{lane:?}-{date}"))
             .email_drop(Destination::At(place), p, cx)
             .flex()
@@ -185,11 +198,31 @@ impl Board {
                     .child(label),
             )
             // Keep dates aligned even when only some of them have tasks.
-            .child(div().size(px(4.)).rounded_full().when_some(dot, |s, done| {
-                let state = if done { "done" } else { "open" };
-                s.debug_selector(|| format!("calendar-dot-{lane:?}-{state}-{date}"))
-                    .bg(if done { p.muted } else { p.accent })
-            }))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(3.))
+                    .when_some(events.first(), |s, event| {
+                        let color = self
+                            .external
+                            .source(&event.source)
+                            .map_or(p.muted, |source| rgb(source.color));
+                        s.child(
+                            div()
+                                .debug_selector(|| format!("calendar-marker-{date}"))
+                                .rounded_full()
+                                .w(px(10.))
+                                .h(px(3.))
+                                .bg(color),
+                        )
+                    })
+                    .child(div().size(px(4.)).rounded_full().when_some(dot, |s, done| {
+                        let state = if done { "done" } else { "open" };
+                        s.debug_selector(|| format!("calendar-dot-{lane:?}-{state}-{date}"))
+                            .bg(if done { p.muted } else { p.accent })
+                    })),
+            )
     }
 }
 

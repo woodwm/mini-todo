@@ -1,5 +1,8 @@
 use super::*;
 
+#[path = "calendar/availability.rs"]
+mod availability;
+
 #[path = "calendar/compact.rs"]
 mod compact;
 #[cfg(all(test, debug_assertions, target_os = "macos", feature = "preview"))]
@@ -286,8 +289,16 @@ impl Board {
         let current = lane.start(date) == lane.start(today_date());
         let selected = daily && date == self.selected;
         let outside = daily && date.month() != self.selected.month();
+        let availability = if daily {
+            self.availability(date, p, cx)
+        } else {
+            None
+        };
+        let has_events = availability.is_some();
         let label = match lane {
-            Horizon::Today if outside && !current => date.format("%-d %b").to_string(),
+            Horizon::Today if outside && !current && !has_events => {
+                date.format("%-d %b").to_string()
+            }
             Horizon::Today => date.day().to_string(),
             Horizon::Week => format!("W{}", date.iso_week().week()),
             _ => "Month goals".into(),
@@ -404,6 +415,7 @@ impl Board {
                                 }
                             })),
                     )
+                    .children(availability)
                     .child(
                         div()
                             .id(("calendar-add", key))
@@ -416,7 +428,7 @@ impl Board {
                             .opacity(0.)
                             .group_hover("calendar-cell", |s| s.opacity(1.))
                             .focus_visible(move |s| s.opacity(1.).bg(p.wash))
-                            .child("+ Add")
+                            .child(if has_events { "+" } else { "+ Add" })
                             .on_click(cx.listener(move |this, e: &ClickEvent, w, cx| {
                                 cx.stop_propagation();
                                 if daily {
@@ -551,7 +563,8 @@ impl Board {
                         p,
                         w,
                         cx,
-                    )),
+                    ))
+                    .children(self.availability_status(p, cx)),
             );
         if compact {
             // Share one summary row so even six-week months leave room for tasks.

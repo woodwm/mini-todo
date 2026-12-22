@@ -14,6 +14,8 @@ unsafe extern "C" {
         year: i32,
         month: i32,
         day: i32,
+        days: i32,
+        titles: bool,
         selected: *const c_char,
         request: bool,
         revision: u64,
@@ -42,6 +44,8 @@ const UNAVAILABLE: &str = "Calendar data unavailable. Try refreshing.";
 
 pub(crate) fn read(
     day: NaiveDate,
+    last: NaiveDate,
+    titles: bool,
     selected: &[String],
     request: bool,
     revision: u64,
@@ -59,6 +63,8 @@ pub(crate) fn read(
             day.year(),
             day.month() as i32,
             day.day() as i32,
+            (last - day).num_days() as i32 + 1,
+            titles,
             ids.as_ptr(),
             request,
             revision,
@@ -76,11 +82,11 @@ pub(crate) fn read(
             "Allow full calendar access for Bearing in System Settings → Privacy & Security → Calendars.".into()
         ),
         b"unsupported"=>Err("Connecting calendars requires macOS 14 or later.".into()),
-        _=>decode(&bytes).ok_or_else(||UNAVAILABLE.into()),
+        _=>decode(&bytes,day).ok_or_else(||UNAVAILABLE.into()),
     }
 }
 
-fn decode(data: &[u8]) -> Option<Snapshot> {
+fn decode(data: &[u8], first: NaiveDate) -> Option<Snapshot> {
     let payload: Value = serde_json::from_slice(data).ok()?;
     let mut sources = Vec::new();
     for s in payload["sources"].as_array()? {
@@ -98,6 +104,11 @@ fn decode(data: &[u8]) -> Option<Snapshot> {
             return None;
         }
         events.push(Event {
+            day: first.checked_add_days(chrono::Days::new(e["offset"].as_u64()?))?,
+            title: e["title"]
+                .as_str()
+                .filter(|s| !s.is_empty())
+                .map(str::to_owned),
             id: e["id"].as_str()?.into(),
             source: e["source"].as_str()?.into(),
             start: start as u16,
@@ -117,17 +128,17 @@ mod tests {
     fn stale_worker_stops_before_bundle_or_permission_checks() {
         let day = "2028-02-29".parse().unwrap();
         assert_eq!(
-            read(day, &[], false, u64::MAX).err().as_deref(),
+            read(day, day, false, &[], false, u64::MAX).err().as_deref(),
             Some("Calendar read cancelled.")
         );
     }
 
     #[test]
     fn decode_calendar_rejects_bad_snapshot() {
-        let mut sample = serde_json::json!({"sources":[{"id":"c","name":"Sample","color":123}],"events":[{"id":"e","source":"c","start":60,"end":1440,"time":"1am – midnight","all_day":false,"busy":true}]});
-        let data = decode(sample.to_string().as_bytes()).unwrap();
+        let mut sample = serde_json::json!({"sources":[{"id":"c","name":"Sample","color":123}],"events":[{"offset":0,"id":"e","source":"c","start":60,"end":1440,"time":"1am – midnight","all_day":false,"busy":true}]});
+        let data = decode(sample.to_string().as_bytes(), NaiveDate::default()).unwrap();
         assert_eq!(data.events[0].end, 1440);
         sample["events"][0]["end"] = 60.into();
-        assert!(decode(sample.to_string().as_bytes()).is_none());
+        assert!(decode(sample.to_string().as_bytes(), NaiveDate::default()).is_none());
     }
 }

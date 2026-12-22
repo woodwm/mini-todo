@@ -80,7 +80,7 @@ static bool currentRead(uint64_t ticket) {
     return atomic_load(&observing) && ticket == atomic_load(&revision);
 }
 
-static NSDictionary *snapshot(EKEventStore *store, int year, int month, int day, NSArray *selection, uint64_t ticket)
+static NSDictionary *snapshot(EKEventStore *store, int year, int month, int day, int days, bool titles, NSArray *selection, uint64_t ticket)
     API_AVAILABLE(macos(14.0)) {
     NSCalendar *clock = [[NSCalendar alloc] initWithCalendarIdentifier:NSCalendarIdentifierGregorian];
     clock.timeZone = NSTimeZone.localTimeZone;
@@ -88,8 +88,9 @@ static NSDictionary *snapshot(EKEventStore *store, int year, int month, int day,
     NSDate *lo;
     NSTimeInterval length;
     if (!date || ![clock rangeOfUnit:NSCalendarUnitDay startDate:&lo interval:&length forDate:date]) return nil;
-    NSDate *hi = [lo dateByAddingTimeInterval:length];
-    BOOL transition = length != 86400;
+    NSDate *limit = [clock dateByAddingUnit:NSCalendarUnitDay value:days toDate:date options:0];
+    if (!limit) return nil;
+    limit = [clock startOfDayForDate:limit];
     NSMutableArray *sources = [NSMutableArray array], *chosen = [NSMutableArray array], *events = [NSMutableArray array];
     if (!currentRead(ticket)) return nil;
     NSArray *calendars = [store calendarsForEntityType:EKEntityTypeEvent];
@@ -102,52 +103,59 @@ static NSDictionary *snapshot(EKEventStore *store, int year, int month, int day,
     }
     // EventKit interprets a missing calendar filter as "all calendars".
     if (chosen.count) {
-        NSPredicate *query = [store predicateForEventsWithStartDate:lo endDate:hi calendars:chosen];
+        NSPredicate *query = [store predicateForEventsWithStartDate:lo endDate:limit calendars:chosen];
         if (!currentRead(ticket)) return nil;
         NSArray *matches = [store eventsMatchingPredicate:query];
         if (!matches) return nil;
         NSDateFormatter *formatter = [NSDateFormatter new];
         formatter.locale = [NSLocale localeWithLocaleIdentifier:@"en_US_POSIX"];
         formatter.timeZone = clock.timeZone;
-        for (EKEvent *event in matches) {
-            if (!currentRead(ticket)) return nil;
-            NSDate *a = event.startDate, *b = event.endDate;
-            if (!a || !b || [a compare:hi] != NSOrderedAscending || [b compare:lo] != NSOrderedDescending ||
-                [b compare:a] != NSOrderedDescending || event.status == EKEventStatusCanceled || declined(event)) continue;
-            NSString *source = event.calendar.calendarIdentifier;
-            if (![selection containsObject:source] || !event.calendarItemIdentifier.length) continue;
-            BOOL before = [a compare:lo] == NSOrderedAscending;
-            BOOL after = [b compare:hi] == NSOrderedDescending;
-            int start = before ? 0 : minute(clock,a);
-            int end = [b compare:hi] != NSOrderedAscending ? 1440 : minute(clock,b);
-            // The existing timeline has one row per wall-clock hour even during a fold.
-            if (end <= start) end = MIN(1440, start + MAX(1, (int)ceil([b timeIntervalSinceDate:a]/60)));
-            formatter.dateFormat = transition ? @"d MMM HH:mm Z" : (before || after ? @"d MMM HH:mm" : @"HH:mm");
-            if (!transition && !before && !after && [b isEqualToDate:hi]) formatter.dateFormat = @"d MMM HH:mm";
-            NSString *time = [NSString stringWithFormat:@"%@%@ – %@%@", before ? @"← " : @"",
-                [formatter stringFromDate:a], [formatter stringFromDate:b], after ? @" →" : @""];
-            if (event.allDay) {
-                formatter.dateFormat = @"d MMM yyyy";
-                time = [NSString stringWithFormat:@"%@ – %@", [formatter stringFromDate:a],
-                    [formatter stringFromDate:[b dateByAddingTimeInterval:-1]]];
+        for (int offset = 0; offset < days; ++offset) {
+            NSDate *noon = [clock dateByAddingUnit:NSCalendarUnitDay value:offset toDate:date options:0];
+            if (![clock rangeOfUnit:NSCalendarUnitDay startDate:&lo interval:&length forDate:noon]) return nil;
+            NSDate *hi = [lo dateByAddingTimeInterval:length];
+            BOOL transition = length != 86400;
+            for (EKEvent *event in matches) {
+                if (!currentRead(ticket)) return nil;
+                NSDate *a = event.startDate, *b = event.endDate;
+                if (!a || !b || [a compare:hi] != NSOrderedAscending || [b compare:lo] != NSOrderedDescending ||
+                    [b compare:a] != NSOrderedDescending || event.status == EKEventStatusCanceled || declined(event)) continue;
+                NSString *source = event.calendar.calendarIdentifier;
+                if (![selection containsObject:source] || !event.calendarItemIdentifier.length) continue;
+                BOOL before = [a compare:lo] == NSOrderedAscending;
+                BOOL after = [b compare:hi] == NSOrderedDescending;
+                int start = before ? 0 : minute(clock,a);
+                int end = [b compare:hi] != NSOrderedAscending ? 1440 : minute(clock,b);
+                // The existing timeline has one row per wall-clock hour even during a fold.
+                if (end <= start) end = MIN(1440, start + MAX(1, (int)ceil([b timeIntervalSinceDate:a]/60)));
+                formatter.dateFormat = transition ? @"d MMM HH:mm Z" : (before || after ? @"d MMM HH:mm" : @"HH:mm");
+                if (!transition && !before && !after && [b isEqualToDate:hi]) formatter.dateFormat = @"d MMM HH:mm";
+                NSString *time = [NSString stringWithFormat:@"%@%@ – %@%@", before ? @"← " : @"",
+                    [formatter stringFromDate:a], [formatter stringFromDate:b], after ? @" →" : @""];
+                if (event.allDay) {
+                    formatter.dateFormat = @"d MMM yyyy";
+                    time = [NSString stringWithFormat:@"%@ – %@", [formatter stringFromDate:a],
+                        [formatter stringFromDate:[b dateByAddingTimeInterval:-1]]];
+                }
+                BOOL tentative = event.status == EKEventStatusTentative || event.availability == EKEventAvailabilityTentative;
+                BOOL confirmed = event.availability == EKEventAvailabilityBusy || event.availability == EKEventAvailabilityUnavailable;
+                if (tentative) time = [time stringByAppendingString:@" · Tentative"];
+                else if (event.availability == EKEventAvailabilityFree) time = [time stringByAppendingString:@" · Free"];
+                else if (!confirmed) time = [time stringByAppendingString:@" · Availability unknown"];
+                if (transition && !event.allDay) time = [time stringByAppendingString:@" · Clock change"];
+                NSString *key = [NSString stringWithFormat:@"%lu:%@:%@:%.6f", (unsigned long)source.length, source,
+                    event.calendarItemIdentifier, (event.occurrenceDate ?: a).timeIntervalSinceReferenceDate];
+                [events addObject:@{@"offset": @(offset), @"title": titles ? (event.title ?: @"") : @"",
+                    @"id": key, @"source": source, @"start": @(start), @"end": @(end),
+                    @"all_day": @(event.allDay), @"busy": @(confirmed && !tentative && (!transition || event.allDay)), @"time": time}];
             }
-            BOOL tentative = event.status == EKEventStatusTentative || event.availability == EKEventAvailabilityTentative;
-            BOOL confirmed = event.availability == EKEventAvailabilityBusy || event.availability == EKEventAvailabilityUnavailable;
-            if (tentative) time = [time stringByAppendingString:@" · Tentative"];
-            else if (event.availability == EKEventAvailabilityFree) time = [time stringByAppendingString:@" · Free"];
-            else if (!confirmed) time = [time stringByAppendingString:@" · Availability unknown"];
-            if (transition && !event.allDay) time = [time stringByAppendingString:@" · Clock change"];
-            NSString *key = [NSString stringWithFormat:@"%lu:%@:%@:%.6f", (unsigned long)source.length, source,
-                event.calendarItemIdentifier, (event.occurrenceDate ?: a).timeIntervalSinceReferenceDate];
-            [events addObject:@{@"id": key, @"source": source, @"start": @(start), @"end": @(end),
-                @"all_day": @(event.allDay), @"busy": @(confirmed && !tentative && !transition && !event.allDay), @"time": time}];
         }
     }
     return @{@"sources": sources, @"events": events};
 }
 
 // Called exclusively from a worker. Return an owned UTF-8 buffer, never an EventKit object.
-char *hz_calendar_read(int year, int month, int day, const char *selected, bool request, uint64_t ticket) {
+char *hz_calendar_read(int year, int month, int day, int days, bool titles, const char *selected, bool request, uint64_t ticket) {
     if (!currentRead(ticket)) return strdup("cancelled");
     @autoreleasepool {
         @try {
@@ -174,7 +182,7 @@ char *hz_calendar_read(int year, int month, int day, const char *selected, bool 
                 NSData *json = [NSData dataWithBytes:selected length:strlen(selected)];
                 NSArray *selection = [NSJSONSerialization JSONObjectWithData:json options:0 error:nil];
                 if (![selection isKindOfClass:NSArray.class]) return NULL;
-                NSDictionary *result = snapshot(store, year, month, day, selection, ticket);
+                NSDictionary *result = snapshot(store, year, month, day, days, titles, selection, ticket);
                 if (!result || !currentRead(ticket) || !hz_calendar_authorized()) return NULL;
                 NSData *out = [NSJSONSerialization dataWithJSONObject:result options:0 error:nil];
                 return out ? strndup(out.bytes,out.length) : NULL;

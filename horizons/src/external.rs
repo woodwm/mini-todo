@@ -11,6 +11,8 @@ pub struct Source {
 
 #[derive(Clone, Debug)]
 pub struct Event {
+    pub day: NaiveDate,
+    pub title: Option<String>,
     pub id: String,
     pub source: String,
     pub start: u16,
@@ -64,7 +66,6 @@ impl Calendar {
         self.invalidate();
     }
 
-    #[cfg(all(target_os = "macos", feature = "eventkit"))]
     pub fn requested_sources(&self) -> Vec<String> {
         if self.sources_only {
             return Vec::new();
@@ -74,6 +75,10 @@ impl Calendar {
             .filter(|s| !self.hidden.contains(s))
             .cloned()
             .collect()
+    }
+
+    pub fn current(&self, ticket: u64) -> bool {
+        self.generation == ticket
     }
 
     pub fn begin(&mut self, day: NaiveDate) -> u64 {
@@ -97,8 +102,10 @@ impl Calendar {
     }
 
     pub fn events(&self, day: NaiveDate) -> &[Event] {
-        if self.visible && self.day == Some(day) {
-            &self.snapshot.events
+        if self.visible {
+            let events = &self.snapshot.events;
+            let first = events.partition_point(|e| e.day < day);
+            &events[first..events.partition_point(|e| e.day <= day)]
         } else {
             &[]
         }
@@ -162,17 +169,23 @@ impl Calendar {
         data.sources
             .sort_by(|a, b| (&a.name, &a.id).cmp(&(&b.name, &b.id)));
         let mut seen = HashSet::new();
+        data.sources.retain(|s| seen.insert(s.id.clone()));
+        let mut seen = HashSet::new();
         data.events.retain(|event| {
             !self.sources_only
                 && self.selected.contains(&event.source)
                 && !self.hidden.contains(&event.source)
                 && data.sources.iter().any(|s| s.id == event.source)
                 && (event.all_day || (event.start < event.end && event.end <= 1440))
-                && seen.insert(event.id.clone())
+                && seen.insert((event.day, event.id.clone()))
         });
         data.events
-            .sort_by(|a, b| (a.start, a.end, &a.id).cmp(&(b.start, b.end, &b.id)));
-        if self.detail.as_ref().is_some_and(|id| !seen.contains(id)) {
+            .sort_by(|a, b| (a.day, a.start, a.end, &a.id).cmp(&(b.day, b.start, b.end, &b.id)));
+        if self
+            .detail
+            .as_ref()
+            .is_some_and(|id| !data.events.iter().any(|e| &e.id == id))
+        {
             self.detail = None;
         }
         self.snapshot = data;
@@ -203,6 +216,8 @@ pub fn demo(day: NaiveDate) -> Snapshot {
     .into_iter()
     .enumerate()
     .map(|(n, (source, start, end, all_day, busy, time))| Event {
+        day,
+        title: None,
         id: format!("demo-{day}-{n}"),
         source: sources[source].id.clone(),
         start,
@@ -218,7 +233,6 @@ pub fn demo(day: NaiveDate) -> Snapshot {
 #[cfg(test)]
 mod tests {
     use super::*;
-    #[cfg(all(target_os = "macos", feature = "eventkit"))]
     #[test]
     fn saved_selection_is_independent_of_temporary_visibility_and_source_discovery() {
         let day = "2028-02-29".parse().unwrap();

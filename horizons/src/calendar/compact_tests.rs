@@ -229,3 +229,49 @@ fn compact_calendar_keyboard_controls_use_the_selected_date() {
         draw(cx);
     }
 }
+
+#[::core::prelude::v1::test]
+fn calendar_availability_opens_the_day_without_creating_a_task() {
+    let root = tempfile::tempdir().unwrap();
+    let day: NaiveDate = "2026-06-01".parse().unwrap();
+    let db = Workspace::open(root.path(), false, day).unwrap();
+    let mut app = TestAppContext::single();
+    app.update(gpui_kit::init);
+    let (board, cx) = app.add_window_view(|w, cx| {
+        let mut b = Board::new(db.clone(), vec![], vec![], true, w, cx);
+        b.guide = false;
+        b.page = Page::CalendarGrid;
+        b.selected = day;
+        b.external.visible = true;
+        b.external.selected = vec!["sample-work".into()];
+        b
+    });
+    let badge = "calendar-availability-2026-06-01";
+    for width in [560., 1240.] {
+        cx.simulate_resize(size(px(width), px(760.)));
+        board.update(cx, |b, cx| {
+            b.page = Page::CalendarGrid;
+            cx.notify();
+        });
+        draw(cx);
+        if width < 900. {
+            assert!(cx.debug_bounds("calendar-marker-2026-06-01").is_some());
+        }
+        click(cx, badge);
+        cx.update(|_, cx| {
+            let b = board.read(cx);
+            assert!(b.page == Page::Day && b.selected == day);
+            assert!(b.editors.panel.is_none());
+        });
+        board.update(cx, |b, cx| {
+            b.page = Page::Month;
+            cx.notify();
+        });
+        draw(cx);
+        click(cx, badge);
+        cx.update(|_, cx| assert!(board.read(cx).page == Page::Week));
+        click(cx, badge);
+        cx.update(|_, cx| assert!(board.read(cx).page == Page::Day));
+    }
+    assert!(db.load().unwrap().is_empty());
+}

@@ -4,6 +4,8 @@ mod board;
 mod calendar_preferences;
 #[cfg(target_os = "macos")]
 mod cli_install;
+mod cloud_auth;
+mod cloud_calendar;
 mod email;
 #[cfg(all(target_os = "macos", feature = "eventkit"))]
 mod eventkit;

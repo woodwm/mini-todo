@@ -295,8 +295,7 @@ pub struct Board {
     operations: operations::Operations,
     editors: editors::Editors,
     external: crate::external::Calendar,
-    #[cfg(all(target_os = "macos", feature = "eventkit"))]
-    calendar_reader: calendars::Native,
+    calendar_reader: calendars::Reader,
     period_notes: std::collections::HashMap<Placement, String>,
     saved_searches: Vec<String>,
     selection: selection::Selection,
@@ -428,13 +427,9 @@ impl Board {
             }
         })
         .detach();
-        #[cfg(all(target_os = "macos", feature = "eventkit"))]
         if !demo {
             cx.observe_window_activation(window, |b, w, cx| {
-                if w.is_window_active()
-                    && b.external.visible
-                    && matches!(b.page, Page::Day | Page::Settings)
-                {
+                if w.is_window_active() && b.external.visible && calendars::supported_page(b.page) {
                     b.calendar_reader.refresh = true;
                     cx.notify();
                 }
@@ -450,7 +445,6 @@ impl Board {
             external: crate::external::Calendar::with_selection(crate::calendar_preferences::load(
                 demo,
             )),
-            #[cfg(all(target_os = "macos", feature = "eventkit"))]
             calendar_reader: Default::default(),
             calendar_expanded: true,
             period_notes: Default::default(),
