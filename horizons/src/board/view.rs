@@ -77,7 +77,7 @@ impl Board {
         }
         self.sync_calendars(window, cx);
         self.finish_timeline_reveal();
-        self.sync_capture(day, window, cx);
+        self.sync_capture(window, cx);
         self.sync_confirmation_focus(window, cx);
         if self.editors.full.is_none()
             && self.editors.note_editor.is_none()
@@ -116,47 +116,48 @@ impl Render for Board {
         }
         let lane_count = visible_lanes(width);
         let compact_board = lane_count < Horizon::BOARD.len();
-        let summary = if self.page == Page::Today {
-            String::new()
-        } else if self.page == Page::Inbox {
-            match self.inbox_count() {
-                1 => "1 unplanned task".to_owned(),
-                n => format!("{n} unplanned tasks"),
-            }
-        } else if matches!(self.page, Page::Settings | Page::Trash) {
-            if self.demo {
-                "Demo profile".to_string()
+        let summary =
+            if self.page == Page::Review || (self.page == Page::Day && self.selected == day) {
+                String::new()
+            } else if self.page == Page::Inbox {
+                match self.inbox_count() {
+                    1 => "1 unplanned task".to_owned(),
+                    n => format!("{n} unplanned tasks"),
+                }
+            } else if matches!(self.page, Page::Settings | Page::Trash) {
+                if self.demo {
+                    "Demo profile".to_string()
+                } else {
+                    "Personal profile".to_string()
+                }
+            } else if let Page::Project(id) = self.page {
+                let open = self
+                    .items
+                    .iter()
+                    .filter(|i| i.project == Some(id) && !i.done)
+                    .count();
+                format!("{open} open on this board")
+            } else if self.page == Page::Agenda {
+                let count = self
+                    .items
+                    .iter()
+                    .filter(|i| agenda::upcoming_date(i, day).is_some())
+                    .count();
+                if count == 1 {
+                    "1 upcoming task".into()
+                } else {
+                    format!("{count} upcoming tasks")
+                }
+            } else if self.page == Page::Completed {
+                format!("{} completed", self.items.iter().filter(|i| i.done).count())
             } else {
-                "Personal profile".to_string()
-            }
-        } else if let Page::Project(id) = self.page {
-            let open = self
-                .items
-                .iter()
-                .filter(|i| i.project == Some(id) && !i.done)
-                .count();
-            format!("{open} open on this board")
-        } else if self.page == Page::Agenda {
-            let count = self
-                .items
-                .iter()
-                .filter(|i| agenda::upcoming_date(i, day).is_some())
-                .count();
-            if count == 1 {
-                "1 upcoming task".into()
-            } else {
-                format!("{count} upcoming tasks")
-            }
-        } else if self.page == Page::Completed {
-            format!("{} completed", self.items.iter().filter(|i| i.done).count())
-        } else {
-            let progress = agenda::today_workload(&self.items, day).progress;
-            let done = progress.completed;
-            match progress.total {
-                0 => "No tasks due today".to_string(),
-                total => format!("{done} of {total} done today"),
-            }
-        };
+                let progress = agenda::today_workload(&self.items, day).progress;
+                let done = progress.completed;
+                match progress.total {
+                    0 => "No tasks due today".to_string(),
+                    total => format!("{done} of {total} done today"),
+                }
+            };
         let root = div();
         #[cfg(any(target_os = "windows", target_os = "macos"))]
         let root = self.with_menu(root, window, cx);
@@ -308,7 +309,7 @@ impl Render for Board {
                     .when(sidebar_visible, |s| s.child(self.sidebar(p, cx)))
                     .child(div().flex().flex_col().flex_1().min_w_0().min_h_0().child(
                         div().flex().flex_1().min_h_0().min_w_0().map(|s| {
-                            if matches!(self.page, Page::Today | Page::Agenda | Page::Completed) {
+                            if matches!(self.page, Page::Review | Page::Agenda | Page::Completed) {
                                 s.child(self.daily_page(p, cx))
                             } else if matches!(self.page, Page::Settings | Page::Trash) {
                                 s.child(self.tools_page(p, cx))
@@ -473,8 +474,11 @@ impl Render for Board {
                     .child(deferred(div().absolute().inset_0().occlude()).with_priority(2))
             })
             .when_some(self.editors.panel.as_ref(), |s, panel| {
-                if matches!(panel, Panel::Pages | Panel::Search(None, _)) {
-                    // These menus render at their toolbar controls.
+                if matches!(
+                    panel,
+                    Panel::Pages | Panel::Search(None, _) | Panel::DatePicker
+                ) {
+                    // These menus render at their controls.
                     s
                 } else if let Panel::NewBoard(name, draft) = panel {
                     s.child(self.chooser(name, draft, p, window, cx))
@@ -619,7 +623,7 @@ fn overview_expand_opens_today_only_for_the_current_date() {
     draw(cx);
     let button = cx.debug_bounds("expand-today").unwrap();
     cx.simulate_click(button.center(), Modifiers::default());
-    board.update(cx, |b, _| assert!(b.page == Page::Today));
+    board.update(cx, |b, _| assert!(b.page == Page::Day && b.selected == day));
 }
 
 #[cfg(all(test, debug_assertions, target_os = "macos", feature = "preview"))]

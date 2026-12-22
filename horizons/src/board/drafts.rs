@@ -24,9 +24,10 @@ impl CaptureKey {
         }
     }
 
+    #[cfg(test)]
     fn today(day: NaiveDate) -> Self {
         Self {
-            page: Page::Today,
+            page: Page::Horizons,
             lane: Horizon::Today,
             date: Some(day),
             column: None,
@@ -96,14 +97,13 @@ impl CaptureDrafts {
 }
 
 impl Board {
-    fn capture_key(&self, day: NaiveDate) -> Option<CaptureKey> {
+    fn capture_key(&self) -> Option<CaptureKey> {
         match self.page {
             Page::Project(id) if self.lists.contains(&id) => Some(CaptureKey::project(id, None)),
             Page::Project(id) => self
                 .active_column(id)
                 .map(|col| CaptureKey::project(id, Some(col))),
             Page::Inbox => Some(INBOX),
-            Page::Today => Some(CaptureKey::today(day)),
             page => self
                 .drafts
                 .inline
@@ -128,13 +128,8 @@ impl Board {
             + usize::from(!text.trim().is_empty() && !self.drafts.submitted(&text))
     }
 
-    pub(super) fn sync_capture(
-        &mut self,
-        day: NaiveDate,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let target = self.capture_key(day);
+    pub(super) fn sync_capture(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let target = self.capture_key();
         self.switch_capture(target, window, cx);
     }
 
@@ -151,7 +146,6 @@ impl Board {
         if let Some(draft) = self.drafts.switch(target, &text) {
             let placeholder = match target.map(|key| key.page) {
                 Some(Page::Inbox) => "Add to Inbox…",
-                Some(Page::Today) => "Add to today…",
                 _ => "Add a task or idea…",
             };
             self.capture.update(cx, |field, cx| {
@@ -196,7 +190,6 @@ impl Board {
                 Some(board.name.clone())
             }
             Page::Inbox => Some("Inbox".into()),
-            Page::Today if date != Some(today_date()) => None,
             _ => Some(format!(
                 "{} · {} {}",
                 page.title(),
@@ -257,7 +250,7 @@ impl Board {
         let date = date.unwrap_or(day);
         self.navigate_to(page, w, cx);
         match page {
-            Page::Inbox | Page::Today => {}
+            Page::Inbox => {}
             Page::Project(id) => {
                 if let Some(col) = column {
                     self.lists.remove(&id);
@@ -279,7 +272,7 @@ impl Board {
                 self.drafts.inline = Some((page, Placement::new(lane, date)));
             }
         }
-        self.sync_capture(day, w, cx);
+        self.sync_capture(w, cx);
         self.capture.update(cx, |input, cx| input.focus(w, cx));
         cx.notify();
     }
@@ -491,11 +484,11 @@ mod tests {
         win.update(&mut app, |b, w, cx| {
             b.page = Page::Project(42);
             b.lists.insert(42);
-            b.sync_capture(today, w, cx);
+            b.sync_capture(w, cx);
             b.capture
                 .update(cx, |f, cx| f.set_value("Recover me", w, cx));
             b.navigate_to(Page::Settings, w, cx);
-            b.sync_capture(today, w, cx);
+            b.sync_capture(w, cx);
             b.write(Change::Project(42, None), cx);
         })
         .unwrap();
@@ -513,7 +506,7 @@ mod tests {
             b.resolve_draft(key, false, w, cx);
             assert_eq!(b.capture.read(cx).value().as_ref(), "Recover me");
             b.navigate_to(Page::Settings, w, cx);
-            b.sync_capture(today, w, cx);
+            b.sync_capture(w, cx);
             b.write(Change::Project(42, None), cx);
         })
         .unwrap();
@@ -531,7 +524,7 @@ mod tests {
         .unwrap();
         app.run_until_parked();
         win.update(&mut app, |b, w, cx| {
-            b.sync_capture(today, w, cx);
+            b.sync_capture(w, cx);
             assert_eq!(b.items[0].title, "Recover me");
             assert_eq!(b.capture.read(cx).value().as_ref(), "Next task");
         })

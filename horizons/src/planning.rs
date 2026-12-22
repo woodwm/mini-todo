@@ -132,7 +132,8 @@ impl Board {
             Page::Project(id) => {
                 i.project == Some(id) && target.project == Some(id) && i.column == target.column
             }
-            Page::Today | Page::Agenda => agenda::same_group(i, target, self.page),
+            Page::Agenda => agenda::next_date(i) == agenda::next_date(target),
+            Page::Review => false,
             _ => i.lane == target.lane && i.period == target.period,
         }
     }
@@ -168,7 +169,6 @@ impl Board {
         let Some(ids) = reordered(ids, from, to) else {
             self.error = Some(
                 match self.page {
-                    Page::Today => "Reorder within the same section and start time.",
                     Page::Agenda => "Reorder within a date. Use When to change dates.",
                     Page::Project(_) => "Reorder within the same column.",
                     _ => "Reorder open tasks within the same period.",

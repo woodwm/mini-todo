@@ -205,17 +205,17 @@ mod tests {
                 assert_eq!(b.begin_ipc(true, cx), Err(Refusal::Editing));
                 b.editors.note_editor = None;
                 b.page = Page::Inbox;
-                b.sync_capture(today, w, cx);
+                b.sync_capture(w, cx);
                 b.capture
                     .update(cx, |input, cx| input.set_value("Unsubmitted", w, cx));
                 assert_eq!(b.begin_ipc(true, cx), Err(Refusal::Editing));
-                b.page = Page::Today;
-                b.sync_capture(today, w, cx);
+                b.page = Page::Day;
+                b.sync_capture(w, cx);
                 assert!(b.capture.read(cx).value().is_empty());
                 assert_eq!(b.begin_ipc(false, cx), Ok(true));
                 assert_eq!(b.begin_ipc(true, cx), Err(Refusal::Editing));
                 b.page = Page::Inbox;
-                b.sync_capture(today, w, cx);
+                b.sync_capture(w, cx);
                 assert_eq!(b.capture.read(cx).value().as_ref(), "Unsubmitted");
                 b.capture
                     .update(cx, |input, cx| input.set_value("  \t", w, cx));
@@ -267,11 +267,11 @@ mod tests {
         window
             .update(&mut app, |b, w, cx| {
                 b.page = Page::Inbox;
-                b.sync_capture(today_date(), w, cx);
+                b.sync_capture(w, cx);
                 b.capture
                     .update(cx, |f, cx| f.set_value("Private draft", w, cx));
-                b.page = Page::Today;
-                b.sync_capture(today_date(), w, cx);
+                b.page = Page::Day;
+                b.sync_capture(w, cx);
                 assert_eq!(b.draft_count(cx), 1);
             })
             .unwrap();
@@ -294,7 +294,7 @@ mod tests {
             .update(&mut app, |b, w, cx| {
                 assert!(b.items.is_empty());
                 b.page = Page::Inbox;
-                b.sync_capture(today_date(), w, cx);
+                b.sync_capture(w, cx);
                 assert_eq!(b.capture.read(cx).value().as_ref(), "Private draft");
                 b.capture.update(cx, |f, cx| f.set_value("", w, cx));
                 assert_eq!(b.draft_count(cx), 0);

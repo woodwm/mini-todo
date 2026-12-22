@@ -174,6 +174,9 @@ impl Board {
                     })
                     .child(self.plan_actions(plan, "Apply", p, cx));
             }
+            Panel::DatePicker => {
+                content = content.child(self.picker(Some(self.selected), p, cx));
+            }
             Panel::Browse(lane) => {
                 content = content
                     .child(format!("Show {}", calendar::name(lane).to_lowercase()))
@@ -410,6 +413,7 @@ impl Board {
                 );
         }
         let anchor = match panel {
+            Panel::DatePicker => anchored().offset(point(px(0.), px(6.))),
             Panel::Pages => anchored().offset(point(px(0.), px(14.))),
             Panel::Search(None, _) => anchored()
                 .anchor(Anchor::TopRight)

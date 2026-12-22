@@ -698,15 +698,15 @@ fn closing_inspector_cancels_picker_and_flushes_only_text() {
     let items = db.load().unwrap();
     let task = items
         .iter()
-        .find(|i| !i.done && i.lane == Horizon::Today)
+        .find(|i| !i.done && i.lane == Horizon::Inbox)
         .unwrap();
     let (id, deadline, old) = (task.id, task.deadline, task.title.clone());
     let mut app = TestAppContext::single();
     app.update(gpui_kit::init);
     let win = app.add_window(|w, cx| Board::new(db.clone(), items, vec![], true, w, cx));
     win.update(&mut app, |b, w, cx| {
-        b.page = Page::Today;
-        b.selection.page = Some(Page::Today);
+        b.page = Page::Inbox;
+        b.selection.page = Some(Page::Inbox);
         let at = point(px(20.), px(80.));
         b.open(Panel::Inspect(id, None), at, cx);
         b.prepare_details(w, cx);
@@ -752,8 +752,8 @@ fn inspector_discard_keeps_saved_title_and_delete_reveals_neighbor() {
     let win = app.add_window(|w, cx| Board::new(db.clone(), items, vec![], true, w, cx));
     let (first, next) = win
         .update(&mut app, |b, w, cx| {
-            b.page = Page::Today;
-            b.selection.page = Some(Page::Today);
+            b.page = Page::Inbox;
+            b.selection.page = Some(Page::Inbox);
             let ids = b.list_ids();
             b.open(Panel::Inspect(ids[0], None), point(px(20.), px(80.)), cx);
             b.prepare_details(w, cx);

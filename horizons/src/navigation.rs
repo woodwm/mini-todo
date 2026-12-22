@@ -17,11 +17,6 @@ impl Board {
             self.open_planner(page, self.selected, w, cx);
             return;
         }
-        if page == Page::Today {
-            self.editors.panel = None;
-            self.view_today(w, cx);
-            return;
-        }
         if page == Page::Inbox {
             self.open_inbox(w, cx);
             return;
@@ -74,7 +69,7 @@ impl Board {
             self.reveal_hours()
         } else if page == Page::Year {
             self.reveal_month(w)
-        } else {
+        } else if matches!(page, Page::Week | Page::Month) {
             self.reveal_period()
         }
         self.focus.focus(w, cx);
@@ -420,7 +415,6 @@ impl Board {
                 s.mb_1().child(icon(
                     match page {
                         Page::Inbox => "inbox",
-                        Page::Today => "sun",
                         Page::Horizons => "layout-dashboard",
                         Page::CalendarGrid => "calendar",
                         Page::Completed => "circle-check",
@@ -677,7 +671,7 @@ fn calendar_disclosure_survives_reopening_the_board() {
 fn navigation_groups_planning_scales_and_secondary_views() {
     assert_eq!(
         Page::PRIMARY.map(Page::title),
-        ["Inbox", "Today focus", "Horizons", "Calendar"]
+        ["Inbox", "Horizons", "Calendar"]
     );
     assert_eq!(
         Page::CALENDAR.map(Page::title),
@@ -688,7 +682,7 @@ fn navigation_groups_planning_scales_and_secondary_views() {
             .iter()
             .all(|page| page.parent() == Page::CalendarGrid)
     );
-    assert!(Page::Today.parent() == Page::Today);
+    assert!(!Page::PRIMARY.contains(&Page::Review));
     assert!(Page::Trash.parent() == Page::Settings);
     assert_eq!(Page::UTILITIES.map(Page::title), ["Completed", "Settings"]);
 }

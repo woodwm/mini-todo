@@ -123,7 +123,7 @@ impl Board {
                     card.child(row("Settings", &[cmd, ","]))
                         .child(heading("Navigation"))
                         .child(row(Page::Inbox.title(), &[cmd, "1"]))
-                        .child(row(Page::Today.title(), &[cmd, "2"]))
+                        .child(row(Page::Day.title(), &[cmd, "2"]))
                         .child(row(Page::Horizons.title(), &[cmd, "3"]))
                         .child(row(Page::CalendarGrid.title(), &[cmd, "4"]))
                         .child(row(Page::Completed.title(), &[cmd, "5"]))
@@ -135,7 +135,7 @@ impl Board {
             })
             .child(heading("Task lists"))
             .child(div().text_xs().text_color(p.muted).mb_1().child(
-                "Inbox, Today, Agenda and Completed. Press Esc to leave the input field first.",
+                "Inbox, Plan & review, Agenda and Completed. Press Esc to leave the input field first.",
             ))
             .child(row("Navigate", &["↑", "↓"]))
             .child(row("Open task", &["Enter"]))
@@ -185,7 +185,7 @@ fn shortcuts_preserve_layout_selection_and_draft() {
         board.update(cx, |b, cx| {
             b.selection.ids = vec![id];
             b.drafts.inline = Some((b.page, Placement::new(Horizon::Today, day)));
-            b.sync_capture(day, w, cx);
+            b.sync_capture(w, cx);
             b.capture.update(cx, |f, cx| {
                 f.set_value("Draft", w, cx);
                 f.focus(w, cx);

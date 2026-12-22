@@ -117,7 +117,7 @@ pub(super) fn drag_preview(window: &Window, label: String) -> impl IntoElement +
         )
 }
 
-fn period_arrow(id: impl Into<ElementId>, step: i32, p: Palette) -> Stateful<Div> {
+pub(super) fn period_arrow(id: impl Into<ElementId>, step: i32, p: Palette) -> Stateful<Div> {
     div()
         .id(id)
         .role(Role::Button)
@@ -149,42 +149,14 @@ fn period_arrow(id: impl Into<ElementId>, step: i32, p: Palette) -> Stateful<Div
 }
 
 impl Board {
-    pub(super) fn controls(&self, id: usize, p: Palette, cx: &mut Context<Self>) -> Div {
-        div()
-            .flex()
-            .gap_1()
-            .items_center()
-            .children([-1, 0, 1].into_iter().map(|step| {
-                let key = ("period-step", id * 3 + (step + 1) as usize);
-                let control = if step == 0 {
-                    ui::secondary(key, "Today", p).text_xs()
-                } else {
-                    period_arrow(key, step, p)
-                };
-                control.on_click(cx.listener(move |this, _, w, cx| {
-                    let now = today_date();
-                    let advance = |d, l| if step == 0 { now } else { shift(d, l, step) };
-
-                    if this.page == Page::Day {
-                        this.selected = advance(this.selected, Horizon::Today);
-                        this.reveal_hours();
-                    } else if this.page == Page::Year {
-                        this.selected = advance(this.selected, Horizon::Year);
-                        this.reveal_month(w);
-                    } else if this.page == Page::Week {
-                        this.selected = advance(this.selected, Horizon::Week);
-                        this.reveal_period();
-                    } else {
-                        this.selected = advance(this.selected, Horizon::Month);
-                        if this.page == Page::Month {
-                            this.reveal_period()
-                        }
-                    }
-                    this.focus.focus(w, cx);
-
-                    cx.notify()
-                }))
-            }))
+    pub(super) fn select_period(
+        &mut self,
+        date: NaiveDate,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        // A week selection keeps its exact day for subsequent navigation.
+        self.open_planner(self.page, date, w, cx)
     }
 
     pub(super) fn period_controls(&self, lane: Horizon, p: Palette, cx: &mut Context<Self>) -> Div {
@@ -571,16 +543,15 @@ impl Board {
                 div()
                     .flex()
                     .items_center()
-                    .justify_between()
                     .h(px(if compact { 40. } else { 48. }))
                     .flex_shrink_0()
-                    .child(
-                        div()
-                            .font_family("Georgia")
-                            .text_size(px(if compact { 22. } else { 26. }))
-                            .child(calendar_heading(self.selected)),
-                    )
-                    .child(self.controls(5, p, cx)),
+                    .child(self.period_heading(
+                        calendar_heading(self.selected),
+                        if compact { 22. } else { 26. },
+                        p,
+                        w,
+                        cx,
+                    )),
             );
         if compact {
             // Share one summary row so even six-week months leave room for tasks.
@@ -873,4 +844,50 @@ fn selection_badge_follows_the_date_and_today_opens_the_day_list() {
         assert_eq!(b.selected, today);
         assert!(matches!(b.editors.panel, Some(Panel::List(place)) if place.date == today));
     });
+}
+
+#[cfg(all(test, debug_assertions, target_os = "macos", feature = "preview"))]
+#[::core::prelude::v1::test]
+fn compact_period_headings_preserve_the_day_selected_in_a_cross_year_week() {
+    let root = tempfile::tempdir().unwrap();
+    let date = NaiveDate::from_ymd_opt(2027, 1, 1).unwrap();
+    let db = Workspace::open(root.path(), false, today_date()).unwrap();
+    let mut app = TestAppContext::single();
+    app.update(gpui_kit::init);
+    let (board, cx) = app.add_window_view(|w, cx| Board::new(db, vec![], vec![], true, w, cx));
+    cx.simulate_resize(size(px(480.), px(440.)));
+    board.update_in(cx, |b, w, cx| {
+        b.navigate_to(Page::Week, w, cx);
+        b.open(Panel::DatePicker, Point::default(), cx);
+        b.select_period(date, w, cx);
+        assert!(b.page == Page::Week && b.editors.panel.is_none());
+    });
+    for page in [
+        Page::Week,
+        Page::Day,
+        Page::Month,
+        Page::Year,
+        Page::CalendarGrid,
+    ] {
+        board.update_in(cx, |b, w, cx| {
+            b.navigate_to(page, w, cx);
+            assert_eq!(b.selected, date);
+        });
+        cx.update(|w, cx| w.draw(cx).clear(cx));
+        let heading = cx.debug_bounds("period-heading").unwrap();
+        assert!(
+            heading.left() >= px(0.) && heading.right() <= px(480.) && heading.size.width > px(0.),
+            "{} {heading:?}",
+            page.title()
+        );
+        if page == Page::Week {
+            let pencil = cx.debug_bounds("note-pencil-Week-2026-12-28").unwrap();
+            assert!(pencil.left() >= heading.right() && pencil.right() <= px(480.));
+        }
+        if page == Page::Day
+            && let Some(manage) = cx.debug_bounds("calendar-manage")
+        {
+            assert!(manage.left() >= heading.right() && manage.right() <= px(480.));
+        }
+    }
 }

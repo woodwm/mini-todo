@@ -12,7 +12,6 @@ actions!(
         SearchTasks,
         ToggleSidebar,
         Inbox,
-        TodayFocus,
         Horizons,
         Calendar,
         Completed,
@@ -55,7 +54,7 @@ pub(super) fn install(cx: &mut App) {
         KeyBinding::new(&key("f"), SearchTasks, board),
         KeyBinding::new(&key("b"), ToggleSidebar, board),
         KeyBinding::new(&key("1"), Inbox, board),
-        KeyBinding::new(&key("2"), TodayFocus, board),
+        KeyBinding::new(&key("2"), Day, board),
         KeyBinding::new(&key("3"), Horizons, board),
         KeyBinding::new(&key("4"), Calendar, board),
         KeyBinding::new(&key("5"), Completed, board),
@@ -169,7 +168,6 @@ impl MenuState {
                 M::action(self.sidebar_title(), ToggleSidebar),
                 M::Separator,
                 view(Page::Inbox, M::action("Inbox", Inbox)),
-                view(Page::Today, M::action(Page::Today.title(), TodayFocus)),
                 view(Page::Horizons, M::action("Horizons", Horizons)),
                 view(Page::CalendarGrid, M::action("Calendar", Calendar)),
                 view(Page::Completed, M::action("Completed", Completed)),
@@ -300,7 +298,6 @@ impl Board {
         }
         navigate!(Settings, Settings);
         navigate!(Inbox, Inbox);
-        navigate!(TodayFocus, Today);
         navigate!(Horizons, Horizons);
         navigate!(Calendar, CalendarGrid);
         navigate!(Completed, Completed);
@@ -442,7 +439,7 @@ fn menu_and_shortcuts_preserve_drafts_and_respect_editor_focus() {
         assert!(!w.is_action_available(&GoToToday, cx));
     });
     for (key, page) in [
-        ("2", Page::Today),
+        ("2", Page::Day),
         ("3", Page::Horizons),
         ("4", Page::CalendarGrid),
         ("5", Page::Completed),

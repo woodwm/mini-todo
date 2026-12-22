@@ -90,15 +90,22 @@ fn schedule_draft_applies_and_undoes_as_one_change() {
         .iter()
         .find(|i| i.lane == Horizon::Today && !i.done && i.period == Some(today))
         .unwrap();
-    let (id, title, original, deadline) =
-        (item.id, item.title.clone(), item.schedule, item.deadline);
+    // A past deadline puts the scheduled task in Plan & review.
+    let (id, title, original, deadline) = (
+        item.id,
+        item.title.clone(),
+        item.schedule,
+        Some(today - Duration::days(1)),
+    );
+    db.commit(Change::Deadline(id, deadline)).unwrap();
+    let items = db.load().unwrap();
     let mut app = TestAppContext::single();
     app.update(gpui_kit::init);
     let win = app.add_window(|w, cx| Board::new(db, items, vec![], true, w, cx));
     let at = point(px(10.), px(10.));
     let tomorrow = today + Duration::days(1);
     win.update(&mut app, |b, w, cx| {
-        b.page = Page::Today;
+        b.page = Page::Review;
         b.show_completed = true;
         b.selection.ids = vec![id];
         assert!(b.list_keys("s", w, cx));

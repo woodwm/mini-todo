@@ -13,6 +13,7 @@ impl Board {
         self.editors.picker = None;
         self.error = None;
         match &mut self.editors.panel {
+            Some(Panel::DatePicker) => return self.select_period(date, w, cx),
             Some(Panel::BatchSchedule) => self.batch(
                 |i| Some(i.move_to(Placement::new(Horizon::Today, date))),
                 cx,
@@ -54,7 +55,9 @@ impl Board {
     ) -> Div {
         let today = today_date();
         let month = self.editors.picker.or(selected).unwrap_or(today);
+        let navigating = matches!(self.editors.panel, Some(Panel::DatePicker));
         let lane = match &self.editors.panel {
+            Some(Panel::DatePicker) => self.page.calendar_scale(),
             Some(Panel::Browse(lane)) => *lane,
             Some(Panel::When(_, plan) | Panel::Task(TaskEditor { plan, .. })) => plan.lane,
             _ => Horizon::Today,
@@ -128,7 +131,15 @@ impl Board {
                     let picked = lane.start(date) == selected.and_then(|d| lane.start(d));
                     div()
                         .id(("date-pick", date.num_days_from_ce() as u64))
-                        .debug_selector(|| format!("pick-{date}"))
+                        .when(!navigating || lane != Horizon::Week, |s| {
+                            s.debug_selector(|| format!("pick-{date}"))
+                        })
+                        .when(navigating && valid && lane != Horizon::Week, |s| {
+                            ui::keyboard_control(s, p)
+                                .role(Role::Button)
+                                .aria_label(date.to_string())
+                                .aria_selected(picked)
+                        })
                         .flex_1()
                         .py(px(3.))
                         .text_center()
@@ -140,6 +151,9 @@ impl Board {
                             s.bg(p.accent.opacity(0.14))
                         })
                         .when(picked, |s| s.bg(p.accent).text_color(p.paper))
+                        .when(navigating && lane == Horizon::Today && date == today, |s| {
+                            s.underline()
+                        })
                         .when(!valid, |s| s.opacity(0.3))
                         .when(valid, |s| {
                             s.cursor_pointer()
@@ -179,6 +193,39 @@ impl Board {
                 .children(calendar::weeks(month).into_iter().map(|week| {
                     let days = (0..7).map(|i| week + Duration::days(i));
                     if lane == Horizon::Week {
+                        // Planning assigns a week by its Monday. Navigation keeps the
+                        // actual clicked day so opening Day shows that same date.
+                        if navigating {
+                            return cell(week)
+                                .flex_none()
+                                .flex()
+                                .py_0()
+                                .w_full()
+                                .children(days.map(|day| {
+                                    let valid = (1..=9999).contains(&day.year());
+                                    div()
+                                        .id(("week-date", day.num_days_from_ce() as u64))
+                                        .debug_selector(|| format!("pick-{day}"))
+                                        .flex_1()
+                                        .py(px(3.))
+                                        .text_center()
+                                        .when(day == today, |s| {
+                                            s.underline().font_weight(FontWeight::BOLD)
+                                        })
+                                        .when(day.month() != month.month(), |s| s.opacity(0.6))
+                                        .child(day.day().to_string())
+                                        .when(valid, |s| {
+                                            ui::keyboard_control(s, p)
+                                                .role(Role::Button)
+                                                .aria_label(format!("Week of {day}"))
+                                                .aria_selected(Some(day) == selected)
+                                                .on_click(cx.listener(move |b, _, w, cx| {
+                                                    b.pick_date(day, w, cx)
+                                                }))
+                                        })
+                                }))
+                                .into_any_element();
+                        }
                         return cell(week)
                             .flex_none()
                             .flex()

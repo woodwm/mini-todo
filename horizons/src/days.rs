@@ -308,40 +308,35 @@ impl Board {
                 div()
                     .flex()
                     .items_center()
-                    .justify_between()
+                    .group("period-header")
                     .h(px(56.))
                     .flex_shrink_0()
+                    .when(stacked, |s| s.flex_col().justify_center().items_start())
+                    .when(!stacked, |s| s.gap_2())
                     .child(
                         div()
-                            .group("period-header")
                             .flex()
-                            .flex_1()
+                            .items_center()
                             .min_w_0()
-                            .when(stacked, |s| s.flex_col())
-                            .when(!stacked, |s| s.items_center().gap_2())
-                            .child(
-                                div()
-                                    .flex()
-                                    .items_center()
-                                    .gap_1()
-                                    .flex_shrink_0()
-                                    .child(
-                                        div()
-                                            .font_family("Georgia")
-                                            .text_size(px(if stacked { 21. } else { 26. }))
-                                            .child(title),
-                                    )
-                                    .child(self.note_pencil(place, p, cx)),
-                            )
-                            .when(self.has_note(place), |s| {
-                                s.child(
-                                    self.note_line(place, p, cx)
-                                        .min_w_0()
-                                        .when(!stacked, |s| s.flex_1()),
-                                )
-                            }),
+                            .max_w_full()
+                            .gap_1()
+                            .child(self.period_heading(
+                                title,
+                                if stacked { 21. } else { 26. },
+                                p,
+                                w,
+                                cx,
+                            ))
+                            .child(self.note_pencil(place, p, cx)),
                     )
-                    .child(self.controls(5, p, cx)),
+                    .when(self.has_note(place), |s| {
+                        s.child(
+                            self.note_line(place, p, cx)
+                                .min_w_0()
+                                .when(stacked, |s| s.w_full())
+                                .when(!stacked, |s| s.flex_1()),
+                        )
+                    }),
             )
             .child(self.goals_bar(place, stacked, p, cx))
             .child(

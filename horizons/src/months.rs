@@ -134,16 +134,9 @@ impl Board {
                 div()
                     .flex()
                     .items_center()
-                    .justify_between()
                     .h(px(56.))
                     .flex_shrink_0()
-                    .child(
-                        div()
-                            .font_family("Georgia")
-                            .text_size(px(26.))
-                            .child(self.selected.year().to_string()),
-                    )
-                    .child(self.controls(5, p, cx)),
+                    .child(self.period_heading(self.selected.year().to_string(), 26., p, w, cx)),
             )
             .child(self.goals_bar(year, cols == 2, p, cx))
             .child(

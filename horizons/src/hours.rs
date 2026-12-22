@@ -314,17 +314,29 @@ impl Board {
         let item = self.item(id);
         // Allow a 25px checkbox row, a second line and a gap between tasks.
         let inline = block_height(b.start, b.end) < 46.;
-        let label = summary(item.schedule);
+        let mut label = summary(item.schedule);
+        if let Some(deadline) = item.deadline {
+            label.push_str(&format!(
+                " · Due {}",
+                planning::day_label(deadline, today_date())
+            ));
+        }
         let time = div()
             .text_xs()
-            .text_color(p.muted)
+            .text_color(
+                if !item.done && item.deadline.is_some_and(|day| day <= today_date()) {
+                    p.accent
+                } else {
+                    p.muted
+                },
+            )
             .truncate()
             .child(label.clone());
         position(&b).pb(px(2.)).child(
             div()
                 .id(("block", id as u64))
                 .role(Role::Button)
-                .aria_label(format!("{} · {}", item.title, range((b.start, b.end))))
+                .aria_label(format!("{} · {}", item.title, label))
                 .debug_selector(|| "hour-task".into())
                 .size_full()
                 .overflow_hidden()
@@ -375,12 +387,10 @@ impl Board {
                                 .when(!inline, |s| s.flex_col())
                                 .when(inline, |s| s.items_center().gap_1())
                                 .child(
-                                    div()
+                                    ui::task_title(item, p)
                                         .min_w_0()
                                         .when(inline, |s| s.flex_1())
-                                        .truncate()
-                                        .when(item.done, |s| s.line_through().text_color(p.muted))
-                                        .child(item.title.clone()),
+                                        .truncate(),
                                 )
                                 .when(!inline || column_width >= 200., |s| {
                                     s.child(time.when(inline, |t| t.max_w(relative(0.5))))
@@ -724,14 +734,13 @@ impl Board {
                     .justify_between()
                     .h(px(54.))
                     .flex_shrink_0()
-                    .child(
-                        div()
-                            .font_family("Georgia")
-                            .text_size(px(if compact { 20. } else { 25. }))
-                            .min_w_0()
-                            .truncate()
-                            .child(planning::day_label(self.selected, today_date())),
-                    )
+                    .child(self.period_heading(
+                        planning::day_label(self.selected, today_date()),
+                        if compact { 20. } else { 25. },
+                        p,
+                        w,
+                        cx,
+                    ))
                     .when(self.calendars_supported(), |s| {
                         s.child(
                             ui::secondary(
@@ -750,8 +759,7 @@ impl Board {
                             .text_xs()
                             .on_click(cx.listener(|b, _, w, cx| b.open_calendar_settings(w, cx))),
                         )
-                    })
-                    .child(self.controls(5, p, cx)),
+                    }),
             )
             .when(empty_timeline, |s| {
                 s.child(
@@ -770,6 +778,7 @@ impl Board {
                     .max_h(relative(0.4))
                     .flex_shrink_0()
                     .overflow_y_scroll()
+                    .child(self.daily_summary(p, cx))
                     .child(self.calendar_controls(p, cx))
                     .when(!all_day.is_empty(), |s| {
                         s.child(self.all_day_strip(&all_day, p, cx))

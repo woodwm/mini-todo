@@ -12,7 +12,7 @@ impl Board {
             return;
         }
         self.page = Page::Inbox;
-        self.sync_capture(today_date(), w, cx);
+        self.sync_capture(w, cx);
         self.editors.panel = None;
         self.drafts.inline = None;
         self.capture.update(cx, |field, cx| field.focus(w, cx));
@@ -23,11 +23,12 @@ impl Board {
         if self.busy() {
             return;
         }
+        if !self.flush_before(cx, Self::view_today) {
+            return;
+        }
         self.periods[Horizon::Today as usize] = today_date();
-        self.page = Page::Today;
         self.drafts.inline = None;
-        self.focus.focus(w, cx);
-        cx.notify();
+        self.open_planner(Page::Day, today_date(), w, cx);
     }
 
     pub(super) fn capture_item(&mut self, cx: &mut Context<Self>) {
@@ -44,7 +45,6 @@ impl Board {
             }
         };
         let place = match self.page {
-            Page::Today => Placement::new(Horizon::Today, today_date()),
             Page::Project(_) | Page::Inbox => Placement::new(Horizon::Inbox, today_date()),
             page => match self.drafts.inline {
                 Some((active, place)) if active == page => place,
@@ -301,7 +301,7 @@ fn planning_from_inbox_keeps_one_task_and_protects_schedules() {
         assert_eq!(b.items.len(), 1);
         assert!(day.matches(b.item(id)));
         b.view_today(w, cx);
-        assert!(b.page == Page::Today);
+        assert!(b.page == Page::Day && b.selected == today);
         assert_eq!(b.periods[Horizon::Today as usize], today);
         b.move_task(id, inbox, cx);
     })
@@ -432,7 +432,7 @@ fn measure_list_draws() {
 
 #[cfg(all(test, debug_assertions, target_os = "macos", feature = "preview"))]
 #[::core::prelude::v1::test]
-fn focus_lists_keyboard_actions_and_drafts_follow_the_destination() {
+fn inbox_review_keyboard_actions_and_inline_drafts_follow_the_destination() {
     fn draw(cx: &mut VisualTestContext) {
         cx.run_until_parked();
         cx.update(|w, cx| w.draw(cx).clear(cx));
@@ -482,28 +482,18 @@ fn focus_lists_keyboard_actions_and_drafts_follow_the_destination() {
     cx.simulate_resize(size(px(560.), px(680.)));
     draw(cx);
     // With the completed list closed, its toggle immediately precedes the footer.
-    for page in [Page::Inbox, Page::Today] {
-        cx.update(|w, cx| {
-            board.update(cx, |b, cx| {
-                b.page = page;
-                b.focus.focus(w, cx);
-            })
-        });
+    cx.update(|w, cx| board.read(cx).focus.clone().focus(w, cx));
+    draw(cx);
+    for _ in 0..2 {
+        cx.simulate_keystrokes("shift-tab");
         draw(cx);
-        for _ in 0..2 {
-            cx.simulate_keystrokes("shift-tab");
-            draw(cx);
-        }
-        activate(cx, "space");
-        cx.update(|_, cx| assert!(board.read(cx).show_completed, "{}", page.title()));
-        activate(cx, "enter");
-        cx.update(|_, cx| assert!(!board.read(cx).show_completed));
     }
+    activate(cx, "space");
+    cx.update(|_, cx| assert!(board.read(cx).show_completed));
+    activate(cx, "enter");
+    cx.update(|_, cx| assert!(!board.read(cx).show_completed));
     // Work from the last review row upwards as each move removes its row.
-    board.update(cx, |b, cx| {
-        b.selection.review = true;
-        cx.notify();
-    });
+    cx.update(|w, cx| board.update(cx, |b, cx| b.navigate_to(Page::Review, w, cx)));
     for (id, destination) in [
         (
             goal,
@@ -530,15 +520,17 @@ fn focus_lists_keyboard_actions_and_drafts_follow_the_destination() {
             b.open_inbox(w, cx);
             b.capture
                 .update(cx, |f, cx| f.set_value("Unplanned", w, cx));
-            b.view_today(w, cx);
-            b.sync_capture(today, w, cx);
+            b.navigate_to(Page::Horizons, w, cx);
+            b.drafts.inline = Some((b.page, Placement::new(Horizon::Today, today)));
+            b.sync_capture(w, cx);
             assert!(b.capture.read(cx).value().is_empty());
             b.capture
                 .update(cx, |f, cx| f.set_value("Today draft", w, cx));
             b.open_inbox(w, cx);
             assert_eq!(b.capture.read(cx).value().as_ref(), "Unplanned");
-            b.view_today(w, cx);
-            b.sync_capture(today, w, cx);
+            b.navigate_to(Page::Horizons, w, cx);
+            b.drafts.inline = Some((b.page, Placement::new(Horizon::Today, today)));
+            b.sync_capture(w, cx);
             assert_eq!(b.capture.read(cx).value().as_ref(), "Today draft");
         })
     });

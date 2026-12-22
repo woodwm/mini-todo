@@ -60,6 +60,7 @@ impl Editors {
                     | Panel::Earlier(_)
                     | Panel::List(_)
                     | Panel::Browse(_)
+                    | Panel::DatePicker
                     | Panel::Search(None, _)
                     | Panel::Boards(None)
                     | Panel::Menu(_)

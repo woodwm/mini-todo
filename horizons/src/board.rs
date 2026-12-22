@@ -74,7 +74,7 @@ fn workspace_size(w: &Window) -> Size<Pixels> {
 enum Page {
     Trash,
     Settings,
-    Today,
+    Review,
     Agenda,
     Completed,
     Inbox,
@@ -118,7 +118,7 @@ fn visible_lanes(width: f32) -> usize {
 }
 
 impl Page {
-    const PRIMARY: [Self; 4] = [Self::Inbox, Self::Today, Self::Horizons, Self::CalendarGrid];
+    const PRIMARY: [Self; 3] = [Self::Inbox, Self::Horizons, Self::CalendarGrid];
     const CALENDAR: [Self; 5] = [Self::Day, Self::Week, Self::Month, Self::Year, Self::Agenda];
     const UTILITIES: [Self; 2] = [Self::Completed, Self::Settings];
 
@@ -135,7 +135,7 @@ impl Page {
     fn title(self) -> &'static str {
         match self {
             Self::Inbox => "Inbox",
-            Self::Today => "Today focus",
+            Self::Review => "Plan & review",
             Self::Agenda => "Agenda",
             Self::Completed => "Completed",
             Self::Trash => "Trash",
@@ -244,6 +244,7 @@ enum Panel {
     RestoreBackup(std::path::PathBuf),
     When(i64, editor::Plan),
     Browse(Horizon),
+    DatePicker,
     Menu(i64),
     BoardMenu(i64),
     MoveCard(i64, i64),
@@ -264,6 +265,7 @@ enum Panel {
 }
 
 mod calendars;
+mod date_picker;
 mod drafts;
 mod editors;
 mod effects;
@@ -312,6 +314,7 @@ pub struct Board {
     timeline: ScrollHandle,
     pending_timeline: Option<(NaiveDate, Pixels)>,
     any_time: hours::AnyTime,
+    day_attention_expanded: bool,
     #[cfg(windows_menu)]
     profile: launch::Profile,
     #[cfg(test)]
@@ -465,6 +468,7 @@ impl Board {
             timeline: ScrollHandle::new(),
             pending_timeline: None,
             any_time: Default::default(),
+            day_attention_expanded: false,
             page,
             capture,
             show_completed: false,
@@ -508,10 +512,6 @@ impl Board {
         {
             board.lists.insert(id);
         }
-        if launch.review {
-            board.selection.page = Some(Page::Today);
-            board.selection.review = true;
-        }
         if launch.find {
             board.search(None, point(px(80.), px(80.)), window, cx);
         }
@@ -543,7 +543,7 @@ impl Board {
         };
         let date = if self.page == Page::Agenda {
             today_date() + Duration::days(1)
-        } else if lane.undated() || matches!(self.page, Page::Today | Page::Completed) {
+        } else if lane.undated() || matches!(self.page, Page::Review | Page::Completed) {
             today_date()
         } else if matches!(self.page, Page::CalendarGrid | Page::Day) || self.page.is_planner() {
             self.selected

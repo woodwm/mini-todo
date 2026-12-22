@@ -10,7 +10,6 @@ thread_local! {
 pub(super) struct Selection {
     pub page: Option<Page>,
     pub ids: Vec<i64>,
-    pub review: bool,
     pub help: bool,
     pub scroll: ScrollHandle,
     pub rows: Option<TaskRows>,
@@ -132,23 +131,12 @@ impl Board {
                 rows.sort_by_key(|i| i.done);
                 rows.into_iter().map(|i| i.id).collect()
             }
-            Page::Agenda | Page::Today | Page::Completed => {
-                let mut ids: Vec<_> = self
-                    .groups(today)
-                    .into_values()
-                    .flatten()
-                    .map(|i| i.id)
-                    .collect();
-                if self.page == Page::Today && !self.selection.review && self.show_completed {
-                    ids.extend(
-                        self.items
-                            .iter()
-                            .filter(|i| i.done && agenda::counts_today(i, today))
-                            .map(|i| i.id),
-                    );
-                }
-                ids
-            }
+            Page::Agenda | Page::Review | Page::Completed => self
+                .groups(today)
+                .into_values()
+                .flatten()
+                .map(|i| i.id)
+                .collect(),
             _ => vec![],
         }
     }
@@ -370,6 +358,8 @@ fn range_completion_and_undo_include_generated_occurrences() {
         .map(|i| i.id)
         .collect();
     for i in items.iter().filter(|i| ids.contains(&i.id)) {
+        db.commit(Change::Deadline(i.id, Some(day - Duration::days(1))))
+            .unwrap();
         db.commit(Change::Edit(
             i.id,
             i.title.clone(),
@@ -386,7 +376,7 @@ fn range_completion_and_undo_include_generated_occurrences() {
     let win =
         app.add_window(|w, cx| Board::new(db.clone(), db.load().unwrap(), vec![], true, w, cx));
     win.update(&mut app, |b, w, cx| {
-        b.page = Page::Today;
+        b.page = Page::Review;
         b.list_keys("down", w, cx);
         b.select_row(ids[1], true, w, cx);
         assert_eq!(b.selection.ids, ids[..2]);

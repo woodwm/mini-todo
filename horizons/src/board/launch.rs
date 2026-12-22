@@ -54,7 +54,7 @@ impl Launch {
         let page = [
             ("--settings", Page::Settings),
             ("--trash", Page::Trash),
-            ("--today", Page::Today),
+            ("--today", Page::Day),
             ("--upcoming", Page::Agenda),
             ("--hours", Page::Day),
             ("--inbox", Page::Inbox),
@@ -93,7 +93,7 @@ impl Launch {
 
     pub(super) fn initial_page(self, projects: &[Project], startup: Option<&str>) -> Page {
         if self.review {
-            return Page::Today;
+            return Page::Review;
         }
         if self.profile == Profile::BoardDemo
             && let Some(board) = projects
@@ -103,7 +103,7 @@ impl Launch {
             return Page::Project(board.id);
         }
         self.page.unwrap_or(match startup {
-            Some("Today") => Page::Today,
+            Some("Today" | "Day") => Page::Day,
             Some("Inbox") => Page::Inbox,
             _ => Page::Horizons,
         })
@@ -199,7 +199,8 @@ mod tests {
         for (startup, page) in [
             (None, Page::Horizons),
             (Some("unknown"), Page::Horizons),
-            (Some("Today"), Page::Today),
+            (Some("Today"), Page::Day),
+            (Some("Day"), Page::Day),
             (Some("Inbox"), Page::Inbox),
         ] {
             assert!(launch.initial_page(&[], startup) == page);
@@ -232,7 +233,7 @@ mod tests {
             ("--inbox", "Inbox"),
             ("--hours", "Day"),
             ("--upcoming", "Agenda"),
-            ("--today", "Today focus"),
+            ("--today", "Day"),
             ("--trash", "Trash"),
             ("--settings", "Settings"),
         ] {
@@ -262,7 +263,7 @@ mod tests {
             (&["--demo", "--calendar"][..], Page::CalendarGrid, false),
             (
                 &["--demo", "--calendar", "--review", "--find"][..],
-                Page::Today,
+                Page::Review,
                 true,
             ),
         ] {
@@ -272,7 +273,7 @@ mod tests {
             window
                 .update(&mut app, |board, _, _| {
                     assert!(board.page == expected);
-                    assert_eq!(board.selection.review, review);
+                    assert_eq!(board.page == Page::Review, review);
                     assert_eq!(
                         matches!(board.editors.panel, Some(Panel::Search(None, _))),
                         review
@@ -305,7 +306,7 @@ mod tests {
         assert!(parse(&["--demo"]).initial_page(&projects, Some("Inbox")) == Page::Inbox);
         let review = parse(&["--board-demo", "--review"]);
         let expected = if cfg!(feature = "preview") {
-            Page::Today
+            Page::Review
         } else {
             Page::Project(3)
         };

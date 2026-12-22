@@ -89,7 +89,7 @@ fn keyboard_opens_calendar_submenu_and_chooses_day() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = TestAppContext::single();
     let (board, cx) = menu_window(&mut app, dir.path(), size(px(1200.), px(720.)));
-    cx.simulate_keystrokes("f10 right right down down down down down down right");
+    cx.simulate_keystrokes("f10 right right down down down down down right");
     draw(cx);
     assert!(cx.debug_bounds("windows-submenu").is_some());
     cx.simulate_keystrokes("enter");
@@ -133,7 +133,7 @@ fn narrow_calendar_flyout_fits_beside_the_parent_without_moving_it() {
     cx.simulate_keystrokes("alt-v");
     draw(cx);
     let parent = cx.debug_bounds("windows-popup").unwrap();
-    cx.simulate_keystrokes("down down down down down right");
+    cx.simulate_keystrokes("down down down down right");
     draw(cx);
     let child = cx.debug_bounds("windows-submenu").unwrap();
     assert_eq!(cx.debug_bounds("windows-popup"), Some(parent));

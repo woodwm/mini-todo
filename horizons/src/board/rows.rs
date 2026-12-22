@@ -59,7 +59,7 @@ impl Board {
     pub(super) fn row(&self, item: &Item, p: Palette, cx: &mut Context<Self>) -> Div {
         let (id, lane) = (item.id, item.lane);
         let (done, total) = item.progress;
-        let focus_list = matches!(self.page, Page::Inbox | Page::Today);
+        let focus_list = matches!(self.page, Page::Inbox | Page::Review);
         let count_only = focus_list || matches!(self.page, Page::Project(_));
         let grouped_deadline = self.page == Page::Agenda
             && item.deadline.is_some()
@@ -83,15 +83,10 @@ impl Board {
             .rounded_md()
             .when(selected, |s| s.bg(p.wash))
             .when(
-                !self.selection.review
-                    && matches!(
-                        self.page,
-                        Page::Today
-                            | Page::Agenda
-                            | Page::Inbox
-                            | Page::Project(_)
-                            | Page::Horizons
-                    ),
+                matches!(
+                    self.page,
+                    Page::Agenda | Page::Inbox | Page::Project(_) | Page::Horizons
+                ),
                 |row| {
                     // Keep the handle inside the gutter, without an extra flex gap.
                     row.pl_4().when(!item.done, |row| {
@@ -206,7 +201,7 @@ impl Board {
                         )
                     })
                     .when_some(
-                        item.parent.filter(|_| self.selection.review),
+                        item.parent.filter(|_| self.page == Page::Review),
                         |s, parent| {
                             s.child(
                                 div()

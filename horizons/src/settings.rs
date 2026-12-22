@@ -107,9 +107,9 @@ impl Board {
     pub(super) fn start_guide(&self, p: Palette, cx: &mut Context<Self>) -> Div {
         let tip = match self.page {
             Page::Inbox => {
-                "Type a task and press Return. Choose Today when you’re ready to work on it."
+                "Type a task and press Return. Choose Do today when you’re ready to work on it."
             }
-            Page::Today => "Star a task to focus on it. Click the circle when you finish.",
+            Page::Day => "Drag a task onto the timeline to schedule it.",
             Page::Horizons => {
                 "Add goals by day, week or month. Use Inbox for ideas without a date."
             }
@@ -798,7 +798,7 @@ impl Board {
             let daily = self.tools.daily;
             let startup = ui::segments(p).w_full().max_w(px(320.)).children(
                 ["Horizons", "Today", "Inbox"].into_iter().map(|name| {
-                    let label = if name == "Today" { "Today focus" } else { name };
+                    let label = if name == "Today" { "Day" } else { name };
                     setting_choice("Startup", label, self.tools.startup == name, p)
                         .on_click(cx.listener(move |b, _, _, cx| b.preference("startup", name, cx)))
                 }),
@@ -1154,7 +1154,7 @@ fn failed_reload_after_restore_blocks_stale_edits() {
         b.capture
             .update(cx, |input, cx| input.set_value("Keep on failure", w, cx));
         b.page = Page::Settings;
-        b.sync_capture(today, w, cx);
+        b.sync_capture(w, cx);
         b.request_restore(dir.path().join("missing.db"), cx);
         assert!(matches!(b.drafts.review, Some(drafts::Review::Restore(_))));
         b.confirm_discard(cx);

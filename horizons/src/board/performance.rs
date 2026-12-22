@@ -27,7 +27,7 @@ fn switch(board: Entity<Board>, window: &Window, step: usize) {
                     "inbox"
                 }
                 1 => {
-                    b.page = Page::Today;
+                    b.view_today(window, cx);
                     "today"
                 }
                 2 => {
