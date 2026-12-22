@@ -548,7 +548,10 @@ impl Board {
     }
 
     fn update_settings(&self, p: Palette, cx: &mut Context<Self>) -> Div {
+        use crate::updates::Download;
+
         let updates = &self.updates;
+        let busy = updates.download.busy();
         let last_check = updates
             .prefs
             .last_checked
@@ -574,17 +577,16 @@ impl Board {
                 )
                 .on_click(cx.listener(|b, _, _, cx| b.toggle_updates(cx))),
             )
-            .when_else(
-                updates.checking,
-                |row| row.child(div().text_color(p.muted).child("Checking…")),
-                |row| {
-                    row.child(
-                        ui::secondary("check-updates", "Check for updates", p)
-                            .bg(p.wash)
-                            .on_click(cx.listener(|b, _, _, cx| b.check_updates(cx))),
-                    )
-                },
-            );
+            .when(updates.checking, |row| {
+                row.child(div().text_color(p.muted).child("Checking…"))
+            })
+            .when(!updates.checking && !busy, |row| {
+                row.child(
+                    ui::secondary("check-updates", "Check for updates", p)
+                        .bg(p.wash)
+                        .on_click(cx.listener(|b, _, _, cx| b.check_updates(cx))),
+                )
+            });
         let section = div()
             .flex()
             .flex_col()
@@ -602,25 +604,106 @@ impl Board {
             "https://github.com/woodwm/mini-todo/releases/tag/v{}",
             release.version
         );
-        let actions = div()
-            .flex()
-            .flex_wrap()
-            .gap_2()
-            .items_center()
-            .children(
-                release
-                    .downloads
-                    .iter()
-                    .enumerate()
-                    .map(|(index, (label, link))| {
-                        let link = link.clone();
-                        let label = format!("Download {label}");
-                        ui::primary_button(("download-update", index), p)
-                            .aria_label(label.clone())
-                            .child(label)
-                            .on_click(move |_, _, cx| cx.open_url(&link))
-                    }),
+        let mut actions = div().flex().flex_wrap().gap_2().items_center();
+        let mut section = section
+            .child(
+                div()
+                    .mt_1()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child(format!("Bearing {} is available", release.version)),
             )
+            .when(!release.notes.is_empty(), |s| {
+                s.child(div().line_clamp(4).child(release.notes.clone()))
+            });
+        match &updates.download {
+            Download::Idle | Download::Failed(_) => {
+                let verb = if let Download::Failed(error) = &updates.download {
+                    section = section.child(error.clone());
+                    "Retry"
+                } else {
+                    "Download"
+                };
+                if !updates.checking {
+                    for (index, (label, _)) in release.downloads.iter().enumerate() {
+                        let label = format!("{verb} {label}");
+                        actions = actions.child(
+                            ui::primary_button(("download-update", index), p)
+                                .aria_label(label.clone())
+                                .child(label)
+                                .on_click(
+                                    cx.listener(move |b, _, _, cx| b.download_update(index, cx)),
+                                ),
+                        );
+                    }
+                }
+            }
+            Download::Running {
+                received, total, ..
+            } => {
+                let mb = |bytes: u64| bytes as f64 / 1_000_000.;
+                let total = total.filter(|&n| n > 0);
+                let fraction = total.map(|n| (*received as f32 / n as f32).min(1.));
+                let status = match (total, fraction) {
+                    (Some(n), _) if *received >= n => "Verifying download…".to_owned(),
+                    (Some(n), Some(f)) => format!(
+                        "Downloading {:.0}% · {:.1} of {:.1} MB",
+                        (100. * f).floor(),
+                        mb(*received),
+                        mb(n)
+                    ),
+                    _ if *received == 0 => "Preparing download…".to_owned(),
+                    _ => format!("Downloading · {:.1} MB", mb(*received)),
+                };
+                section = section.child(
+                    div()
+                        .id("download-progress")
+                        .role(Role::ProgressIndicator)
+                        .aria_label("Bearing update")
+                        .aria_value(status.clone())
+                        .child(status)
+                        .when_some(fraction, |s, f| {
+                            s.child(
+                                div()
+                                    .mt_1()
+                                    .w_full()
+                                    .h(px(5.))
+                                    .rounded_full()
+                                    .bg(p.line)
+                                    .child(
+                                        div().h_full().w(relative(f)).rounded_full().bg(p.accent),
+                                    ),
+                            )
+                        }),
+                );
+                actions = actions.child(
+                    ui::secondary("cancel-update", "Cancel", p)
+                        .aria_label("Cancel download")
+                        .debug_selector(|| "cancel-update".into())
+                        .on_click(cx.listener(|b, _, _, cx| b.cancel_download(cx))),
+                );
+            }
+            Download::Cancelling => section = section.child("Cancelling download…"),
+            Download::Opening => section = section.child("Checking package before opening…"),
+            Download::Ready(_) => {
+                section = section.child(if crate::updates::signed() {
+                    "Download complete · Signature and SHA-256 checksum verified"
+                } else {
+                    "Download complete · SHA-256 checksum verified"
+                });
+                if !updates.checking {
+                    actions = actions
+                        .child(
+                            ui::primary("open-download", "Open package", p)
+                                .on_click(cx.listener(|b, _, _, cx| b.open_download(cx))),
+                        )
+                        .child(
+                            ui::secondary("reveal-download", "Show in folder", p)
+                                .on_click(cx.listener(|b, _, _, cx| b.reveal_download(cx))),
+                        );
+                }
+            }
+        }
+        let actions = actions
             .child(
                 ui::secondary("release-notes", "Release notes ↗", p)
                     .on_click(move |_, _, cx| cx.open_url(&url)),
@@ -642,17 +725,7 @@ impl Board {
                     )
                 },
             );
-        section
-            .child(
-                div()
-                    .mt_1()
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .child(format!("Bearing {} is available", release.version)),
-            )
-            .when(!release.notes.is_empty(), |s| {
-                s.child(div().line_clamp(4).child(release.notes.clone()))
-            })
-            .child(actions)
+        section.child(actions)
     }
 
     pub(super) fn tools_page(&self, p: Palette, cx: &mut Context<Self>) -> impl IntoElement {
@@ -1283,9 +1356,26 @@ fn update_controls_on_narrow_windows() {
         cx.simulate_click(bounds.center(), Modifiers::default());
         cx.update(|w, cx| w.draw(cx).clear(cx));
     }
-    cx.update(|_, cx| {
-        let updates = &board.read(cx).updates;
-        assert!(!updates.prefs.automatic);
-        assert!(updates.snoozed());
+    let cancel = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    cx.update(|w, cx| {
+        board.update(cx, |b, _| {
+            assert!(!b.updates.prefs.automatic);
+            assert!(b.updates.snoozed());
+            b.updates.download = crate::updates::Download::Running {
+                received: 24_600_000,
+                total: Some(41_000_000),
+                cancel: cancel.clone(),
+            };
+        });
+        w.draw(cx).clear(cx);
+        board.read(cx).tools.scroll.scroll_to_bottom();
+        w.draw(cx).clear(cx);
     });
+    let bounds = cx.debug_bounds("cancel-update").unwrap();
+    assert!(
+        bounds.left() >= px(0.) && bounds.right() <= px(480.),
+        "{bounds:?}"
+    );
+    cx.simulate_click(bounds.center(), Modifiers::default());
+    assert!(cancel.load(std::sync::atomic::Ordering::Relaxed));
 }

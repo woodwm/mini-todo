@@ -7,7 +7,7 @@ use std::{io::Read, time::Duration};
 const INSTALLED: &str = env!("CARGO_PKG_VERSION");
 const API: &str = "https://api.github.com/repos/woodwm/mini-todo/releases";
 const DOWNLOAD: &str = "https://github.com/woodwm/mini-todo/releases/download";
-const TARGET: (&str, &str) = (std::env::consts::OS, std::env::consts::ARCH);
+pub(super) const TARGET: (&str, &str) = (std::env::consts::OS, std::env::consts::ARCH);
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 pub(crate) struct Release {
@@ -16,9 +16,12 @@ pub(crate) struct Release {
     pub downloads: Vec<(String, String)>,
 }
 
-fn packages(version: &str, target: (&str, &str)) -> Vec<(&'static str, String)> {
+pub(super) fn packages(version: &str, target: (&str, &str)) -> Vec<(&'static str, String)> {
     match target {
-        ("macos", "aarch64") => vec![("DMG", format!("Bearing-{version}.dmg"))],
+        ("macos", "aarch64") => vec![
+            ("DMG", format!("Bearing-{version}-macOS-arm64.dmg")),
+            ("DMG", format!("Bearing-{version}.dmg")),
+        ],
         ("windows", "x86_64") => vec![("ZIP", format!("bearing-{version}-windows-x86_64.zip"))],
         ("linux", "x86_64") => [("DEB", "deb"), ("RPM", "rpm"), ("TAR.GZ", "tar.gz")]
             .map(|(label, ext)| (label, format!("bearing-{version}-linux-x86_64.{ext}")))
@@ -66,11 +69,13 @@ fn candidate(entry: Entry, target: (&str, &str)) -> Option<(Version, Release)> {
     let version = entry.tag_name.strip_prefix('v')?;
     let v = newer(version)?;
     // Construct the links locally, never pass arbitrary API URLs to the browser.
-    let downloads: Vec<_> = packages(version, target)
+    let mut downloads: Vec<_> = packages(version, target)
         .into_iter()
         .filter(|(_, file)| entry.assets.iter().any(|a| a.name == *file))
         .map(|(label, file)| (label.to_owned(), format!("{DOWNLOAD}/v{version}/{file}")))
         .collect();
+    // Both names can appear during a migration. Prefer the architecture-specific DMG.
+    downloads.dedup_by(|a, b| a.0 == b.0);
     if downloads.is_empty() {
         return None;
     }
@@ -167,6 +172,7 @@ mod tests {
     #[test]
     fn selects_only_matching_packages() {
         for (target, file, label) in [
+            (MAC, "Bearing-99.0.0-macOS-arm64.dmg", "DMG"),
             (MAC, "Bearing-99.0.0.dmg", "DMG"),
             (
                 ("windows", "x86_64"),
@@ -186,6 +192,17 @@ mod tests {
             );
             assert!(candidate(entry("v99.0.0", file), ("linux", "aarch64")).is_none());
         }
+    }
+
+    #[test]
+    fn prefers_arm64_dmg_without_duplicate_actions() {
+        let mut release = entry("v99.0.0", "Bearing-99.0.0.dmg");
+        let name = "Bearing-99.0.0-macOS-arm64.dmg";
+        release.assets.push(Asset { name: name.into() });
+        let (_, release) = candidate(release, MAC).unwrap();
+        assert_eq!(release.downloads.len(), 1);
+        assert!(release.downloads[0].1.ends_with(name));
+        assert!(candidate(entry("v99.0.0", "Bearing-99.0.0-macOS-x86_64.dmg"), MAC).is_none());
     }
 
     #[test]

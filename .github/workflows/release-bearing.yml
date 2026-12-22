@@ -46,12 +46,17 @@ jobs:
           gh run download "$run" --name bearing-release --dir packages
           cd packages
           sha256sum --check --strict SHA256SUMS.txt
-          test -s "Bearing-$version.dmg"
+          test -s "Bearing-$version-macOS-arm64.dmg"
           for suffix in windows-x86_64.zip linux-x86_64.{deb,rpm,tar.gz}; do
             test -s "bearing-$version-$suffix"
           done
           sha256sum Bearing-*.dmg bearing-* | diff - SHA256SUMS.txt
           test "$(wc -l < SHA256SUMS.txt)" -eq 5
+
+      - name: Sign release checksums when a public key is pinned
+        env:
+          BEARING_UPDATE_SIGNING_KEY: ${{ secrets.BEARING_UPDATE_SIGNING_KEY }}
+        run: bash horizons/scripts/sign-release.sh horizons/update-public-key.hex packages/SHA256SUMS.txt
 
       - name: Create an unpublished draft
         env:
@@ -59,4 +64,21 @@ jobs:
         run: |
           flags=(--draft --verify-tag --title "Bearing $GITHUB_REF_NAME" --notes-file ".github/release-notes/$GITHUB_REF_NAME.md")
           if [[ "${GITHUB_REF_NAME%%+*}" == *-* ]]; then flags+=(--prerelease); fi
-          gh release create "$GITHUB_REF_NAME" "${flags[@]}" packages/Bearing-*.dmg packages/bearing-* packages/SHA256SUMS.txt
+          version=${GITHUB_REF_NAME#v}
+          assets=("packages/Bearing-$version-macOS-arm64.dmg" packages/bearing-"$version"-* packages/SHA256SUMS.txt)
+          if [[ -s horizons/update-public-key.hex ]]; then
+            test -s packages/SHA256SUMS.txt.sig
+            assets+=(packages/SHA256SUMS.txt.sig)
+          fi
+          gh release create "$GITHUB_REF_NAME" "${flags[@]}" "${assets[@]}"
+
+      - name: Verify uploaded draft assets against the tested files
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          export LC_ALL=C
+          (cd packages && sha256sum *) | sort > expected.txt
+          gh release view "$GITHUB_REF_NAME" --json assets,isDraft,tagName > draft.json
+          jq -e --arg tag "$GITHUB_REF_NAME" '.isDraft and .tagName == $tag' draft.json
+          jq -r '.assets[] | [(.digest | sub("^sha256:"; "")), .name] | join("  ")' draft.json | sort > uploaded.txt
+          diff -u expected.txt uploaded.txt

@@ -17,7 +17,7 @@ mkdir "$dest"
   test -s Bearing.dmg
 )
 cp "$src/bearing-windows-x86_64.zip" "$dest/bearing-$version-windows-x86_64.zip"
-cp "$src/Bearing.dmg" "$dest/Bearing-$version.dmg"
+cp "$src/Bearing.dmg" "$dest/Bearing-$version-macOS-arm64.dmg"
 for ext in deb rpm tar.gz; do
   cp "$src/bearing-$version-ubuntu-24.04-x86_64.$ext" "$dest/bearing-$version-linux-x86_64.$ext"
 done
