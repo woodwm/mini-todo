@@ -345,6 +345,15 @@ signatures. Keep signing subsequent releases with that key. Old builds
 without a pin continue to check only the checksum. This signature is
 separate from platform code signing and macOS notarization.
 
+## Application icon
+
+Edit [Dawn](assets/icons/dawn.svg) and run `cargo run --locked --example generate_icons`
+from this directory on macOS (requires `iconutil`). Commit the SVG and regenerated
+files in `assets/icons/` together. Normal builds use the checked-in icons.
+The macOS bundle adds Dock spacing through the ICNS artwork. Windows embeds the
+ICO in the desktop executable. Linux packages install the PNGs under the
+`com.woodwm.horizons` icon name.
+
 ## Local macOS build
 
 ```sh

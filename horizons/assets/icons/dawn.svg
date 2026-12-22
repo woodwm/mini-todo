@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <title>Bearing — Dawn</title>
+  <rect id="sky" width="1024" height="1024" rx="184" fill="#F8F8F7"/>
+  <path id="sun" d="M200 576 A312 312 0 0 1 824 576 Z" fill="#EDA173"/>
+  <rect id="horizon" x="160" y="640" width="704" height="56" rx="28" fill="#7392A3"/>
+</svg>

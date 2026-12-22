@@ -120,12 +120,32 @@ jobs:
           ./bundle-macos.sh --release
           app=target/release/Bearing.app
           plutil -extract NSCalendarsFullAccessUsageDescription raw "$app/Contents/Info.plist"
+          icon=$(plutil -extract CFBundleIconFile raw "$app/Contents/Info.plist")
+          cmp assets/icons/Bearing.icns "$app/Contents/Resources/$icon"
+          iconutil -c iconset assets/icons/Bearing.icns -o target/Bearing.iconset
           otool -L "$app/Contents/MacOS/Bearing" | grep -F '/EventKit.framework/'
           codesign --verify --strict "$app"
 
       - name: Build and verify macOS DMG and CLI archive
         if: runner.os == 'macOS'
         run: bash scripts/package-macos.sh target/release target/dist
+
+      - name: Verify the Windows icon resource loaded by GPUI
+        if: runner.os == 'Windows'
+        run: |
+          Add-Type -Name IconCheck -Namespace Bearing -MemberDefinition @'
+          [System.Runtime.InteropServices.DllImport("kernel32.dll", CharSet=System.Runtime.InteropServices.CharSet.Unicode)]
+          public static extern IntPtr LoadLibraryEx(string file, IntPtr reserved, uint flags);
+          [System.Runtime.InteropServices.DllImport("kernel32.dll", CharSet=System.Runtime.InteropServices.CharSet.Unicode)]
+          public static extern IntPtr FindResource(IntPtr module, IntPtr name, IntPtr type);
+          '@
+          $exe = (Resolve-Path 'target/release/bearing-desktop.exe').Path
+          $module = [Bearing.IconCheck]::LoadLibraryEx($exe, [IntPtr]::Zero, 2)
+          if ($module -eq [IntPtr]::Zero) { throw 'Cannot open bearing-desktop.exe' }
+          $group = [Bearing.IconCheck]::FindResource($module, [IntPtr]1, [IntPtr]14)
+          if ($group -eq [IntPtr]::Zero) {
+            throw 'Missing RT_GROUP_ICON 1 in bearing-desktop.exe'
+          }
 
       - name: Archive Windows desktop and CLI
         if: runner.os == 'Windows'
@@ -193,6 +213,13 @@ jobs:
           mkdir archive rpm
           tar -xzf ./*.tar.gz --strip-components=1 -C archive
           bsdtar -xf ./*.rpm -C rpm
+          for prefix in /usr archive/usr rpm/usr; do
+            id=com.woodwm.horizons
+            grep -Fx "Icon=$id" "$prefix/share/applications/$id.desktop"
+            for size in 16 32 48 64 128 256 512; do
+              test -s "$prefix/share/icons/hicolor/${size}x${size}/apps/$id.png"
+            done
+          done
           xvfb-run -a dbus-run-session -- bash -eu <<'SMOKE'
           for app in /usr/bin/bearing-desktop archive/usr/bin/bearing-desktop rpm/usr/bin/bearing-desktop; do
             echo "Testing $app"

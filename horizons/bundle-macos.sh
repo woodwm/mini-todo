@@ -17,7 +17,8 @@ if [ "${BEARING_EVENTKIT:-1}" = 0 ]; then
 fi
 cargo build --locked --target-dir target -p bearing -p bearing-cli "$@"
 contents=target/$profile/Bearing.app/Contents
-mkdir -p "$contents/MacOS"
+mkdir -p "$contents/MacOS" "$contents/Resources"
+cp assets/icons/Bearing.icns "$contents/Resources/Bearing.icns"
 cp "target/$profile/bearing-desktop" "$contents/MacOS/Bearing.new"
 mv "$contents/MacOS/Bearing.new" "$contents/MacOS/Bearing"
 cp "target/$profile/bearing" "$contents/MacOS/bearing-cli.new"
@@ -31,6 +32,7 @@ cat > "$contents/Info.plist" <<'PLIST'
 <key>CFBundleIdentifier</key><string>com.woodwm.horizons</string>
 <key>CFBundleName</key><string>Bearing</string>
 <key>CFBundleExecutable</key><string>Bearing</string>
+<key>CFBundleIconFile</key><string>Bearing.icns</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleVersion</key><string>1</string>
 <key>NSHighResolutionCapable</key><true/>

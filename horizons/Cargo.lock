@@ -561,6 +561,7 @@ dependencies = [
  "cc",
  "chrono",
  "dirs",
+ "embed-resource",
  "gpui-kit",
  "gpui-pre-macos",
  "gpui-pre-windows",
