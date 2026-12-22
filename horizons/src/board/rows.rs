@@ -119,7 +119,7 @@ impl Board {
                         s.child(
                             div()
                                 .text_xs()
-                                .text_color(if self.page == Page::Week {
+                                .text_color(if matches!(self.page, Page::Week | Page::Horizons) {
                                     p.muted
                                 } else {
                                     p.accent
@@ -211,9 +211,10 @@ impl Board {
                                 .when(
                                     !matches!(
                                         (self.page, lane),
-                                        (Page::Week, Horizon::Week)
+                                        (Page::Horizons, _)
+                                            | (Page::Week, Horizon::Week)
                                             | (Page::Month, Horizon::Month | Horizon::Week)
-                                            | (Page::Year, Horizon::Year)
+                                            | (Page::Year, Horizon::Year | Horizon::Month)
                                     ),
                                     |s| {
                                         s.child(
@@ -281,8 +282,7 @@ impl Board {
             .pr_3()
             .pt_3()
             .border_r_1()
-            .border_color(p.line)
-            .when(current_day, |s| s.bg(p.today))
+            .border_color(p.wash)
             .child(
                 div()
                     .group("period-header")
@@ -332,6 +332,18 @@ impl Board {
                                     .when(current_day, |s| s.text_color(p.accent))
                                     .child(calendar::relative_title(lane, date, today_date())),
                             )
+                            .when(current_day, |s| {
+                                s.child(
+                                    self.action("Expand ↗", p, cx, Self::view_today)
+                                        .debug_selector(|| "expand-today".into())
+                                        .aria_label("Expand today's tasks")
+                                        .tooltip(planning::hint("Expand today's tasks"))
+                                        .flex_shrink_0()
+                                        .px_1()
+                                        .text_xs()
+                                        .text_color(p.muted),
+                                )
+                            })
                             .when(supports_note, |s| s.child(self.note_pencil(place, p, cx))),
                     )
                     .when(lane != Horizon::Lifetime, |s| {
@@ -366,26 +378,16 @@ impl Board {
                     }))
                     .when(current_day, |s| {
                         let overdue = self.items.iter().filter(|i| i.overdue(date)).count();
-                        s.child(
-                            div()
-                                .flex()
-                                .items_center()
-                                .flex_wrap()
-                                .justify_between()
-                                .text_xs()
-                                .mb_1()
-                                .child(
-                                    self.action("Expand Today ↗", p, cx, Self::view_today)
-                                        .text_color(p.accent),
-                                )
-                                .when(overdue > 0, |s| {
-                                    s.child(
-                                        div()
-                                            .text_color(p.muted)
-                                            .child(format!("{overdue} overdue")),
-                                    )
-                                }),
-                        )
+                        s.when(overdue > 0, |s| {
+                            s.child(
+                                div()
+                                    .text_xs()
+                                    .text_color(p.muted)
+                                    .ml_2()
+                                    .mb_1()
+                                    .child(format!("{overdue} overdue")),
+                            )
+                        })
                     })
                     .when(
                         !today && earlier > 0 && lane.start(date) == lane.start(today_date()),

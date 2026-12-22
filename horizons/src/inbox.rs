@@ -127,8 +127,10 @@ impl Board {
         p: Palette,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let planner = matches!(self.page, Page::Week | Page::Month);
-        let label = if self.page == Page::Month {
+        let planner = self.page.is_planner();
+        let label = if self.page == Page::Year {
+            format!("Add goal for {}", place.date.format("%B %Y"))
+        } else if self.page == Page::Month {
             format!("Add goal for week {}", place.date.iso_week().week())
         } else if planner {
             format!("Add to {}", planning::day_label(place.date, today_date()))

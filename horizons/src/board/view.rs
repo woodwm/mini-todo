@@ -7,7 +7,7 @@ impl Board {
         let lane_width = width.max(1.) / count as f32;
         let first = (-f32::from(self.horizon_scroll.offset().x) / lane_width)
             .clamp(0., total - count as f32);
-        div().px_2().bg(p.wash).child(
+        div().px_2().bg(p.paper).child(
             div()
                 .relative()
                 .flex()
@@ -24,10 +24,11 @@ impl Board {
                         .rounded_md()
                         .cursor_pointer()
                         .py_1()
+                        .text_color(p.muted)
                         .when((first..first + count as f32).contains(&center), |s| {
-                            s.text_color(p.accent).font_weight(FontWeight::SEMIBOLD)
+                            s.text_color(p.ink).font_weight(FontWeight::SEMIBOLD)
                         })
-                        .hover(move |s| s.bg(p.paper).text_color(p.accent))
+                        .hover(move |s| s.bg(p.wash).text_color(p.ink))
                         .child(calendar::name(lane))
                         .on_click(cx.listener(move |b, _, _, cx| {
                             b.reveal_lane(lane);
@@ -546,4 +547,37 @@ fn breakpoint_matrix_keeps_primary_controls_in_view() {
     let details = cx.debug_bounds("details-panel").unwrap();
     assert!(details.top() >= cx.debug_bounds("header-new-task").unwrap().bottom());
     assert!(details.bottom() <= cx.debug_bounds("shortcuts-button").unwrap().top());
+}
+
+#[cfg(all(test, debug_assertions, target_os = "macos", feature = "preview"))]
+#[::core::prelude::v1::test]
+fn overview_expand_opens_today_only_for_the_current_date() {
+    let root = tempfile::tempdir().unwrap();
+    let day = today_date();
+    let db = Workspace::open(root.path(), false, day).unwrap();
+    let mut app = TestAppContext::single();
+    app.update(gpui_kit::init);
+    let (board, cx) = app.add_window_view(|w, cx| Board::new(db, vec![], vec![], false, w, cx));
+    let draw = |cx: &mut VisualTestContext| cx.update(|w, cx| w.draw(cx).clear(cx));
+    for width in [480., 600., 1180.] {
+        cx.simulate_resize(size(px(width), px(680.)));
+        draw(cx);
+        let button = cx.debug_bounds("expand-today").unwrap();
+        assert!(button.right() <= cx.debug_bounds("inline-add-Today-0").unwrap().right());
+        assert!(button.size.height <= px(34.));
+    }
+    board.update(cx, |b, cx| {
+        b.periods[Horizon::Today as usize] = day + Duration::days(1);
+        cx.notify();
+    });
+    draw(cx);
+    assert!(cx.debug_bounds("expand-today").is_none());
+    board.update(cx, |b, cx| {
+        b.periods[Horizon::Today as usize] = day;
+        cx.notify();
+    });
+    draw(cx);
+    let button = cx.debug_bounds("expand-today").unwrap();
+    cx.simulate_click(button.center(), Modifiers::default());
+    board.update(cx, |b, _| assert!(b.page == Page::Today));
 }
