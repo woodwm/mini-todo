@@ -1,7 +1,5 @@
 use super::*;
 
-#[cfg(test)]
-use bearing_core::service::agenda::counts_today;
 pub(super) use bearing_core::service::agenda::{next_date, today_workload, upcoming_date};
 
 type Groups<'a> = std::collections::BTreeMap<(usize, Option<NaiveDate>), Vec<&'a Item>>;
@@ -478,6 +476,8 @@ impl Board {
 #[cfg(all(test, target_os = "macos"))]
 #[::core::prelude::v1::test]
 fn overdue_progress_survives_edits_and_resets_tomorrow() {
+    use bearing_core::service::agenda::counts_today;
+
     let dir = tempfile::tempdir().unwrap();
     let today = NaiveDate::from_ymd_opt(2028, 2, 29).unwrap();
     let db = Workspace::open(dir.path(), false, today).unwrap();

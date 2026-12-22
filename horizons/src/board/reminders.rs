@@ -168,14 +168,12 @@ impl Board {
     }
 
     fn show_card(&mut self, alert: Alert, cx: &mut Context<Self>) -> bool {
-        if !self.reminders.cards.show(alert, cx) {
-            return false;
-        }
+        let shown = self.reminders.cards.show(alert, cx);
         #[cfg(target_os = "macos")]
-        if self.reminders.rules.sound {
+        if shown && self.reminders.rules.sound {
             notifications::play_sound();
         }
-        true
+        shown
     }
 
     fn sync_reminders(&mut self, cx: &mut Context<Self>) {
