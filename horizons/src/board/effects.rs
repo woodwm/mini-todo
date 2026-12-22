@@ -2,6 +2,7 @@ use super::*;
 
 // Compute these against the pre-save view. Apply them only after SQLite commits.
 struct SaveEffects {
+    created: Option<Placement>,
     moved: Option<i64>,
     capture: Option<(drafts::CaptureKey, String)>,
     keep_panel: bool,
@@ -159,6 +160,14 @@ impl Board {
             _ => None,
         };
         SaveEffects {
+            created: match change {
+                Change::Create {
+                    place,
+                    parent: None,
+                    ..
+                } if !command.is_undo() => Some(*place),
+                _ => None,
+            },
             moved,
             capture,
             keep_panel,
@@ -179,6 +188,7 @@ impl Board {
         cx: &mut Context<Self>,
     ) {
         let SaveEffects {
+            created,
             moved,
             capture,
             keep_panel,
@@ -191,6 +201,18 @@ impl Board {
             self.page = Page::Project(id)
         }
         self.ensure_valid_page();
+        if on_capture.is_none()
+            && let Some(place) = created
+            && matches!(
+                (self.page, place.lane),
+                (Page::Week, Horizon::Week)
+                    | (Page::Month, Horizon::Month)
+                    | (Page::Year, Horizon::Year)
+            )
+            && place.lane.start(place.date) == place.lane.start(self.selected)
+        {
+            self.goal_scroll.scroll_to_bottom();
+        }
 
         if on_capture.is_none()
             && let Some((key, text)) = capture

@@ -116,13 +116,20 @@ impl Board {
                         )
                     })
                     .when(item.schedule != Schedule::default(), |s| {
-                        s.child(div().text_xs().text_color(p.accent).child(
-                            if item.schedule.extra_days > 0 {
-                                planning::item_when(item, today_date())
-                            } else {
-                                hours::summary(item.schedule)
-                            },
-                        ))
+                        s.child(
+                            div()
+                                .text_xs()
+                                .text_color(if self.page == Page::Week {
+                                    p.muted
+                                } else {
+                                    p.accent
+                                })
+                                .child(if item.schedule.extra_days > 0 {
+                                    planning::item_when(item, today_date())
+                                } else {
+                                    hours::summary(item.schedule)
+                                }),
+                        )
                     })
                     .when(self.editors.panel.is_none(), |s| {
                         if self.page == Page::CalendarGrid {
@@ -201,14 +208,29 @@ impl Board {
                                 .mt_1()
                                 .text_size(px(11.))
                                 .text_color(p.muted)
-                                .child(
-                                    div().w(px(40.)).h(px(4.)).rounded_full().bg(p.line).child(
-                                        div()
-                                            .h_full()
-                                            .rounded_full()
-                                            .bg(p.accent)
-                                            .w(relative(done as f32 / total as f32)),
+                                .when(
+                                    !matches!(
+                                        (self.page, lane),
+                                        (Page::Week, Horizon::Week)
+                                            | (Page::Month, Horizon::Month | Horizon::Week)
+                                            | (Page::Year, Horizon::Year)
                                     ),
+                                    |s| {
+                                        s.child(
+                                            div()
+                                                .w(px(40.))
+                                                .h(px(4.))
+                                                .rounded_full()
+                                                .bg(p.line)
+                                                .child(
+                                                    div()
+                                                        .h_full()
+                                                        .rounded_full()
+                                                        .bg(p.accent)
+                                                        .w(relative(done as f32 / total as f32)),
+                                                ),
+                                        )
+                                    },
                                 )
                                 .child(format!("{done} of {total}")),
                         )

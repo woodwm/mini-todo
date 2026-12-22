@@ -75,12 +75,13 @@ impl Board {
             .items_center()
             .gap_2()
             .px_2()
-            .py_3()
+            .when(stacked, |s| s.py_1().flex_1())
+            .when(!stacked, |s| s.py_3())
             .border_b_1()
             .border_color(if selected { p.accent } else { p.line })
-            .when(today, |s| s.text_color(p.accent))
             .child(
                 div()
+                    .when(today, |s| s.text_color(p.accent))
                     .font_family("Georgia")
                     .text_size(px(22.))
                     .child(date.day().to_string()),
@@ -115,30 +116,33 @@ impl Board {
             date
         };
         let key = date.num_days_from_ce().cast_unsigned() as usize;
-        let today = date == lane.start(today_date()).unwrap();
 
-        let add = self.inline_add(Placement::new(lane, target), key, p, cx);
+        let mut rows = self
+            .items
+            .iter()
+            .filter(|item| {
+                if item.schedule.extra_days == 0 {
+                    return place.matches(item);
+                }
+                stacked
+                    && !weekly
+                    && item.day_range().is_some_and(|(a, b)| {
+                        let monday = Horizon::Week.start(self.selected).unwrap();
+                        date == a.max(monday) && date <= b
+                    })
+            })
+            .peekable();
+        // Keep the active editor full width even on an otherwise empty day.
+        let header_add = stacked
+            && rows.peek().is_none()
+            && !self.drafts.inline.is_some_and(|(page, active)| {
+                page == self.page && active.period_start() == place.period_start()
+            });
         let tasks = div()
             .id(("day-tasks", key))
             .pt_1()
             .when(!stacked, |s| s.flex_1().min_h_0().overflow_y_scroll())
-            .children(
-                self.items
-                    .iter()
-                    .filter(|item| {
-                        if item.schedule.extra_days == 0 {
-                            return place.matches(item);
-                        }
-                        stacked
-                            && !weekly
-                            && item.day_range().is_some_and(|(a, b)| {
-                                let monday = Horizon::Week.start(self.selected).unwrap();
-                                date == a.max(monday) && date <= b
-                            })
-                    })
-                    .map(|item| self.row(item, p, cx)),
-            )
-            .child(add);
+            .children(rows.map(|item| self.row(item, p, cx)));
         div()
             .id(("day", key))
             .email_drop(Destination::At(place), p, cx)
@@ -146,24 +150,51 @@ impl Board {
             .flex_col()
             .min_w_0()
             .px_1()
-            .when(stacked, |s| s.flex_shrink_0().border_b_1())
+            .when(stacked, |s| s.flex_shrink_0())
+            .when(stacked && !header_add, |s| s.border_b_1())
             .when(!stacked, |s| {
                 s.w(relative(width)).flex_shrink_0().border_r_1()
             })
-            .border_color(p.line)
-            .when(today, |s| s.bg(p.today))
+            .border_color(p.wash)
             .drag_over::<Dragged>(move |s, _, _, _| s.bg(p.line))
             .on_drop(cx.listener(move |this, d: &Dragged, _, cx| {
                 this.selected = target;
                 this.move_task(d.0, place, cx)
             }))
             .when(weekly, |s| {
-                s.child(self.week_heading(date, target, align_notes, p, cx))
+                let heading = self.week_heading(date, target, align_notes, stacked, p, cx);
+                if header_add {
+                    s.child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .child(heading)
+                            .child(self.inline_button(
+                                Placement::new(lane, target),
+                                key,
+                                true,
+                                p,
+                                cx,
+                            )),
+                    )
+                } else {
+                    s.child(heading)
+                }
             })
             .when(!weekly && stacked, |s| {
-                s.child(self.day_heading(date, true, p, cx))
+                s.child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .child(self.day_heading(date, true, p, cx))
+                        .when(header_add, |s| {
+                            s.child(self.inline_button(place, key, true, p, cx))
+                        }),
+                )
             })
-            .child(tasks)
+            .when(!header_add, |s| {
+                s.child(tasks.child(self.inline_add(Placement::new(lane, target), key, p, cx)))
+            })
     }
 
     pub(super) fn goals_bar(
@@ -174,55 +205,62 @@ impl Board {
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
         let unit = calendar::name(place.lane);
+        let cell_width = relative(if stacked { 0.5 } else { 0.25 });
         let goals = self.items.iter().filter(|i| place.matches(i));
         div()
             .id("planner-goals")
             .email_drop(Destination::At(place), p, cx)
             .flex()
-            .items_center()
-            .bg(p.wash)
+            .when(stacked, |s| s.flex_col().gap_1())
+            .when(!stacked, |s| s.items_center().gap_3())
+            .bg(p.field_hover)
             .rounded_md()
             .px_3()
             .py_1()
-            .gap_3()
             .flex_shrink_0()
             .drag_over::<Dragged>(move |s, _, _, _| s.bg(p.line))
             .on_drop(cx.listener(move |this, d: &Dragged, _, cx| this.move_task(d.0, place, cx)))
             .child(
                 div()
-                    .id("add-goal")
-                    .cursor_pointer()
-                    .text_color(p.accent)
-                    .py_2()
+                    .py_1()
                     .font_weight(FontWeight::SEMIBOLD)
-                    .child(format!("{unit} goals  ＋"))
-                    .on_click(cx.listener(move |this, e: &ClickEvent, w, cx| {
-                        this.add_at(place, e.position(), w, cx)
-                    })),
+                    .child(format!("{unit} goals")),
             )
             .child(
                 div()
                     .id("goals-scroll")
-                    .flex_1()
+                    .track_scroll(&self.goal_scroll)
+                    .when(!stacked, |s| s.flex_1())
                     .min_w_0()
-                    .max_h(px(112.))
+                    // Two filled compact rows plus the next Add goal slot.
+                    .max_h(px(if stacked { 156. } else { 112. }))
                     .overflow_y_scroll()
-                    .child(
+                    .flex()
+                    .flex_wrap()
+                    .items_start()
+                    .children(goals.map(|i| {
                         div()
-                            .flex()
-                            .flex_wrap()
-                            .items_center()
-                            .when(goals.clone().next().is_none(), |s| {
-                                s.child(div().text_xs().text_color(p.muted).child(format!(
-                                    "Drag a task here to plan it for the {}.",
-                                    unit.to_lowercase()
-                                )))
-                            })
-                            .children(goals.map(|i| {
-                                div()
-                                    .w(relative(if stacked { 0.5 } else { 0.25 }))
-                                    .min_w_0()
-                                    .child(self.row(i, p, cx))
+                            .w(cell_width)
+                            .min_w_0()
+                            .flex_shrink_0()
+                            .child(self.row(i, p, cx))
+                    }))
+                    .child(
+                        ui::keyboard_control(div().id("add-goal"), p)
+                            .debug_selector(|| "add-goal".into())
+                            .role(Role::Button)
+                            .aria_label(format!("Add to {unit} goals"))
+                            .cursor_pointer()
+                            .w(cell_width)
+                            .min_w_0()
+                            .flex_shrink_0()
+                            .rounded_md()
+                            .p_2()
+                            .text_color(p.muted)
+                            .hover(move |s| s.bg(p.wash).text_color(p.ink))
+                            .child("＋ Add goal")
+                            .on_click(cx.listener(move |this, e: &ClickEvent, w, cx| {
+                                this.add_at(place, e.position(), w, cx)
                             })),
                     ),
             )
@@ -233,7 +271,7 @@ impl Board {
         let (dates, title, place) = if weekly {
             (
                 calendar::weeks(self.selected),
-                planning::month_label(self.selected, today_date()),
+                self.selected.format("%B %Y").to_string(),
                 Placement::new(Horizon::Month, self.selected),
             )
         } else {
@@ -324,8 +362,6 @@ impl Board {
                                     .w(relative(widths[index]))
                                     .flex_shrink_0()
                                     .min_w_0()
-                                    .border_r_1()
-                                    .when(date == today_date(), |s| s.bg(p.today))
                                     .email_drop(Destination::At(day), p, cx)
                                     .drag_over::<Dragged>(move |s, _, _, _| s.bg(p.line))
                                     .on_drop(cx.listener(move |b, d: &Dragged, _, cx| {
@@ -365,4 +401,84 @@ fn week_boundaries() {
     );
     let leap = week_dates("2028-02-29".parse().unwrap());
     assert!(week_label(&leap).starts_with("28 Feb – 5 Mar"));
+}
+
+#[cfg(all(test, debug_assertions, target_os = "macos", feature = "preview"))]
+#[::core::prelude::v1::test]
+fn compact_week_add_opens_full_width_for_the_correct_day() {
+    let root = tempfile::tempdir().unwrap();
+    let day = NaiveDate::from_ymd_opt(2026, 12, 14).unwrap();
+    let db = Workspace::open(root.path(), false, day).unwrap();
+    let mut app = TestAppContext::single();
+    app.update(gpui_kit::init);
+    let (board, cx) = app.add_window_view(|w, cx| {
+        let mut b = Board::new(db.clone(), db.load().unwrap(), vec![], true, w, cx);
+        b.page = Page::Week;
+        b.selected = day + Duration::days(1);
+        b
+    });
+    let draw = |cx: &mut VisualTestContext| cx.update(|w, cx| w.draw(cx).clear(cx));
+    cx.simulate_resize(size(px(560.), px(680.)));
+    draw(cx);
+    let id = "inline-add-Today-739964"; // 14 December 2026, indexed by day from CE.
+    let button = cx.debug_bounds(id).unwrap();
+    assert!(button.center().x > px(480.));
+    cx.simulate_click(button.center(), Modifiers::default());
+    draw(cx);
+    assert!(cx.debug_bounds("inline-input").unwrap().size.width > px(440.));
+    board.update(cx, |b, _| {
+        assert_eq!(b.selected, day);
+        assert!(b.drafts.inline == Some((Page::Week, Placement::new(Horizon::Today, day))));
+    });
+}
+
+#[cfg(all(test, debug_assertions, target_os = "macos", feature = "preview"))]
+#[::core::prelude::v1::test]
+fn goal_button_advances_and_stays_visible_after_save() {
+    let root = tempfile::tempdir().unwrap();
+    let day = today_date();
+    let db = Workspace::open(root.path(), false, day).unwrap();
+    let mut app = TestAppContext::single();
+    app.update(gpui_kit::init);
+    let (board, cx) = app.add_window_view(|w, cx| {
+        let mut b = Board::new(db.clone(), db.load().unwrap(), vec![], true, w, cx);
+        b.page = Page::Month;
+        b
+    });
+    cx.simulate_resize(size(px(560.), px(680.)));
+    let draw = |cx: &mut VisualTestContext| cx.update(|w, cx| w.draw(cx).clear(cx));
+    draw(cx);
+    let first = cx.debug_bounds("add-goal").unwrap();
+    cx.simulate_click(first.center(), Modifiers::default());
+    draw(cx);
+    let place = Placement::new(Horizon::Month, day);
+    board.update(cx, |b, cx| {
+        let Some(Panel::Task(task)) = &b.editors.panel else {
+            panic!("Missing goal editor")
+        };
+        assert_eq!(
+            task.plan.read(cx).unwrap().0.period_start(),
+            place.period_start()
+        );
+    });
+    for index in 0..12 {
+        board.update(cx, |b, cx| {
+            b.create_task(
+                format!("Goal {index}"),
+                place,
+                None,
+                Schedule::default(),
+                cx,
+            )
+        });
+        cx.run_until_parked();
+        draw(cx);
+        draw(cx);
+        let add = cx.debug_bounds("add-goal").unwrap();
+        assert_eq!(add.left() > first.left(), index % 2 == 0);
+        board.update(cx, |b, _| {
+            assert_eq!(b.items.len(), index + 1);
+            assert!(add.bottom() <= b.goal_scroll.bounds().bottom() + px(1.));
+        });
+    }
 }

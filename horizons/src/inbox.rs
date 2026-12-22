@@ -116,18 +116,39 @@ impl Board {
                 .child(ui::field(&self.capture, false, p))
                 .into_any_element();
         }
+        self.inline_button(place, key, false, p, cx)
+    }
+
+    pub(super) fn inline_button(
+        &self,
+        place: Placement,
+        key: usize,
+        icon_only: bool,
+        p: Palette,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let planner = matches!(self.page, Page::Week | Page::Month);
+        let label = if self.page == Page::Month {
+            format!("Add goal for week {}", place.date.iso_week().week())
+        } else if planner {
+            format!("Add to {}", planning::day_label(place.date, today_date()))
+        } else {
+            format!("Add to {}", calendar::name(place.lane))
+        };
         div()
             .id(("inline", key))
             .role(Role::Button)
             .map(|el| ui::keyboard_control(el, p))
-            .aria_label(format!("Add to {}", calendar::name(place.lane)))
+            .aria_label(label.clone())
+            .when(icon_only, |s| s.tooltip(planning::hint(label)))
             .debug_selector(move || format!("inline-add-{:?}-{key}", place.lane))
             .cursor_pointer()
             .rounded_md()
             .p_2()
             .text_color(p.muted)
             .hover(move |s| s.bg(p.wash).text_color(p.accent))
-            .child("＋ Add")
+            .when(planner, |s| s.text_sm().text_color(p.muted.opacity(0.93)))
+            .child(if icon_only { "＋" } else { "＋ Add" })
             .on_click(cx.listener(move |this, _, w, cx| {
                 if this.busy() {
                     return;

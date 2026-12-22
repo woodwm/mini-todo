@@ -124,9 +124,13 @@ fn regular_day(day: NaiveDate) -> bool {
     )
 }
 
+fn block_height(start: u16, end: u16) -> f32 {
+    HOUR * f32::from((end - start).max(20)) / 60.
+}
+
 fn position(block: &Block<'_>) -> Div {
     let size = 1. / block.width as f32;
-    let height = HOUR * f32::from((block.end - block.start).max(20)) / 60.;
+    let height = block_height(block.start, block.end);
     div()
         .absolute()
         .left(relative(size * block.column as f32))
@@ -272,7 +276,7 @@ impl Board {
             .border_color(if start.is_multiple_of(60) {
                 p.line
             } else {
-                p.wash
+                p.field_hover
             })
             .hover(move |s| s.bg(p.today))
             .drag_over::<Dragged>(move |s, _, _, _| {
@@ -303,11 +307,20 @@ impl Board {
         id: i64,
         b: Block<'_>,
         conflict: bool,
+        column_width: f32,
         p: Palette,
         cx: &mut Context<Self>,
     ) -> Div {
         let item = self.item(id);
-        position(&b).child(
+        // Allow a 25px checkbox row, a second line and a gap between tasks.
+        let inline = block_height(b.start, b.end) < 46.;
+        let label = summary(item.schedule);
+        let time = div()
+            .text_xs()
+            .text_color(p.muted)
+            .truncate()
+            .child(label.clone());
+        position(&b).pb(px(2.)).child(
             div()
                 .id(("block", id as u64))
                 .role(Role::Button)
@@ -317,11 +330,10 @@ impl Board {
                 .overflow_hidden()
                 .occlude()
                 .rounded_md()
-                .bg(p.today)
-                .border_l_2()
-                .border_color(p.accent)
+                .bg(p.wash)
+                .tooltip(planning::hint(label))
                 .cursor_pointer()
-                .hover(move |s| s.bg(p.wash))
+                .hover(move |s| s.bg(p.line))
                 .drag_over::<Dragged>(move |s, _, _, _| s.bg(p.line))
                 .on_drop(cx.listener(move |this, d: &Dragged, _, cx| {
                     if d.0 != id {
@@ -341,7 +353,7 @@ impl Board {
                 .child(
                     div()
                         .flex()
-                        .items_center()
+                        .items_start()
                         .gap_1()
                         .child(self.tick(item, p, cx))
                         .when(conflict, |s| {
@@ -356,19 +368,24 @@ impl Board {
                         })
                         .child(
                             div()
+                                .flex()
                                 .flex_1()
                                 .min_w_0()
-                                .truncate()
-                                .when(item.done, |s| s.line_through().text_color(p.muted))
-                                .child(item.title.clone()),
+                                .pr_2()
+                                .when(!inline, |s| s.flex_col())
+                                .when(inline, |s| s.items_center().gap_1())
+                                .child(
+                                    div()
+                                        .min_w_0()
+                                        .when(inline, |s| s.flex_1())
+                                        .truncate()
+                                        .when(item.done, |s| s.line_through().text_color(p.muted))
+                                        .child(item.title.clone()),
+                                )
+                                .when(!inline || column_width >= 200., |s| {
+                                    s.child(time.when(inline, |t| t.max_w(relative(0.5))))
+                                }),
                         ),
-                )
-                .child(
-                    div()
-                        .px_2()
-                        .text_xs()
-                        .text_color(p.accent)
-                        .child(summary(item.schedule)),
                 ),
         )
     }
@@ -389,8 +406,6 @@ impl Board {
             })
             .cursor_pointer()
             .rounded_md()
-            .border_l_2()
-            .border_color(color)
             .bg(color.opacity(0.12))
             .hover(move |s| s.bg(color.opacity(0.22)))
             .overflow_hidden()
@@ -487,7 +502,10 @@ impl Board {
                 .and_then(WeakEntity::upgrade)
                 .is_some();
         let untimed = items.filter(|i| i.schedule.block.is_none());
-        let compact = content_width(w, self.sidebar) < 720.;
+        let width = content_width(w, self.sidebar);
+        let compact = width < 720.;
+        // Page padding, hour labels, and the wide untimed list plus its gap.
+        let timeline_width = width - 24. - 55. - if compact { 0. } else { 240. + 12. };
         let now = local_time();
         let count = untimed.clone().count();
         let preview = preview_rows(f32::from(workspace_size(w).height));
@@ -505,7 +523,7 @@ impl Board {
                 .px_2()
                 .py_1()
                 .rounded_md()
-                .text_color(p.accent)
+                .text_color(p.muted)
                 .hover(move |s| s.bg(p.line))
                 .child("+ Add")
                 .on_click(cx.listener(move |this, e: &ClickEvent, w, cx| {
@@ -516,7 +534,7 @@ impl Board {
             .flex()
             .items_center()
             .flex_shrink_0()
-            .text_color(p.accent)
+            .text_color(p.ink)
             .when(!compact, |s| {
                 s.child(div().py_1().px_2().child(heading.clone()))
             })
@@ -539,7 +557,7 @@ impl Board {
                             } else {
                                 "chevron-down"
                             },
-                            p.accent,
+                            p.muted,
                         ))
                         .child(heading.clone())
                         .on_click(cx.listener(move |b, _, _, cx| {
@@ -584,7 +602,7 @@ impl Board {
             .id("untimed")
             .email_drop(Destination::Hour(self.selected, None), p, cx)
             .rounded_md()
-            .bg(p.wash)
+            .bg(p.field_hover)
             .px_2()
             .py_1()
             .flex()
@@ -647,28 +665,7 @@ impl Board {
                             .child(self.slot(h * 60 + 30, p, cx)),
                     )
             }))
-            .child(div().absolute().left(px(55.)).right_0().top_0().children(
-                blocks.into_iter().map(|b| {
-                    match b.key {
-                        Key::Task(id) => {
-                            let conflict = show_conflicts
-                                && timed.iter().any(|e| {
-                                    e.busy && overlaps((e.start, e.end), (b.start, b.end))
-                                });
-                            self.task_block(id, b, conflict, p, cx)
-                        }
-                        // Remove only event hitboxes during task drags. The half-hour slots
-                        // beneath them then receive the drop without changing any geometry.
-                        Key::Event(event) => position(&b)
-                            .when(dragging_task, |s| {
-                                s.child(div().size_full().border_l_2().border_color(p.line))
-                            })
-                            .when(!dragging_task, |s| {
-                                s.child(self.event_card(event, p, cx).size_full())
-                            }),
-                    }
-                }),
-            ))
+            // Paint the time marker behind cards so it cannot strike through titles.
             .when(self.selected == now.date(), |s| {
                 s.child(
                     div()
@@ -679,9 +676,41 @@ impl Board {
                             HOUR * now.time().num_seconds_from_midnight() as f32 / 3600.
                         ))
                         .h(px(1.))
-                        .bg(p.accent),
+                        .bg(p.accent.opacity(0.65))
+                        .child(
+                            div()
+                                .absolute()
+                                .left(px(-3.))
+                                .top(px(-3.))
+                                .size(px(7.))
+                                .rounded_full()
+                                .bg(p.accent),
+                        ),
                 )
-            });
+            })
+            .child(div().absolute().left(px(55.)).right_0().top_0().children(
+                blocks.into_iter().map(|b| {
+                    match b.key {
+                        Key::Task(id) => {
+                            let conflict = show_conflicts
+                                && timed.iter().any(|e| {
+                                    e.busy && overlaps((e.start, e.end), (b.start, b.end))
+                                });
+                            let column_width = timeline_width / b.width as f32;
+                            self.task_block(id, b, conflict, column_width, p, cx)
+                        }
+                        // Remove only event hitboxes during task drags. The half-hour slots
+                        // beneath them then receive the drop without changing any geometry.
+                        Key::Event(event) => position(&b)
+                            .when(dragging_task, |s| {
+                                s.child(div().size_full().rounded_md().bg(p.wash))
+                            })
+                            .when(!dragging_task, |s| {
+                                s.child(self.event_card(event, p, cx).size_full())
+                            }),
+                    }
+                }),
+            ));
         div()
             .flex()
             .flex_col()

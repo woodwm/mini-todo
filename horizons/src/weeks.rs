@@ -10,15 +10,35 @@ pub(super) fn week_anchor(selected: NaiveDate, monday: NaiveDate) -> NaiveDate {
 }
 
 pub(super) fn week_progress(items: &[Item], monday: NaiveDate) -> String {
+    progress_label(items, monday).unwrap_or_else(|| "No week goals".into())
+}
+
+fn progress_label(items: &[Item], monday: NaiveDate) -> Option<String> {
     let place = Placement::new(Horizon::Week, monday);
     let goals = items.iter().filter(|item| place.matches(item));
     let total = goals.clone().count();
     let done = goals.filter(|item| item.done).count();
     match total {
-        0 => "No week goals".into(),
-        1 => format!("{done} of 1 week goal done"),
-        _ => format!("{done} of {total} week goals done"),
+        0 => None,
+        1 => Some(format!("{done} of 1 week goal done")),
+        _ => Some(format!("{done} of {total} week goals done")),
     }
+}
+
+fn month_week_range(start: NaiveDate, year: i32) -> String {
+    let end = start + Duration::days(6);
+    if start.month() == end.month() {
+        return format!("{}–{}", start.day(), end.format("%-d %b"));
+    }
+    let label = |date: NaiveDate| {
+        date.format(if date.year() == year {
+            "%-d %b"
+        } else {
+            "%-d %b %Y"
+        })
+        .to_string()
+    };
+    format!("{} – {}", label(start), label(end))
 }
 
 impl Board {
@@ -27,13 +47,19 @@ impl Board {
         monday: NaiveDate,
         target: NaiveDate,
         align_notes: bool,
+        stacked: bool,
         p: Palette,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
         let place = Placement::new(Horizon::Week, monday);
         let selected = Horizon::Week.start(self.selected) == Some(monday);
         let current = Horizon::Week.start(today_date()) == Some(monday);
-        let label = week_progress(&self.items, monday);
+        let label = if stacked {
+            progress_label(&self.items, monday)
+        } else {
+            Some(week_progress(&self.items, monday))
+        };
+        let range = month_week_range(monday, self.selected.year());
         div()
             .id((
                 "week-heading",
@@ -42,23 +68,29 @@ impl Board {
             .group("period-header")
             .cursor_pointer()
             .px_2()
-            .py_3()
+            .py_2()
+            .min_w_0()
+            .when(stacked, |s| s.w_full())
             .border_b_1()
             .border_color(if selected { p.accent } else { p.line })
-            .when(current, |s| s.text_color(p.accent))
             .hover(move |s| s.text_color(p.accent))
             .child(
                 div()
                     .flex()
                     .items_center()
-                    .justify_between()
+                    .gap_2()
                     .child(
                         div()
                             .font_family("Georgia")
-                            .text_size(px(21.))
+                            .when(current, |s| s.text_color(p.accent))
+                            .text_size(px(if stacked { 17. } else { 21. }))
                             .line_height(px(30.))
                             .child(format!("Week {}", monday.iso_week().week())),
                     )
+                    .when(stacked, |s| {
+                        s.child(div().text_sm().text_color(p.muted).child(range.clone()))
+                    })
+                    .child(div().flex_1())
                     .child(
                         div()
                             .flex()
@@ -68,11 +100,13 @@ impl Board {
                             .child("›"),
                     ),
             )
-            .child(planning::range_label(monday, monday + Duration::days(6)))
+            .when(!stacked, |s| s.child(div().text_xs().child(range)))
             .when(align_notes || self.has_note(place), |s| {
                 s.child(self.note_line(place, p, cx).h(px(20.)))
             })
-            .child(div().text_color(p.muted).text_xs().mt_1().child(label))
+            .when_some(label, |s, label| {
+                s.child(div().text_color(p.muted).text_xs().mt_1().child(label))
+            })
             .on_click(
                 cx.listener(move |this, _, w, cx| this.open_planner(Page::Week, target, w, cx)),
             )
@@ -96,4 +130,15 @@ fn boundary_week_keeps_month_and_placement() {
             assert_eq!(Horizon::Week.start(anchor), Some(monday));
         }
     }
+}
+
+#[core::prelude::v1::test]
+fn month_headers_show_only_years_outside_the_month_title() {
+    let monday = NaiveDate::from_ymd_opt(2026, 12, 28).unwrap();
+    assert_eq!(month_week_range(monday, 2026), "28 Dec – 3 Jan 2027");
+    assert_eq!(month_week_range(monday, 2027), "28 Dec 2026 – 3 Jan");
+    assert_eq!(
+        month_week_range(monday - Duration::days(7), 2026),
+        "21–27 Dec"
+    );
 }
