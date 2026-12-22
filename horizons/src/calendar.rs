@@ -83,10 +83,18 @@ pub(super) fn weeks(date: NaiveDate) -> Vec<NaiveDate> {
 }
 
 #[derive(Clone)]
-pub(super) struct Dragged(pub(super) i64, String, Duration);
+pub(super) struct Dragged(
+    pub(super) i64,
+    String,
+    Duration,
+    Option<planning::TaskRowPreview>,
+);
 impl Render for Dragged {
-    fn render(&mut self, window: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        drag_preview(window, self.1.replace(['\r', '\n'], " "))
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        match &self.3 {
+            Some(row) => row.view(window, cx, None).into_any_element(),
+            None => drag_preview(window, self.1.replace(['\r', '\n'], " ")).into_any_element(),
+        }
     }
 }
 
@@ -230,6 +238,34 @@ impl Board {
         offset: Duration,
         cx: &Context<Self>,
     ) -> Stateful<Div> {
+        self.drag_task(el, item, offset, None, cx)
+    }
+
+    pub(super) fn task_row_drag(
+        &self,
+        el: Stateful<Div>,
+        item: &Item,
+        p: Palette,
+        layout: &planning::RowDragLayout,
+        cx: &Context<Self>,
+    ) -> Stateful<Div> {
+        let offset = if self.page == Page::CalendarGrid {
+            item.day_range()
+                .map_or(Duration::zero(), |(start, _)| self.selected - start)
+        } else {
+            Duration::zero()
+        };
+        self.drag_task(el, item, offset, Some((p, layout.clone())), cx)
+    }
+
+    fn drag_task(
+        &self,
+        el: Stateful<Div>,
+        item: &Item,
+        offset: Duration,
+        row: Option<(Palette, planning::RowDragLayout)>,
+        cx: &Context<Self>,
+    ) -> Stateful<Div> {
         // The preview owns the drag lifetime, including Escape and drops outside the window.
         let dim = cx.has_active_drag()
             && self
@@ -239,9 +275,13 @@ impl Board {
                 .is_some_and(|drag| drag.read(cx).0 == item.id);
         let board = cx.weak_entity();
         el.when(dim, |s| s.opacity(0.55)).on_drag(
-            Dragged(item.id, item.title.clone(), offset),
+            Dragged(item.id, item.title.clone(), offset, None),
             move |drag, _, _, cx| {
-                let preview = cx.new(|_| drag.clone());
+                let mut drag = drag.clone();
+                drag.3 = row.as_ref().map(|(p, layout)| {
+                    planning::TaskRowPreview::new(drag.0, board.clone(), *p, layout)
+                });
+                let preview = cx.new(|_| drag);
                 let _ = board.update(cx, |b, cx| {
                     b.task_drag = Some(preview.downgrade());
                     cx.notify();

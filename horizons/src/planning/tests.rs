@@ -145,7 +145,7 @@ fn reorder_drag_matches_the_task_row_and_accepts_the_row_gutter() {
         cx.simulate_mouse_move(destination, MouseButton::Left, Modifiers::default());
         draw(cx);
 
-        let preview = cx.debug_bounds("reorder-drag-preview").unwrap();
+        let preview = cx.debug_bounds("task-row-drag-preview").unwrap();
         assert_eq!(preview.size, source_bounds.size);
         assert!(
             !preview.intersects(&target_bounds),
@@ -164,19 +164,72 @@ fn reorder_drag_matches_the_task_row_and_accepts_the_row_gutter() {
         if cancel {
             cx.simulate_mouse_move(source, MouseButton::Left, Modifiers::default());
             draw(cx);
-            let preview = cx.debug_bounds("reorder-drag-preview").unwrap();
+            let preview = cx.debug_bounds("task-row-drag-preview").unwrap();
             assert_eq!(preview.origin, source + point(px(10.), px(12.)));
             cx.simulate_keystrokes("escape");
         }
         cx.simulate_mouse_up(destination, MouseButton::Left, Modifiers::default());
         draw(cx);
-        assert!(cx.debug_bounds("reorder-drag-preview").is_none());
+        assert!(cx.debug_bounds("task-row-drag-preview").is_none());
         if cancel {
             assert_eq!(order(), [first, second]);
         } else {
             assert_eq!(order(), [second, first]);
         }
     }
+}
+
+#[cfg(debug_assertions)]
+#[core::prelude::v1::test]
+fn dragging_a_task_title_between_horizons_keeps_the_full_row_preview() {
+    let root = tempfile::tempdir().unwrap();
+    let day = today_date();
+    let db = Workspace::open(root.path(), false, day).unwrap();
+    let title = "Work on the initial draft of the paper and incorporate reviewer feedback";
+    db.commit(Change::Create {
+        title: title.into(),
+        place: Placement::new(Horizon::Today, day),
+        parent: None,
+        schedule: Schedule::default(),
+        project: None,
+    })
+    .unwrap();
+    let id = db.load().unwrap()[0].id;
+    db.commit(Change::Deadline(id, Some(day))).unwrap();
+    let tasks = db.load().unwrap();
+    let mut app = TestAppContext::single();
+    app.update(gpui_kit::init);
+    let (_, cx) = app.add_window_view(|w, cx| Board::new(db.clone(), tasks, vec![], false, w, cx));
+    let draw = |cx: &mut VisualTestContext| {
+        cx.run_until_parked();
+        cx.update(|w, cx| w.draw(cx).clear(cx));
+    };
+    cx.simulate_resize(size(px(760.), px(540.)));
+    draw(cx);
+
+    let selector: &'static str = format!("reorder-row-{id}").leak();
+    let source = cx.debug_bounds(selector).unwrap();
+    // Grab the title itself, past the reorder handle and the checkbox.
+    let start = source.origin + point(px(60.), px(12.));
+    let week = cx.debug_bounds("lane-header-Week").unwrap();
+    let destination = point(week.center().x, week.bottom() + px(50.));
+    cx.simulate_mouse_down(start, MouseButton::Left, Modifiers::default());
+    cx.simulate_mouse_move(destination, MouseButton::Left, Modifiers::default());
+    draw(cx);
+    let preview = cx.debug_bounds("task-row-drag-preview").unwrap();
+    assert_eq!(preview.size, source.size);
+    assert!(preview.size.height > px(45.));
+    assert!(cx.debug_bounds("task-drag-preview").is_none());
+
+    cx.simulate_mouse_up(destination, MouseButton::Left, Modifiers::default());
+    draw(cx);
+    assert!(cx.debug_bounds("task-row-drag-preview").is_none());
+    let saved = db.load().unwrap();
+    assert_eq!(saved[0].id, id);
+    assert_eq!(saved[0].title, title);
+    assert_eq!(saved[0].lane, Horizon::Week);
+    assert_eq!(saved[0].period, Horizon::Week.start(day));
+    assert_eq!(saved[0].deadline, Some(day));
 }
 
 #[core::prelude::v1::test]

@@ -62,7 +62,7 @@ impl Board {
         self.task_row(item, p, Some(cx))
     }
 
-    pub(super) fn reorder_preview_row(&self, item: &Item, p: Palette) -> Div {
+    pub(super) fn drag_preview_row(&self, item: &Item, p: Palette) -> Div {
         self.task_row(item, p, None)
     }
 
@@ -82,6 +82,12 @@ impl Board {
         let current = lane.start(today_date());
         let selected = cx.is_some()
             && matches!(self.editors.inspector.as_ref().or(self.editors.panel.as_ref()), Some(Panel::Inspect(i, _)) if *i == id);
+        let show_reorder = matches!(
+            self.page,
+            Page::Agenda | Page::Inbox | Page::Project(_) | Page::Horizons
+        );
+        let layout = cx.map(|_| planning::RowDragLayout::default());
+        let controls = layout.as_ref().zip(cx);
         div()
             .when(cx.is_some(), |s| s.group("task-row"))
             .relative()
@@ -93,22 +99,24 @@ impl Board {
             .when(self.page == Page::Horizons, |s| s.pr_0())
             .rounded_md()
             .when(selected, |s| s.bg(p.wash))
-            .when(
-                matches!(
-                    self.page,
-                    Page::Agenda | Page::Inbox | Page::Project(_) | Page::Horizons
-                ),
-                |row| {
-                    // Keep the handle inside the gutter, without an extra flex gap.
-                    row.pl_4().when(!item.done, |row| {
-                        if let Some(cx) = cx {
-                            self.reorder_row(row, id, p, cx)
-                        } else {
-                            row.child(Self::reorder_grip(p))
-                        }
-                    })
-                },
-            )
+            .when_some(controls, |row, (layout, cx)| {
+                row.child(Self::measure_drag_row(
+                    id,
+                    layout,
+                    show_reorder && !item.done,
+                    cx,
+                ))
+            })
+            .when(show_reorder, |row| {
+                // Keep the handle inside the gutter, without an extra flex gap.
+                row.pl_4().when(!item.done, |row| {
+                    if let Some((layout, cx)) = controls {
+                        self.reorder_row(row, id, p, layout, cx)
+                    } else {
+                        row.child(Self::reorder_grip(p))
+                    }
+                })
+            })
             .child(match cx {
                 Some(cx) => self.tick(item, p, cx).into_any_element(),
                 None => Self::tick_view(item.done, p).into_any_element(),
@@ -260,7 +268,7 @@ impl Board {
                         )
                     })
                     .map(|body| {
-                        let Some(cx) = cx else {
+                        let Some((layout, cx)) = controls else {
                             return body.into_any_element();
                         };
                         self.task_control(body.id(("item", id as u64)), item, p, cx)
@@ -273,15 +281,7 @@ impl Board {
                                 }),
                             )
                             .when(self.editors.panel.is_none(), |s| {
-                                if self.page == Page::CalendarGrid {
-                                    let offset =
-                                        item.day_range().map_or(Duration::zero(), |(start, _)| {
-                                            self.selected - start
-                                        });
-                                    self.task_drag_at(s, item, offset, cx)
-                                } else {
-                                    self.task_drag_source(s, item, cx)
-                                }
+                                self.task_row_drag(s, item, p, layout, cx)
                             })
                             .on_click(cx.listener(move |b, e: &ClickEvent, w, cx| {
                                 let mods = e.modifiers();

@@ -15,7 +15,7 @@ mod tests;
 struct Reorder(i64);
 
 #[derive(Clone, Copy)]
-struct ReorderDestination {
+pub(super) struct ReorderDestination {
     bounds: Bounds<Pixels>,
     insert_after: bool,
 }
@@ -65,19 +65,39 @@ impl ReorderDestination {
     }
 }
 
-pub(super) struct ReorderPreview {
+pub(super) type RowDragLayout = Rc<RefCell<Option<(Size<Pixels>, TextStyle)>>>;
+
+#[derive(Clone)]
+pub(super) struct TaskRowPreview {
     task: i64,
     board: WeakEntity<Board>,
     palette: Palette,
     row_style: Option<(Size<Pixels>, TextStyle)>,
-    destination: Cell<Option<ReorderDestination>>,
 }
 
-impl Render for ReorderPreview {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+impl TaskRowPreview {
+    pub(super) fn new(
+        task: i64,
+        board: WeakEntity<Board>,
+        palette: Palette,
+        layout: &RowDragLayout,
+    ) -> Self {
+        Self {
+            task,
+            board,
+            palette,
+            row_style: layout.borrow().clone(),
+        }
+    }
+
+    pub(super) fn view(
+        &self,
+        window: &Window,
+        cx: &App,
+        destination: Option<ReorderDestination>,
+    ) -> Anchored {
         let pointer = window.mouse_position();
         let mut preview = anchored().position(pointer).offset(point(px(10.), px(12.)));
-        let destination = self.destination.take();
         if let Some((row, text)) = &self.row_style
             && let Some(board) = self.board.upgrade()
         {
@@ -98,7 +118,7 @@ impl Render for ReorderPreview {
                 }
                 preview = preview.child(
                     div()
-                        .debug_selector(|| "reorder-drag-preview".into())
+                        .debug_selector(|| "task-row-drag-preview".into())
                         .w(preview_size.width)
                         .max_h(height)
                         .overflow_hidden()
@@ -114,11 +134,22 @@ impl Render for ReorderPreview {
                             BoxShadow::new(px(0.), px(3.), hsla(0., 0., 0., 0.15))
                                 .blur_radius(px(8.)),
                         ])
-                        .child(board.reorder_preview_row(item, p)),
+                        .child(board.drag_preview_row(item, p)),
                 );
             }
         }
         preview
+    }
+}
+
+pub(super) struct ReorderPreview {
+    row: TaskRowPreview,
+    destination: Cell<Option<ReorderDestination>>,
+}
+
+impl Render for ReorderPreview {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.row.view(window, cx, self.destination.take())
     }
 }
 
@@ -296,58 +327,68 @@ impl Board {
             .child("⠿")
     }
 
-    pub(super) fn reorder_row(&self, row: Div, id: i64, p: Palette, cx: &Context<Self>) -> Div {
-        let row_style = Rc::new(RefCell::new(None));
-        let capture = row_style.clone();
+    pub(super) fn measure_drag_row(
+        id: i64,
+        layout: &RowDragLayout,
+        sortable: bool,
+        cx: &Context<Self>,
+    ) -> impl IntoElement + use<> {
+        let layout = layout.clone();
         let board = cx.weak_entity();
-        let measuring_board = board.clone();
-        self.sort_target(row, id, p, cx)
-            .child(
-                canvas(
-                    move |bounds, window, cx| {
-                        *capture.borrow_mut() = Some((bounds.size, window.text_style()));
-                        let pointer = window.mouse_position();
-                        if cx.has_active_drag()
-                            && bounds.contains(&pointer)
-                            && window.content_mask().bounds.contains(&pointer)
-                            && let Some(board) = measuring_board.upgrade()
-                        {
-                            board.read(cx).record_reorder_destination(id, bounds, cx);
-                        }
-                    },
-                    |_, _, _, _| {},
-                )
-                .absolute()
-                .inset_0(),
-            )
-            .child(
-                Self::reorder_grip(p)
-                    .id(("sort", id as u64))
-                    .debug_selector(|| "reorder-task".into())
-                    .tooltip(hint("Drag to reorder within this group"))
-                    .cursor(CursorStyle::OpenHand)
-                    .opacity(0.)
-                    .group_hover("task-row", |s| s.opacity(1.))
-                    .on_drag(Reorder(id), move |drag, _, _, cx| {
-                        let preview = cx.new(|_| ReorderPreview {
-                            task: drag.0,
-                            board: board.clone(),
-                            palette: p,
-                            row_style: row_style.borrow().clone(),
-                            destination: Cell::new(None),
-                        });
-                        let _ = board.update(cx, |b, _| {
-                            b.reorder_drag = Some(preview.downgrade());
-                        });
-                        preview
-                    }),
-            )
+        canvas(
+            move |bounds, window, cx| {
+                *layout.borrow_mut() = Some((bounds.size, window.text_style()));
+                let pointer = window.mouse_position();
+                if sortable
+                    && cx.has_active_drag()
+                    && bounds.contains(&pointer)
+                    && window.content_mask().bounds.contains(&pointer)
+                    && let Some(board) = board.upgrade()
+                {
+                    board.read(cx).record_reorder_destination(id, bounds, cx);
+                }
+            },
+            |_, _, _, _| {},
+        )
+        .absolute()
+        .inset_0()
+    }
+
+    pub(super) fn reorder_row(
+        &self,
+        row: Div,
+        id: i64,
+        p: Palette,
+        layout: &RowDragLayout,
+        cx: &Context<Self>,
+    ) -> Div {
+        let layout = layout.clone();
+        let board = cx.weak_entity();
+        self.sort_target(row, id, p, cx).child(
+            Self::reorder_grip(p)
+                .id(("sort", id as u64))
+                .debug_selector(|| "reorder-task".into())
+                .tooltip(hint("Drag to reorder within this group"))
+                .cursor(CursorStyle::OpenHand)
+                .opacity(0.)
+                .group_hover("task-row", |s| s.opacity(1.))
+                .on_drag(Reorder(id), move |drag, _, _, cx| {
+                    let preview = cx.new(|_| ReorderPreview {
+                        row: TaskRowPreview::new(drag.0, board.clone(), p, &layout),
+                        destination: Cell::new(None),
+                    });
+                    let _ = board.update(cx, |b, _| {
+                        b.reorder_drag = Some(preview.downgrade());
+                    });
+                    preview
+                }),
+        )
     }
 
     fn record_reorder_destination(&self, id: i64, bounds: Bounds<Pixels>, cx: &App) {
         if let Some(preview) = self.reorder_drag.as_ref().and_then(WeakEntity::upgrade) {
             let preview = preview.read(cx);
-            if let Some(insert_after) = self.reorder_insertion(preview.task, id) {
+            if let Some(insert_after) = self.reorder_insertion(preview.row.task, id) {
                 preview.destination.set(Some(ReorderDestination {
                     bounds,
                     insert_after,
