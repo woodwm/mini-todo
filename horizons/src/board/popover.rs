@@ -127,10 +127,12 @@ impl Board {
             Panel::BatchDelete => {
                 content = content
                     .child(format!("Move {} tasks to Trash?", self.selection.ids.len()))
-                    .child(ui::footer(p).child(self.cancel_button(p, cx)).child(
+                    .child(self.dialog_actions(
                         ui::danger("batch-delete", "Move to Trash", p).on_click(
                             cx.listener(|b, _, _, cx| b.batch(|i| Some(Change::Delete(i.id)), cx)),
                         ),
+                        p,
+                        cx,
                     ))
             }
             Panel::BatchTag(ref input) => {

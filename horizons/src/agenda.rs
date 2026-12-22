@@ -89,7 +89,7 @@ impl Board {
                     .filter(|(_, i)| i.done)
                     .map(|(index, _)| Some(index)),
             );
-            let count = rows.len() - 1;
+            let empty = rows.len() == 1; // Only the heading remains.
             let list = self.task_rows(rows, p, cx, move |_, _| {
                 let title = div()
                     .font_family("Georgia")
@@ -97,26 +97,16 @@ impl Board {
                     .line_height(px(36.))
                     .mb_3()
                     .child("Completed tasks");
-                let summary = div().text_color(p.muted);
-                let summary =
-                    if count == 0 {
-                        summary.rounded_lg().bg(p.wash).p_4().mt_3().child(
-                            "Completed tasks will appear here. Click a checkmark to reopen one.",
-                        )
-                    } else {
-                        summary
-                            .mt_4()
-                            .mb_1()
-                            .text_sm()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .child(format!("All completed   {count}"))
-                    };
                 div()
                     .pt_6()
                     .flex()
                     .flex_col()
                     .child(title)
-                    .child(summary)
+                    .when(empty, |s| {
+                        s.child(div().text_color(p.muted).rounded_lg().bg(p.wash).p_4().mt_3().child(
+                            "Completed tasks will appear here. Click a checkmark to reopen one.",
+                        ))
+                    })
                     .into_any_element()
             });
             return div()
@@ -245,34 +235,55 @@ impl Board {
                         } else {
                             p.muted
                         })
-                        .child(format!("{title}   {}", items.len())),
+                        .child(if page == Page::Agenda {
+                            let noun = if items.len() == 1 { "task" } else { "tasks" };
+                            format!("{title}  ·  {} {noun}", items.len())
+                        } else {
+                            format!("{title}   {}", items.len())
+                        }),
                 )
                 .children(items.into_iter().map(|i| self.agenda_row(i, p, cx)));
         }
         if page == Page::Agenda {
-            for (destination, count, unit) in undated_goals(&self.items, today) {
-                let noun = if count == 1 { "goal" } else { "goals" };
-                let label = format!(
-                    "{count} undated {noun} this {unit} → {}",
-                    destination.title()
-                );
-                body = body.child(
-                    div()
-                        .id(unit)
-                        .role(Role::Button)
-                        .map(|el| ui::keyboard_control(el, p))
-                        .aria_label(label.clone())
-                        .mt_3()
-                        .py_1()
-                        .text_sm()
-                        .text_color(p.accent)
-                        .cursor_pointer()
-                        .hover(move |s| s.bg(p.wash))
-                        .child(label)
-                        .on_click(cx.listener(move |b, _, w, cx| {
-                            b.open_planner(destination, today, w, cx)
-                        })),
-                );
+            let mut goals = undated_goals(&self.items, today).peekable();
+            if goals.peek().is_some() {
+                body = body
+                    .child(
+                        div()
+                            .mt_4()
+                            .text_sm()
+                            .text_color(p.muted)
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child("Undated goals"),
+                    )
+                    .child(div().mt_2().flex().flex_wrap().gap_2().children(goals.map(
+                        |(destination, count, unit)| {
+                            let noun = if count == 1 { "goal" } else { "goals" };
+                            ui::keyboard_control(div().id(unit), p)
+                                .role(Role::Button)
+                                .debug_selector(move || format!("agenda-{unit}"))
+                                .aria_label(format!(
+                                    "{count} undated {noun} this {unit}. Open {}",
+                                    destination.title()
+                                ))
+                                .flex()
+                                .items_center()
+                                .gap_2()
+                                .px_2()
+                                .h(px(34.))
+                                .rounded_md()
+                                .bg(p.wash)
+                                .text_sm()
+                                .cursor_pointer()
+                                .hover(move |s| s.bg(p.line))
+                                .child(format!("This {unit}"))
+                                .child(div().text_color(p.muted).child(count.to_string()))
+                                .child(icon("chevron-right", p.muted).size(px(14.)))
+                                .on_click(cx.listener(move |b, _, w, cx| {
+                                    b.open_planner(destination, today, w, cx)
+                                }))
+                        },
+                    )));
             }
         }
         if page == Page::Today && !review {
@@ -286,23 +297,7 @@ impl Board {
             }
             if !completed.is_empty() {
                 body = body
-                    .child(
-                        div()
-                            .id("today-done")
-                            .py_3()
-                            .cursor_pointer()
-                            .text_color(p.muted)
-                            .child(format!(
-                                "{} Completed ({})",
-                                if self.show_completed { "▾" } else { "▸" },
-                                completed.len()
-                            ))
-                            .on_click(cx.listener(|b, _, _, cx| {
-                                b.selection.ids.clear();
-                                b.show_completed = !b.show_completed;
-                                cx.notify()
-                            })),
-                    )
+                    .child(self.completed_toggle("today-done", completed.len(), p, cx))
                     .when(self.show_completed, |s| {
                         s.children(completed.into_iter().map(|i| self.agenda_row(i, p, cx)))
                     });
@@ -325,6 +320,29 @@ impl Board {
             )
     }
 
+    pub(super) fn completed_toggle(
+        &self,
+        id: &'static str,
+        count: usize,
+        p: Palette,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        let marker = if self.show_completed { "▾" } else { "▸" };
+        ui::keyboard_control(div().id(id), p)
+            .role(Role::Button)
+            .aria_label(format!("Completed ({count})"))
+            .aria_expanded(self.show_completed)
+            .py_3()
+            .cursor_pointer()
+            .text_color(p.muted)
+            .child(format!("{marker} Completed ({count})"))
+            .on_click(cx.listener(|b, _, _, cx| {
+                b.selection.ids.clear();
+                b.show_completed = !b.show_completed;
+                cx.notify()
+            }))
+    }
+
     pub(super) fn agenda_row(&self, item: &Item, p: Palette, cx: &mut Context<Self>) -> Div {
         let id = item.id;
         div()
@@ -342,75 +360,77 @@ impl Board {
             .border_color(p.line)
             .py_1()
             .child(div().flex_1().min_w_0().child(self.row(item, p, cx)))
-            .when(self.selection.review, |s| {
+            .when(self.selection.review && item.lane != Horizon::Inbox, |s| {
                 let weekly = item.lane == Horizon::Week;
-                let label = if weekly {
-                    "Next week"
-                } else if item.lane == Horizon::Inbox {
-                    "Today"
-                } else {
-                    "Tomorrow"
-                };
+                let label = if weekly { "Next week" } else { "Tomorrow" };
                 s.child(
-                    div()
-                        .id(("postpone", id as u64))
+                    ui::keyboard_control(div().id(("postpone", id as u64)), p)
+                        .role(Role::Button)
+                        .aria_label(format!("Move {} to {label}", item.title))
                         .text_sm()
                         .cursor_pointer()
                         .text_color(p.muted)
                         .rounded_md()
                         .p_1()
-                        .hover(move |s| s.bg(p.wash))
+                        .hover(move |s| s.bg(p.wash).text_color(p.accent))
                         .child(label)
                         .on_click(cx.listener(move |b, _, _, cx| {
-                            let date = planning::parse_date(label, today_date()).unwrap();
-                            b.move_task(
-                                id,
-                                Placement::new(
-                                    if weekly {
-                                        Horizon::Week
-                                    } else {
-                                        Horizon::Today
-                                    },
-                                    date,
-                                ),
-                                cx,
-                            )
+                            let today = today_date();
+                            let place = if weekly {
+                                Placement::new(Horizon::Week, today + Duration::weeks(1))
+                                    .period_start()
+                            } else {
+                                Placement::new(Horizon::Today, today + Duration::days(1))
+                            };
+                            b.move_task(id, place, cx)
                         })),
                 )
             })
-            .when(!item.done && self.page == Page::Inbox, |s| {
-                s.child(
-                    div()
-                        .id(("today", id as u64))
-                        .role(Role::Button)
-                        .map(|el| ui::keyboard_control(el, p))
-                        .aria_label("Do today")
-                        .cursor_pointer()
-                        .text_sm()
-                        .text_color(p.accent)
-                        .p_2()
-                        .rounded_md()
-                        .hover(move |s| s.bg(p.wash).text_color(p.accent))
-                        .child("Do today")
-                        .tooltip(planning::hint("Move to Today"))
-                        .on_click(cx.listener(move |b, _, _, cx| {
-                            b.move_task(id, Placement::new(Horizon::Today, today_date()), cx)
-                        })),
-                )
-            })
+            .when(
+                !item.done
+                    && (self.page == Page::Inbox
+                        || (self.selection.review && item.lane == Horizon::Inbox)),
+                |s| {
+                    s.child(
+                        div()
+                            .id(("today", id as u64))
+                            .role(Role::Button)
+                            .map(|el| ui::keyboard_control(el, p))
+                            .aria_label(format!("Do today: {}", item.title))
+                            .flex_shrink_0()
+                            .cursor_pointer()
+                            .text_sm()
+                            .text_color(p.accent)
+                            .p_2()
+                            .rounded_md()
+                            .hover(move |s| s.bg(p.wash).text_color(p.accent))
+                            .child("Do today")
+                            .tooltip(planning::hint("Move to Today"))
+                            .on_click(cx.listener(move |b, _, _, cx| {
+                                b.move_task(id, Placement::new(Horizon::Today, today_date()), cx)
+                            })),
+                    )
+                },
+            )
             .when(!item.done, |s| {
                 s.child(
                     div()
                         .id(("plan-agenda", id as u64))
                         .role(Role::Button)
                         .map(|el| ui::keyboard_control(el, p))
-                        .aria_label("When")
+                        .aria_label(format!("When to schedule {}", item.title))
                         .rounded_md()
                         .flex_shrink_0()
-                        .hover(move |s| s.bg(p.wash))
+                        .hover(move |s| s.bg(p.wash).text_color(p.accent))
                         .cursor_pointer()
                         .p_2()
-                        .text_color(p.accent)
+                        .text_color(
+                            if matches!(self.page, Page::Inbox | Page::Today | Page::Agenda) {
+                                p.muted
+                            } else {
+                                p.accent
+                            },
+                        )
                         .text_sm()
                         .tooltip(planning::hint("Choose a day or longer period"))
                         .child("When…")
@@ -529,4 +549,40 @@ fn period_links_and_week_totals_follow_placement() {
     }
     assert_eq!(super::weeks::week_progress(&items, monday), "No week goals");
     assert!(goals(&items).is_empty());
+}
+
+#[cfg(all(test, debug_assertions, target_os = "macos", feature = "preview"))]
+#[::core::prelude::v1::test]
+fn agenda_shortcuts_open_current_planners() {
+    let root = tempfile::tempdir().unwrap();
+    let today = today_date();
+    let db = Workspace::open(root.path(), true, today).unwrap();
+    let mut app = TestAppContext::single();
+    app.update(gpui_kit::init);
+    let (board, cx) = app
+        .add_window_view(|w, cx| Board::new(db.clone(), db.load().unwrap(), vec![], true, w, cx));
+    cx.simulate_resize(size(px(480.), px(850.)));
+    for (selector, destination) in [
+        ("agenda-week", Page::Week),
+        ("agenda-month", Page::Month),
+        ("agenda-year", Page::Year),
+    ] {
+        board.update(cx, |b, cx| {
+            b.page = Page::Agenda;
+            b.guide = false;
+            b.selected = today - Duration::days(400);
+            cx.notify();
+        });
+        cx.run_until_parked();
+        cx.update(|w, cx| w.draw(cx).clear(cx));
+        let bounds = cx.debug_bounds(selector).unwrap();
+        assert!(bounds.right() <= px(480.));
+        cx.simulate_click(bounds.center(), Modifiers::default());
+        cx.run_until_parked();
+        cx.update(|_, cx| {
+            let b = board.read(cx);
+            assert!(b.page == destination, "{selector}");
+            assert_eq!(b.selected, today);
+        });
+    }
 }

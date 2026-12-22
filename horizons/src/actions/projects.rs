@@ -273,16 +273,7 @@ impl Board {
             .text_xs()
             .text_color(p.muted)
             .child(self.badge(id))
-            .child(format!("{done} of {total} done"))
-            .child(
-                div().flex_1().rounded_md().bg(p.line).h(px(4.)).child(
-                    div()
-                        .rounded_md()
-                        .bg(p.accent)
-                        .h_full()
-                        .w(relative(done as f32 / total.max(1) as f32)),
-                ),
-            );
+            .child(format!("{done} of {total} done"));
         let page = div()
             .flex()
             .flex_col()

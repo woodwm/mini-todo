@@ -28,6 +28,62 @@ enum Job {
     Export,
     Restore(PathBuf),
 }
+// Focus can move independently of the saved preference.
+fn setting_choice(
+    group: &'static str,
+    label: &'static str,
+    active: bool,
+    p: Palette,
+) -> Stateful<Div> {
+    ui::segment(label, label, active, p)
+        .role(Role::Button)
+        .aria_label(format!("{group} · {label}"))
+        .aria_toggled(if active {
+            Toggled::True
+        } else {
+            Toggled::False
+        })
+        .debug_selector(move || label.into())
+        .tab_index(0)
+        .border_1()
+        .border_color(if active { p.paper } else { p.wash })
+        .focus_visible(move |s| s.border_color(p.ink))
+}
+
+fn daily_switch(daily: bool, p: Palette) -> Stateful<Div> {
+    div()
+        .id("daily-backups")
+        .debug_selector(|| "daily-backups".into())
+        .role(Role::Switch)
+        .aria_label("Daily backups")
+        .aria_toggled(if daily { Toggled::True } else { Toggled::False })
+        .tab_index(0)
+        .cursor_pointer()
+        .flex()
+        .items_center()
+        .gap_2()
+        .h(px(32.))
+        .px_1()
+        .rounded_md()
+        .border_1()
+        .border_color(p.paper)
+        .focus_visible(move |s| s.border_color(p.ink))
+        .hover(move |s| s.bg(p.wash))
+        .child("Daily backups")
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .when(daily, |s| s.justify_end())
+                .w(px(38.))
+                .h(px(22.))
+                .p(px(2.))
+                .rounded_full()
+                .bg(if daily { p.accent } else { p.muted })
+                .child(div().size(px(18.)).rounded_full().bg(p.paper)),
+        )
+}
+
 fn backup_label(path: &std::path::Path) -> String {
     let name = path.file_stem().unwrap_or_default().to_string_lossy();
     if let Some((date, kind)) = name.get(..26).zip(name.get(27..))
@@ -465,18 +521,13 @@ impl Board {
             .child(backup_label(&path))
             .child(div().text_sm().text_color(p.muted).child(warning))
             .child(
-                ui::footer(p)
-                    .child(
-                        ui::secondary("cancel-restore", "Cancel", p).on_click(cx.listener(
-                            |b, _, _, cx| {
-                                b.editors.panel = None;
-                                cx.notify()
-                            },
-                        )),
-                    )
-                    .child(ui::danger("restore-backup", "Restore backup", p).on_click(
+                self.dialog_actions(
+                    ui::danger("restore-backup", "Restore backup", p).on_click(
                         cx.listener(move |b, _, _, cx| b.request_restore(path.clone(), cx)),
-                    )),
+                    ),
+                    p,
+                    cx,
+                ),
             )
     }
     pub(super) fn open_calendar_settings(&mut self, w: &mut Window, cx: &mut Context<Self>) {
@@ -507,12 +558,22 @@ impl Board {
                 .text_color(p.accent),
             )
             .child(heading("Deleted tasks"))
-            .child(
-                div().text_color(p.muted).mb_3().child(
-                    "Restore a task to its previous period. Tasks stay here until restored.",
-                ),
-            )
-            .when(self.tools.trash.is_empty(), |s| s.child("Trash is empty."))
+            .child(if self.tools.trash.is_empty() {
+                div()
+                    .debug_selector(|| "trash-empty".into())
+                    .rounded_lg()
+                    .bg(p.wash)
+                    .p_4()
+                    .mt_3()
+                    .text_color(p.muted)
+                    .child("Trash is empty.")
+            } else {
+                div()
+                    .debug_selector(|| "trash-instructions".into())
+                    .text_color(p.muted)
+                    .mb_3()
+                    .child("Restore a task to its previous period. Tasks stay here until restored.")
+            })
             .children(self.tools.trash.iter().map(|(id, title)| {
                 let id = *id;
                 div()
@@ -524,6 +585,8 @@ impl Board {
                     .child(div().flex_1().child(title.clone()))
                     .child(
                         ui::secondary(("recover", id as u64), "Restore", p)
+                            .aria_label(format!("Restore {title}"))
+                            .debug_selector(|| "trash-restore".into())
                             .text_color(p.accent)
                             .on_click(cx.listener(move |b, _, _, cx| {
                                 b.write(Change::Restore(id, vec![]), cx)
@@ -545,7 +608,7 @@ impl Board {
             let startup = ui::segments(p).w_full().max_w(px(320.)).children(
                 ["Horizons", "Today", "Inbox"].into_iter().map(|name| {
                     let label = if name == "Today" { "Today focus" } else { name };
-                    ui::segment(name, label, self.tools.startup == name, p)
+                    setting_choice("Startup", label, self.tools.startup == name, p)
                         .on_click(cx.listener(move |b, _, _, cx| b.preference("startup", name, cx)))
                 }),
             );
@@ -555,18 +618,7 @@ impl Board {
                 .gap_2()
                 .items_center()
                 .child(
-                    ui::secondary(
-                        "daily-backups",
-                        if daily {
-                            "✓ Daily backups on"
-                        } else {
-                            "Turn on daily backups"
-                        },
-                        p,
-                    )
-                    .text_color(if daily { p.accent } else { p.ink })
-                    .when(daily, |s| s.bg(p.today))
-                    .on_click(cx.listener(move |b, _, _, cx| {
+                    daily_switch(daily, p).on_click(cx.listener(move |b, _, _, cx| {
                         b.preference("daily", if daily { "off" } else { "on" }, cx)
                     })),
                 )
@@ -646,7 +698,7 @@ impl Board {
                             .into_iter()
                             .enumerate()
                             .map(|(i, label)| {
-                                ui::segment(label, label, active == label, p).on_click(cx.listener(
+                                setting_choice("Quick Capture", label, active == label, p).on_click(cx.listener(
                                     move |_, _, _, cx| {
                                         capture::set_shortcut(i as i32);
                                         cx.notify();
@@ -983,4 +1035,90 @@ fn replacement_rejects_pending_calendar_results_without_forgetting_sources() {
         assert_eq!(b.external.selected, ["sample-work"]);
     })
     .unwrap();
+}
+
+#[cfg(all(test, debug_assertions, target_os = "macos", feature = "preview"))]
+#[::core::prelude::v1::test]
+fn settings_choices_require_activation_and_backups_toggle() {
+    fn draw(cx: &mut VisualTestContext) {
+        cx.run_until_parked();
+        cx.update(|w, cx| w.draw(cx).clear(cx));
+    }
+    fn activate(cx: &mut VisualTestContext, key: &str) {
+        cx.simulate_keystrokes(key);
+        cx.update(|w, cx| {
+            w.dispatch_event(
+                PlatformInput::KeyUp(KeyUpEvent {
+                    keystroke: Keystroke::parse(key).unwrap(),
+                }),
+                cx,
+            );
+        });
+        draw(cx);
+    }
+    let root = tempfile::tempdir().unwrap();
+    let db = Workspace::open(root.path(), false, today_date()).unwrap();
+    let mut app = TestAppContext::single();
+    app.update(gpui_kit::init);
+    let (board, cx) =
+        app.add_window_view(|w, cx| Board::new(db.clone(), vec![], vec![], true, w, cx));
+    cx.simulate_resize(size(px(480.), px(1100.)));
+    cx.update(|w, cx| board.update(cx, |b, cx| b.navigate_to(Page::Settings, w, cx)));
+    draw(cx);
+    let start = cx.debug_bounds("Horizons").unwrap().center();
+    cx.simulate_click(start, Modifiers::default());
+    draw(cx);
+    cx.simulate_keystrokes("tab");
+    draw(cx);
+    assert_eq!(db.preference("startup").as_deref(), Some("Horizons"));
+    activate(cx, "space");
+    assert_eq!(db.preference("startup").as_deref(), Some("Today"));
+    let switch = cx.debug_bounds("daily-backups").unwrap().center();
+    cx.simulate_click(switch, Modifiers::default());
+    draw(cx);
+    assert_eq!(db.preference("daily").as_deref(), Some("off"));
+    activate(cx, "enter");
+    assert_eq!(db.preference("daily").as_deref(), Some("on"));
+}
+
+#[cfg(all(test, debug_assertions, target_os = "macos", feature = "preview"))]
+#[::core::prelude::v1::test]
+fn restoring_last_task_replaces_trash_instructions_with_empty_state() {
+    let root = tempfile::tempdir().unwrap();
+    let today = today_date();
+    let db = Workspace::open(root.path(), false, today).unwrap();
+    let id = db
+        .commit(Change::Create {
+            title: "Review draft".into(),
+            place: Placement::new(Horizon::Today, today),
+            parent: None,
+            project: None,
+            schedule: Schedule::default(),
+        })
+        .unwrap()
+        .created
+        .unwrap();
+    db.commit(Change::Delete(id)).unwrap();
+    let mut app = TestAppContext::single();
+    app.update(gpui_kit::init);
+    let (board, cx) =
+        app.add_window_view(|w, cx| Board::new(db.clone(), vec![], vec![], false, w, cx));
+    cx.simulate_resize(size(px(480.), px(440.)));
+    board.update(cx, |b, cx| {
+        b.guide = false;
+        b.page = Page::Trash;
+        b.refresh_tools(cx);
+    });
+    cx.run_until_parked();
+    cx.update(|w, cx| w.draw(cx).clear(cx));
+    assert!(cx.debug_bounds("trash-instructions").is_some());
+    assert!(cx.debug_bounds("trash-empty").is_none());
+    let button = cx.debug_bounds("trash-restore").unwrap();
+    cx.simulate_click(button.center(), Modifiers::default());
+    cx.run_until_parked();
+    cx.update(|w, cx| w.draw(cx).clear(cx));
+    assert!(cx.debug_bounds("trash-empty").is_some());
+    assert!(cx.debug_bounds("trash-instructions").is_none());
+    assert!(cx.debug_bounds("trash-restore").is_none());
+    assert_eq!(db.load().unwrap()[0].period, Some(today));
 }

@@ -78,6 +78,7 @@ impl Board {
         self.sync_calendars(window, cx);
         self.finish_timeline_reveal();
         self.sync_capture(day, window, cx);
+        self.sync_confirmation_focus(window, cx);
         if self.editors.full.is_none()
             && self.editors.note_editor.is_none()
             && self.editors.panel.is_none()
@@ -176,6 +177,9 @@ impl Render for Board {
                 ),
                 |s| s.capture_key_down(cx.listener(Self::schedule_keys)),
             )
+            .when(self.editors.confirmation.is_some(), |s| {
+                s.capture_key_down(cx.listener(Self::confirmation_keys))
+            })
             .on_key_down(cx.listener(Self::keys))
             .relative()
             .size_full()
@@ -229,17 +233,27 @@ impl Render for Board {
                     .child(
                         div()
                             .id("undo")
-                            .role(Role::Button)
-                            .map(|el| ui::keyboard_control(el, p))
-                            .aria_label("Undo history")
-                            .tooltip(planning::hint(shortcuts::UNDO_HINT))
+                            .map(|el| {
+                                if self.commands.can_undo() {
+                                    ui::keyboard_control(el, p)
+                                        .role(Role::Button)
+                                        .aria_label("Undo history")
+                                        .tooltip(planning::hint(shortcuts::UNDO_HINT))
+                                        .cursor_pointer()
+                                        .hover(move |s| s.bg(p.wash))
+                                        .on_click(
+                                            cx.listener(|this, _, w, cx| this.show_history(w, cx)),
+                                        )
+                                } else {
+                                    el.role(Role::Label)
+                                        .aria_label("Undo unavailable")
+                                        .tooltip(planning::hint("Nothing to undo"))
+                                        .opacity(0.45)
+                                }
+                            })
                             .py_1()
                             .rounded_md()
-                            .when(self.commands.can_undo(), |s| {
-                                s.cursor_pointer().hover(move |s| s.bg(p.wash))
-                            })
                             .text_color(p.muted)
-                            .when(!self.commands.can_undo(), |s| s.opacity(0.45))
                             .px_2()
                             .flex()
                             .items_center()
@@ -250,8 +264,7 @@ impl Render for Board {
                                     s.child(icon("chevron-down", p.muted).size(px(12.)))
                                 })
                             })
-                            .debug_selector(|| "undo-history".into())
-                            .on_click(cx.listener(|this, _, w, cx| this.show_history(w, cx))),
+                            .debug_selector(|| "undo-history".into()),
                     )
                     .child(self.new_button(window.viewport_size().width < px(540.), p, cx)),
             )

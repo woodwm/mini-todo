@@ -28,6 +28,10 @@ fn period_label(lane: Horizon, date: NaiveDate, today: NaiveDate) -> String {
     planning::when_label(lane, Some(date), today)
 }
 
+fn calendar_heading(date: NaiveDate) -> String {
+    date.format("%b %Y").to_string()
+}
+
 const CELL_MIN: f32 = 76.;
 const ENTRY_HEIGHT: f32 = 25.;
 
@@ -343,12 +347,14 @@ impl Board {
             .min_w_0()
             .min_h_0()
             .overflow_hidden()
-            .border_1()
+            // Each grid cell owns its bottom and right edge. The grid supplies the other two.
+            .when(horizontal, |s| s.border_1())
+            .when(!horizontal, |s| s.border_b_1().border_r_1())
             .border_color(p.line)
             .px_1()
             .py(px(2.))
             .when(!daily || outside, |s| s.bg(p.wash))
-            .when(selected, |s| s.bg(p.today).border_color(p.accent))
+            .when(selected, |s| s.bg(p.today))
             .when(!selected, |s| s.hover(move |s| s.bg(p.field_hover)))
             .drag_over::<Dragged>(move |s, _, _, _| {
                 s.bg(p.accent.opacity(0.16)).border_color(p.accent)
@@ -394,8 +400,11 @@ impl Board {
                                 p.muted
                             })
                             .when(outside && !current, |s| s.min_w_0().truncate())
-                            .when(daily && current, |s| {
-                                s.debug_selector(|| "calendar-today-badge".into())
+                            .when(daily && current && !selected, |s| {
+                                s.debug_selector(|| "calendar-today-label".into())
+                            })
+                            .when(selected, |s| {
+                                s.debug_selector(|| "calendar-selected-badge".into())
                                     .size(px(22.))
                                     .flex_shrink_0()
                                     .flex()
@@ -447,6 +456,24 @@ impl Board {
             )
             .children(items.into_iter().take(limit).map(|item| {
                 let id = item.id;
+                let range = item.day_range().filter(|(a, b)| a != b);
+                let title = if let Some((a, b)) = range {
+                    let marker = if date == a {
+                        "→"
+                    } else if date == b {
+                        "←"
+                    } else {
+                        "↔"
+                    };
+                    format!("{marker} {}", item.title)
+                } else {
+                    item.title.clone()
+                };
+                let time = item
+                    .schedule
+                    .block
+                    .filter(|_| range.is_none())
+                    .map(|(start, _)| format!("{:02}:{:02}", start / 60, start % 60));
                 div()
                     .flex()
                     .items_center()
@@ -467,27 +494,32 @@ impl Board {
                             })
                             .flex_1()
                             .min_w_0()
-                            .truncate()
+                            .flex()
+                            .items_center()
+                            .gap_1()
                             .text_size(px(12.))
                             .cursor_pointer()
-                            .when(item.done, |s| s.line_through().text_color(p.muted))
+                            .tooltip(planning::hint(item.title.clone()))
+                            .when(item.done, |s| s.text_color(p.muted))
                             .hover(move |s| s.text_color(p.accent))
                             .child(
-                                if let Some((a, b)) = item.day_range().filter(|(a, b)| a != b) {
-                                    let marker = if date == a {
-                                        "→"
-                                    } else if date == b {
-                                        "←"
-                                    } else {
-                                        "↔"
-                                    };
-                                    format!("{marker} {}", item.title)
-                                } else if let Some((start, _)) = item.schedule.block {
-                                    format!("{:02}:{:02}  {}", start / 60, start % 60, item.title)
-                                } else {
-                                    item.title.clone()
-                                },
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .truncate()
+                                    .when(item.done, |s| s.line_through())
+                                    .child(title),
                             )
+                            .when_some(time, |s, time| {
+                                s.child(
+                                    div()
+                                        .flex_shrink_0()
+                                        .text_size(px(10.))
+                                        .text_color(p.muted)
+                                        .when(item.done, |s| s.line_through())
+                                        .child(time),
+                                )
+                            })
                             .on_mouse_down(
                                 MouseButton::Right,
                                 cx.listener(move |this, e: &MouseDownEvent, _, cx| {
@@ -546,7 +578,7 @@ impl Board {
                         div()
                             .font_family("Georgia")
                             .text_size(px(if compact { 22. } else { 26. }))
-                            .child(planning::month_label(self.selected, today_date())),
+                            .child(calendar_heading(self.selected)),
                     )
                     .child(self.controls(5, p, cx)),
             );
@@ -615,8 +647,11 @@ impl Board {
             .child(
                 div()
                     .id("calendar-grid")
+                    .border_t_1()
+                    .border_l_1()
+                    .border_color(p.line)
                     .role(Role::Grid)
-                    .aria_label(planning::month_label(self.selected, today_date()))
+                    .aria_label(calendar_heading(self.selected))
                     .flex()
                     .flex_col()
                     .flex_1()
@@ -797,9 +832,12 @@ fn calendar_drag_keeps_long_titles_compact() {
 
 #[cfg(all(test, debug_assertions, target_os = "macos", feature = "preview"))]
 #[::core::prelude::v1::test]
-fn today_badge_stays_on_today_and_opens_the_day_list() {
+fn selection_badge_follows_the_date_and_today_opens_the_day_list() {
     let root = tempfile::tempdir().unwrap();
     let today = today_date();
+    let other = today
+        .with_day(if today.day() == 1 { 2 } else { 1 })
+        .unwrap();
     let db = Workspace::open(root.path(), false, today).unwrap();
     let mut app = TestAppContext::single();
     app.update(gpui_kit::init);
@@ -807,21 +845,29 @@ fn today_badge_stays_on_today_and_opens_the_day_list() {
         let mut board = Board::new(db, vec![], vec![], false, w, cx);
         board.page = Page::CalendarGrid;
         board.guide = false;
-        board.selected = today
-            .with_day(if today.day() == 1 { 2 } else { 1 })
-            .unwrap();
+        board.selected = other;
         board
     });
     // Allow all six rows to be visible even at minimum window width.
     for width in [480., 1180.] {
         cx.simulate_resize(size(px(width), px(1000.)));
         cx.update(|w, cx| w.draw(cx).clear(cx));
-        let badge = cx.debug_bounds("calendar-today-badge").unwrap();
-        assert!(badge.left() >= px(0.) && badge.right() <= px(width));
+        let badge = cx.debug_bounds("calendar-selected-badge").unwrap();
         assert_eq!(badge.size, size(px(22.), px(22.)));
+        let other_center = badge.center();
+        assert!(badge.left() >= px(0.) && badge.right() <= px(width));
+        let at = cx.debug_bounds("calendar-today-label").unwrap().center();
+        cx.simulate_click(at, Modifiers::default());
+        cx.run_until_parked();
+        cx.update(|w, cx| w.draw(cx).clear(cx));
+        assert!(cx.debug_bounds("calendar-today-label").is_none());
+        let badge = cx.debug_bounds("calendar-selected-badge").unwrap();
+        assert!(badge.contains(&at));
+        if width < 900. {
+            cx.simulate_click(other_center, Modifiers::default());
+            cx.run_until_parked();
+        }
     }
-    let at = cx.debug_bounds("calendar-today-badge").unwrap().center();
-    cx.simulate_click(at, Modifiers::default());
     cx.update(|_, cx| {
         let b = board.read(cx);
         assert_eq!(b.selected, today);

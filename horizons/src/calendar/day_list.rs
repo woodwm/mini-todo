@@ -8,6 +8,7 @@ impl Board {
         tasks.sort_by_key(|item| item.done);
         let open = tasks.iter().take_while(|item| !item.done).count();
         let done = tasks.len() - open;
+        let empty = tasks.is_empty();
         div()
             .debug_selector(|| "compact-day-list".into())
             .flex()
@@ -32,7 +33,7 @@ impl Board {
                             .truncate()
                             .child(planning::day_label(self.selected, today_date())),
                     )
-                    .when(!tasks.is_empty(), |s| {
+                    .when(!empty, |s| {
                         s.child(
                             div()
                                 .text_xs()
@@ -41,26 +42,10 @@ impl Board {
                                 .child(format!("{open} open · {done} done")),
                         )
                     })
-                    .child(div().flex_1())
-                    .child(
-                        div()
-                            .id("compact-day-add")
-                            .role(Role::Button)
-                            .aria_label("Add task for selected day")
-                            .debug_selector(|| "compact-day-add".into())
-                            .cursor_pointer()
-                            .flex_shrink_0()
-                            .text_color(p.accent)
-                            .text_sm()
-                            .px_2()
-                            .py_1()
-                            .rounded_md()
-                            .hover(move |s| s.bg(p.wash))
-                            .child("＋ Add")
-                            .on_click(cx.listener(move |b, e: &ClickEvent, w, cx| {
-                                b.add_at(place, e.position(), w, cx)
-                            })),
-                    ),
+                    .when(empty, |s| {
+                        s.child(div().flex_1())
+                            .child(Self::compact_add(place, p, cx))
+                    }),
             )
             .child(
                 div()
@@ -72,7 +57,7 @@ impl Board {
                     .flex_1()
                     .min_h_0()
                     .overflow_y_scroll()
-                    .when(tasks.is_empty(), |s| {
+                    .when(empty, |s| {
                         s.child(
                             div()
                                 .debug_selector(|| "compact-day-empty".into())
@@ -87,13 +72,42 @@ impl Board {
                         self.row(item, p, cx)
                             .flex_shrink_0()
                             .debug_selector(|| "compact-day-task".into())
-                    })),
+                    }))
+                    .when(!empty, |s| {
+                        s.child(div().flex().child(Self::compact_add(place, p, cx)))
+                    }),
+            )
+    }
+
+    fn compact_add(place: Placement, p: Palette, cx: &mut Context<Self>) -> Stateful<Div> {
+        div()
+            .id("compact-day-add")
+            .map(|el| ui::keyboard_control(el, p))
+            .role(Role::Button)
+            .aria_label("Add task for selected day")
+            .debug_selector(|| "compact-day-add".into())
+            .cursor_pointer()
+            .flex_shrink_0()
+            .text_color(p.accent)
+            .text_sm()
+            .px_2()
+            .py_1()
+            .rounded_md()
+            .hover(move |s| s.bg(p.wash))
+            .child("＋ Add")
+            .on_click(
+                cx.listener(move |b, e: &ClickEvent, w, cx| b.add_at(place, e.position(), w, cx)),
             )
     }
 
     pub(super) fn compact_goals(&self, lane: Horizon, p: Palette, cx: &mut Context<Self>) -> Div {
         let place = Placement::new(lane, self.selected);
         let count = self.items.iter().filter(|item| place.shows(item)).count();
+        let label = if lane == Horizon::Week {
+            format!("W{} goals · {count}", self.selected.iso_week().week())
+        } else {
+            format!("Month goals · {count}")
+        };
         let selector = if lane == Horizon::Week {
             "compact-week-goals"
         } else {
@@ -102,6 +116,13 @@ impl Board {
         div().flex_shrink_0().child(
             div()
                 .id(selector)
+                .role(Role::Button)
+                .aria_label(format!(
+                    "Open {} goals for {}, {count} total",
+                    name(lane),
+                    period_label(lane, self.selected, today_date())
+                ))
+                .map(|el| ui::keyboard_control(el, p))
                 .email_drop(Destination::At(place), p, cx)
                 .drag_over::<Dragged>(move |s, _, _, _| s.bg(p.accent.opacity(0.16)))
                 .on_drop(
@@ -119,7 +140,7 @@ impl Board {
                 .bg(p.wash)
                 .cursor_pointer()
                 .hover(move |s| s.bg(p.line))
-                .child(format!("{} goals · {count}", name(lane)))
+                .child(label)
                 .child(icon("chevron-right", p.muted).size(px(14.)))
                 .on_click(cx.listener(move |b, e: &ClickEvent, _, cx| {
                     b.open(Panel::List(place), e.position(), cx)

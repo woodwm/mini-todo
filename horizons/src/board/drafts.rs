@@ -149,8 +149,15 @@ impl Board {
         }
         let text = self.capture.read(cx).value();
         if let Some(draft) = self.drafts.switch(target, &text) {
-            self.capture
-                .update(cx, |field, cx| field.set_value(draft, window, cx));
+            let placeholder = match target.map(|key| key.page) {
+                Some(Page::Inbox) => "Add to Inbox…",
+                Some(Page::Today) => "Add to today…",
+                _ => "Add a task or idea…",
+            };
+            self.capture.update(cx, |field, cx| {
+                field.set_placeholder(placeholder, window, cx);
+                field.set_value(draft, window, cx);
+            });
         }
     }
 

@@ -198,7 +198,7 @@ impl Palette {
             paper: color(0xfffefa, 0x1e2024),
             field_hover: color(0xfaf9f6, 0x242529),
             field_active: color(0xf8f7f4, 0x2b2b2d),
-            field_border: color(0xd8d3ca, 0x565450),
+            field_border: color(0xd8d3ca, 0x787a83),
             ink: color(0x292c36, 0xf1eee6),
             muted: color(0x696d78, 0xbbbcc6),
             line: color(0xe8e6e0, 0x363940),

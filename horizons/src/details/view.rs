@@ -444,24 +444,15 @@ impl Board {
                     .items_center()
                     .justify_between()
                     .child(label("Subtasks"))
-                    .child(
-                        div()
-                            .text_xs()
-                            .text_color(p.muted)
-                            .child(format!("{} / {}", item.progress.0, item.progress.1)),
-                    ),
+                    .when(item.progress.1 > 0, |s| {
+                        s.child(
+                            div()
+                                .text_xs()
+                                .text_color(p.muted)
+                                .child(format!("{} of {}", item.progress.0, item.progress.1)),
+                        )
+                    }),
             )
-            .when(item.progress.1 > 0, |s| {
-                s.child(
-                    div().mx_2().h(px(4.)).rounded_full().bg(p.line).child(
-                        div()
-                            .h_full()
-                            .rounded_full()
-                            .bg(p.accent)
-                            .w(relative(item.progress.0 as f32 / item.progress.1 as f32)),
-                    ),
-                )
-            })
             .children(children(&self.items, TaskId(id)).map(|child| {
                 let cid = child.id;
                 div()

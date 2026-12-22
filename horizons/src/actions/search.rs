@@ -18,15 +18,8 @@ impl Board {
         labels.join(" · ")
     }
 
-    pub(super) fn search_list(
-        &self,
-        query: &Entity<InputState>,
-        child: Option<i64>,
-        p: Palette,
-        cx: &mut Context<Self>,
-    ) -> Div {
-        let raw = query.read(cx).value().trim().to_owned();
-        let filter = Filters::parse(&raw);
+    fn search_matches(&self, raw: &str, child: Option<i64>) -> (Vec<&Item>, usize) {
+        let filter = Filters::parse(raw);
         let today = today_date();
         let banned = child
             .map(|id| excluded(&self.items, id))
@@ -44,6 +37,62 @@ impl Board {
         results.sort_by_key(|i| i.done);
         let count = results.len();
         results.truncate(100);
+        (results, count)
+    }
+
+    fn activate_result(&mut self, child: Option<i64>, id: i64, cx: &mut Context<Self>) {
+        if let Some(child) = child {
+            self.write(Change::Link(child, Some(id)), cx)
+        } else {
+            self.open(Panel::Inspect(id, None), self.position, cx)
+        }
+    }
+
+    fn search_keys(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(Panel::Search(child, query)) = &self.editors.panel else {
+            return;
+        };
+        let key = event.keystroke.key.as_str();
+        if event.keystroke.modifiers.modified() || !matches!(key, "up" | "down" | "enter") {
+            return;
+        }
+        let child = *child;
+        let (results, _) = self.search_matches(query.read(cx).value().trim(), child);
+        if results.is_empty() {
+            return;
+        }
+        let index = results
+            .iter()
+            .position(|item| Some(item.id) == self.editors.search_selected);
+        if key == "enter" {
+            // Only activate an explicitly selected, still eligible match, especially for linking.
+            let Some(index) = index else { return };
+            let id = results[index].id;
+            self.activate_result(child, id, cx);
+        } else {
+            let last = results.len() - 1;
+            let next = if key == "down" {
+                index.map_or(0, |i| (i + 1).min(last))
+            } else {
+                index.map_or(last, |i| i.saturating_sub(1))
+            };
+            self.editors.search_selected = Some(results[next].id);
+            self.editors.search_scroll.scroll_to_item(next);
+            cx.notify();
+        }
+        window.prevent_default();
+        cx.stop_propagation();
+    }
+
+    pub(super) fn search_list(
+        &self,
+        query: &Entity<InputState>,
+        child: Option<i64>,
+        p: Palette,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let raw = query.read(cx).value().trim().to_owned();
+        let (results, count) = self.search_matches(&raw, child);
         // Resolve only displayed parent labels. Avoid an index or another
         // pass for flat results, and stop as soon as all parents are found.
         let mut parents: std::collections::HashMap<_, _> = results
@@ -73,22 +122,39 @@ impl Board {
                         "Search all tasks"
                     }),
             )
-            .child(ui::field(query, false, p))
+            .child(ui::field(query, false, p).capture_key_down(cx.listener(Self::search_keys)))
             .when(child.is_none(), |s| {
                 s.child(self.filter_controls(&raw, query, p, cx))
             })
-            .child(div().text_xs().text_color(p.muted).child(if count > 100 {
-                format!("Showing 100 of {count} · refine your search")
-            } else if count == 0 {
-                "No matching tasks. Try a shorter search or remove a filter.".into()
-            } else if count == 1 {
-                "1 match".into()
-            } else {
-                format!("{count} matches")
-            }))
+            .child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .justify_between()
+                    .gap_1()
+                    .text_xs()
+                    .text_color(p.muted)
+                    .child(if count > 100 {
+                        format!("Showing 100 of {count} · refine your search")
+                    } else if count == 0 {
+                        "No matching tasks. Try a shorter search or remove a filter.".into()
+                    } else if count == 1 {
+                        "1 match".into()
+                    } else {
+                        format!("{count} matches")
+                    })
+                    .when(count > 0, |s| {
+                        s.child(if child.is_some() {
+                            "↑ ↓ Select   ↵ Link"
+                        } else {
+                            "↑ ↓ Select   ↵ Open"
+                        })
+                    }),
+            )
             .child(
                 div()
                     .id("matches")
+                    .track_scroll(&self.editors.search_scroll)
                     .max_h(px(250.))
                     .overflow_y_scroll()
                     .children(results.into_iter().map(|item| {
@@ -105,20 +171,29 @@ impl Board {
                             when.push_str(" · ");
                             when.push_str(&details::display_tags(&item.tags));
                         }
+                        let selected = self.editors.search_selected == Some(id);
                         div()
                             .id(("result", id as u64))
+                            .role(Role::Button)
+                            .aria_label(format!("{} · {when}", item.title))
+                            .aria_selected(selected)
+                            .when(selected, |s| {
+                                s.debug_selector(|| "search-selected".into())
+                                    .bg(p.today)
+                                    .border_color(p.accent)
+                            })
+                            .border_1()
+                            .when(!selected, |s| {
+                                s.border_color(transparent_black())
+                                    .hover(move |s| s.bg(p.wash))
+                            })
                             .cursor_pointer()
                             .rounded_md()
                             .p_2()
-                            .hover(move |s| s.bg(p.wash))
                             .child(ui::task_title(item, p))
                             .child(div().text_color(p.muted).text_xs().child(when))
                             .on_click(cx.listener(move |this, _, _, cx| {
-                                if let Some(child) = child {
-                                    this.write(Change::Link(child, Some(id)), cx)
-                                } else {
-                                    this.open(Panel::Inspect(id, None), this.position, cx)
-                                }
+                                this.activate_result(child, id, cx)
                             }))
                     })),
             )
@@ -290,5 +365,153 @@ impl Board {
                             })),
                     )
             })
+    }
+}
+
+#[cfg(all(test, debug_assertions, target_os = "macos", feature = "preview"))]
+mod dialog_keyboard {
+    use super::*;
+
+    fn draw(cx: &mut VisualTestContext) {
+        cx.run_until_parked();
+        cx.update(|w, cx| w.draw(cx).clear(cx));
+    }
+
+    fn press(cx: &mut VisualTestContext, key: &str) {
+        cx.simulate_keystrokes(key);
+        cx.update(|w, cx| {
+            w.dispatch_event(
+                PlatformInput::KeyUp(KeyUpEvent {
+                    keystroke: Keystroke::parse(key).unwrap(),
+                }),
+                cx,
+            );
+        });
+        draw(cx);
+    }
+
+    #[::core::prelude::v1::test]
+    fn search_keeps_query_focus_and_requires_selection_to_link() {
+        let root = tempfile::tempdir().unwrap();
+        let db = Workspace::open(root.path(), true, today_date()).unwrap();
+        let items = db.load().unwrap();
+        let child = items
+            .iter()
+            .find(|i| i.parent.is_none() && i.progress.1 == 0)
+            .unwrap()
+            .id;
+        let mut app = TestAppContext::single();
+        app.update(gpui_kit::init);
+        let (board, cx) =
+            app.add_window_view(|w, cx| Board::new(db.clone(), items, vec![], true, w, cx));
+        cx.simulate_resize(size(px(560.), px(680.)));
+        cx.update(|w, cx| board.update(cx, |b, cx| b.start_search(w, cx)));
+        draw(cx);
+        press(cx, "up");
+        draw(cx);
+        let query = cx.update(|w, cx| {
+            let b = board.read(cx);
+            let Some(Panel::Search(_, query)) = &b.editors.panel else {
+                panic!()
+            };
+            assert!(query.focus_handle(cx).is_focused(w));
+            assert_eq!(
+                b.editors.search_selected,
+                Some(b.search_matches("", None).0.last().unwrap().id)
+            );
+            assert!(b.editors.search_scroll.offset().y < px(0.));
+            query.clone()
+        });
+        cx.simulate_input("Run");
+        draw(cx);
+        assert!(cx.debug_bounds("search-selected").is_none());
+        cx.update(|_, cx| assert_eq!(query.read(cx).value().as_ref(), "Run"));
+        press(cx, "down");
+        let result = cx.update(|_, cx| board.read(cx).editors.search_selected.unwrap());
+        press(cx, "enter");
+        cx.update(|w, cx| {
+            board.update(cx, |b, cx| {
+                assert!(matches!(b.editors.panel,Some(Panel::Inspect(id,_)) if id==result));
+                b.search(Some(child), point(px(60.), px(90.)), w, cx);
+            })
+        });
+        draw(cx);
+        press(cx, "enter");
+        cx.update(|_, cx| {
+            let b = board.read(cx);
+            assert!(matches!(b.editors.panel, Some(Panel::Search(Some(_), _))));
+            assert!(b.item(child).parent.is_none());
+        });
+        press(cx, "down");
+        let parent = cx.update(|_, cx| board.read(cx).editors.search_selected.unwrap());
+        assert_ne!(parent, child);
+        press(cx, "enter");
+        assert_eq!(
+            db.load()
+                .unwrap()
+                .iter()
+                .find(|i| i.id == child)
+                .unwrap()
+                .parent,
+            Some(parent)
+        );
+    }
+
+    #[::core::prelude::v1::test]
+    fn confirmations_start_on_cancel_and_restore_the_preceding_input() {
+        let root = tempfile::tempdir().unwrap();
+        let db = Workspace::open(root.path(), true, today_date()).unwrap();
+        let items = db.load().unwrap();
+        let id = items[0].id;
+        let mut app = TestAppContext::single();
+        app.update(gpui_kit::init);
+        let (board, cx) =
+            app.add_window_view(|w, cx| Board::new(db.clone(), items, vec![], true, w, cx));
+        cx.update(|w, cx| board.update(cx, |b, cx| b.open_inbox(w, cx)));
+        draw(cx);
+        for cancel in ["enter", "escape"] {
+            cx.update(|_, cx| {
+                board.update(cx, |b, cx| {
+                    b.open(Panel::ConfirmDelete(id), point(px(80.), px(80.)), cx)
+                })
+            });
+            draw(cx);
+            cx.update(|w, cx| {
+                assert!(
+                    board
+                        .read(cx)
+                        .editors
+                        .confirmation
+                        .as_ref()
+                        .unwrap()
+                        .cancel
+                        .is_focused(w)
+                )
+            });
+            if cancel == "escape" {
+                for key in ["tab", "tab", "shift-tab"] {
+                    press(cx, key);
+                }
+                cx.update(|w, cx| {
+                    assert!(
+                        board
+                            .read(cx)
+                            .editors
+                            .confirmation
+                            .as_ref()
+                            .unwrap()
+                            .submit
+                            .is_focused(w)
+                    )
+                });
+            }
+            press(cx, cancel);
+            cx.update(|w, cx| {
+                let b = board.read(cx);
+                assert!(b.editors.panel.is_none());
+                assert!(b.capture.focus_handle(cx).is_focused(w));
+            });
+            assert!(db.load().unwrap().iter().any(|item| item.id == id));
+        }
     }
 }

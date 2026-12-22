@@ -199,9 +199,8 @@ impl Board {
                 .child("Inbox"),
         );
         let capture = self.capture_bar(p, cx);
-        let marker = if self.show_completed { "▾" } else { "▸" };
         let list = self
-            .task_rows(rows, p, cx, move |_, cx| {
+            .task_rows(rows, p, cx, move |board, cx| {
                 div()
                     .flex()
                     .flex_col()
@@ -219,19 +218,7 @@ impl Board {
                         )
                     })
                     .when(completed > 0, |s| {
-                        s.child(
-                            div()
-                                .id("completed")
-                                .cursor_pointer()
-                                .py_3()
-                                .text_color(p.muted)
-                                .child(format!("{marker} Completed ({completed})"))
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    this.selection.ids.clear();
-                                    this.show_completed = !this.show_completed;
-                                    cx.notify()
-                                })),
-                        )
+                        s.child(board.completed_toggle("completed", completed, p, cx))
                     })
                     .into_any_element()
             })
@@ -441,4 +428,118 @@ fn measure_list_draws() {
             );
         }
     }
+}
+
+#[cfg(all(test, debug_assertions, target_os = "macos", feature = "preview"))]
+#[::core::prelude::v1::test]
+fn focus_lists_keyboard_actions_and_drafts_follow_the_destination() {
+    fn draw(cx: &mut VisualTestContext) {
+        cx.run_until_parked();
+        cx.update(|w, cx| w.draw(cx).clear(cx));
+    }
+    fn activate(cx: &mut VisualTestContext, key: &str) {
+        cx.simulate_keystrokes(key);
+        cx.update(|w, cx| {
+            w.dispatch_event(
+                PlatformInput::KeyUp(KeyUpEvent {
+                    keystroke: Keystroke::parse(key).unwrap(),
+                }),
+                cx,
+            );
+        });
+        draw(cx);
+    }
+    let root = tempfile::tempdir().unwrap();
+    let today = today_date();
+    let db = Workspace::open(root.path(), false, today).unwrap();
+    let create = |lane, date| {
+        db.commit(Change::Create {
+            title: format!("{lane:?} {date}"),
+            place: Placement::new(lane, date),
+            parent: None,
+            project: None,
+            schedule: Schedule::default(),
+        })
+        .unwrap()
+        .created
+        .unwrap()
+    };
+    let inbox = create(Horizon::Inbox, today);
+    let goal = create(Horizon::Week, today);
+    let overdue = create(Horizon::Today, today - Duration::days(1));
+    for lane in [Horizon::Inbox, Horizon::Today] {
+        db.commit(Change::Complete(create(lane, today), true))
+            .unwrap();
+    }
+    let mut app = TestAppContext::single();
+    app.update(gpui_kit::init);
+    let (board, cx) = app.add_window_view(|w, cx| {
+        let mut b = Board::new(db.clone(), db.load().unwrap(), vec![], false, w, cx);
+        b.guide = false;
+        b.page = Page::Inbox;
+        b
+    });
+    cx.simulate_resize(size(px(560.), px(680.)));
+    draw(cx);
+    // With the completed list closed, its toggle immediately precedes the footer.
+    for page in [Page::Inbox, Page::Today] {
+        cx.update(|w, cx| {
+            board.update(cx, |b, cx| {
+                b.page = page;
+                b.focus.focus(w, cx);
+            })
+        });
+        draw(cx);
+        for _ in 0..2 {
+            cx.simulate_keystrokes("shift-tab");
+            draw(cx);
+        }
+        activate(cx, "space");
+        cx.update(|_, cx| assert!(board.read(cx).show_completed, "{}", page.title()));
+        activate(cx, "enter");
+        cx.update(|_, cx| assert!(!board.read(cx).show_completed));
+    }
+    // Work from the last review row upwards as each move removes its row.
+    board.update(cx, |b, cx| {
+        b.selection.review = true;
+        cx.notify();
+    });
+    for (id, destination) in [
+        (
+            goal,
+            Placement::new(Horizon::Week, today + Duration::weeks(1)),
+        ),
+        (inbox, Placement::new(Horizon::Today, today)),
+        (
+            overdue,
+            Placement::new(Horizon::Today, today + Duration::days(1)),
+        ),
+    ] {
+        cx.update(|w, cx| board.read(cx).focus.clone().focus(w, cx));
+        draw(cx);
+        // Skip the footer and When to reach the quick action.
+        for _ in 0..3 {
+            cx.simulate_keystrokes("shift-tab");
+            draw(cx);
+        }
+        activate(cx, "enter");
+        cx.update(|_, cx| assert!(destination.matches(board.read(cx).item(id)), "{id}"));
+    }
+    cx.update(|w, cx| {
+        board.update(cx, |b, cx| {
+            b.open_inbox(w, cx);
+            b.capture
+                .update(cx, |f, cx| f.set_value("Unplanned", w, cx));
+            b.view_today(w, cx);
+            b.sync_capture(today, w, cx);
+            assert!(b.capture.read(cx).value().is_empty());
+            b.capture
+                .update(cx, |f, cx| f.set_value("Today draft", w, cx));
+            b.open_inbox(w, cx);
+            assert_eq!(b.capture.read(cx).value().as_ref(), "Unplanned");
+            b.view_today(w, cx);
+            b.sync_capture(today, w, cx);
+            assert_eq!(b.capture.read(cx).value().as_ref(), "Today draft");
+        })
+    });
 }

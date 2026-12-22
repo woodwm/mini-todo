@@ -787,3 +787,61 @@ fn inspector_discard_keeps_saved_title_and_delete_reveals_neighbor() {
     })
     .unwrap();
 }
+
+#[cfg(all(test, debug_assertions, target_os = "macos", feature = "preview"))]
+#[core::prelude::v1::test]
+fn existing_tags_can_be_edited_by_keyboard_in_both_views() {
+    let root = tempfile::tempdir().unwrap();
+    let db = Workspace::open(root.path(), true, today_date()).unwrap();
+    let mut items = db.load().unwrap();
+    let item = items.iter_mut().find(|i| i.progress.1 == 0).unwrap();
+    item.tags = "research, draft".into();
+    let id = item.id;
+    let mut app = TestAppContext::single();
+    app.update(gpui_kit::init);
+    let (board, cx) = app.add_window_view(|w, cx| Board::new(db, items, vec![], false, w, cx));
+    let draw = |cx: &mut VisualTestContext| {
+        cx.run_until_parked();
+        cx.update(|w, cx| w.draw(cx).clear(cx));
+    };
+    for (full, key, width) in [(false, "enter", 560.), (true, "space", 1180.)] {
+        cx.simulate_resize(size(px(width), px(850.)));
+        cx.update(|w, cx| {
+            board.update(cx, |b, cx| {
+                if full {
+                    b.active_editor().unwrap().editing_tags = false;
+                    b.expand_document(w, cx);
+                } else {
+                    b.open(Panel::Inspect(id, None), point(px(30.), px(50.)), cx);
+                    b.prepare_details(w, cx);
+                }
+                b.focus.focus(w, cx);
+            })
+        });
+        draw(cx);
+        assert!(cx.debug_bounds("tag-editor-button").is_some());
+        // Edit tags is last in compact mode and just before Add subtask in the inspector.
+        for _ in 0..if full { 2 } else { 1 } {
+            cx.update(|w, cx| w.focus_prev(cx));
+            draw(cx);
+        }
+        cx.simulate_keystrokes(key);
+        cx.update(|w, cx| {
+            w.dispatch_event(
+                PlatformInput::KeyUp(KeyUpEvent {
+                    keystroke: Keystroke::parse(key).unwrap(),
+                }),
+                cx,
+            );
+        });
+        draw(cx);
+        cx.update(|w, cx| {
+            board.update(cx, |b, cx| {
+                let d = b.active_editor().unwrap();
+                assert!(d.editing_tags);
+                assert!(d.tags.read(cx).focus_handle(cx).is_focused(w));
+                assert_eq!(d.tags.read(cx).value().as_ref(), "#research, #draft");
+            })
+        });
+    }
+}

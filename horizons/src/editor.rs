@@ -217,8 +217,14 @@ impl Board {
             .unwrap_or_default();
         let query =
             cx.new(|cx| InputState::new(w, cx).placeholder("Search titles, notes and #tags…"));
-        cx.subscribe_in(&query, w, |_, _, _: &InputEvent, _, cx| cx.notify())
-            .detach();
+        cx.subscribe_in(&query, w, |b, _, event: &InputEvent, _, cx| {
+            if matches!(event, InputEvent::Change) {
+                b.editors.search_selected = None;
+                b.editors.search_scroll.set_offset(Default::default());
+                cx.notify();
+            }
+        })
+        .detach();
         query.update(cx, |field, cx| field.focus(w, cx));
         self.open(Panel::Search(child, query), at, cx);
     }

@@ -130,6 +130,20 @@ fn compact_range_continuation_drags_from_selected_date() {
         assert!(cx.debug_bounds(dot).is_some());
     }
     let row = cx.debug_bounds("compact-day-task").unwrap();
+    let add = cx.debug_bounds("compact-day-add").unwrap();
+    assert!(add.top() >= row.bottom());
+    click(cx, "compact-day-add");
+    cx.update(|_, cx| {
+        let Some(Panel::Task(task)) = &board.read(cx).editors.panel else {
+            panic!("missing editor")
+        };
+        assert_eq!(
+            task.plan.read(cx).unwrap().0.date,
+            start + Duration::days(1)
+        );
+    });
+    cx.simulate_keystrokes("escape");
+    draw(cx);
     let from = point(row.left() + px(64.), row.top() + px(16.));
     let to = cx
         .debug_bounds("calendar-Today-2026-03-13")
@@ -159,4 +173,59 @@ fn compact_range_continuation_drags_from_selected_date() {
         cx.debug_bounds("calendar-dot-Today-done-2026-03-11")
             .is_some()
     );
+}
+
+#[::core::prelude::v1::test]
+fn compact_calendar_keyboard_controls_use_the_selected_date() {
+    let root = tempfile::tempdir().unwrap();
+    let day: NaiveDate = "2027-01-01".parse().unwrap();
+    let db = Workspace::open(root.path(), false, day).unwrap();
+    let mut app = TestAppContext::single();
+    app.update(gpui_kit::init);
+    let (board, cx) = app.add_window_view(|w, cx| {
+        let mut b = Board::new(db, vec![], vec![], false, w, cx);
+        b.guide = false;
+        b.page = Page::CalendarGrid;
+        b.selected = day;
+        b
+    });
+    cx.simulate_resize(size(px(560.), px(680.)));
+    draw(cx);
+    // Tab backwards from the footer through the empty day's Add and both goal shortcuts.
+    for (tabs, lane) in [(2, Horizon::Today), (3, Horizon::Week), (4, Horizon::Month)] {
+        cx.update(|w, cx| board.read(cx).focus.clone().focus(w, cx));
+        draw(cx);
+        for _ in 0..tabs {
+            cx.simulate_keystrokes("shift-tab");
+            draw(cx);
+        }
+        // GPUI synthesizes button clicks on release. simulate_keystrokes only sends key-down.
+        let key = if lane == Horizon::Week {
+            "space"
+        } else {
+            "enter"
+        };
+        cx.simulate_keystrokes(key);
+        cx.update(|w, cx| {
+            w.dispatch_event(
+                PlatformInput::KeyUp(KeyUpEvent {
+                    keystroke: Keystroke::parse(key).unwrap(),
+                }),
+                cx,
+            );
+        });
+        draw(cx);
+        cx.update(|_, cx| {
+            let b = board.read(cx);
+            match &b.editors.panel {
+                Some(Panel::Task(task)) if lane == Horizon::Today => {
+                    assert_eq!(task.plan.read(cx).unwrap().0.date, day)
+                }
+                Some(Panel::List(place)) => assert_eq!(*place, Placement::new(lane, day)),
+                _ => panic!("keyboard activation failed for {lane:?}"),
+            }
+        });
+        cx.simulate_keystrokes("escape");
+        draw(cx);
+    }
 }

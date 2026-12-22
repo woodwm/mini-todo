@@ -113,12 +113,21 @@ impl Board {
         p: Palette,
         cx: &mut Context<Self>,
     ) -> Div {
-        ui::footer(p)
-            .child(
-                ui::secondary("cancel-dialog", "Cancel", p)
-                    .on_click(cx.listener(|b, _, w, cx| b.cancel_plan(w, cx))),
+        let cancel = ui::secondary("cancel-dialog", "Cancel", p)
+            .on_click(cx.listener(|b, _, w, cx| b.cancel_plan(w, cx)));
+        let (cancel, action) = if let Some(focus) = &self.editors.confirmation {
+            (
+                cancel
+                    .track_focus(&focus.cancel)
+                    .focus(move |s| s.bg(p.accent).text_color(p.paper)),
+                action
+                    .track_focus(&focus.submit)
+                    .focus(move |s| s.border_1().border_color(p.ink)),
             )
-            .child(action)
+        } else {
+            (cancel, action)
+        };
+        ui::footer(p).child(cancel).child(action)
     }
 
     fn confirm_action(

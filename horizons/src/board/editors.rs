@@ -5,6 +5,9 @@ use super::*;
 #[derive(Default)]
 pub(super) struct Editors {
     pub(super) panel: Option<Panel>,
+    pub(super) confirmation: Option<ConfirmationFocus>,
+    pub(super) search_selected: Option<i64>,
+    pub(super) search_scroll: ScrollHandle,
     pub(super) inspector: Option<Panel>,
     pub(super) full: Option<(i64, details::Editor)>,
     pub(super) picker: Option<NaiveDate>,
@@ -25,6 +28,10 @@ impl Editors {
         }
         self.picker = None;
         self.typing_deadline = false;
+        if matches!(panel, Panel::Search(..)) {
+            self.search_selected = None;
+            self.search_scroll = ScrollHandle::new();
+        }
         self.panel = Some(panel);
     }
 
@@ -62,5 +69,79 @@ impl Editors {
         ) || self.inspector.is_some()
             || self.full.is_some()
             || self.note_editor.is_some()
+    }
+}
+
+pub(super) struct ConfirmationFocus {
+    pub(super) cancel: FocusHandle,
+    pub(super) submit: FocusHandle,
+    previous: WeakFocusHandle,
+}
+
+impl Board {
+    pub(super) fn sync_confirmation_focus(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        if matches!(
+            self.editors.panel,
+            Some(
+                Panel::ConfirmMove(..)
+                    | Panel::ConfirmBoard(_)
+                    | Panel::ConfirmDelete(_)
+                    | Panel::RemoveColumn(..)
+                    | Panel::BatchDelete
+                    | Panel::RestoreBackup(_)
+            )
+        ) {
+            let focus = self
+                .editors
+                .confirmation
+                .get_or_insert_with(|| ConfirmationFocus {
+                    previous: w
+                        .focused(cx)
+                        .unwrap_or_else(|| self.focus.clone())
+                        .downgrade(),
+                    cancel: cx.focus_handle(),
+                    submit: cx.focus_handle(),
+                });
+            if !focus.cancel.is_focused(w) && !focus.submit.is_focused(w) {
+                focus.cancel.focus(w, cx);
+            }
+        } else if let Some(focus) = self.editors.confirmation.take()
+            && self.editors.panel.is_none()
+            && (focus.cancel.is_focused(w)
+                || focus.submit.is_focused(w)
+                || self.focus.is_focused(w)
+                || w.focused(cx).is_none())
+        {
+            focus
+                .previous
+                .upgrade()
+                .unwrap_or_else(|| self.focus.clone())
+                .focus(w, cx);
+        }
+    }
+
+    pub(super) fn confirmation_keys(
+        &mut self,
+        e: &KeyDownEvent,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(focus) = self.editors.confirmation.as_ref() else {
+            return;
+        };
+        match e.keystroke.key.as_str() {
+            "tab" if !e.keystroke.modifiers.platform && !e.keystroke.modifiers.control => {
+                // With two stops, Tab and Shift+Tab always move to the other button.
+                if focus.cancel.is_focused(w) {
+                    focus.submit.focus(w, cx);
+                } else {
+                    focus.cancel.focus(w, cx);
+                }
+            }
+            "escape" => self.cancel_plan(w, cx),
+            _ => return,
+        }
+        w.prevent_default();
+        cx.stop_propagation();
     }
 }

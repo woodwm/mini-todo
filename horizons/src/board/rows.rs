@@ -1,5 +1,10 @@
 use super::*;
 
+pub(super) fn subtask_progress(done: usize, total: usize) -> String {
+    let noun = if total == 1 { "subtask" } else { "subtasks" };
+    format!("{done} of {total} {noun}")
+}
+
 impl Board {
     // The grid and full rows use different layouts but the same task controls.
     pub(super) fn task_control(
@@ -54,6 +59,16 @@ impl Board {
     pub(super) fn row(&self, item: &Item, p: Palette, cx: &mut Context<Self>) -> Div {
         let (id, lane) = (item.id, item.lane);
         let (done, total) = item.progress;
+        let focus_list = matches!(self.page, Page::Inbox | Page::Today);
+        let count_only = focus_list || matches!(self.page, Page::Project(_));
+        let grouped_deadline = self.page == Page::Agenda
+            && item.deadline.is_some()
+            && item.deadline == agenda::next_date(item);
+        let project = item
+            .project
+            .filter(|_| !matches!(self.page, Page::Project(_)))
+            .map(|id| self.project_name(id))
+            .filter(|name| !name.is_empty());
         let current = lane.start(today_date());
         let selected = matches!(self.editors.inspector.as_ref().or(self.editors.panel.as_ref()), Some(Panel::Inspect(i, _)) if *i == id);
         div()
@@ -112,18 +127,32 @@ impl Board {
                                 } else {
                                     p.muted
                                 })
-                                .child(format!("Due: {}", planning::day_label(day, today_date()))),
+                                .when(grouped_deadline, |s| s.truncate())
+                                .child(if grouped_deadline {
+                                    project.map_or_else(
+                                        || "Deadline".to_string(),
+                                        |name| format!("Deadline  ·  {name}"),
+                                    )
+                                } else {
+                                    format!("Due: {}", planning::day_label(day, today_date()))
+                                }),
                         )
                     })
                     .when(item.schedule != Schedule::default(), |s| {
                         s.child(
                             div()
                                 .text_xs()
-                                .text_color(if matches!(self.page, Page::Week | Page::Horizons) {
-                                    p.muted
-                                } else {
-                                    p.accent
-                                })
+                                .text_color(
+                                    if matches!(
+                                        self.page,
+                                        Page::Week | Page::Horizons | Page::CalendarGrid
+                                    ) || (focus_list && !item.overdue(today_date()))
+                                    {
+                                        p.muted
+                                    } else {
+                                        p.accent
+                                    },
+                                )
                                 .child(if item.schedule.extra_days > 0 {
                                     planning::item_when(item, today_date())
                                 } else {
@@ -167,21 +196,15 @@ impl Board {
                             )
                         },
                     )
-                    .when_some(
-                        item.project.filter(|id| {
-                            !matches!(self.page, Page::Project(_))
-                                && !self.project_name(*id).is_empty()
-                        }),
-                        |s, id| {
-                            s.child(
-                                div()
-                                    .text_xs()
-                                    .text_color(p.muted)
-                                    .truncate()
-                                    .child(self.project_name(id).to_string()),
-                            )
-                        },
-                    )
+                    .when_some(project.filter(|_| !grouped_deadline), |s, name| {
+                        s.child(
+                            div()
+                                .text_xs()
+                                .text_color(p.muted)
+                                .truncate()
+                                .child(name.to_string()),
+                        )
+                    })
                     .when_some(
                         item.parent.filter(|_| self.selection.review),
                         |s, parent| {
@@ -209,13 +232,14 @@ impl Board {
                                 .text_size(px(11.))
                                 .text_color(p.muted)
                                 .when(
-                                    !matches!(
-                                        (self.page, lane),
-                                        (Page::Horizons, _)
-                                            | (Page::Week, Horizon::Week)
-                                            | (Page::Month, Horizon::Month | Horizon::Week)
-                                            | (Page::Year, Horizon::Year | Horizon::Month)
-                                    ),
+                                    !count_only
+                                        && !matches!(
+                                            (self.page, lane),
+                                            (Page::Horizons, _)
+                                                | (Page::Week, Horizon::Week)
+                                                | (Page::Month, Horizon::Month | Horizon::Week)
+                                                | (Page::Year, Horizon::Year | Horizon::Month)
+                                        ),
                                     |s| {
                                         s.child(
                                             div()
@@ -233,7 +257,11 @@ impl Board {
                                         )
                                     },
                                 )
-                                .child(format!("{done} of {total}")),
+                                .child(if count_only {
+                                    subtask_progress(done, total)
+                                } else {
+                                    format!("{done} of {total}")
+                                }),
                         )
                     })
                     .on_click(cx.listener(move |this, e: &ClickEvent, w, cx| {

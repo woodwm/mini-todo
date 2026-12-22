@@ -598,6 +598,9 @@ impl Board {
                     .child(
                         div()
                             .id("manage-projects")
+                            .role(Role::Button)
+                            .map(|el| ui::keyboard_control(el, p))
+                            .aria_label("Create a board")
                             .cursor_pointer()
                             .mt_4()
                             .p_2()
@@ -610,7 +613,7 @@ impl Board {
                             .items_center()
                             .font_weight(FontWeight::SEMIBOLD)
                             .child("Boards")
-                            .child(icon("plus", p.muted))
+                            .child(div().text_base().line_height(px(16.)).child("＋"))
                             .tooltip(planning::hint("Create a board"))
                             .on_click(cx.listener(|this, e: &ClickEvent, w, cx| {
                                 this.new_board(
@@ -627,6 +630,9 @@ impl Board {
                         s.child(
                             div()
                                 .id("archives")
+                                .role(Role::Button)
+                                .map(|el| ui::keyboard_control(el, p))
+                                .aria_label("Archived boards")
                                 .cursor_pointer()
                                 .p_2()
                                 .text_xs()
@@ -721,4 +727,88 @@ fn go_to_today_preserves_scale_and_only_moves_the_active_view() {
         assert_eq!(b.selected, other);
     })
     .unwrap();
+}
+
+#[cfg(all(test, debug_assertions, target_os = "macos", feature = "preview"))]
+#[core::prelude::v1::test]
+fn toolbar_and_sidebar_skip_unavailable_actions() {
+    fn draw(cx: &mut VisualTestContext) {
+        cx.run_until_parked();
+        cx.update(|w, cx| w.draw(cx).clear(cx));
+    }
+    fn activate(cx: &mut VisualTestContext, tabs: usize, key: &str) {
+        for _ in 0..tabs {
+            cx.simulate_keystrokes("tab");
+            draw(cx);
+        }
+        cx.simulate_keystrokes(key);
+        cx.update(|w, cx| {
+            w.dispatch_event(
+                PlatformInput::KeyUp(KeyUpEvent {
+                    keystroke: Keystroke::parse(key).unwrap(),
+                }),
+                cx,
+            );
+        });
+        draw(cx);
+    }
+
+    let root = tempfile::tempdir().unwrap();
+    let db = Workspace::open(root.path(), true, today_date()).unwrap();
+    let (items, mut projects) = db.read_snapshot(true).unwrap();
+    let task = items.iter().find(|item| !item.done).unwrap().id;
+    for project in &mut projects {
+        project.archived = true;
+    }
+    let mut app = TestAppContext::single();
+    app.update(gpui_kit::init);
+    let (board, cx) = app.add_window_view(|w, cx| {
+        let mut b = Board::new(db, items, projects, true, w, cx);
+        b.calendar_expanded = false;
+        b
+    });
+    let reset = |cx: &mut VisualTestContext| {
+        cx.update(|w, cx| {
+            board.update(cx, |b, cx| {
+                b.editors.panel = None;
+                b.focus.focus(w, cx);
+            })
+        });
+        draw(cx);
+    };
+    // From either toolbar, the third stop follows Search.
+    for width in [560., 1180.] {
+        cx.simulate_resize(size(px(width), px(680.)));
+        reset(cx);
+        activate(cx, 3, "enter");
+        cx.update(|_, cx| assert!(matches!(board.read(cx).editors.panel, Some(Panel::Task(_)))));
+    }
+    // The sidebar follows the toolbar, primary links and calendar disclosure.
+    let create = 3 + Page::PRIMARY.len() + 2;
+    reset(cx);
+    activate(cx, create, "enter");
+    cx.update(|_, cx| {
+        assert!(matches!(
+            board.read(cx).editors.panel,
+            Some(Panel::NewBoard(..))
+        ))
+    });
+    reset(cx);
+    activate(cx, create + 1, "space");
+    cx.update(|_, cx| {
+        assert!(matches!(
+            board.read(cx).editors.panel,
+            Some(Panel::Boards(None))
+        ))
+    });
+    reset(cx);
+    board.update(cx, |b, cx| b.write(Change::Complete(task, true), cx));
+    draw(cx);
+    activate(cx, 3, "enter");
+    cx.update(|_, cx| {
+        assert!(matches!(
+            board.read(cx).editors.panel,
+            Some(Panel::UndoHistory(_))
+        ))
+    });
 }

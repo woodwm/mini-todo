@@ -36,10 +36,23 @@ impl Board {
         cx: &mut Context<Self>,
     ) -> Div {
         let limit = (workspace_size(w).height - px(194.)).clamp(px(80.), px(300.));
+        let action_label = if self.busy() {
+            "Undoing…".to_owned()
+        } else if count == 1 {
+            "Undo 1 change".to_owned()
+        } else {
+            format!("Undo {count} changes")
+        };
         let rows = self.commands.labels().enumerate().map(|(i, label)| {
             let selected = i < count;
             div()
                 .id(("undo-row", i))
+                .role(Role::Button)
+                .map(|el| ui::keyboard_control(el, p))
+                .aria_label(format!(
+                    "Select through {label}, {}",
+                    if selected { "selected" } else { "not selected" }
+                ))
                 .debug_selector(move || format!("undo-row-{i}"))
                 .flex()
                 .items_center()
@@ -115,13 +128,8 @@ impl Board {
                     .child(
                         ui::primary_button("confirm-history", p)
                             .debug_selector(|| "confirm-history".into())
-                            .child(if self.busy() {
-                                "Undoing…".to_owned()
-                            } else if count == 1 {
-                                "Undo 1 change".to_owned()
-                            } else {
-                                format!("Undo {count} changes")
-                            })
+                            .aria_label(action_label.clone())
+                            .child(action_label)
                             .on_click(cx.listener(|b, _, _, cx| b.confirm_history(cx))),
                     ),
             )

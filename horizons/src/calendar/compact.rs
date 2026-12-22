@@ -48,7 +48,7 @@ impl Board {
         div()
             .id("compact-calendar-grid")
             .role(Role::Grid)
-            .aria_label(planning::month_label(self.selected, today))
+            .aria_label(calendar_heading(self.selected))
             .debug_selector(|| "compact-calendar-grid".into())
             .flex()
             .flex_col()
@@ -107,6 +107,7 @@ impl Board {
         let daily = lane == Horizon::Today;
         let selected = daily && date == self.selected;
         let current = daily && date == today;
+        let selected_week = !daily && date.iso_week() == self.selected.iso_week();
         let label = if daily {
             date.day().to_string()
         } else {
@@ -128,16 +129,6 @@ impl Board {
             .relative()
             .when(daily, |s| s.flex_1().min_w_0())
             .when(!daily, |s| s.w(px(WEEK_WIDTH)).flex_shrink_0())
-            .when(selected, |s| {
-                s.bg(p.today).child(
-                    div()
-                        .absolute()
-                        .inset_0()
-                        .border_1()
-                        .border_color(p.accent)
-                        .rounded_md(),
-                )
-            })
             .when(!selected, |s| s.hover(move |s| s.bg(p.wash)))
             .drag_over::<Dragged>(move |s, _, _, _| {
                 s.bg(p.accent.opacity(0.16)).border_color(p.accent)
@@ -176,8 +167,15 @@ impl Board {
                         p.muted
                     })
                     .when(!daily, |s| s.text_xs())
-                    .when(current, |s| {
-                        s.debug_selector(|| "calendar-today-badge".into())
+                    .when(selected_week, |s| {
+                        s.text_color(p.accent).font_weight(FontWeight::SEMIBOLD)
+                    })
+                    .when(current && !selected, |s| {
+                        s.debug_selector(|| "calendar-today-label".into())
+                            .text_color(p.accent)
+                    })
+                    .when(selected, |s| {
+                        s.debug_selector(|| "calendar-selected-badge".into())
                             .w(px(22.))
                             .rounded_full()
                             .bg(p.accent)

@@ -45,9 +45,10 @@ impl<'a> Cards<'a> {
 }
 
 const MIN_WIDTH: f32 = 180.;
+const COLUMN_GAP: f32 = 12.;
 
 fn column_width(viewport: f32, count: usize, populated: usize) -> f32 {
-    let available = viewport - 32. - 12. * count.saturating_sub(1) as f32;
+    let available = viewport - 32. - COLUMN_GAP * count.saturating_sub(1) as f32;
     ((available - MIN_WIDTH * (count - populated) as f32) / populated.max(1) as f32)
         .clamp(MIN_WIDTH, 290.)
 }
@@ -453,21 +454,9 @@ impl Board {
                 s.child(
                     div()
                         .mt_2()
-                        .flex()
-                        .items_center()
-                        .gap_2()
                         .text_xs()
                         .text_color(p.muted)
-                        .child(format!("{done}/{total} steps"))
-                        .child(
-                            div().flex_1().h(px(4.)).rounded_md().bg(p.line).child(
-                                div()
-                                    .h_full()
-                                    .rounded_md()
-                                    .bg(p.accent)
-                                    .w(relative(done as f32 / total as f32)),
-                            ),
-                        ),
+                        .child(rows::subtask_progress(done, total)),
                 )
                 .children(preview.map(|child| {
                     div()
@@ -682,18 +671,18 @@ impl Board {
         )
     }
 
-    pub(super) fn kanban(
-        &self,
-        id: i64,
-        p: Palette,
-        w: &Window,
-        cx: &mut Context<Self>,
-    ) -> Stateful<Div> {
+    pub(super) fn kanban(&self, id: i64, p: Palette, w: &Window, cx: &mut Context<Self>) -> Div {
         let cards = Cards::new(id, &self.items);
         let project = self.project(id);
         let populated = |col: &Column| !col.collapsed && cards.columns.contains_key(&col.id);
         let count = project.columns.iter().filter(|col| populated(col)).count();
-        let width = column_width(content_width(w, self.sidebar), project.columns.len(), count);
+        let viewport = content_width(w, self.sidebar);
+        let width = column_width(viewport, project.columns.len(), count);
+        let visible = (viewport - 32.).max(1.);
+        // Only boards whose columns all reach the minimum width need to scroll.
+        let stride = MIN_WIDTH + COLUMN_GAP;
+        let total = stride * project.columns.len() as f32 - COLUMN_GAP;
+        let overflow = total > visible;
         let stacks = project
             .columns
             .iter()
@@ -702,8 +691,9 @@ impl Board {
                 self.stack(&cards, col, px(size), p, cx)
             })
             .collect::<Vec<_>>();
-        div()
+        let columns = div()
             .id(("kanban", id as u64))
+            .track_scroll(&self.selection.scroll)
             .role(Role::List)
             .aria_label(project.name.clone())
             .flex_1()
@@ -711,10 +701,71 @@ impl Board {
             .min_w_0()
             .flex()
             .items_start()
-            .gap_3()
-            .pb_4()
+            .gap(px(COLUMN_GAP))
+            .when(!overflow, |s| s.pb_4())
             .overflow_x_scroll()
-            .children(stacks)
+            .children(stacks);
+        div()
+            .flex()
+            .flex_col()
+            .flex_1()
+            .min_h_0()
+            .min_w_0()
+            .child(columns)
+            .when(overflow, |s| {
+                let end = total - visible;
+                let offset = (-f32::from(self.selection.scroll.offset().x)).clamp(0., end);
+                let arrow =
+                    |label: &'static str, icon_name, target: f32, cx: &mut Context<Self>| {
+                        let button = div()
+                            .id(label)
+                            .debug_selector(move || label.into())
+                            .p_2()
+                            .rounded_md()
+                            .child(icon(icon_name, p.muted));
+                        if target == offset {
+                            return button.opacity(0.35);
+                        }
+                        ui::keyboard_control(button, p)
+                            .role(Role::Button)
+                            .aria_label(label)
+                            .tooltip(planning::hint(label))
+                            .cursor_pointer()
+                            .hover(move |s| s.bg(p.wash))
+                            .on_click(cx.listener(move |b, _, _, cx| {
+                                b.selection.scroll.set_offset(point(px(-target), px(0.)));
+                                cx.notify();
+                            }))
+                    };
+                let prev = (((offset / stride).ceil() - 1.) * stride).max(0.);
+                let next = (((offset / stride).floor() + 1.) * stride).min(end);
+                s.child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .flex_shrink_0()
+                        .child(arrow("Previous column", "chevron-left", prev, cx))
+                        .child(
+                            div()
+                                .relative()
+                                .h(px(3.))
+                                .flex_1()
+                                .rounded_full()
+                                .bg(p.line)
+                                .child(
+                                    div()
+                                        .absolute()
+                                        .debug_selector(|| "board-visible-columns".into())
+                                        .left(relative(offset / total))
+                                        .w(relative(visible / total))
+                                        .h_full()
+                                        .rounded_full()
+                                        .bg(p.muted),
+                                ),
+                        )
+                        .child(arrow("Next column", "chevron-right", next, cx)),
+                )
+            })
     }
 }
 
@@ -782,4 +833,44 @@ fn same_board_children_never_displace_external_steps() {
     assert_eq!(cards.columns[&0][1].id, items[1].id);
     assert_eq!(cards.columns[&1][0].id, items[2].id);
     assert!(cards.preview(parent).eq(items[3..].iter()));
+}
+
+#[cfg(all(test, debug_assertions, target_os = "macos", feature = "preview"))]
+#[::core::prelude::v1::test]
+fn board_navigation_tracks_overflow_and_stops_at_last_column() {
+    let root = tempfile::tempdir().unwrap();
+    let today = today_date();
+    let db = Workspace::open(root.path(), false, today).unwrap();
+    seed_board_demo(&db, today).unwrap();
+    let (items, projects) = db.read_snapshot(true).unwrap();
+    let mut app = TestAppContext::single();
+    app.update(gpui_kit::init);
+    let (board, cx) = app.add_window_view(|w, cx| {
+        let id = projects[0].id;
+        let mut b = Board::new(db, items, projects, true, w, cx);
+        b.page = Page::Project(id);
+        b
+    });
+    cx.simulate_resize(size(px(560.), px(680.)));
+    cx.update(|w, cx| w.draw(cx).clear(cx));
+    let first = cx.debug_bounds("board-visible-columns").unwrap();
+    for (button, target) in [
+        ("Next column", 192.),
+        ("Next column", 384.),
+        ("Next column", 420.),
+        ("Next column", 420.),
+        ("Previous column", 384.),
+    ] {
+        let at = cx.debug_bounds(button).unwrap().center();
+        cx.simulate_click(at, Modifiers::default());
+        cx.run_until_parked();
+        cx.update(|w, cx| {
+            w.draw(cx).clear(cx);
+            assert_eq!(board.read(cx).selection.scroll.offset().x, px(-target));
+        });
+        assert!(cx.debug_bounds("board-visible-columns").unwrap().left() > first.left());
+    }
+    cx.simulate_resize(size(px(1180.), px(680.)));
+    cx.update(|w, cx| w.draw(cx).clear(cx));
+    assert!(cx.debug_bounds("board-visible-columns").is_none());
 }

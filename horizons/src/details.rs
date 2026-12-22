@@ -278,13 +278,21 @@ impl Board {
         }
         let tags = display_tags(&d.tags.read(cx).value());
         let row = div().flex().flex_wrap().items_center().gap_1().text_xs();
+        let edit = ui::secondary(
+            "add-tags",
+            if tags.is_empty() {
+                "＋ Add tags"
+            } else {
+                "Edit tags"
+            },
+            p,
+        )
+        .debug_selector(|| "tag-editor-button".into())
+        .text_xs()
+        .on_click(cx.listener(|b, _, w, cx| b.edit_tags(w, cx)))
+        .text_color(if tags.is_empty() { p.muted } else { p.accent });
         if tags.is_empty() {
-            return row.child(
-                ui::secondary("add-tags", "＋ Add tags", p)
-                    .text_xs()
-                    .on_click(cx.listener(|b, _, w, cx| b.edit_tags(w, cx)))
-                    .text_color(p.muted),
-            );
+            return row.child(edit);
         }
         row.children(tags.split(", ").enumerate().map(|(index, tag)| {
             div()
@@ -301,6 +309,7 @@ impl Board {
                 .child(tag.to_owned())
                 .on_click(cx.listener(|this, _, w, cx| this.edit_tags(w, cx)))
         }))
+        .child(edit)
     }
 
     pub(super) fn document_saving(&mut self) -> bool {
