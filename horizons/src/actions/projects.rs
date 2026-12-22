@@ -67,7 +67,7 @@ impl Board {
                 div()
                     .font_weight(FontWeight::SEMIBOLD)
                     .child(if task.is_some() {
-                        "Move to board"
+                        "Choose a board"
                     } else {
                         "Project boards"
                     }),

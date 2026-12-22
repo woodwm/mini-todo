@@ -689,6 +689,77 @@ fn closing_five_documents_releases_input_entities() {
     );
 }
 
+#[cfg(all(test, debug_assertions, target_os = "macos", feature = "preview"))]
+#[core::prelude::v1::test]
+fn task_property_pickers_follow_their_rows() {
+    let root = tempfile::tempdir().unwrap();
+    let day = today_date();
+    let db = Workspace::open(root.path(), false, day).unwrap();
+    seed_board_demo(&db, day).unwrap();
+    let (items, projects) = db.read_snapshot(false).unwrap();
+    let id = items.iter().find(|item| item.column.is_some()).unwrap().id;
+    let mut app = TestAppContext::single();
+    app.update(gpui_kit::init);
+    let (board, cx) = app.add_window_view(|w, cx| Board::new(db, items, projects, false, w, cx));
+    let draw = |cx: &mut VisualTestContext| {
+        cx.run_until_parked();
+        cx.update(|w, cx| w.draw(cx).clear(cx));
+    };
+
+    cx.simulate_resize(size(px(1100.), px(900.)));
+    cx.update(|w, cx| {
+        board.update(cx, |b, cx| {
+            b.open(Panel::Inspect(id, None), point(px(20.), px(90.)), cx);
+            b.prepare_details(w, cx);
+        })
+    });
+    draw(cx);
+    for full in [false, true] {
+        if full {
+            cx.update(|w, cx| board.update(cx, |b, cx| b.expand_document(w, cx)));
+            draw(cx);
+        }
+        for key in [
+            "detail-when",
+            "detail-deadline",
+            "detail-board",
+            "document-column",
+        ] {
+            if key == "document-column" && !full {
+                continue;
+            }
+            let row = cx.debug_bounds(key).unwrap();
+            // Click on the label. The menu should open below the value at the other end.
+            cx.simulate_click(
+                point(row.left() + px(12.), row.center().y),
+                Modifiers::default(),
+            );
+            draw(cx);
+            for (width, height) in [
+                (1100., 900.),
+                (980., 900.),
+                (if full { 900. } else { 480. }, 440.),
+            ] {
+                cx.simulate_resize(size(px(width), px(height)));
+                draw(cx);
+                let row = cx.debug_bounds(key).unwrap();
+                let panel = cx.debug_bounds("property-panel").unwrap();
+                assert!(panel.top() >= row.bottom(), "{key}: {panel:?} {row:?}");
+                assert!(panel.bottom() <= px(height), "{key}: {panel:?}");
+                assert!(
+                    (panel.right() - row.right()).abs() <= px(1.),
+                    "{key}: {panel:?} {row:?}"
+                );
+            }
+            cx.simulate_keystrokes("escape");
+            draw(cx);
+            assert!(cx.debug_bounds("property-panel").is_none());
+            cx.simulate_resize(size(px(1100.), px(900.)));
+            draw(cx);
+        }
+    }
+}
+
 #[cfg(all(test, target_os = "macos", feature = "preview"))]
 #[core::prelude::v1::test]
 fn closing_inspector_cancels_picker_and_flushes_only_text() {

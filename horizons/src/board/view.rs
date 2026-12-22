@@ -477,7 +477,8 @@ impl Render for Board {
                 if matches!(
                     panel,
                     Panel::Pages | Panel::Search(None, _) | Panel::DatePicker
-                ) {
+                ) || self.detail_picker(window).is_some()
+                {
                     // These menus render at their controls.
                     s
                 } else if let Panel::NewBoard(name, draft) = panel {

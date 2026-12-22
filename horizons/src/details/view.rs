@@ -3,6 +3,12 @@ use bearing_core::service::{TaskId, children};
 
 const FLAG_ICON: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 21V4c5-4 9 4 15 0v10c-6 4-10-4-15 0"/></svg>"#;
 
+fn show_document_inspector(editor: &Editor, window: &Window) -> bool {
+    editor
+        .sidebar
+        .unwrap_or(window.viewport_size().width >= px(800.))
+}
+
 impl Board {
     fn notes_view(
         &self,
@@ -188,27 +194,107 @@ impl Board {
         container
     }
 
-    fn task_properties(&self, item: &Item, p: Palette, cx: &mut Context<Self>) -> Div {
+    fn show_board_property(&self, item: &Item) -> bool {
+        item.project.is_some()
+            || self
+                .projects
+                .iter()
+                .any(|board| !board.archived && board.template.is_none())
+    }
+
+    fn task_column(&self, item: &Item) -> Option<(i64, &str)> {
+        let (board, column) = item.project.zip(item.column)?;
+        let board = self.projects.iter().find(|project| project.id == board)?;
+        let column = board
+            .columns
+            .iter()
+            .find(|candidate| candidate.id == column)?;
+        Some((board.id, &column.name))
+    }
+
+    pub(in crate::board) fn detail_picker(
+        &self,
+        window: &Window,
+    ) -> Option<(&Panel, &'static str)> {
+        let panel = self.editors.panel.as_ref()?;
+        let (task, row) = match *panel {
+            Panel::When(id, _) => (id, "detail-when"),
+            Panel::Field(Field::Deadline(id), _) => (id, "detail-deadline"),
+            Panel::Boards(Some(id)) if self.show_board_property(self.item(id)) => {
+                (id, "detail-board")
+            }
+            Panel::MoveCard(_, id) if self.task_column(self.item(id)).is_some() => {
+                (id, "document-column")
+            }
+            _ => return None,
+        };
+        if let Some(Panel::Inspect(id, _)) = &self.editors.inspector {
+            return (*id == task && row != "document-column").then_some((panel, row));
+        }
+        let (id, editor) = self.editors.full.as_ref()?;
+        (*id == task && show_document_inspector(editor, window)).then_some((panel, row))
+    }
+
+    fn detail_property_row(
+        &self,
+        key: &'static str,
+        row: Stateful<Div>,
+        compact: bool,
+        p: Palette,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let panel = self
+            .detail_picker(window)
+            .filter(|(_, active)| *active == key && compact == self.editors.inspector.is_some());
+        div()
+            .relative()
+            .child(
+                row.debug_selector(move || key.into())
+                    .aria_expanded(panel.is_some()),
+            )
+            .when_some(panel, |s, (panel, _)| {
+                s.child(self.property_popover(panel, p, window, cx))
+            })
+    }
+
+    fn task_properties(
+        &self,
+        item: &Item,
+        compact: bool,
+        p: Palette,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Div {
         let id = item.id;
         let when = planning::item_when(item, today_date());
         let deadline = item
             .deadline
             .map(|day| planning::day_label(day, today_date()))
             .unwrap_or_else(|| "Add deadline".into());
-        let has_boards = self
-            .projects
-            .iter()
-            .any(|board| !board.archived && board.template.is_none());
+        let when_row = ui::row("when", "When", when, icon("calendar", p.muted), p).on_click(
+            cx.listener(move |b, e: &ClickEvent, w, cx| b.open_when(id, e.position(), w, cx)),
+        );
+        let deadline_row = ui::row(
+            "deadline",
+            "Deadline",
+            deadline,
+            svg()
+                .data(FLAG_ICON)
+                .size(px(16.))
+                .text_color(p.muted)
+                .flex_shrink_0(),
+            p,
+        )
+        .on_click(cx.listener(move |b, e: &ClickEvent, w, cx| {
+            b.edit_field(Field::Deadline(id), e.position(), w, cx)
+        }));
         div()
             .flex()
             .flex_col()
             .flex_shrink_0()
             .gap_1()
-            .child(
-                ui::row("when", "When", when, icon("calendar", p.muted), p).on_click(cx.listener(
-                    move |b, e: &ClickEvent, w, cx| b.open_when(id, e.position(), w, cx),
-                )),
-            )
+            .child(self.detail_property_row("detail-when", when_row, compact, p, window, cx))
             .when(
                 item.schedule.extra_days == 0 && item.schedule != Schedule::default(),
                 |s| {
@@ -228,41 +314,32 @@ impl Board {
                     )
                 },
             )
-            .child(
-                ui::row(
-                    "deadline",
-                    "Deadline",
-                    deadline,
-                    svg()
-                        .data(FLAG_ICON)
-                        .size(px(16.))
-                        .text_color(p.muted)
-                        .flex_shrink_0(),
-                    p,
-                )
-                .on_click(cx.listener(move |b, e: &ClickEvent, w, cx| {
-                    b.edit_field(Field::Deadline(id), e.position(), w, cx)
-                })),
-            )
+            .child(self.detail_property_row(
+                "detail-deadline",
+                deadline_row,
+                compact,
+                p,
+                window,
+                cx,
+            ))
             .child(self.reminder_row(item, p, cx))
-            .when(has_boards || item.project.is_some(), |s| {
+            .when(self.show_board_property(item), |s| {
                 let board = item
                     .project
                     .map(|id| self.project_name(id))
                     .filter(|name| !name.is_empty())
                     .unwrap_or("No board");
-                s.child(
-                    ui::row(
-                        "detail-board",
-                        "Board",
-                        board.to_owned(),
-                        icon("folder", p.muted),
-                        p,
-                    )
-                    .on_click(cx.listener(move |b, e: &ClickEvent, _, cx| {
-                        b.open(Panel::Boards(Some(id)), e.position(), cx)
-                    })),
+                let row = ui::row(
+                    "detail-board",
+                    "Board",
+                    board.to_owned(),
+                    icon("folder", p.muted),
+                    p,
                 )
+                .on_click(cx.listener(move |b, e: &ClickEvent, _, cx| {
+                    b.open(Panel::Boards(Some(id)), e.position(), cx)
+                }));
+                s.child(self.detail_property_row("detail-board", row, compact, p, window, cx))
             })
     }
 
@@ -271,6 +348,7 @@ impl Board {
         d: &Editor,
         item: &Item,
         p: Palette,
+        window: &Window,
         cx: &mut Context<Self>,
     ) -> Div {
         div()
@@ -286,7 +364,7 @@ impl Board {
                     .justify_between()
                     .text_xs()
                     .text_color(p.muted)
-                    .child("Task details")
+                    .child(format!("Task details · #{}", item.id))
                     .child(
                         self.action("Close", p, cx, Self::close_details)
                             .text_color(p.ink),
@@ -318,7 +396,7 @@ impl Board {
                     }))
             })
             .child(ui::field(&d.title, self.busy(), p))
-            .child(self.task_properties(item, p, cx))
+            .child(self.task_properties(item, true, p, window, cx))
             .child(self.notes_view(item.id, d, false, p, cx))
             .child(self.tag_controls(d, p, cx))
             .when_some(self.error.clone(), |s, message| {
@@ -362,6 +440,7 @@ impl Board {
         item: &Item,
         d: &Editor,
         p: Palette,
+        window: &Window,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
         let id = item.id;
@@ -385,15 +464,6 @@ impl Board {
                 .child(label(key))
                 .child(value)
         };
-        let status = item.project.zip(item.column).and_then(|(id, col)| {
-            self.projects
-                .iter()
-                .find(|b| b.id == id)?
-                .columns
-                .iter()
-                .find(|c| c.id == col)
-                .map(|c| (id, c.name.clone()))
-        });
         let section = div()
             .id("document-inspector")
             .size_full()
@@ -402,21 +472,20 @@ impl Board {
             .flex_col()
             .gap_2()
             .text_sm()
-            .child(self.task_properties(item, p, cx))
+            .child(self.task_properties(item, false, p, window, cx))
             .child(self.priority_action(item, p, cx))
-            .when_some(status, |s, (board, name)| {
-                s.child(
-                    ui::row(
-                        "document-column",
-                        "Column",
-                        name,
-                        icon("folder", p.muted),
-                        p,
-                    )
-                    .on_click(cx.listener(move |b, e: &ClickEvent, _, cx| {
-                        b.open(Panel::MoveCard(board, id), e.position(), cx)
-                    })),
+            .when_some(self.task_column(item), |s, (board, name)| {
+                let row = ui::row(
+                    "document-column",
+                    "Column",
+                    name.to_owned(),
+                    icon("folder", p.muted),
+                    p,
                 )
+                .on_click(cx.listener(move |b, e: &ClickEvent, _, cx| {
+                    b.open(Panel::MoveCard(board, id), e.position(), cx)
+                }));
+                s.child(self.detail_property_row("document-column", row, false, p, window, cx))
             })
             .child(
                 div()
@@ -494,7 +563,7 @@ impl Board {
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
         let narrow = w.viewport_size().width < px(800.);
-        let show = d.sidebar.unwrap_or(!narrow);
+        let show = show_document_inspector(d, w);
         let id = item.id;
         let bar = div()
             .flex()
@@ -521,6 +590,13 @@ impl Board {
             .when_some(self.error.clone(), |s, message| {
                 s.child(div().text_xs().text_color(p.accent).child(message))
             })
+            .child(
+                div()
+                    .flex_shrink_0()
+                    .text_color(p.muted)
+                    .text_xs()
+                    .child(format!("#{id}")),
+            )
             .child(self.action(
                 if show { "Hide details" } else { "Details" },
                 p,
@@ -609,7 +685,7 @@ impl Board {
                                 .when(narrow, |s| {
                                     s.absolute().right_0().top_0().occlude().shadow_lg()
                                 })
-                                .child(self.inspector(item, d, p, cx)),
+                                .child(self.inspector(item, d, p, w, cx)),
                         )
                     }),
             )

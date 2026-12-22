@@ -35,6 +35,27 @@ impl Board {
         window: &Window,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
+        self.render_popover(panel, false, p, window, cx)
+    }
+
+    pub(super) fn property_popover(
+        &self,
+        panel: &Panel,
+        p: Palette,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        self.render_popover(panel, true, p, window, cx)
+    }
+
+    fn render_popover(
+        &self,
+        panel: &Panel,
+        below_property: bool,
+        p: Palette,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
         let details = matches!(panel, Panel::Inspect(..));
         let max_width = (f32::from(window.viewport_size().width) - 28.).min(780.);
         let width = if details {
@@ -250,7 +271,7 @@ impl Board {
                             })),
                     );
                 }
-                content = content.child(self.detail_fields(editor, item, p, cx));
+                content = content.child(self.detail_fields(editor, item, p, window, cx));
                 if !self.details_changed(cx) {
                     content = content
                         .when(item.progress.1 > 0, |s| {
@@ -358,6 +379,48 @@ impl Board {
                     })
                     .child(self.plan_actions(&task.plan, "Save", p, cx));
             }
+        }
+        if below_property {
+            return deferred(
+                canvas(
+                    move |row, window, cx| {
+                        let viewport = window.viewport_size();
+                        let top_limit = title_height() + top;
+                        let bottom_limit = viewport.height - px(10.);
+                        let below = (row.bottom() + px(4.)).max(top_limit);
+                        let above = (row.top() - px(4.)).min(bottom_limit);
+                        let room_below = bottom_limit - below;
+                        let room_above = above - top_limit;
+                        // Prefer a scrollable menu below the row, even in a short window.
+                        let open_above = room_below < px(72.) && room_above > room_below;
+                        let height = if open_above { room_above } else { room_below };
+                        let mut content = content.max_h(height.max(px(1.))).into_any_element();
+                        let size = content.layout_as_root(
+                            size(
+                                AvailableSpace::Definite(px(width)),
+                                AvailableSpace::MaxContent,
+                            ),
+                            window,
+                            cx,
+                        );
+                        let left = (row.right() - size.width).clamp(
+                            px(10.),
+                            (viewport.width - size.width - px(10.)).max(px(10.)),
+                        );
+                        let top = if open_above {
+                            above - size.height
+                        } else {
+                            below
+                        };
+                        content.prepaint_at(point(left, top), window, cx);
+                        content
+                    },
+                    |_, mut content, window, cx| content.paint(window, cx),
+                )
+                .absolute()
+                .inset_0(),
+            )
+            .with_priority(3);
         }
         let mut at = if matches!(panel, Panel::ConfirmMove(..)) {
             point(
