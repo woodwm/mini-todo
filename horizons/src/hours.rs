@@ -296,7 +296,7 @@ impl Board {
                     None,
                     Placement::new(Horizon::Today, this.selected),
                     Some((start, (start + 60).min(1440))),
-                    e.position(),
+                    Some(e.position()),
                     w,
                     cx,
                 )
@@ -893,7 +893,7 @@ fn full_width_meeting_inspects_and_accepts_only_explicit_slot_drop() {
                 None,
                 Placement::new(Horizon::Today, day),
                 None,
-                point(px(20.), px(30.)),
+                Some(point(px(20.), px(30.))),
                 w,
                 cx,
             );

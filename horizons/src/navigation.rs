@@ -81,10 +81,6 @@ impl Board {
         cx.notify()
     }
 
-    pub(super) fn start_task(&mut self, w: &mut Window, cx: &mut Context<Self>) {
-        self.new_item(point(w.viewport_size().width - px(35.), px(65.)), w, cx);
-    }
-
     pub(super) fn start_inbox_task(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         self.add_at(
             Placement::new(Horizon::Inbox, today_date()),
@@ -479,7 +475,7 @@ impl Board {
             .gap_1()
             .child(icon("plus", p.paper))
             .when(!compact, |s| s.child("New task"))
-            .on_click(cx.listener(|this, e: &ClickEvent, w, cx| this.new_item(e.position(), w, cx)))
+            .on_click(cx.listener(|this, _, w, cx| this.start_task(w, cx)))
     }
 
     pub(super) fn search_button(&self, p: Palette, cx: &mut Context<Self>) -> Stateful<Div> {

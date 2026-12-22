@@ -534,7 +534,7 @@ impl Board {
             .find(|i| i.id == id)
             .expect("visible item")
     }
-    fn new_item(&mut self, at: Point<Pixels>, w: &mut Window, cx: &mut Context<Self>) {
+    fn start_task(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         let lane = match self.page {
             Page::Inbox | Page::Project(_) | Page::Settings | Page::Trash => Horizon::Inbox,
             Page::Month => Horizon::Week,
@@ -550,7 +550,7 @@ impl Board {
         } else {
             self.periods[lane as usize]
         };
-        self.add_at(Placement::new(lane, date), at, w, cx)
+        self.open_task(None, Placement::new(lane, date), None, None, w, cx)
     }
     fn open(&mut self, panel: Panel, at: Point<Pixels>, cx: &mut Context<Self>) {
         let Some(panel) = self.flush_with(cx, panel, move |b, _, cx, p| b.open(p, at, cx)) else {

@@ -11,11 +11,7 @@ impl Board {
             return;
         }
         self.history_scroll = ScrollHandle::new();
-        self.open(
-            Panel::UndoHistory(1),
-            point(w.viewport_size().width - px(4.), title_height() + px(72.)),
-            cx,
-        );
+        self.open(Panel::UndoHistory(1), Point::default(), cx);
         self.focus.focus(w, cx);
     }
 
@@ -35,7 +31,7 @@ impl Board {
         w: &Window,
         cx: &mut Context<Self>,
     ) -> Div {
-        let limit = (workspace_size(w).height - px(194.)).clamp(px(80.), px(300.));
+        let limit = (workspace_size(w).height - px(234.)).clamp(px(80.), px(300.));
         let action_label = if self.busy() {
             "Undoing…".to_owned()
         } else if count == 1 {

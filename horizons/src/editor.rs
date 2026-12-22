@@ -38,6 +38,7 @@ pub(super) struct Plan {
 }
 
 pub(super) struct TaskEditor {
+    pub(super) from_toolbar: bool,
     pub parent: Option<i64>,
     pub title: Entity<InputState>,
     pub plan: Plan,
@@ -286,7 +287,7 @@ impl Board {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.open_task(None, place, None, at, w, cx)
+        self.open_task(None, place, None, Some(at), w, cx)
     }
 
     pub(super) fn add_child(&mut self, id: i64, w: &mut Window, cx: &mut Context<Self>) {
@@ -306,7 +307,7 @@ impl Board {
             Some(id),
             Placement::new(lane, date),
             None,
-            self.position,
+            Some(self.position),
             w,
             cx,
         )
@@ -317,7 +318,7 @@ impl Board {
         parent: Option<i64>,
         place: Placement,
         block: Option<(u16, u16)>,
-        at: Point<Pixels>,
+        at: Option<Point<Pixels>>,
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -325,6 +326,7 @@ impl Board {
             return;
         }
         let task = TaskEditor {
+            from_toolbar: at.is_none(),
             parent,
             title: input(String::new(), "Enter a title…", w, cx),
             plan: Plan::new(
@@ -338,7 +340,7 @@ impl Board {
             ),
         };
         task.title.update(cx, |f, cx| f.focus(w, cx));
-        self.open(Panel::Task(task), at, cx)
+        self.open(Panel::Task(task), at.unwrap_or_default(), cx)
     }
 
     pub(super) fn open_when(
@@ -1049,7 +1051,7 @@ fn switching_panels_drops_unsaved_fields() {
         .update(&mut app, |board, w, cx| {
             let at = point(px(10.), px(20.));
             let place = Placement::new(Horizon::Today, day);
-            board.open_task(None, place, Some((540, 600)), at, w, cx);
+            board.open_task(None, place, Some((540, 600)), Some(at), w, cx);
             let Some(Panel::Task(task)) = &mut board.editors.panel else {
                 panic!()
             };
@@ -1120,7 +1122,7 @@ fn time_lists_preserve_duration_and_end_at_midnight() {
             None,
             Placement::new(Horizon::Today, today),
             Some((540, 630)),
-            point(px(40.), px(40.)),
+            Some(point(px(40.), px(40.))),
             w,
             cx,
         );

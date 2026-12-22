@@ -203,7 +203,19 @@ impl Render for Board {
                     .border_color(p.line)
                     .flex_shrink_0()
                     .gap_2()
-                    .child(self.navigation(p, window, cx))
+                    .child(self.navigation(p, window, cx).relative().map(|s| {
+                        if let Some(panel @ Panel::Pages) = &self.editors.panel {
+                            s.child(
+                                div()
+                                    .absolute()
+                                    .left_0()
+                                    .top(relative(1.))
+                                    .child(self.popover(panel, p, window, cx)),
+                            )
+                        } else {
+                            s
+                        }
+                    }))
                     .when(sidebar_visible, |s| {
                         s.child(
                             div()
@@ -229,7 +241,19 @@ impl Render for Board {
                         )
                     })
                     .child(div().flex_1())
-                    .child(self.search_button(p, cx))
+                    .child(div().relative().child(self.search_button(p, cx)).map(|s| {
+                        if let Some(panel @ Panel::Search(None, _)) = &self.editors.panel {
+                            s.child(
+                                div()
+                                    .absolute()
+                                    .right_0()
+                                    .top(relative(1.))
+                                    .child(self.popover(panel, p, window, cx)),
+                            )
+                        } else {
+                            s
+                        }
+                    }))
                     .child(
                         div()
                             .id("undo")
@@ -449,7 +473,10 @@ impl Render for Board {
                     .child(deferred(div().absolute().inset_0().occlude()).with_priority(2))
             })
             .when_some(self.editors.panel.as_ref(), |s, panel| {
-                if let Panel::NewBoard(name, draft) = panel {
+                if matches!(panel, Panel::Pages | Panel::Search(None, _)) {
+                    // These menus render at their toolbar controls.
+                    s
+                } else if let Panel::NewBoard(name, draft) = panel {
                     s.child(self.chooser(name, draft, p, window, cx))
                 } else {
                     s.child(self.popover(panel, p, window, cx))
@@ -593,4 +620,90 @@ fn overview_expand_opens_today_only_for_the_current_date() {
     let button = cx.debug_bounds("expand-today").unwrap();
     cx.simulate_click(button.center(), Modifiers::default());
     board.update(cx, |b, _| assert!(b.page == Page::Today));
+}
+
+#[cfg(all(test, debug_assertions, target_os = "macos", feature = "preview"))]
+#[::core::prelude::v1::test]
+fn toolbar_popovers_stay_below_controls_on_resize() {
+    let root = tempfile::tempdir().unwrap();
+    let db = Workspace::open(root.path(), true, today_date()).unwrap();
+    let (items, projects) = db.read_snapshot(true).unwrap();
+    let mut app = TestAppContext::single();
+    app.update(gpui_kit::init);
+    let (board, cx) = app.add_window_view(|w, cx| Board::new(db, items, projects, true, w, cx));
+    for search in [false, true] {
+        cx.update(|w, cx| {
+            board.update(cx, |b, cx| {
+                b.sidebar = false;
+                let at = point(px(80.), px(20.));
+                if search {
+                    b.search(None, at, w, cx);
+                } else {
+                    b.open(Panel::Pages, at, cx);
+                }
+            })
+        });
+        for (width, height) in [(1440., 900.), (480., 440.)] {
+            cx.simulate_resize(size(px(width), px(height)));
+            cx.update(|w, cx| {
+                w.draw(cx).clear(cx);
+                w.draw(cx).clear(cx);
+            });
+            let panel = cx.debug_bounds("property-panel").unwrap();
+            let button = cx.debug_bounds("header-new-task").unwrap();
+            assert!(panel.top() > button.bottom(), "{panel:?} {button:?}");
+            assert!(panel.bottom() <= px(height), "{panel:?}");
+            assert!(
+                panel.left() >= px(0.) && panel.right() <= px(width),
+                "{panel:?}"
+            );
+            if search && width > 1000. {
+                assert!(panel.left() > px(width / 2.), "{panel:?}");
+            }
+        }
+    }
+}
+
+#[cfg(all(test, debug_assertions, target_os = "macos", feature = "preview"))]
+#[::core::prelude::v1::test]
+fn new_task_and_context_menus_keep_the_toolbar_clear() {
+    let root = tempfile::tempdir().unwrap();
+    let db = Workspace::open(root.path(), true, today_date()).unwrap();
+    let (items, projects) = db.read_snapshot(true).unwrap();
+    let id = items[0].id;
+    let mut app = TestAppContext::single();
+    app.update(gpui_kit::init);
+    let (board, cx) = app.add_window_view(|w, cx| Board::new(db, items, projects, true, w, cx));
+    let draw = |cx: &mut VisualTestContext| cx.update(|w, cx| w.draw(cx).clear(cx));
+    cx.simulate_resize(size(px(480.), px(440.)));
+    draw(cx);
+    let button = cx.debug_bounds("header-new-task").unwrap();
+    cx.simulate_click(button.center(), Modifiers::default());
+    for (width, height) in [(480., 440.), (1440., 900.)] {
+        cx.simulate_resize(size(px(width), px(height)));
+        draw(cx);
+        let panel = cx.debug_bounds("property-panel").unwrap();
+        let button = cx.debug_bounds("header-new-task").unwrap();
+        assert!(panel.top() > button.bottom(), "{panel:?} {button:?}");
+        assert!(panel.bottom() <= px(height));
+        assert!(panel.right() >= button.center().x && panel.right() <= px(width));
+    }
+    cx.simulate_keystrokes("escape");
+    cx.simulate_resize(size(px(480.), px(440.)));
+    draw(cx);
+    assert!(cx.debug_bounds("property-panel").is_none());
+    cx.simulate_keystrokes("cmd-n");
+    draw(cx);
+    let panel = cx.debug_bounds("property-panel").unwrap();
+    assert!(panel.top() > button.bottom() && panel.right() >= button.center().x);
+    cx.simulate_keystrokes("escape");
+    for y in [52., 420.] {
+        board.update(cx, |b, cx| {
+            b.open(Panel::Menu(id), point(px(60.), title_height() + px(y)), cx)
+        });
+        draw(cx);
+        let menu = cx.debug_bounds("property-panel").unwrap();
+        assert!(menu.top() > cx.debug_bounds("header-new-task").unwrap().bottom());
+        assert!(menu.bottom() <= px(440.));
+    }
 }

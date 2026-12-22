@@ -53,6 +53,9 @@ impl Board {
             max_width.min(320.)
         };
         let underneath = details && self.editors.inspector.is_some();
+        // Leave the toolbar and a bottom gutter clear even after snapping a tall menu.
+        let top = px(52.);
+        let reserve = top + px(12.);
         let mut content = div()
             .id(if details { "task-inspector" } else { "popover" })
             .debug_selector(move || {
@@ -62,7 +65,7 @@ impl Board {
                     "property-panel".into()
                 }
             })
-            .max_h(workspace_size(window).height - px(24.))
+            .max_h((workspace_size(window).height - reserve).max(px(1.)))
             .overflow_y_scroll()
             .w(px(width))
             .p_4()
@@ -371,7 +374,7 @@ impl Board {
         } else {
             at.x += px(10.);
         }
-        at.y -= px(20.);
+        at.y = (at.y - px(20.)).max(title_height() + top);
 
         if details {
             // Leave the toolbar and footer accessible even with a long note.
@@ -406,11 +409,24 @@ impl Board {
                         )),
                 );
         }
+        let anchor = match panel {
+            Panel::Pages => anchored().offset(point(px(0.), px(14.))),
+            Panel::Search(None, _) => anchored()
+                .anchor(Anchor::TopRight)
+                .offset(point(px(0.), px(14.))),
+            Panel::UndoHistory(_)
+            | Panel::Task(editor::TaskEditor {
+                from_toolbar: true, ..
+            }) => anchored().anchor(Anchor::TopRight).position(point(
+                window.viewport_size().width - px(14.),
+                title_height() + top,
+            )),
+            _ => anchored().position(at),
+        };
         deferred(
-            anchored()
-                .position(at)
+            anchor
                 .snap_to_window_with_margin(Edges {
-                    top: title_height() + px(10.),
+                    top: title_height() + top,
                     ..Edges::all(px(10.))
                 })
                 .child(content),

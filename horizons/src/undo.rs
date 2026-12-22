@@ -172,6 +172,9 @@ fn picker_previews_cancels_and_confirms_a_range() {
     });
     cx.simulate_click(button, Modifiers::default());
     draw(cx);
+    let menu = cx.debug_bounds("property-panel").unwrap();
+    assert!(menu.top() > cx.debug_bounds("undo-history").unwrap().bottom());
+    assert!(menu.bottom() <= px(440.));
     let second = cx.debug_bounds("undo-row-1").unwrap().center();
     cx.simulate_click(second, Modifiers::default());
     draw(cx);
