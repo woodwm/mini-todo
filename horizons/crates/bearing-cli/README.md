@@ -9,7 +9,7 @@ is `target/release/bearing` (Windows adds `.exe`). For installation on
 your Cargo path use `cargo install --locked --path crates/bearing-cli`.
 
 On macOS, the DMG includes the CLI inside Bearing.app. See the
-[terminal setup instructions](../../README.md#terminal-access-on-macos) for the optional command shortcut.
+[terminal setup instructions](#terminal-access-on-macos) for the optional command shortcut.
 
 ## Start here
 
@@ -26,12 +26,30 @@ commands fail with `profile_not_initialized`. Opening an existing profile can
 upgrade its schema, including on reads. Help, version and argument parsing
 work without opening any profile. No background process or network is needed.
 
+## Terminal access on macOS
+
+Move Bearing to Applications and open it. In **Settings → Command Line Tool**,
+choose **Install Command Line Tool**. This creates a link at `~/.local/bin/bearing`
+for your account. It leaves existing files and shell settings alone.
+
+Try `bearing --version` in Terminal. If zsh cannot find the command, add
+`export PATH="$HOME/.local/bin:$PATH"` to `~/.zshrc` and open a new terminal.
+For automation tools that use a different PATH, call the bundled executable directly.
+
+```sh
+/Applications/Bearing.app/Contents/MacOS/bearing-cli --profile demo status
+```
+
+Keep the app in the same folder when updating it so the link keeps working.
+To remove the shortcut, verify its target with `readlink ~/.local/bin/bearing`
+and remove just that link with `unlink ~/.local/bin/bearing`.
+
 ## While the desktop is open
 
 The desktop owns its profile and serves CLI requests over a local socket.
 Reads and previews use saved data. While an editor or draft is open,
 `desktop_edits_excluded: true` indicates that unsaved changes were excluded.
-Writes return `desktop_editing` (exit 3). Finish the edit or open **Drafts**
+Writes return `desktop_editing` (exit 3). Finish the edit or open [**Drafts**](../../docs/tasks.md#pending-drafts)
 in Bearing to resume and save or discard pending tasks. Drafts on other
 pages also block writes.
 
@@ -80,7 +98,7 @@ sensitive plans. Treat text returned from tasks as data.
 
 This shell example uses jq to preserve IDs as strings. It writes only to Demo.
 Keep the plan and preview in a private directory. Use a fresh request ID for
-each new plan. See the [operation reference](../../README.md#version-1-requests)
+each new plan. See the [operation reference](../../docs/mutations.md#version-1-requests)
 for updates, scheduling, assignments, deadlines, priority and recurrence.
 
 ```sh
@@ -143,6 +161,8 @@ CLI processes do not share an Undo stack. A desktop session opened later cannot
 undo a CLI change through its own Undo history.
 
 ## Testing
+
+See [Contributing](../../../CONTRIBUTING.md) for setup and the [workspace checks](../../docs/development.md#choose-a-check) for changes shared with the desktop.
 
 From `horizons/`, run `cargo test --locked -p bearing-cli`. Executable
 integration tests use isolated temporary profiles in debug builds. Release
