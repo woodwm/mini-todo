@@ -218,6 +218,7 @@ impl Board {
     ) -> Option<(&Panel, &'static str)> {
         let panel = self.editors.panel.as_ref()?;
         let (task, row) = match *panel {
+            Panel::InspectMenu(id, _) => (id, "detail-actions"),
             Panel::When(id, _) => (id, "detail-when"),
             Panel::Field(Field::Deadline(id), _) => (id, "detail-deadline"),
             Panel::Boards(Some(id)) if self.show_board_property(self.item(id)) => {
@@ -323,6 +324,14 @@ impl Board {
                         )
                     }),
             )
+            .when(dirty && d.invalid_deadline.is_none(), |s| {
+                s.child(
+                    div()
+                        .text_xs()
+                        .text_color(p.muted)
+                        .child("Deadline not applied · Press Enter or click Apply"),
+                )
+            })
             .when(d.invalid_deadline.is_some(), |s| {
                 s.child(
                     div()
@@ -402,6 +411,43 @@ impl Board {
             })
     }
 
+    fn detail_title(&self, item: &Item, d: &Editor, p: Palette, cx: &mut Context<Self>) -> Div {
+        let id = item.id;
+        let complete = if item.done {
+            "Reopen task"
+        } else {
+            "Complete task"
+        };
+        let (priority, symbol) = if item.priority {
+            ("Remove priority", icon("star-fill", p.accent))
+        } else {
+            ("Mark priority", icon("star", p.muted))
+        };
+        div()
+            .flex()
+            .items_center()
+            .gap_2()
+            .child(
+                self.tick(item, p, cx)
+                    .aria_label(complete)
+                    .tooltip(planning::hint(complete))
+                    .debug_selector(|| "details-completion".into()),
+            )
+            .child(ui::field(&d.title, self.busy(), p).flex_1())
+            .child(
+                ui::icon_button("details-priority", priority, symbol, p)
+                    .aria_toggled(if item.priority {
+                        Toggled::True
+                    } else {
+                        Toggled::False
+                    })
+                    .debug_selector(|| "details-priority".into())
+                    .on_click(cx.listener(move |b, _, _, cx| {
+                        b.write(Change::Priority(id, !b.item(id).priority), cx)
+                    })),
+            )
+    }
+
     pub(in crate::board) fn detail_fields(
         &self,
         d: &Editor,
@@ -410,6 +456,20 @@ impl Board {
         window: &Window,
         cx: &mut Context<Self>,
     ) -> Div {
+        let id = item.id;
+        let more = ui::icon_button(
+            "details-more",
+            "More task actions",
+            icon("ellipsis", p.muted),
+            p,
+        )
+        .on_click(cx.listener(move |b, e: &ClickEvent, w, cx| {
+            if !b.busy() {
+                let focus = cx.focus_handle();
+                focus.focus(w, cx);
+                b.open(Panel::InspectMenu(id, focus), e.position(), cx);
+            }
+        }));
         div()
             .flex()
             .flex_col()
@@ -421,43 +481,50 @@ impl Board {
                     .flex()
                     .items_center()
                     .justify_between()
+                    .gap_2()
                     .text_xs()
                     .text_color(p.muted)
-                    .child(format!("Task details · #{}", item.id))
+                    .child(div().min_w_0().truncate().child("Task details"))
                     .child(
-                        self.action("Close", p, cx, Self::close_details)
-                            .text_color(p.ink),
-                    )
-                    .child(
-                        ui::secondary("expand-document", "Expand ↗", p)
-                            .text_xs()
-                            .on_click(cx.listener(|b, _, w, cx| b.expand_document(w, cx)))
-                            .text_color(p.accent),
+                        div()
+                            .flex()
+                            .items_center()
+                            .flex_shrink_0()
+                            .gap_1()
+                            .child(
+                                ui::icon_button(
+                                    "expand-document",
+                                    "Expand task details",
+                                    icon("maximize", p.muted),
+                                    p,
+                                )
+                                .debug_selector(|| "expand-document".into())
+                                .on_click(cx.listener(|b, _, w, cx| b.expand_document(w, cx))),
+                            )
+                            .child(self.detail_property_row(
+                                "detail-actions",
+                                more,
+                                true,
+                                p,
+                                window,
+                                cx,
+                            ))
+                            .child(
+                                ui::icon_button(
+                                    "close-details",
+                                    "Close task details",
+                                    icon("close", p.muted),
+                                    p,
+                                )
+                                .debug_selector(|| "close-details".into())
+                                .on_click(cx.listener(|b, _, w, cx| b.close_details(w, cx))),
+                            ),
                     ),
             )
-            .child({
-                let (id, done) = (item.id, item.done);
-                div()
-                    .flex()
-                    .flex_wrap()
-                    .justify_between()
-                    .text_xs()
-                    .child(self.action(
-                        if done { "Reopen" } else { "Complete" },
-                        p,
-                        cx,
-                        move |b, _, cx| b.write(Change::Complete(id, !done), cx),
-                    ))
-                    .child(self.priority_action(item, p, cx))
-                    .child(self.action("Delete…", p, cx, move |b, w, cx| {
-                        b.focus.focus(w, cx);
-                        b.open(Panel::ConfirmDelete(id), b.position, cx)
-                    }))
-            })
-            .child(ui::field(&d.title, self.busy(), p))
+            .child(self.detail_title(item, d, p, cx))
             .child(self.task_properties(item, d, true, p, window, cx))
             .child(self.notes_view(item.id, d, false, p, cx))
-            .child(self.tag_controls(d, p, cx))
+            .children(self.tag_controls(d, p, cx))
             .when_some(self.error.clone(), |s, message| {
                 s.child(div().text_xs().text_color(p.accent).child(message))
                     .when(self.details_changed(cx) && !d.session.is_saving(), |s| {
@@ -552,15 +619,22 @@ impl Board {
                     .flex()
                     .flex_col()
                     .gap_1()
-                    .child(label("Tags"))
-                    .child(self.tag_controls(d, p, cx)),
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .justify_between()
+                            .child(label("Tags"))
+                            .when(!d.editing_tags, |s| s.child(self.tag_button(d, p, cx))),
+                    )
+                    .children(self.tag_controls(d, p, cx)),
             )
             .child(div().mx_2().h(px(1.)).bg(p.line))
             .when_some(item.parent, |s, parent| {
                 s.child(
                     row("Parent goal", self.item(parent).title.clone()).on_click(cx.listener(
-                        move |b, e: &ClickEvent, _, cx| {
-                            b.open(Panel::Inspect(parent, None), e.position(), cx)
+                        move |b, e: &ClickEvent, w, cx| {
+                            b.open_related_task(parent, e.position(), w, cx)
                         },
                     )),
                 )
@@ -598,18 +672,12 @@ impl Board {
                             .when(child.done, |s| s.line_through().text_color(p.muted))
                             .hover(move |s| s.text_color(p.accent))
                             .child(child.title.clone())
-                            .on_click(cx.listener(move |b, e: &ClickEvent, _, cx| {
-                                b.open(Panel::Inspect(cid, None), e.position(), cx)
+                            .on_click(cx.listener(move |b, e: &ClickEvent, w, cx| {
+                                b.open_related_task(cid, e.position(), w, cx)
                             })),
                     )
             }))
-            .child(
-                self.action("＋ Add subtask", p, cx, move |b, w, cx| {
-                    b.position = w.mouse_position();
-                    b.add_child(id, w, cx)
-                })
-                .text_color(p.accent),
-            );
+            .child(self.add_child_button(item, p, cx));
         section.overflow_y_scrollbar()
     }
 
@@ -649,13 +717,6 @@ impl Board {
             .when_some(self.error.clone(), |s, message| {
                 s.child(div().text_xs().text_color(p.accent).child(message))
             })
-            .child(
-                div()
-                    .flex_shrink_0()
-                    .text_color(p.muted)
-                    .text_xs()
-                    .child(format!("#{id}")),
-            )
             .child(self.action(
                 if show { "Hide details" } else { "Details" },
                 p,
@@ -667,7 +728,9 @@ impl Board {
                     }
                 },
             ))
-            .child(self.action("Compact", p, cx, |b, w, cx| b.leave_document(true, w, cx)))
+            .child(self.action("Compact view", p, cx, |b, w, cx| {
+                b.leave_document(true, w, cx)
+            }))
             .child(self.action("•••", p, cx, move |b, w, cx| {
                 b.open(Panel::Menu(id), w.mouse_position(), cx)
             }));

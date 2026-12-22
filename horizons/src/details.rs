@@ -16,6 +16,13 @@ use gpui_kit::component::input::{Textarea, TextareaState};
 use gpui_kit::component::scroll::ScrollableElement;
 use live::Live;
 
+#[derive(Clone, Copy)]
+enum DeadlineExit {
+    Inspector,
+    Document,
+    RelatedTask(i64, Point<Pixels>),
+}
+
 pub(super) struct Editor {
     title: Entity<InputState>,
     notes: Entity<TextareaState>,
@@ -24,7 +31,9 @@ pub(super) struct Editor {
     // None requests a refresh after Apply, even when the saved date stayed the same.
     synced_deadline: Option<Option<NaiveDate>>,
     invalid_deadline: Option<SharedString>,
+    deadline_prompt_open: bool,
     editing_tags: bool,
+    pub(super) compact_scroll: ScrollHandle,
     pub(super) refresh_title: bool,
     editing: bool,
     live: Option<Live>,
@@ -94,6 +103,13 @@ fn confirm_link(url: &str, w: &mut Window, cx: &mut App) {
         }
     })
     .detach();
+}
+
+pub(super) fn child_label(lane: Horizon) -> &'static str {
+    match lane {
+        Horizon::Today | Horizon::Week | Horizon::Inbox => "Add subtask",
+        _ => "Add subgoal",
+    }
 }
 
 fn deadline_text(deadline: Option<NaiveDate>) -> String {
@@ -232,7 +248,9 @@ impl Board {
             deadline,
             synced_deadline: Some(saved_deadline),
             invalid_deadline: None,
+            deadline_prompt_open: false,
             editing_tags: false,
+            compact_scroll: ScrollHandle::new(),
             editing,
             live: None,
             sidebar: None,
@@ -279,6 +297,9 @@ impl Board {
             cx.notify();
             return;
         }
+        if self.confirm_deadline_exit(DeadlineExit::Inspector, w, cx) {
+            return;
+        }
         self.focus.focus(w, cx);
         self.save_details(cx);
     }
@@ -302,71 +323,121 @@ impl Board {
     }
 
     fn edit_tags(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let compact = self.editors.full.is_none();
         if let Some(d) = self.active_editor() {
             d.editing_tags = true;
+            if compact {
+                d.compact_scroll.scroll_to_bottom();
+            }
             d.tags.update(cx, |field, cx| field.focus(window, cx));
             cx.notify();
         }
     }
 
-    fn tag_controls(&self, d: &Editor, p: Palette, cx: &mut Context<Self>) -> Div {
-        if d.editing_tags {
-            return div()
-                .flex()
-                .flex_col()
-                .gap_1()
-                .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .justify_between()
-                        .text_xs()
-                        .text_color(p.muted)
-                        .child("Tags · separate with commas")
-                        .child(self.action("Hide", p, cx, |this, w, cx| {
-                            if let Some(d) = this.active_editor() {
-                                d.editing_tags = false;
-                                this.focus.focus(w, cx);
-                                cx.notify();
-                            }
-                        })),
-                )
-                .child(ui::field(&d.tags, self.busy(), p));
-        }
-        let tags = display_tags(&d.tags.read(cx).value());
-        let row = div().flex().flex_wrap().items_center().gap_1().text_xs();
-        let edit = ui::secondary(
-            "add-tags",
-            if tags.is_empty() {
-                "＋ Add tags"
-            } else {
-                "Edit tags"
-            },
+    pub(super) fn add_child_button(
+        &self,
+        item: &Item,
+        p: Palette,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        let id = item.id;
+        ui::icon_button(
+            "child",
+            child_label(item.lane),
+            icon("list-plus", p.muted),
             p,
         )
-        .debug_selector(|| "tag-editor-button".into())
-        .text_xs()
-        .on_click(cx.listener(|b, _, w, cx| b.edit_tags(w, cx)))
-        .text_color(if tags.is_empty() { p.muted } else { p.accent });
-        if tags.is_empty() {
-            return row.child(edit);
-        }
-        row.children(tags.split(", ").enumerate().map(|(index, tag)| {
-            div()
-                .id(("detail-tag", index))
-                .cursor_pointer()
-                .max_w_full()
-                .truncate()
-                .rounded_full()
-                .px_2()
-                .py_1()
-                .bg(p.wash)
-                .text_color(p.accent)
-                .hover(move |s| s.bg(p.line))
-                .child(tag.to_owned())
-                .on_click(cx.listener(|this, _, w, cx| this.edit_tags(w, cx)))
+        .debug_selector(|| "add-child-button".into())
+        .on_click(cx.listener(move |b, e: &ClickEvent, w, cx| {
+            b.position = e.position();
+            b.add_child(id, w, cx)
         }))
-        .child(edit)
+    }
+
+    fn tag_button(&self, d: &Editor, p: Palette, cx: &mut Context<Self>) -> Stateful<Div> {
+        let label = if display_tags(&d.tags.read(cx).value()).is_empty() {
+            "Add tag"
+        } else {
+            "Edit tags"
+        };
+        ui::icon_button("add-tags", label, icon("tag", p.muted), p)
+            .debug_selector(|| "tag-editor-button".into())
+            .on_click(cx.listener(|b, _, w, cx| b.edit_tags(w, cx)))
+    }
+
+    pub(super) fn compact_task_actions(
+        &self,
+        item: &Item,
+        d: &Editor,
+        p: Palette,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        div()
+            .flex()
+            .flex_shrink_0()
+            .items_center()
+            .gap_1()
+            .px_4()
+            .py_1()
+            .border_t_1()
+            .border_color(p.line)
+            .child(self.tag_button(d, p, cx).aria_expanded(d.editing_tags))
+            .child(self.add_child_button(item, p, cx))
+    }
+
+    fn tag_controls(&self, d: &Editor, p: Palette, cx: &mut Context<Self>) -> Option<Div> {
+        if d.editing_tags {
+            return Some(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_1()
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .justify_between()
+                            .text_xs()
+                            .text_color(p.muted)
+                            .child("Tags · separate with commas")
+                            .child(self.action("Hide", p, cx, |this, w, cx| {
+                                if let Some(d) = this.active_editor() {
+                                    d.editing_tags = false;
+                                    this.focus.focus(w, cx);
+                                    cx.notify();
+                                }
+                            })),
+                    )
+                    .child(ui::field(&d.tags, self.busy(), p)),
+            );
+        }
+        let tags = display_tags(&d.tags.read(cx).value());
+        if tags.is_empty() {
+            return None;
+        }
+        Some(
+            div()
+                .flex()
+                .flex_wrap()
+                .items_center()
+                .gap_1()
+                .text_xs()
+                .children(tags.split(", ").enumerate().map(|(index, tag)| {
+                    div()
+                        .id(("detail-tag", index))
+                        .cursor_pointer()
+                        .max_w_full()
+                        .truncate()
+                        .rounded_full()
+                        .px_2()
+                        .py_1()
+                        .bg(p.wash)
+                        .text_color(p.accent)
+                        .hover(move |s| s.bg(p.line))
+                        .child(tag.to_owned())
+                        .on_click(cx.listener(|this, _, w, cx| this.edit_tags(w, cx)))
+                })),
+        )
     }
 
     pub(super) fn document_saving(&mut self) -> bool {
@@ -375,6 +446,141 @@ impl Board {
 
     fn active_editor(&mut self) -> Option<&mut Editor> {
         Editor::active(&mut self.editors.full, &mut self.editors.panel)
+    }
+
+    pub(super) fn open_related_task(
+        &mut self,
+        id: i64,
+        at: Point<Pixels>,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.busy() && !self.confirm_deadline_exit(DeadlineExit::RelatedTask(id, at), w, cx) {
+            self.open(Panel::Inspect(id, None), at, cx);
+        }
+    }
+
+    fn inline_deadline_editor(&self) -> Option<(i64, &Editor)> {
+        match (&self.editors.full, &self.editors.panel) {
+            (Some((id, d)), _) => Some((*id, d)),
+            (_, Some(Panel::Inspect(id, Some(d)))) => Some((*id, d)),
+            _ => None,
+        }
+    }
+
+    pub(super) fn has_deadline_draft(&self, cx: &App) -> bool {
+        self.inline_deadline_editor().is_some_and(|(id, d)| {
+            d.deadline.read(cx).value().as_ref() != deadline_text(self.item(id).deadline)
+        })
+    }
+
+    fn confirm_deadline_exit(
+        &mut self,
+        exit: DeadlineExit,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if !self.has_deadline_draft(cx) {
+            return false;
+        }
+        let (id, editor) = self.inline_deadline_editor().unwrap();
+        if editor.deadline_prompt_open || w.has_active_prompt() {
+            return true;
+        }
+        let field = editor.deadline.clone();
+        let date = editor::deadline_date(&field.read(cx).value());
+        let apply = if matches!(exit, DeadlineExit::RelatedTask(..)) {
+            "Apply and continue"
+        } else {
+            "Apply and close"
+        };
+        let (message, buttons): (&str, &[_]) = if date.is_ok() {
+            (
+                "The typed deadline has not been applied.",
+                &[
+                    PromptButton::ok(apply),
+                    PromptButton::new("Discard deadline"),
+                    PromptButton::cancel("Keep editing"),
+                ],
+            )
+        } else {
+            (
+                "Enter a valid deadline to apply it.",
+                &[
+                    PromptButton::cancel("Keep editing"),
+                    PromptButton::new("Discard deadline"),
+                ],
+            )
+        };
+        self.active_editor().unwrap().deadline_prompt_open = true;
+        let answer = w.prompt(
+            PromptLevel::Warning,
+            "Unapplied deadline",
+            Some(message),
+            buttons,
+            cx,
+        );
+        let board = cx.weak_entity();
+        w.spawn(cx, async move |cx| {
+            let choice = answer.await.ok();
+            let _ = cx.update(|w, cx| {
+                let _ = board.update(cx, |b, cx| {
+                    let Some(editor) = b.active_editor().filter(|d| d.deadline == field) else {
+                        return;
+                    };
+                    editor.deadline_prompt_open = false;
+                    if b.busy() {
+                        return;
+                    }
+                    if choice == Some(1) {
+                        b.finish_deadline_exit(exit, &field, w, cx);
+                    } else if let (Some(0), Ok(date)) = (choice, date) {
+                        if date == b.item(id).deadline {
+                            b.finish_deadline_exit(exit, &field, w, cx);
+                        } else {
+                            b.write_then(
+                                Change::Deadline(id, date),
+                                Box::new(move |b, w, cx| {
+                                    b.finish_deadline_exit(exit, &field, w, cx)
+                                }),
+                                cx,
+                            );
+                        }
+                    } else {
+                        if let Some((_, editor)) = &mut b.editors.full {
+                            editor.sidebar = Some(true);
+                        }
+                        field.update(cx, |field, cx| field.focus(w, cx));
+                        cx.notify();
+                    }
+                });
+            });
+        })
+        .detach();
+        true
+    }
+
+    fn finish_deadline_exit(
+        &mut self,
+        exit: DeadlineExit,
+        field: &Entity<InputState>,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some((id, editor)) = self.inline_deadline_editor() else {
+            return;
+        };
+        if &editor.deadline != field {
+            return;
+        }
+        field.update(cx, |field, cx| {
+            field.set_value(deadline_text(self.item(id).deadline), w, cx)
+        });
+        match exit {
+            DeadlineExit::Inspector => self.close_details(w, cx),
+            DeadlineExit::Document => self.leave_document(false, w, cx),
+            DeadlineExit::RelatedTask(id, at) => self.open_related_task(id, at, w, cx),
+        }
     }
 
     fn apply_inline_deadline(&mut self, id: i64, cx: &mut Context<Self>) {
@@ -530,6 +736,9 @@ impl Board {
     }
 
     pub(super) fn leave_document(&mut self, compact: bool, w: &mut Window, cx: &mut Context<Self>) {
+        if !compact && !self.busy() && self.confirm_deadline_exit(DeadlineExit::Document, w, cx) {
+            return;
+        }
         if !self.flush_before(cx, move |b, w, cx| b.leave_document(compact, w, cx)) {
             return;
         }

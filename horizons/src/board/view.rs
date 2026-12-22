@@ -58,7 +58,16 @@ impl Board {
         }
         self.prepare_details(window, cx);
         if self.editors.inspector.is_some()
-            && !matches!(self.editors.panel, Some(Panel::Field(..) | Panel::When(..)))
+            && !matches!(
+                self.editors.panel,
+                Some(
+                    Panel::Field(..)
+                        | Panel::When(..)
+                        | Panel::InspectMenu(..)
+                        | Panel::ConfirmDelete(_)
+                        | Panel::Task(_)
+                )
+            )
         {
             self.focus.focus(window, cx);
         }
@@ -466,6 +475,7 @@ impl Render for Board {
             })
             .when(
                 self.details_changed(cx)
+                    || (self.editors.full.is_none() && self.has_deadline_draft(cx))
                     || (self.editors.full.is_some() && self.editors.panel.is_some()),
                 |s| s.child(div().absolute().inset_0().occlude()),
             )

@@ -637,6 +637,88 @@ fn deadline_can_be_typed_in_details_or_picked_from_the_calendar() {
     assert!(cx.debug_bounds("deadline-input").is_some());
 }
 
+#[cfg(all(test, target_os = "macos", feature = "preview"))]
+#[core::prelude::v1::test]
+fn unapplied_deadline_protects_close_and_back() {
+    let root = tempfile::tempdir().unwrap();
+    let day = today_date();
+    let db = Workspace::open(root.path(), true, day).unwrap();
+    let items = db.load().unwrap();
+    let id = items[0].id;
+    let original = items[0].deadline;
+    let saved = day + Duration::days(53);
+    let draft = day + Duration::days(61);
+    let deadline = || {
+        db.load()
+            .unwrap()
+            .into_iter()
+            .find(|item| item.id == id)
+            .unwrap()
+            .deadline
+    };
+    let mut app = TestAppContext::single();
+    app.update(gpui_kit::init);
+    let (board, cx) =
+        app.add_window_view(|w, cx| Board::new(db.clone(), items, vec![], true, w, cx));
+    let draw = |cx: &mut VisualTestContext| {
+        cx.run_until_parked();
+        cx.update(|w, cx| w.draw(cx).clear(cx));
+    };
+    let open = |w: &mut Window, b: &mut Board, cx: &mut Context<Board>, date: NaiveDate| {
+        b.open(Panel::Inspect(id, None), point(px(20.), px(90.)), cx);
+        b.prepare_details(w, cx);
+        b.active_editor()
+            .unwrap()
+            .deadline
+            .update(cx, |field, cx| field.set_value(date.to_string(), w, cx));
+    };
+
+    cx.simulate_resize(size(px(1100.), px(900.)));
+    cx.update(|w, cx| board.update(cx, |b, cx| open(w, b, cx, saved)));
+    draw(cx);
+    // Clicking outside opens the confirmation without changing the board or task.
+    cx.simulate_click(point(px(5.), px(700.)), Modifiers::default());
+    assert!(cx.has_pending_prompt());
+    cx.simulate_prompt_answer("Keep editing");
+    draw(cx);
+    assert_eq!(deadline(), original);
+    board.update(cx, |b, cx| {
+        assert_eq!(
+            b.active_editor()
+                .unwrap()
+                .deadline
+                .read(cx)
+                .value()
+                .as_ref(),
+            saved.to_string()
+        );
+    });
+
+    let close = cx.debug_bounds("close-details").unwrap().center();
+    cx.simulate_click(close, Modifiers::default());
+    assert!(cx.has_pending_prompt());
+    cx.simulate_prompt_answer("Apply and close");
+    draw(cx);
+    cx.update(|_, cx| assert!(board.read(cx).editors.panel.is_none()));
+    assert_eq!(deadline(), Some(saved));
+
+    cx.update(|w, cx| {
+        board.update(cx, |b, cx| {
+            open(w, b, cx, draft);
+            b.expand_document(w, cx);
+            b.leave_document(true, w, cx);
+            assert!(b.has_deadline_draft(cx));
+            b.expand_document(w, cx);
+            b.leave_document(false, w, cx);
+        })
+    });
+    assert!(cx.has_pending_prompt());
+    cx.simulate_prompt_answer("Discard deadline");
+    draw(cx);
+    cx.update(|_, cx| assert!(board.read(cx).editors.full.is_none()));
+    assert_eq!(deadline(), Some(saved));
+}
+
 #[cfg(all(target_os = "macos", feature = "preview"))]
 #[::core::prelude::v1::test]
 fn flush_and_tools_return_while_the_profile_is_locked() {
@@ -941,7 +1023,7 @@ fn inspector_discard_keeps_saved_title_and_delete_reveals_neighbor() {
 
 #[cfg(all(test, debug_assertions, target_os = "macos", feature = "preview"))]
 #[core::prelude::v1::test]
-fn existing_tags_can_be_edited_by_keyboard_in_both_views() {
+fn task_detail_icons_edit_tags_and_open_the_subtask_form() {
     let root = tempfile::tempdir().unwrap();
     let db = Workspace::open(root.path(), true, today_date()).unwrap();
     let mut items = db.load().unwrap();
@@ -959,20 +1041,39 @@ fn existing_tags_can_be_edited_by_keyboard_in_both_views() {
         cx.simulate_resize(size(px(width), px(850.)));
         cx.update(|w, cx| {
             board.update(cx, |b, cx| {
-                if full {
-                    b.active_editor().unwrap().editing_tags = false;
-                    b.expand_document(w, cx);
-                } else {
-                    b.open(Panel::Inspect(id, None), point(px(30.), px(50.)), cx);
-                    b.prepare_details(w, cx);
-                }
+                b.open(Panel::Inspect(id, None), point(px(30.), px(50.)), cx);
+                b.prepare_details(w, cx);
                 b.focus.focus(w, cx);
             })
         });
         draw(cx);
-        assert!(cx.debug_bounds("tag-editor-button").is_some());
-        // Edit tags is last in compact mode and just before Add subtask in the inspector.
-        for _ in 0..if full { 2 } else { 1 } {
+        let expand = cx.debug_bounds("expand-document").unwrap();
+        let more = cx.debug_bounds("detail-actions").unwrap();
+        let close = cx.debug_bounds("close-details").unwrap();
+        assert_eq!(expand.size, size(px(28.), px(28.)));
+        assert_eq!(expand.size, more.size);
+        assert_eq!(expand.size, close.size);
+        assert_eq!(more.center().y, expand.center().y);
+        assert_eq!(close.center().y, expand.center().y);
+        assert_eq!(more.left() - expand.right(), px(4.));
+        assert_eq!(close.left() - more.right(), px(4.));
+        if full {
+            cx.simulate_click(expand.center(), Modifiers::default());
+            draw(cx);
+            cx.update(|_, cx| {
+                assert!(matches!(board.read(cx).editors.full, Some((task, _)) if task == id));
+            });
+        }
+        let tag = cx.debug_bounds("tag-editor-button").unwrap();
+        let subtask = cx.debug_bounds("add-child-button").unwrap();
+        assert_eq!(tag.size, size(px(28.), px(28.)));
+        assert_eq!(subtask.size, tag.size);
+        if !full {
+            assert_eq!(tag.top(), subtask.top());
+            assert_eq!(subtask.left() - tag.right(), px(4.));
+        }
+        // The tag icon precedes the subtask icon in the keyboard order.
+        for _ in 0..2 {
             cx.update(|w, cx| w.focus_prev(cx));
             draw(cx);
         }
@@ -994,5 +1095,293 @@ fn existing_tags_can_be_edited_by_keyboard_in_both_views() {
                 assert_eq!(d.tags.read(cx).value().as_ref(), "#research, #draft");
             })
         });
+
+        let subtask = cx.debug_bounds("add-child-button").unwrap();
+        cx.simulate_click(subtask.center(), Modifiers::default());
+        draw(cx);
+        cx.update(|_, cx| {
+            let Some(Panel::Task(task)) = &board.read(cx).editors.panel else {
+                panic!("subtask editor did not open");
+            };
+            assert_eq!(task.parent, Some(id));
+        });
+        cx.simulate_keystrokes("escape");
+        draw(cx);
     }
+}
+
+#[cfg(all(test, debug_assertions, target_os = "macos", feature = "preview"))]
+#[::core::prelude::v1::test]
+fn compact_task_footer_stays_visible_and_children_survive_pending_edits() {
+    let root = tempfile::tempdir().unwrap();
+    let db = Workspace::open(root.path(), true, today_date()).unwrap();
+    let items = db.load().unwrap();
+    let id = items
+        .iter()
+        .find(|i| i.title == "Write introduction")
+        .unwrap()
+        .id;
+    let mut app = TestAppContext::single();
+    app.update(gpui_kit::init);
+    let (board, cx) =
+        app.add_window_view(|w, cx| Board::new(db.clone(), items, vec![], true, w, cx));
+    cx.simulate_resize(size(px(480.), px(440.)));
+    let draw = |cx: &mut VisualTestContext| {
+        cx.run_until_parked();
+        cx.update(|w, cx| w.draw(cx).clear(cx));
+    };
+    cx.update(|w, cx| {
+        board.update(cx, |b, cx| {
+            b.open(Panel::Inspect(id, None), Point::default(), cx);
+            b.prepare_details(w, cx);
+        })
+    });
+    draw(cx);
+
+    let body = cx.debug_bounds("details-body").unwrap();
+    let panel = cx.debug_bounds("details-panel").unwrap();
+    let tag = cx.debug_bounds("tag-editor-button").unwrap();
+    let add = cx.debug_bounds("add-child-button").unwrap();
+    assert!(body.bottom() <= add.top());
+    assert!(add.bottom() <= panel.bottom());
+    assert_eq!(tag.top(), add.top());
+
+    cx.simulate_click(tag.center(), Modifiers::default());
+    draw(cx);
+    let children = cx.debug_bounds("details-subtasks").unwrap();
+    assert!(children.top() >= body.top() && children.bottom() <= body.bottom());
+    assert_eq!(cx.debug_bounds("add-child-button").unwrap(), add);
+    cx.update(|w, cx| {
+        board.update(cx, |b, cx| {
+            let editor = b.active_editor().unwrap();
+            assert!(editor.editing_tags && editor.tags.read(cx).focus_handle(cx).is_focused(w));
+            editor.title.update(cx, |field, cx| {
+                field.set_value("Introduction in progress", w, cx);
+            });
+        })
+    });
+    draw(cx);
+    board.update(cx, |b, cx| assert!(b.details_changed(cx)));
+    assert_eq!(cx.debug_bounds("details-subtasks").unwrap(), children);
+    assert_eq!(cx.debug_bounds("add-child-button").unwrap(), add);
+
+    cx.simulate_click(add.center(), Modifiers::default());
+    draw(cx);
+    cx.update(|_, cx| {
+        assert!(matches!(&board.read(cx).editors.panel, Some(Panel::Task(task)) if task.parent == Some(id)));
+    });
+    assert_eq!(
+        db.load()
+            .unwrap()
+            .iter()
+            .find(|i| i.id == id)
+            .unwrap()
+            .title,
+        "Introduction in progress"
+    );
+}
+
+#[cfg(all(debug_assertions, target_os = "macos", feature = "preview"))]
+#[core::prelude::v1::test]
+fn compact_deadline_draft_survives_subtask_creation_and_link_navigation() {
+    let root = tempfile::tempdir().unwrap();
+    let today = today_date();
+    let db = Workspace::open(root.path(), true, today).unwrap();
+    let items = db.load().unwrap();
+    let parent = items
+        .iter()
+        .find(|i| i.title == "Write introduction")
+        .unwrap();
+    let (id, original) = (parent.id, parent.deadline);
+    let child = items.iter().find(|i| i.parent == Some(id)).unwrap().id;
+    let due = today + Duration::days(43);
+    let mut app = TestAppContext::single();
+    app.update(gpui_kit::init);
+    let (board, cx) =
+        app.add_window_view(|w, cx| Board::new(db.clone(), items, vec![], true, w, cx));
+    cx.simulate_resize(size(px(1180.), px(900.)));
+    let draw = |cx: &mut VisualTestContext| {
+        cx.run_until_parked();
+        cx.update(|w, cx| w.draw(cx).clear(cx));
+    };
+    let click = |cx: &mut VisualTestContext, selector| {
+        let at = cx.debug_bounds(selector).expect(selector).center();
+        cx.simulate_click(at, Modifiers::default());
+        draw(cx);
+    };
+    let check_pending = |cx: &mut VisualTestContext| {
+        cx.update(|_, cx| {
+            let b = board.read(cx);
+            let (open, editor) = b.inline_deadline_editor().unwrap();
+            assert_eq!(open, id);
+            assert_eq!(editor.deadline.read(cx).value().as_ref(), due.to_string());
+            assert_eq!(b.item(id).deadline, original);
+        })
+    };
+    cx.update(|w, cx| {
+        board.update(cx, |b, cx| {
+            b.open(Panel::Inspect(id, None), Point::default(), cx);
+            b.prepare_details(w, cx);
+            b.active_editor()
+                .unwrap()
+                .deadline
+                .update(cx, |field, cx| field.set_value(due.to_string(), w, cx));
+        });
+    });
+    draw(cx);
+
+    click(cx, "add-child-button");
+    cx.simulate_keystrokes("escape");
+    draw(cx);
+    check_pending(cx);
+
+    click(cx, "add-child-button");
+    cx.update(|w, cx| {
+        let Some(Panel::Task(task)) = &board.read(cx).editors.panel else {
+            panic!("expected the subtask form");
+        };
+        assert_eq!(task.parent, Some(id));
+        assert!(task.title.read(cx).focus_handle(cx).is_focused(w));
+    });
+    cx.simulate_input("Follow up on the draft");
+    cx.simulate_keystrokes("shift-tab enter");
+    draw(cx);
+    check_pending(cx);
+    assert!(
+        db.load()
+            .unwrap()
+            .iter()
+            .any(|item| { item.parent == Some(id) && item.title == "Follow up on the draft" })
+    );
+
+    let child_row: &'static str = format!("inspect-child-{child}").leak();
+    click(cx, child_row);
+    assert!(cx.has_pending_prompt());
+    cx.simulate_prompt_answer("Keep editing");
+    draw(cx);
+    check_pending(cx);
+
+    click(cx, child_row);
+    assert!(cx.has_pending_prompt());
+    cx.simulate_prompt_answer("Apply and continue");
+    draw(cx);
+    cx.update(|_, cx| {
+        let b = board.read(cx);
+        assert!(matches!(b.editors.panel, Some(Panel::Inspect(open, _)) if open == child));
+        assert_eq!(b.item(id).deadline, Some(due));
+    });
+}
+
+#[cfg(debug_assertions)]
+#[core::prelude::v1::test]
+fn compact_title_actions_toggle_state_and_delete_after_confirmation() {
+    let root = tempfile::tempdir().unwrap();
+    let today = today_date();
+    let db = Workspace::open(root.path(), true, today).unwrap();
+    let items = db.load().unwrap();
+    let id = items
+        .iter()
+        .find(|i| i.lane == Horizon::Inbox && !i.done && !i.priority)
+        .unwrap()
+        .id;
+    let mut app = TestAppContext::single();
+    app.update(gpui_kit::init);
+    let (board, cx) =
+        app.add_window_view(|w, cx| Board::new(db.clone(), items, vec![], true, w, cx));
+    cx.simulate_resize(size(px(480.), px(440.)));
+    let draw = |cx: &mut VisualTestContext| {
+        cx.run_until_parked();
+        cx.update(|w, cx| w.draw(cx).clear(cx));
+    };
+    let click = |cx: &mut VisualTestContext, selector| {
+        let point = cx.debug_bounds(selector).unwrap().center();
+        cx.simulate_click(point, Modifiers::default());
+        draw(cx);
+    };
+    cx.update(|w, cx| {
+        board.update(cx, |b, cx| {
+            b.open(Panel::Inspect(id, None), Point::default(), cx);
+            b.prepare_details(w, cx);
+        })
+    });
+    draw(cx);
+
+    let press_enter = |cx: &mut VisualTestContext| {
+        cx.simulate_keystrokes("enter");
+        cx.update(|w, cx| {
+            w.dispatch_event(
+                PlatformInput::KeyUp(KeyUpEvent {
+                    keystroke: Keystroke::parse("enter").unwrap(),
+                }),
+                cx,
+            );
+        });
+        draw(cx);
+    };
+
+    click(cx, "details-priority");
+    click(cx, "details-completion");
+    board.update(cx, |b, _| {
+        assert!(b.item(id).priority);
+        assert!(b.item(id).done);
+        assert!(matches!(b.editors.panel, Some(Panel::Inspect(open, _)) if open == id));
+    });
+    click(cx, "details-completion");
+    board.update(cx, |b, _| assert!(!b.item(id).done));
+
+    cx.update(|w, cx| {
+        board.update(cx, |b, cx| {
+            b.active_editor().unwrap().deadline.update(cx, |field, cx| {
+                field.set_value("tomorrow", w, cx);
+            });
+        })
+    });
+    draw(cx);
+
+    click(cx, "detail-actions");
+    let menu = cx.debug_bounds("property-panel").unwrap();
+    let trigger = cx.debug_bounds("detail-actions").unwrap();
+    assert!(menu.top() >= trigger.bottom());
+    board.update(cx, |b, _| {
+        assert!(matches!(b.editors.panel, Some(Panel::InspectMenu(open, _)) if open == id));
+        assert!(b.items.iter().any(|item| item.id == id));
+    });
+    click(cx, "details-delete-menu-item");
+    assert!(cx.debug_bounds("confirm-delete-task").is_some());
+    cx.simulate_keystrokes("escape");
+    draw(cx);
+    board.update(cx, |b, cx| {
+        assert!(matches!(b.editors.panel, Some(Panel::Inspect(open, _)) if open == id));
+        assert_eq!(
+            b.active_editor()
+                .unwrap()
+                .deadline
+                .read(cx)
+                .value()
+                .as_ref(),
+            "tomorrow",
+        );
+    });
+
+    click(cx, "detail-actions");
+    cx.update(|w, cx| {
+        let Some(Panel::InspectMenu(_, focus)) = &board.read(cx).editors.panel else {
+            panic!("expected the task actions menu");
+        };
+        assert!(focus.is_focused(w));
+    });
+    press_enter(cx);
+    assert!(cx.debug_bounds("confirm-delete-task").is_some());
+    cx.simulate_keystrokes("tab");
+    draw(cx);
+    cx.update(|w, cx| {
+        let focus = board.read(cx).editors.confirmation.as_ref().unwrap();
+        assert!(focus.submit.is_focused(w));
+    });
+    press_enter(cx);
+    board.update(cx, |b, _| {
+        assert!(b.items.iter().all(|item| item.id != id));
+        assert!(b.editors.inspector.is_none() && b.editors.panel.is_none());
+    });
+    assert!(db.load().unwrap().iter().all(|item| item.id != id));
 }

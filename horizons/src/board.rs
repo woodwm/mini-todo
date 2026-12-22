@@ -261,6 +261,7 @@ enum Panel {
     Earlier(Horizon),
     List(Placement),
     Inspect(i64, Option<Box<details::Editor>>),
+    InspectMenu(i64, FocusHandle),
     Task(TaskEditor),
 }
 

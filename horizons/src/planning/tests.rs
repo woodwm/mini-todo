@@ -52,10 +52,10 @@ fn priority_and_order_persist_and_undo() {
         })
     });
     draw(cx);
-    let toggle = cx.debug_bounds("toggle-priority").unwrap().center();
+    let toggle = cx.debug_bounds("details-priority").unwrap().center();
     cx.simulate_click(toggle, Modifiers::default());
     draw(cx);
-    assert!(cx.debug_bounds("toggle-priority").is_some());
+    assert!(cx.debug_bounds("details-priority").is_some());
     assert!(cx.debug_bounds("task-priority").is_some());
     let rows = db.load().unwrap();
     let first = rows.iter().find(|i| ids.contains(&i.id)).unwrap();
@@ -63,7 +63,7 @@ fn priority_and_order_persist_and_undo() {
     assert!(first.priority);
     cx.simulate_keystrokes("escape");
     draw(cx);
-    assert!(cx.debug_bounds("toggle-priority").is_none());
+    assert!(cx.debug_bounds("details-priority").is_none());
     for _ in 0..2 {
         cx.update(|_, cx| board.update(cx, |b, cx| b.undo_last(cx)));
         draw(cx);

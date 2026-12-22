@@ -98,9 +98,15 @@ impl Board {
                 format!("Delete “{}”?", self.item(id).title),
                 "Linked steps will keep their dates and become independent.",
                 ui::danger("delete-item", "Delete item", p)
+                    .debug_selector(|| "confirm-delete-task".into())
                     .on_click(cx.listener(move |b, _, _, cx| b.write(Change::Delete(id), cx))),
                 p,
                 cx,
+            ),
+            Panel::InspectMenu(id, ref focus) => body.child(
+                self.delete_task_action(id, p, cx)
+                    .track_focus(focus)
+                    .debug_selector(|| "details-delete-menu-item".into()),
             ),
             Panel::Menu(id) => self.task_menu(id, p, cx),
             _ => unreachable!(),
@@ -226,8 +232,12 @@ impl Board {
         .child(self.action("Move to board…", p, cx, move |this, _, cx| {
             this.open(Panel::Boards(Some(id)), this.position, cx)
         }))
-        .child(self.action("Delete…", p, cx, move |this, _, cx| {
+        .child(self.delete_task_action(id, p, cx))
+    }
+
+    fn delete_task_action(&self, id: i64, p: Palette, cx: &mut Context<Self>) -> Stateful<Div> {
+        self.action("Delete…", p, cx, move |this, _, cx| {
             this.open(Panel::ConfirmDelete(id), this.position, cx)
-        }))
+        })
     }
 }

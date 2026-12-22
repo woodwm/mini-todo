@@ -20,8 +20,15 @@ impl Editors {
             d.refresh_title = true;
         }
         if let Some(Panel::Inspect(id, Some(_))) = &self.panel
-            && matches!(&panel, Panel::When(target,_) | Panel::Boards(Some(target))
-                | Panel::Field(Field::Deadline(target), _) if target == id)
+            && match &panel {
+                Panel::When(target, _)
+                | Panel::Boards(Some(target))
+                | Panel::Field(Field::Deadline(target), _)
+                | Panel::InspectMenu(target, _)
+                | Panel::ConfirmDelete(target) => target == id,
+                Panel::Task(task) => task.parent == Some(*id),
+                _ => false,
+            }
         {
             self.inspector = self.panel.take();
         }

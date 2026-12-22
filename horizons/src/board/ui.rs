@@ -50,6 +50,23 @@ pub(super) fn secondary(
         .hover(move |s| s.bg(p.wash).text_color(p.ink))
 }
 
+pub(super) fn icon_button(
+    id: impl Into<ElementId>,
+    label: &'static str,
+    symbol: Svg,
+    p: Palette,
+) -> Stateful<Div> {
+    button(id)
+        .size(px(28.))
+        .px_0()
+        .aria_label(label)
+        .tab_index(0)
+        .focus_visible(move |s| s.bg(p.wash).border_1().border_color(p.accent))
+        .hover(move |s| s.bg(p.wash))
+        .tooltip(planning::hint(label))
+        .child(symbol)
+}
+
 pub(super) fn danger(id: impl Into<ElementId>, label: &'static str, p: Palette) -> Stateful<Div> {
     let red = if p.paper.r > 0.5 {
         rgb(0xb42436)

@@ -60,6 +60,8 @@ impl Board {
         let max_width = (f32::from(window.viewport_size().width) - 28.).min(780.);
         let width = if details {
             self.details_width.min(max_width)
+        } else if matches!(panel, Panel::InspectMenu(..)) {
+            max_width.min(144.)
         } else if matches!(panel, Panel::Search(..) | Panel::UndoHistory(_)) {
             max_width.min(440.)
         } else if matches!(
@@ -99,12 +101,10 @@ impl Board {
                 }
             })
             .max_h((height - reserve).max(px(1.)))
-            .overflow_y_scroll()
             .w(px(width))
-            .p_4()
             .flex()
             .flex_col()
-            .gap_3()
+            .when(!details, |s| s.overflow_y_scroll().p_4().gap_3())
             .when(matches!(panel, Panel::When(..) | Panel::Task(_)), |s| {
                 s.gap_2()
             })
@@ -143,6 +143,7 @@ impl Board {
             | Panel::RemoveColumn(..)
             | Panel::BoardMenu(_)
             | Panel::Menu(_)
+            | Panel::InspectMenu(..)
             | Panel::Search(..)
             | Panel::Boards(_)
             | Panel::ConfirmDelete(_)
@@ -263,123 +264,84 @@ impl Board {
             Panel::Inspect(_, None) => unreachable!("details are prepared before rendering"),
             Panel::Inspect(id, Some(ref editor)) => {
                 let item = self.item(id);
-                let lane = item.lane;
+                let mut body = div()
+                    .id("details-body")
+                    .debug_selector(|| "details-body".into())
+                    .min_h_0()
+                    .flex_1()
+                    .flex()
+                    .flex_col()
+                    .gap_3()
+                    .p_4()
+                    .overflow_y_scroll()
+                    .track_scroll(&editor.compact_scroll);
                 if let Some(parent) = item.parent {
                     let parent = self.item(parent);
                     let pid = parent.id;
-                    content = content.child(
+                    body = body.child(
                         div()
                             .id("parent")
                             .cursor_pointer()
                             .text_color(p.muted)
                             .text_xs()
                             .child(format!("↳ {}", parent.title))
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                if !this.details_changed(cx) {
-                                    this.open(Panel::Inspect(pid, None), this.position, cx)
-                                }
+                            .on_click(cx.listener(move |b, _, w, cx| {
+                                b.open_related_task(pid, b.position, w, cx)
                             })),
                     );
                 }
-                content = content.child(self.detail_fields(editor, item, p, window, cx));
-                if !self.details_changed(cx) {
-                    content = content
-                        .when(item.progress.1 > 0, |s| {
-                            s.child(
-                                div()
-                                    .id("children")
-                                    .flex_shrink_0()
-                                    .max_h(px(150.))
-                                    .overflow_y_scroll()
-                                    .children(
-                                        self.items.iter().filter(|i| i.parent == Some(id)).map(
-                                            |i| {
-                                                div()
-                                                    .flex()
-                                                    .items_center()
-                                                    .gap_1()
-                                                    .py_1()
-                                                    .child(self.tick(i, p, cx))
-                                                    .child(
-                                                        div()
-                                                            .id(("inspect-child", i.id as u64))
-                                                            .cursor_pointer()
-                                                            .hover(move |s| s.text_color(p.accent))
-                                                            .on_click(cx.listener({
-                                                                let child = i.id;
-                                                                move |b, _, _, cx| {
-                                                                    b.open(
-                                                                        Panel::Inspect(child, None),
-                                                                        b.position,
-                                                                        cx,
-                                                                    )
-                                                                }
-                                                            }))
-                                                            .flex_1()
-                                                            .min_w_0()
-                                                            .when(i.done, |s| {
-                                                                s.line_through().text_color(p.muted)
-                                                            })
-                                                            .child(i.title.clone()),
-                                                    )
-                                                    .child(
-                                                        div().text_xs().text_color(p.muted).child(
-                                                            i.lane.subtitle(
-                                                                i.period.unwrap_or_else(today_date),
-                                                            ),
-                                                        ),
-                                                    )
-                                            },
-                                        ),
-                                    ),
-                            )
-                        })
-                        .child(
-                            div().flex().items_center().justify_between().child(
-                                div()
-                                    .id("child")
-                                    .cursor_pointer()
-                                    .h(px(28.))
-                                    .flex()
-                                    .items_center()
-                                    .px_2()
-                                    .text_sm()
-                                    .rounded_md()
-                                    .text_color(p.accent)
-                                    .hover(move |s| s.bg(p.wash))
-                                    .child(
-                                        if matches!(
-                                            lane,
-                                            Horizon::Today | Horizon::Week | Horizon::Inbox
-                                        ) {
-                                            "＋ Add subtask"
-                                        } else {
-                                            "＋ Add subgoal"
-                                        },
-                                    )
-                                    .on_click(
-                                        cx.listener(move |this, _, w, cx| {
-                                            this.add_child(id, w, cx)
-                                        }),
-                                    ),
-                            ),
-                        );
-                }
+                body = body.child(self.detail_fields(editor, item, p, window, cx));
+                body = body.when(item.progress.1 > 0, |s| {
+                    s.child(
+                        div()
+                            .id("children")
+                            .debug_selector(|| "details-subtasks".into())
+                            .flex_shrink_0()
+                            .max_h(px(150.))
+                            .overflow_y_scroll()
+                            .children(self.items.iter().filter(|i| i.parent == Some(id)).map(
+                                |i| {
+                                    let child = i.id;
+                                    div()
+                                        .flex()
+                                        .items_center()
+                                        .gap_1()
+                                        .py_1()
+                                        .child(self.tick(i, p, cx))
+                                        .child(
+                                            div()
+                                                .id(("inspect-child", child as u64))
+                                                .debug_selector(move || {
+                                                    format!("inspect-child-{child}")
+                                                })
+                                                .cursor_pointer()
+                                                .hover(move |s| s.text_color(p.accent))
+                                                .on_click(cx.listener(move |b, _, w, cx| {
+                                                    b.open_related_task(child, b.position, w, cx)
+                                                }))
+                                                .flex_1()
+                                                .min_w_0()
+                                                .when(i.done, |s| {
+                                                    s.line_through().text_color(p.muted)
+                                                })
+                                                .child(i.title.clone()),
+                                        )
+                                        .child(div().text_xs().text_color(p.muted).child(
+                                            i.lane.subtitle(i.period.unwrap_or_else(today_date)),
+                                        ))
+                                },
+                            )),
+                    )
+                });
+                content = content
+                    .child(body)
+                    .child(self.compact_task_actions(item, editor, p, cx));
             }
             Panel::Task(ref task) => {
-                let title = match task.parent {
-                    Some(id) => {
-                        if matches!(
-                            self.item(id).lane,
-                            Horizon::Today | Horizon::Week | Horizon::Inbox
-                        ) {
-                            "Add subtask"
-                        } else {
-                            "Add subgoal"
-                        }
-                    }
-                    _ => "New task",
-                };
+                let title = task
+                    .parent
+                    .map(|id| details::child_label(self.item(id).lane))
+                    .unwrap_or("New task");
                 content = content
                     .child(div().font_weight(FontWeight::SEMIBOLD).child(title))
                     .child(ui::field(&task.title, self.busy(), p))

@@ -22,6 +22,43 @@ use gpui_kit::*;
 
 actions!(horizons, [Quit]);
 
+assets::icon_assets!(TaskDetailIcons, [Tag, ListPlus]);
+
+struct BearingAssets;
+
+impl AssetSource for BearingAssets {
+    fn load(&self, path: &str) -> gpui_kit::Result<Option<std::borrow::Cow<'static, [u8]>>> {
+        if let Some(icon) = TaskDetailIcons.load(path)? {
+            return Ok(Some(icon));
+        }
+        assets::Assets.load(path)
+    }
+
+    fn list(&self, path: &str) -> gpui_kit::Result<Vec<SharedString>> {
+        let mut icons = assets::Assets.list(path)?;
+        icons.extend(TaskDetailIcons.list(path)?);
+        Ok(icons)
+    }
+}
+
+#[cfg(test)]
+#[::core::prelude::v1::test]
+fn task_detail_icons_are_embedded() {
+    for name in [
+        "tag",
+        "list-plus",
+        "close",
+        "maximize",
+        "calendar",
+        "ellipsis",
+        "star",
+        "star-fill",
+    ] {
+        let path = format!("icons/{name}.svg");
+        assert!(BearingAssets.load(&path).unwrap().is_some(), "{path}");
+    }
+}
+
 fn main() -> Result<(), String> {
     #[cfg(all(target_os = "macos", feature = "preview"))]
     let (launch, output) = board::launch::capture_args(std::env::args().skip(1))?;
@@ -45,7 +82,7 @@ fn main() -> Result<(), String> {
         notifications::install();
     }
     gpui_kit::application()
-        .with_assets(assets::Assets)
+        .with_assets(BearingAssets)
         .with_quit_mode(QuitMode::LastWindowClosed)
         .run(move |cx| {
             gpui_kit::init(cx);

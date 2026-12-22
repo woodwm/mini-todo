@@ -22,6 +22,23 @@ impl Board {
         }
     }
 
+    pub(super) fn write_then(
+        &mut self,
+        change: Change,
+        complete: flush::Continuation,
+        cx: &mut Context<Self>,
+    ) {
+        let submit = |b: &mut Self, (change, complete), cx: &mut Context<Self>| {
+            let command = PreparedCommand::new(change, &b.items, &b.projects, today_date());
+            b.dispatch_after(command, None, Some(complete), cx);
+        };
+        if let Some(pending) = self.flush_with(cx, (change, complete), move |b, _, cx, pending| {
+            submit(b, pending, cx)
+        }) {
+            submit(self, pending, cx);
+        }
+    }
+
     pub(super) fn submit(
         &mut self,
         change: Change,
@@ -47,6 +64,16 @@ impl Board {
         on_capture: Option<fn(Option<&str>)>,
         cx: &mut Context<Self>,
     ) {
+        self.dispatch_after(command, on_capture, None, cx);
+    }
+
+    fn dispatch_after(
+        &mut self,
+        command: PreparedCommand,
+        on_capture: Option<fn(Option<&str>)>,
+        complete: Option<flush::Continuation>,
+        cx: &mut Context<Self>,
+    ) {
         let effects = self.save_effects(&command, cx);
         // A range undo may contain several edits of the same period.
         let changes = match command.change() {
@@ -68,9 +95,11 @@ impl Board {
         let job = cx
             .background_executor()
             .spawn(async move { db.execute(command) });
+        let window = self.window;
         cx.spawn(async move |this, cx| {
             let result = job.await;
-            let _ = this.update(cx, |this, cx| {
+            let saved = result.is_ok();
+            let updated = this.update(cx, |this, cx| {
                 this.operations.finish();
                 match result {
                     Ok(committed) => {
@@ -101,6 +130,14 @@ impl Board {
                 }
                 cx.notify()
             });
+            if saved
+                && updated.is_ok()
+                && let Some(complete) = complete
+            {
+                let _ = window.update(cx, |_, w, cx| {
+                    let _ = this.update(cx, |b, cx| complete(b, w, cx));
+                });
+            }
         })
         .detach();
         cx.notify()
@@ -261,6 +298,11 @@ impl Board {
             && !self.items.iter().any(|i| i.id == *id)
         {
             self.editors.full = None;
+        }
+        if let Some(Panel::Inspect(id, _)) = &self.editors.inspector
+            && !self.items.iter().any(|i| i.id == *id)
+        {
+            self.editors.inspector = None;
         }
         if let Some(finish) = on_capture {
             finish(None);
