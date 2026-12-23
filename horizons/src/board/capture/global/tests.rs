@@ -290,7 +290,7 @@ fn view_switcher_opens_capture_in_a_narrow_window() {
     let mut cx = VisualTestContext::from_window(main, &h.app);
     // The switcher is taller than the smallest window, so scroll to the entry.
     let panel = cx.debug_bounds("property-panel").unwrap();
-    cx.simulate_event(ScrollWheelEvent {
+    cx.simulate_event(ScrollEvent {
         position: panel.center(),
         delta: ScrollDelta::Pixels(point(px(0.), px(-1000.))),
         ..Default::default()
