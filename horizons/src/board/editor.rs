@@ -51,7 +51,7 @@ fn input(
     cx.subscribe_in(
         &field,
         w,
-        |this, _, event: &InputEvent, _, cx| match event {
+        |this, field, event: &InputEvent, _, cx| match event {
             InputEvent::PressEnter { .. } => this.save(cx),
             InputEvent::Change
                 if matches!(
@@ -59,6 +59,13 @@ fn input(
                     Some(Panel::Task(_) | Panel::When(..) | Panel::Field(Field::Deadline(_), _))
                 ) =>
             {
+                // A typed date takes over from a browsed month and a pending end date.
+                if let Some(plan) = this.plan_mut()
+                    && plan.date == *field
+                {
+                    plan.picking_end = false;
+                    this.editors.picker = None;
+                }
                 cx.notify()
             }
             _ => {}

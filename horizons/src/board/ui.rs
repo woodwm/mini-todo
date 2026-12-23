@@ -95,27 +95,38 @@ pub(super) fn footer(p: Palette) -> Div {
 }
 
 #[derive(IntoElement)]
-struct FieldView(Entity<InputState>, bool, Palette);
+struct FieldView(Entity<InputState>, bool, Palette, bool);
 
 impl RenderOnce for FieldView {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let Self(input, busy, p) = self;
+        let Self(input, busy, p, inline) = self;
         let focused = input.focus_handle(cx).is_focused(window);
         div()
             .border_1()
             .rounded_md()
             .border_color(if focused { p.accent } else { p.field_border })
+            .when(inline, |s| s.bg(p.paper))
             .child(
                 Input::new(&input)
                     .appearance(false)
                     .bordered(false)
-                    .disabled(busy),
+                    .disabled(busy)
+                    .when(inline, |s| s.h(px(24.)).text_sm().text_right()),
             )
     }
 }
 
 pub(super) fn field(input: &Entity<InputState>, busy: bool, p: Palette) -> Div {
-    div().min_w_0().child(FieldView(input.clone(), busy, p))
+    div()
+        .min_w_0()
+        .child(FieldView(input.clone(), busy, p, false))
+}
+
+/// A field small enough to sit inside a property row, aligned like its value.
+pub(super) fn inline_field(input: &Entity<InputState>, busy: bool, p: Palette) -> Div {
+    div()
+        .min_w_0()
+        .child(FieldView(input.clone(), busy, p, true))
 }
 
 pub(super) fn task_title(item: &Item, p: Palette) -> Div {
@@ -158,7 +169,25 @@ pub(super) fn row_expanded(
     p: Palette,
     open: bool,
 ) -> Stateful<Div> {
+    row_with_field(id, label, value, symbol, p, open, None)
+}
+
+/// A property row whose value can be replaced by a text field.
+pub(super) fn row_with_field(
+    id: impl Into<ElementId>,
+    label: &'static str,
+    value: String,
+    symbol: Svg,
+    p: Palette,
+    open: bool,
+    field: Option<Div>,
+) -> Stateful<Div> {
     let color = if open { p.accent } else { p.muted };
+    let shown = if field.is_some() {
+        String::new()
+    } else {
+        value.clone()
+    };
     div()
         .id(id)
         .role(Role::Button)
@@ -188,8 +217,9 @@ pub(super) fn row_expanded(
                 .text_right()
                 .text_sm()
                 .text_color(color)
-                .child(value),
+                .child(shown),
         )
+        .children(field)
         .child(icon(if open { "chevron-up" } else { "chevron-down" }, color).size(px(14.)))
 }
 

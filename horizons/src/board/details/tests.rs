@@ -608,7 +608,11 @@ fn deadline_can_be_typed_in_details_or_picked_from_the_calendar() {
         assert!(field.focus_handle(cx).contains_focused(w, cx));
         assert!(!board.read(cx).deadline_apply.is_focused(w));
     });
-    click(cx, "date-shortcut-Today");
+    assert!(cx.debug_bounds("date-shortcut-Today").is_none());
+    // The calendar opens on the deadline's month, so pick its neighbour.
+    let other = typed + Duration::days(if typed.day() > 1 { -1 } else { 1 });
+    let cell: &'static str = Box::leak(format!("pick-{other}").into_boxed_str());
+    click(cx, cell);
     draw(cx);
     assert_eq!(saved(), Some(typed));
     cx.simulate_keystrokes("escape");
@@ -618,14 +622,14 @@ fn deadline_can_be_typed_in_details_or_picked_from_the_calendar() {
 
     click(cx, "deadline-calendar-button");
     draw(cx);
-    click(cx, "date-shortcut-Today");
+    click(cx, cell);
     draw(cx);
     cx.simulate_keystrokes("enter");
     draw(cx);
-    assert_eq!(saved(), Some(day));
+    assert_eq!(saved(), Some(other));
     board.update(cx, |b, cx| {
         let editor = b.active_editor().unwrap();
-        assert_eq!(editor.deadline.read(cx).value().as_ref(), day.to_string());
+        assert_eq!(editor.deadline.read(cx).value().as_ref(), other.to_string());
     });
 
     replace_date(cx, "");

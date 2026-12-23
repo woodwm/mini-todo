@@ -24,20 +24,28 @@ impl Board {
                 self.focus.focus(w, cx);
             }
             Some(Panel::When(_, plan) | Panel::Task(TaskEditor { plan, .. })) => {
+                let typing = plan.date.focus_handle(cx).is_focused(w);
                 if plan.picking_end && plan.lane == Horizon::Today {
-                    let Some(start) = parse_date(&plan.date.read(cx).value(), today_date())
-                        .filter(|d| *d <= date)
-                    else {
+                    // Unreadable text leaves the last chosen day as the start.
+                    let start = plan.day(cx).unwrap_or(plan.picked);
+                    if date < start {
                         self.error = Some("Choose an end date on or after the start.".into());
                         cx.notify();
                         return;
-                    };
+                    }
                     plan.extra_days = (date - start).num_days() as u32;
+                    plan.set_day(start, w, cx);
                 } else {
-                    plan.date
-                        .update(cx, |input, cx| input.set_value(date.to_string(), w, cx));
+                    plan.set_day(date, w, cx);
+                    if plan.lane == Horizon::Inbox {
+                        plan.lane = Horizon::Today;
+                    }
                 }
                 plan.collapse();
+                // Picking a day closes the field, which must not keep the keyboard.
+                if typing {
+                    plan.focus_date_row(w, cx);
+                }
             }
             Some(Panel::Field(Field::Deadline(_), f)) => {
                 f.update(cx, |input, cx| input.set_value(date.to_string(), w, cx))
@@ -63,14 +71,18 @@ impl Board {
         let lane = match &self.editors.panel {
             Some(Panel::DatePicker) => self.page.calendar_scale(),
             Some(Panel::Browse(lane)) => *lane,
-            Some(Panel::When(_, plan) | Panel::Task(TaskEditor { plan, .. })) => plan.lane,
+            // A task with no date still gets the Day calendar.
+            Some(Panel::When(_, plan) | Panel::Task(TaskEditor { plan, .. })) => match plan.lane {
+                Horizon::Inbox => Horizon::Today,
+                lane => lane,
+            },
             _ => Horizon::Today,
         };
         let range = match &self.editors.panel {
             Some(Panel::When(_, plan) | Panel::Task(TaskEditor { plan, .. }))
-                if lane == Horizon::Today =>
+                if plan.lane == Horizon::Today =>
             {
-                parse_date(&plan.date.read(cx).value(), today)
+                plan.day(cx)
                     .map(|start| (start, start + Duration::days(plan.extra_days.into())))
             }
             _ => None,
@@ -81,26 +93,33 @@ impl Board {
             Horizon::Year => &["This year", "Next year"],
             _ => &["Today", "Tomorrow", "Weekend", "Next week"],
         };
+        // Scheduling has the calendar and a typed date. Elsewhere "Today" navigates.
+        let scheduling = matches!(
+            self.editors.panel,
+            Some(Panel::When(..) | Panel::Task(_) | Panel::Field(Field::Deadline(_), _))
+        );
         div()
             .flex()
             .flex_col()
             .gap(px(2.))
             .line_height(px(18.))
             .text_xs()
-            .child(div().flex().justify_between().children(
-                shortcuts.iter().copied().enumerate().map(|(i, label)| {
-                    let date = if lane == Horizon::Today {
-                        parse_date(label, today).unwrap()
-                    } else {
-                        calendar::shift(today, lane, i as i32)
-                    };
-                    self.action(label, p, cx, move |b, w, cx| b.pick_date(date, w, cx))
-                        .debug_selector(|| format!("date-shortcut-{label}"))
-                        .px_1()
-                        .when(navigating || browsing, |s| s.text_size(px(13.)).px_2())
-                        .text_color(p.accent)
-                }),
-            ))
+            .when(!scheduling, |s| {
+                s.child(div().flex().justify_between().children(
+                    shortcuts.iter().copied().enumerate().map(|(i, label)| {
+                        let date = if lane == Horizon::Today {
+                            parse_date(label, today).unwrap()
+                        } else {
+                            calendar::shift(today, lane, i as i32)
+                        };
+                        self.action(label, p, cx, move |b, w, cx| b.pick_date(date, w, cx))
+                            .debug_selector(|| format!("date-shortcut-{label}"))
+                            .px_1()
+                            .when(navigating || browsing, |s| s.text_size(px(13.)).px_2())
+                            .text_color(p.accent)
+                    }),
+                ))
+            })
             .map(|s| {
                 let (heading, step) = match lane {
                     Horizon::Month => (month.year().to_string(), 12),

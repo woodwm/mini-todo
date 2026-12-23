@@ -51,17 +51,18 @@ impl Board {
             "tab" => {
                 let mut stops: Vec<_> = title.into_iter().collect();
                 stops.push(plan.rows[Section::Date as usize].clone());
-                if plan.lane == Horizon::Today {
-                    if plan.section == Some(Section::Date) {
-                        stops.push(plan.date.focus_handle(cx));
+                if plan.lane == Horizon::Today && plan.section == Some(Section::Date) {
+                    stops.push(plan.date.focus_handle(cx));
+                }
+                if plan.can_clear() {
+                    stops.push(plan.clear.clone());
+                }
+                if plan.lane == Horizon::Today && plan.extra_days == 0 {
+                    stops.push(plan.rows[Section::Time as usize].clone());
+                    if plan.section == Some(Section::Time) {
+                        stops.extend([plan.start.focus_handle(cx), plan.end.focus_handle(cx)]);
                     }
-                    if plan.extra_days == 0 {
-                        stops.push(plan.rows[Section::Time as usize].clone());
-                        if plan.section == Some(Section::Time) {
-                            stops.extend([plan.start.focus_handle(cx), plan.end.focus_handle(cx)]);
-                        }
-                        stops.push(plan.rows[Section::Repeat as usize].clone());
-                    }
+                    stops.push(plan.rows[Section::Repeat as usize].clone());
                 }
                 stops.push(plan.submit.clone());
                 let n = stops.len();
@@ -72,9 +73,7 @@ impl Board {
                     index.map_or(0, |i| (i + 1) % n)
                 };
                 let target = &stops[next];
-                if *target == plan.date.focus_handle(cx) {
-                    plan.typing_date = true;
-                } else if *target == plan.start.focus_handle(cx) {
+                if *target == plan.start.focus_handle(cx) {
                     plan.show_times(Endpoint::Start, cx);
                 } else if *target == plan.end.focus_handle(cx) {
                     plan.show_times(Endpoint::End, cx);
@@ -82,20 +81,28 @@ impl Board {
                 target.focus(w, cx);
             }
             "enter" | "space" if plan.submit.is_focused(w) => self.save(cx),
+            "enter" | "space" if plan.clear.is_focused(w) => self.clear_date(w, cx),
             "enter" | "space" => {
                 let Some(section) = row else { return };
                 self.toggle_section(section, w, cx);
             }
             "up" | "down"
+                if row == Some(Section::Date)
+                    && row == plan.section
+                    && plan.lane == Horizon::Inbox =>
+            {
+                // The first press chooses today, and later ones move from there.
+                plan.lane = Horizon::Today;
+                plan.set_day(today_date(), w, cx);
+                self.editors.picker = None;
+            }
+            "up" | "down"
                 if row == Some(Section::Date) && row == plan.section && !plan.lane.undated() =>
             {
-                let today = today_date();
-                let date =
-                    planning::parse_date(&plan.date.read(cx).value(), today).unwrap_or(today);
+                let date = plan.day(cx).unwrap_or(plan.picked);
                 let next = calendar::shift(date, plan.lane, if key == "up" { -1 } else { 1 });
                 if (1..=9999).contains(&next.year()) {
-                    plan.date
-                        .update(cx, |f, cx| f.set_value(next.to_string(), w, cx));
+                    plan.set_day(next, w, cx);
                     self.editors.picker = None;
                 }
             }
@@ -103,10 +110,14 @@ impl Board {
                 let step = if key == "left" { -1 } else { 1 };
                 match row {
                     Some(Section::Date) => {
-                        let i = (plan.lane as isize + step).rem_euclid(Horizon::ALL.len() as isize);
-                        plan.lane = Horizon::ALL[i as usize];
-                        plan.typing_date = false;
-                        plan.picking_end = false;
+                        let n = Horizon::BOARD.len() as isize;
+                        // Without a date the Day tab is the one marked.
+                        let from = match plan.lane {
+                            Horizon::Inbox => Horizon::Today as isize,
+                            lane => lane as isize,
+                        };
+                        let lane = Horizon::BOARD[(from + step).rem_euclid(n) as usize];
+                        plan.set_lane(lane, w, cx);
                         self.editors.picker = None;
                     }
                     Some(Section::Repeat) => {
@@ -155,28 +166,34 @@ fn new_task_keyboard_skips_hidden_schedule_controls() {
     cx.simulate_input("Keyboard task");
     keys(cx, "tab enter");
     assert!(cx.debug_bounds("schedule-calendar").is_some());
-    for lane in [Horizon::Inbox, Horizon::Lifetime] {
-        keys(cx, "left");
-        assert!(cx.debug_bounds("schedule-calendar").is_none());
-        assert!(cx.debug_bounds("schedule-Time").is_none());
-        keys(cx, "tab");
+    let planned = |cx: &mut VisualTestContext| {
         cx.update(|w, cx| {
             let Some(Panel::Task(task)) = &board.read(cx).editors.panel else {
                 panic!()
             };
-            assert_eq!(task.plan.lane, lane);
-            assert!(task.plan.submit.is_focused(w));
-        });
-        keys(cx, "shift-tab");
-    }
-    keys(cx, "right right down tab");
+            (task.plan.lane, task.plan.submit.is_focused(w))
+        })
+    };
+    // Left from Day wraps to Lifetime: the picker has no Backlog tab.
+    keys(cx, "left");
+    assert!(cx.debug_bounds("schedule-calendar").is_none());
+    assert!(cx.debug_bounds("schedule-Time").is_none());
+    keys(cx, "tab tab");
+    assert_eq!(planned(cx), (Horizon::Lifetime, true));
+    keys(cx, "shift-tab enter");
+    assert_eq!(planned(cx).0, Horizon::Inbox);
+    assert!(cx.debug_bounds("clear-date").is_none());
+    keys(cx, "tab");
+    assert_eq!(planned(cx), (Horizon::Inbox, true));
+    // With no date, the first Down chooses today and the next moves a day on.
+    keys(cx, "shift-tab enter down down tab");
     cx.update(|w, cx| {
         let Some(Panel::Task(task)) = &board.read(cx).editors.panel else {
             panic!()
         };
         assert!(task.plan.date.focus_handle(cx).is_focused(w));
     });
-    keys(cx, "tab space tab");
+    keys(cx, "tab tab space tab");
     cx.simulate_input("09:00");
     keys(cx, "tab");
     cx.simulate_input("10:00");

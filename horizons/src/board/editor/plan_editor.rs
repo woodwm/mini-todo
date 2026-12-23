@@ -87,7 +87,15 @@ impl Board {
             ),
             Section::Repeat => ("Repeat", icon("refresh-cw", color)),
         };
-        ui::row_expanded(label, label, value, symbol, p, open)
+        // The open Day row is where a date is typed.
+        let field = (section == Section::Date && open && plan.lane == Horizon::Today).then(|| {
+            ui::inline_field(&plan.date, self.busy(), p)
+                .w(px(if plan.extra_days > 0 { 210. } else { 130. }))
+                // A click in the field must not close the row around it.
+                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                .debug_selector(|| "schedule-date".into())
+        });
+        ui::row_with_field(label, label, value, symbol, p, open, field)
             .track_focus(&plan.rows[section as usize])
             .focus(move |s| s.bg(p.wash))
             .debug_selector(|| format!("schedule-{label}"))
@@ -101,7 +109,7 @@ impl Board {
         cx: &mut Context<Self>,
     ) -> Div {
         let today = today_date();
-        let date = planning::parse_date(&plan.date.read(cx).value(), today);
+        let date = plan.day(cx);
         let label = match date {
             Some(start) if plan.lane == Horizon::Today && plan.extra_days > 0 => {
                 planning::range_label(start, start + Duration::days(plan.extra_days.into()))

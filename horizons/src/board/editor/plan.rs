@@ -16,9 +16,11 @@ pub(super) enum Section {
 pub(in crate::board) struct Plan {
     pub(super) rows: [FocusHandle; 3],
     pub(in crate::board) submit: FocusHandle,
+    pub(super) clear: FocusHandle,
     pub(super) section: Option<Section>,
-    pub(super) typing_date: bool,
     pub lane: Horizon,
+    /// The day chosen so far. Text in `date` overrides it.
+    pub(in crate::board) picked: NaiveDate,
     pub date: Entity<InputState>,
     pub(in crate::board) extra_days: u32,
     pub(in crate::board) picking_end: bool,
@@ -40,28 +42,70 @@ impl Plan {
             .block
             .map(|(a, b)| (hours::clock(a), hours::clock(b)))
             .unwrap_or_default();
-        Self {
+        let plan = Self {
             lane: place.lane,
             extra_days: schedule.extra_days,
             picking_end: false,
-            date: input(place.date.to_string(), "YYYY-MM-DD", w, cx),
+            picked: place.date,
+            date: input(String::new(), "", w, cx),
             start: input(start, "Start", w, cx),
             end: input(end, "End", w, cx),
             repeat: schedule.repeat,
             rows: std::array::from_fn(|_| cx.focus_handle()),
             submit: cx.focus_handle(),
+            clear: cx.focus_handle(),
             section: None,
-            typing_date: false,
             dropdown: None,
             scroll: ScrollHandle::new(),
+        };
+        plan.show_day(w, cx);
+        plan
+    }
+
+    /// The empty date field reads as the chosen date, ready to type over.
+    pub(in crate::board) fn show_day(&self, w: &mut Window, cx: &mut Context<Board>) {
+        let label = match self.extra_days {
+            0 => planning::when_label(Horizon::Today, Some(self.picked), today_date()),
+            days => planning::range_label(self.picked, self.picked + Duration::days(days.into())),
+        };
+        self.date
+            .update(cx, |f, cx| f.set_placeholder(label, w, cx));
+    }
+
+    /// The planned day, or `None` while the typed text is not a date.
+    pub(in crate::board) fn day(&self, cx: &App) -> Option<NaiveDate> {
+        let typed = self.date.read(cx).value();
+        if typed.trim().is_empty() {
+            Some(self.picked)
+        } else {
+            planning::parse_date(&typed, today_date())
         }
+    }
+
+    /// Chooses a day from the calendar or the keyboard, replacing typed text.
+    pub(in crate::board) fn set_day(
+        &mut self,
+        day: NaiveDate,
+        w: &mut Window,
+        cx: &mut Context<Board>,
+    ) {
+        self.picked = day;
+        self.date.update(cx, |f, cx| f.set_value("", w, cx));
+        self.show_day(w, cx);
+    }
+
+    /// Only the Day tab shows the typed field, so leaving it settles the text.
+    pub(super) fn set_lane(&mut self, lane: Horizon, w: &mut Window, cx: &mut Context<Board>) {
+        self.set_day(self.day(cx).unwrap_or(self.picked), w, cx);
+        self.lane = lane;
+        self.picking_end = false;
     }
 
     pub(in crate::board) fn read(&self, cx: &App) -> Result<(Placement, Schedule), &'static str> {
         let date = if self.lane.undated() {
             today_date()
         } else {
-            planning::parse_date(&self.date.read(cx).value(), today_date())
+            self.day(cx)
                 .ok_or("Enter a date or select one from the calendar.")?
         };
         let place = Placement::new(self.lane, date);
@@ -82,19 +126,24 @@ impl Plan {
         Ok((place, schedule))
     }
 
+    /// Whether the open date picker offers "Clear date".
+    pub(super) fn can_clear(&self) -> bool {
+        self.section == Some(Section::Date) && self.lane != Horizon::Inbox && !self.picking_end
+    }
+
+    pub(in crate::board) fn focus_date_row(&self, w: &mut Window, cx: &mut App) {
+        self.rows[Section::Date as usize].focus(w, cx);
+    }
+
     pub(in crate::board) fn collapse(&mut self) {
         self.section = None;
         self.dropdown = None;
-        self.typing_date = false;
         self.picking_end = false;
     }
 
     pub(super) fn reveal_invalid(&mut self, cx: &App) {
         self.collapse();
-        if planning::parse_date(&self.date.read(cx).value(), today_date()).is_none() {
-            self.section = Some(Section::Date);
-            self.typing_date = self.lane == Horizon::Today;
-        } else if self.extra_days > 0 {
+        if self.day(cx).is_none() || self.extra_days > 0 {
             self.section = Some(Section::Date);
         } else {
             self.open_time();
