@@ -7,6 +7,7 @@ on:
       - 'horizons/**'
       - '.github/release-notes/v*.md'
       - 'pc-gpui/Cargo.toml'
+      - 'pc-gpui/Cargo.lock'
       - 'pc-gpui/crates/core/**'
       - 'pc-gpui/crates/app/src/ui/markdown/**'
       - 'shared/mini-todo-markdown/**'
@@ -19,6 +20,7 @@ on:
       - 'horizons/**'
       - '.github/release-notes/v*.md'
       - 'pc-gpui/Cargo.toml'
+      - 'pc-gpui/Cargo.lock'
       - 'pc-gpui/crates/core/**'
       - 'pc-gpui/crates/app/src/ui/markdown/**'
       - 'shared/mini-todo-markdown/**'
@@ -86,6 +88,13 @@ jobs:
           done
           cargo test --locked -p bearing-core
           cargo test --locked -p bearing-cli -p bearing-ipc
+
+      # A path dependency outside this workspace, so --workspace skips its tests.
+      # Test it with the features Bearing builds it with.
+      - name: Test the shared Mini Todo core
+        run: >-
+          cargo test --manifest-path ../pc-gpui/Cargo.toml -p mini-todo-core
+          --no-default-features --locked --target-dir target
 
       - name: Build release CLI
         shell: bash

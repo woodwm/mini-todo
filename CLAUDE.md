@@ -53,8 +53,9 @@ Only when changing the Windows menu, run the same command with `--features windo
 runs that menu in the macOS renderer but does not compile Windows-only code;
 [Bearing CI](.github/workflows/horizons-ci.yml) does that on a Windows runner.
 
-`cargo test --workspace` in `horizons/` does not run the tests of `mini-todo-core`, and Bearing CI
-does not either. After changing it, run them yourself.
+`cargo test --workspace` in `horizons/` does not run the tests of `mini-todo-core`. Bearing CI runs
+them with `--no-default-features`, as Bearing builds it. After changing it, run them yourself with
+the command below, which also covers the features only Mini Todo uses.
 
 ```sh
 cargo test --manifest-path ../pc-gpui/Cargo.toml -p mini-todo-core --locked
