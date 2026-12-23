@@ -63,7 +63,7 @@ impl Board {
             }))
     }
 
-    fn tick_view(done: bool, p: Palette) -> Div {
+    pub(super) fn tick_view(done: bool, p: Palette) -> Div {
         div()
             .p_1()
             .rounded_md()

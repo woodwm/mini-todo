@@ -92,6 +92,16 @@ fn batch_inverse(c: &Connection, change: &Change, today: NaiveDate) -> Result<Op
         Change::Create { .. } | Change::Email(..) => return Ok(None),
         // The delete operation records all affected children in deleted_links.
         Change::Delete(id) => return Ok(Some(Change::Restore(*id, vec![]))),
+        // A board drop moves a card and places it in one batch.
+        Change::Order(_) => {
+            let items = store::read_items(c, None)?;
+            return Snapshot {
+                items: &items,
+                projects: &[],
+                today,
+            }
+            .inverse(change);
+        }
         _ => return Err(Error::InvalidQuery),
     };
     let items = store::read_items(c, Some(id))?;
@@ -130,6 +140,10 @@ impl Snapshot<'_> {
         };
         Ok(match change {
             Change::Batch(changes) => {
+                // Placing the moved task is part of the same step, not a second task.
+                if let [moved, Change::Order(_)] = changes.as_slice() {
+                    return self.describe(moved);
+                }
                 let verb = match changes.first() {
                     Some(Change::Delete(_)) => "Moved to Trash",
                     Some(Change::Complete(..)) => "Completed",

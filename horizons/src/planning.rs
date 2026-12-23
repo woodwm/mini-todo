@@ -73,6 +73,10 @@ pub(super) struct TaskRowPreview {
     board: WeakEntity<Board>,
     palette: Palette,
     row_style: Option<(Size<Pixels>, TextStyle)>,
+    // A board card is previewed as a card, a list row as a row.
+    card: bool,
+    // The row under the pointer that would accept a reorder, if any.
+    destination: Cell<Option<ReorderDestination>>,
 }
 
 impl TaskRowPreview {
@@ -81,21 +85,19 @@ impl TaskRowPreview {
         board: WeakEntity<Board>,
         palette: Palette,
         layout: &RowDragLayout,
+        card: bool,
     ) -> Self {
         Self {
             task,
             board,
             palette,
             row_style: layout.borrow().clone(),
+            card,
+            destination: Cell::new(None),
         }
     }
 
-    pub(super) fn view(
-        &self,
-        window: &Window,
-        cx: &App,
-        destination: Option<ReorderDestination>,
-    ) -> Anchored {
+    pub(super) fn view(&self, window: &Window, cx: &App) -> Anchored {
         let pointer = window.mouse_position();
         let mut preview = anchored().position(pointer).offset(point(px(10.), px(12.)));
         if let Some((row, text)) = &self.row_style
@@ -110,15 +112,22 @@ impl TaskRowPreview {
                     row.height.min((viewport.height - px(16.)).max(px(1.))),
                 );
                 let mut height = (viewport.height - px(16.)).max(px(1.));
-                if let Some(destination) = destination {
+                if let Some(destination) = self.destination.take() {
                     let (origin, available) =
                         destination.preview_position(pointer, preview_size, viewport);
                     preview = anchored().position(origin);
                     height = available;
                 }
+                let card = self.card;
                 preview = preview.child(
                     div()
-                        .debug_selector(|| "task-row-drag-preview".into())
+                        .debug_selector(move || {
+                            if card {
+                                "task-card-drag-preview".into()
+                            } else {
+                                "task-row-drag-preview".into()
+                            }
+                        })
                         .w(preview_size.width)
                         .max_h(height)
                         .overflow_hidden()
@@ -126,15 +135,19 @@ impl TaskRowPreview {
                         .text_size(text.font_size)
                         .line_height(text.line_height)
                         .text_color(text.color)
-                        .rounded_md()
-                        .bg(p.wash)
+                        .when(card, |s| s.rounded_lg())
+                        .when(!card, |s| s.rounded_md().bg(p.wash))
                         .shadow(vec![
                             BoxShadow::new(px(0.), px(0.), p.field_border.into())
                                 .spread_radius(px(1.)),
                             BoxShadow::new(px(0.), px(3.), hsla(0., 0., 0., 0.15))
                                 .blur_radius(px(8.)),
                         ])
-                        .child(board.drag_preview_row(item, p)),
+                        .child(if card {
+                            board.drag_preview_card(item, p).into_any_element()
+                        } else {
+                            board.drag_preview_row(item, p).into_any_element()
+                        }),
                 );
             }
         }
@@ -144,12 +157,11 @@ impl TaskRowPreview {
 
 pub(super) struct ReorderPreview {
     row: TaskRowPreview,
-    destination: Cell<Option<ReorderDestination>>,
 }
 
 impl Render for ReorderPreview {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        self.row.view(window, cx, self.destination.take())
+        self.row.view(window, cx)
     }
 }
 
@@ -386,8 +398,7 @@ impl Board {
                 .group_hover("task-row", |s| s.opacity(1.))
                 .on_drag(Reorder(id), move |drag, _, _, cx| {
                     let preview = cx.new(|_| ReorderPreview {
-                        row: TaskRowPreview::new(drag.0, board.clone(), p, &layout),
-                        destination: Cell::new(None),
+                        row: TaskRowPreview::new(drag.0, board.clone(), p, &layout, false),
                     });
                     let _ = board.update(cx, |b, _| {
                         b.reorder_drag = Some(preview.downgrade());
@@ -398,14 +409,22 @@ impl Board {
     }
 
     fn record_reorder_destination(&self, id: i64, bounds: Bounds<Pixels>, cx: &App) {
-        if let Some(preview) = self.reorder_drag.as_ref().and_then(WeakEntity::upgrade) {
-            let preview = preview.read(cx);
-            if let Some(insert_after) = self.reorder_insertion(preview.row.task, id) {
-                preview.destination.set(Some(ReorderDestination {
+        let record = |row: &TaskRowPreview| {
+            if let Some(insert_after) = self.reorder_insertion(row.task, id) {
+                row.destination.set(Some(ReorderDestination {
                     bounds,
                     insert_after,
                 }));
             }
+        };
+        // Both the handle and the row itself can carry the task.
+        if let Some(preview) = self.reorder_drag.as_ref().and_then(WeakEntity::upgrade) {
+            record(&preview.read(cx).row);
+        }
+        if let Some(drag) = self.task_drag.as_ref().and_then(WeakEntity::upgrade)
+            && let Some(row) = drag.read(cx).row_preview()
+        {
+            record(row);
         }
     }
 
@@ -429,21 +448,35 @@ impl Board {
 
     fn sort_target(&self, el: Div, id: i64, p: Palette, cx: &Context<Self>) -> Div {
         let board = cx.weak_entity();
+        let marked = move |s: StyleRefinement, insert_after: bool| {
+            let s = s.bg(p.accent.opacity(0.08)).border_color(p.accent);
+            if insert_after {
+                s.border_b_2()
+            } else {
+                s.border_t_2()
+            }
+        };
+        // Accept the row itself only where it reorders, so that any other drop
+        // still reaches the column underneath and moves the task there.
+        let body = self
+            .dragged_task(cx)
+            .and_then(|from| self.reorder_insertion(from, id));
         el.debug_selector(move || format!("reorder-row-{id}"))
             .drag_over::<Reorder>(move |s, d, _, cx| {
-                let Some(insert_after) = board
+                match board
                     .upgrade()
                     .and_then(|b| b.read(cx).reorder_insertion(d.0, id))
-                else {
-                    return s;
-                };
-                let s = s.bg(p.accent.opacity(0.08)).border_color(p.accent);
-                if insert_after {
-                    s.border_b_2()
-                } else {
-                    s.border_t_2()
+                {
+                    Some(insert_after) => marked(s, insert_after),
+                    None => s,
                 }
             })
             .on_drop(cx.listener(move |b, d: &Reorder, _, cx| b.reorder(d.0, id, cx)))
+            .when_some(body, |el, insert_after| {
+                el.drag_over::<calendar::Dragged>(move |s, _, _, _| marked(s, insert_after))
+                    .on_drop(
+                        cx.listener(move |b, d: &calendar::Dragged, _, cx| b.reorder(d.0, id, cx)),
+                    )
+            })
     }
 }

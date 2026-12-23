@@ -18,7 +18,7 @@ Choose **Bearing → Settings…** (⌘,) and look under **Quick Capture** to sw
 
 Choose **＋ Add** in a Horizons, Week, Month or Year column and press Return to save a title in that period. Keep typing to add more. Escape closes the inline field. Backlog and the project List view have a permanent entry field. In Board view use **＋ Add card** in the target column. Unsubmitted inline drafts stay separate by board or period during the session.
 
-On Horizons, day tasks with a time come first in clock order, and you drag the others to reorder them. When a column is too long for the window, **＋ Add** stays at its foot. The **Choose from Backlog** link below it reads, for example, **3 overdue in Backlog** when tasks are overdue.
+On Horizons, day tasks with a time come first in clock order, and you drag the others, by the row or its handle, to reorder them. When a column is too long for the window, **＋ Add** stays at its foot. The **Choose from Backlog** link below it reads, for example, **3 overdue in Backlog** when tasks are overdue.
 
 **New task** in the toolbar or Cmd/Ctrl+N opens a compact editor using the active view. Select **When** to change the period, date, time or repetition. Selecting a time slot in Calendar → Day opens the expanded editor.
 
@@ -93,7 +93,7 @@ From `horizons/`, try `cargo run --locked -- --board-demo` for a sample Manuscri
 
 - Both **Board** and **List** group tasks by workflow column by default. Choose **Board options → Group list by horizon** to group the list by planning period.
 - Use **＋ Column** to add a stage. The column’s **•••** menu controls its name, colour, position and collapsed state. Choose **No colour** to hide the dot beside its title. Deleting a column moves its cards to the first remaining column. At least one column stays on the board.
-- Drag a card between columns or right-click and select **Move to column…**. Moving a card preserves its schedule, deadline and completion state, even in a column named Done. Click the circle to complete the task.
+- Drag a card up or down to reorder its column, or onto another column to move it there. A line shows where it will land. Drop it in the space below the cards to put it last. Hold a card near the edge of a wide board or a long column to scroll it. You can also right-click and select **Move to column…**. Moving a card preserves its schedule, deadline and completion state, even in a column named Done. Click the circle to complete the task.
 - Open a card and type a date in **Deadline**, then press Enter or select **Apply**. Use the calendar button to pick a date. Clear the field and apply it to remove the deadline. Cards preview up to two direct children outside this board. Progress counts every direct child, including cards hidden by filters or collapsed columns.
 - Press Return in **＋ Add card** to add an unscheduled task to that column. New children inherit their parent’s board and column. Adding from **New task** or List uses the first column, as does moving a task onto another sidebar board.
 - The progress bar counts completed tasks across all periods. **Board options** lets you rename, favourite, duplicate, archive or delete the board. Favourites appear first. Archiving hides the board from the sidebar and keeps all its tasks in place. Restore it from **Archived…** or the compact **Boards…** list. Deleting a board also leaves its tasks in place.

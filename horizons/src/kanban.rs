@@ -53,6 +53,26 @@ fn column_width(viewport: f32, count: usize, populated: usize) -> f32 {
         .clamp(MIN_WIDTH, 290.)
 }
 
+// The column's new order once `id` has been dropped on `target`, or at the end.
+fn placed(mut ids: Vec<i64>, id: i64, target: Option<i64>) -> Vec<i64> {
+    let at = ids.iter().position(|&other| Some(other) == target);
+    ids.retain(|&other| other != id);
+    let at = at.unwrap_or(ids.len()).min(ids.len());
+    ids.insert(at, id);
+    ids
+}
+
+#[::core::prelude::v1::test]
+fn dropped_cards_land_where_the_line_showed() {
+    // Down takes the target's place and lands after it, up lands before it.
+    assert_eq!(placed(vec![1, 2, 3], 1, Some(2)), [2, 1, 3]);
+    assert_eq!(placed(vec![1, 2, 3], 3, Some(1)), [3, 1, 2]);
+    assert_eq!(placed(vec![1, 2, 3], 1, None), [2, 3, 1]);
+    // From another column the card goes before the target.
+    assert_eq!(placed(vec![1, 2], 9, Some(2)), [1, 9, 2]);
+    assert_eq!(placed(vec![], 9, None), [9]);
+}
+
 const COLORS: [u32; 6] = [0x8492a6, 0xb69a6b, 0x9c8dad, 0x7797a9, 0x769989, 0xb88376];
 // Stored alongside palette indices, independent of future palette additions.
 const NO_COLOR: usize = 255;
@@ -369,6 +389,11 @@ impl Board {
             ),
             p,
         )
+        .mb_2()
+    }
+
+    pub(super) fn drag_preview_card(&self, item: &Item, p: Palette) -> Stateful<Div> {
+        self.card_face(item, std::iter::empty(), Self::tick_view(item.done, p), p)
     }
 
     fn card_face<'a>(
@@ -395,7 +420,6 @@ impl Board {
             .aria_label(item.title.clone())
             .rounded_lg()
             .p_3()
-            .mb_2()
             .bg(p.paper)
             .border_1()
             .border_color(p.line)
@@ -470,7 +494,10 @@ impl Board {
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
         let id = item.id;
+        let layout = planning::RowDragLayout::default();
         self.card_face(item, cards.preview(id), self.tick(item, p, cx), p)
+            .relative()
+            .child(Self::measure_drag_row(id, &layout, false, cx))
             .tab_index(0)
             .focus_visible(move |s| s.border_color(p.accent).bg(p.today))
             .on_key_down(
@@ -487,7 +514,39 @@ impl Board {
             .on_click(cx.listener(move |this, e: &ClickEvent, _, cx| {
                 this.open(Panel::Inspect(id, None), e.position(), cx)
             }))
-            .map(|el| self.task_drag_source(el, item, cx))
+            .map(|el| self.task_card_drag(el, item, p, &layout, cx))
+    }
+
+    /// Put a card into a column, before `target` or else at the end. Within its
+    /// own column it takes the target's place, as the List view's handle does.
+    fn place_card(
+        &mut self,
+        id: i64,
+        board: i64,
+        col: i64,
+        target: Option<i64>,
+        cx: &mut Context<Self>,
+    ) {
+        if self.busy() {
+            return;
+        }
+        let item = self.item(id);
+        let moved = item.project != Some(board) || item.column != Some(col);
+        let ids = self
+            .items
+            .iter()
+            .filter(|i| i.project == Some(board) && i.column == Some(col))
+            .map(|i| i.id)
+            .collect();
+        let order = Change::Order(placed(ids, id, target));
+        self.write(
+            if moved {
+                Change::Batch(vec![Change::Assign(id, Some((board, Some(col)))), order])
+            } else {
+                order
+            },
+            cx,
+        )
     }
     pub(super) fn column_label(column: &Column, count: usize, p: Palette) -> Stateful<Div> {
         div()
@@ -602,10 +661,12 @@ impl Board {
             .p_2()
             .child(title)
             .drag_over::<Dragged>(move |s, _, _, _| s.bg(p.line))
+            // The cards and the space below them say where a card lands. A drop
+            // elsewhere only changes its column.
             .on_drop(cx.listener(move |this, d: &Dragged, _, cx| {
                 let item = this.item(d.0);
                 if item.project != Some(board) || item.column != Some(col) {
-                    this.write(Change::Assign(d.0, Some((board, Some(col)))), cx)
+                    this.place_card(d.0, board, col, None, cx)
                 }
             }));
         if column.collapsed {
@@ -641,14 +702,71 @@ impl Board {
                 }))
                 .into_any_element()
         };
+        let dragged = self.dragged_task(cx).filter(|_| !self.busy());
+        let dragged_at = items.iter().position(|item| Some(item.id) == dragged);
+        let slots = items
+            .iter()
+            .enumerate()
+            .map(|(index, item)| {
+                let target = item.id;
+                let after = dragged_at.is_some_and(|from| from < index);
+                div()
+                    .id(("card-slot", target as u64))
+                    .debug_selector(move || format!("card-slot-{target}"))
+                    .flex_shrink_0()
+                    .py(px(4.))
+                    .when(dragged.is_some_and(|id| id != target), |s| {
+                        s.drag_over::<Dragged>(move |s, _, _, _| {
+                            // The line takes its room from the padding, so nothing shifts.
+                            let s = s.border_color(p.accent);
+                            if after {
+                                s.pb(px(2.)).border_b_2()
+                            } else {
+                                s.pt(px(2.)).border_t_2()
+                            }
+                        })
+                        .on_drop(cx.listener(
+                            move |b, d: &Dragged, _, cx| {
+                                b.place_card(d.0, board, col, Some(target), cx)
+                            },
+                        ))
+                    })
+                    .child(self.card(item, cards, p, cx))
+            })
+            .collect::<Vec<_>>();
+        let last = dragged_at.is_some_and(|at| at + 1 == items.len());
+        let tail = div()
+            .id(("column-end", col as u64))
+            .debug_selector(move || format!("column-end-{col}"))
+            .flex_1()
+            .flex_shrink_0()
+            .border_t_2()
+            .border_color(transparent_black())
+            .when(dragged.is_some() && !last, |s| {
+                s.drag_over::<Dragged>(move |s, _, _, _| s.border_color(p.accent))
+                    .on_drop(cx.listener(move |b, d: &Dragged, _, cx| {
+                        b.place_card(d.0, board, col, None, cx)
+                    }))
+            })
+            .child(add);
+        let scroll = self
+            .selection
+            .columns
+            .borrow_mut()
+            .entry(col)
+            .or_default()
+            .clone();
         stack.h_full().child(
             div()
                 .id(("cards", col as u64))
+                .track_scroll(&scroll)
+                .flex()
+                .flex_col()
                 .flex_1()
                 .min_h_0()
                 .overflow_y_scroll()
-                .children(items.iter().map(|item| self.card(item, cards, p, cx)))
-                .child(add),
+                .children(slots)
+                .child(tail),
         )
     }
 
@@ -672,6 +790,12 @@ impl Board {
                 self.stack(&cards, col, px(size), p, cx)
             })
             .collect::<Vec<_>>();
+        let lists = project
+            .columns
+            .iter()
+            .filter(|col| !col.collapsed)
+            .filter_map(|col| self.selection.columns.borrow().get(&col.id).cloned())
+            .collect();
         let columns = div()
             .id(("kanban", id as u64))
             .track_scroll(&self.selection.scroll)
@@ -693,6 +817,7 @@ impl Board {
             .min_h_0()
             .min_w_0()
             .child(columns)
+            .child(self.edge_scroll(lists, cx))
             .when(overflow, |s| {
                 let end = total - visible;
                 let offset = (-f32::from(self.selection.scroll.offset().x)).clamp(0., end);
@@ -854,4 +979,182 @@ fn board_navigation_tracks_overflow_and_stops_at_last_column() {
     cx.simulate_resize(size(px(1180.), px(680.)));
     cx.update(|w, cx| w.draw(cx).clear(cx));
     assert!(cx.debug_bounds("board-visible-columns").is_none());
+}
+
+#[cfg(all(test, debug_assertions, target_os = "macos", feature = "preview"))]
+#[::core::prelude::v1::test]
+fn dragging_cards_reorders_and_moves_them_with_one_undo() {
+    let root = tempfile::tempdir().unwrap();
+    let today = today_date();
+    let db = Workspace::open(root.path(), false, today).unwrap();
+    seed_board_demo(&db, today).unwrap();
+    let (items, projects) = db.read_snapshot(true).unwrap();
+    let project = projects[0].id;
+    let [from, to, spare] = [0, 1, 2].map(|i| projects[0].columns[i].id);
+    // Three cards in one column, one in the next and the rest out of the way.
+    for (index, item) in items.iter().enumerate() {
+        let column = match index {
+            0..3 => from,
+            3 => to,
+            _ => spare,
+        };
+        db.commit(Change::Assign(item.id, Some((project, Some(column)))))
+            .unwrap();
+    }
+    let (items, projects) = db.read_snapshot(true).unwrap();
+    let cards = |col: i64| {
+        db.load()
+            .unwrap()
+            .into_iter()
+            .filter(|i| i.column == Some(col))
+            .map(|i| i.id)
+            .collect::<Vec<_>>()
+    };
+    let (first, second) = (cards(from), cards(to));
+    let [a, b, c] = [first[0], first[1], first[2]];
+    let other = second[0];
+
+    let mut app = TestAppContext::single();
+    app.update(gpui_kit::init);
+    let (board, cx) = app.add_window_view(|w, cx| {
+        let mut b = Board::new(db.clone(), items, projects, false, w, cx);
+        b.page = Page::Project(project);
+        b
+    });
+    cx.simulate_resize(size(px(1180.), px(900.)));
+    let draw = |cx: &mut VisualTestContext| {
+        cx.run_until_parked();
+        cx.update(|w, cx| w.draw(cx).clear(cx));
+    };
+    let bounds = |cx: &mut VisualTestContext, name: String| cx.debug_bounds(name.leak()).unwrap();
+    let slot = |id: i64| format!("card-slot-{id}");
+    let drag = |cx: &mut VisualTestContext, id: i64, onto: String| {
+        draw(cx);
+        let source = bounds(cx, slot(id));
+        let target = bounds(cx, onto.clone()).center();
+        cx.simulate_mouse_down(source.center(), MouseButton::Left, Modifiers::default());
+        cx.simulate_mouse_move(target, MouseButton::Left, Modifiers::default());
+        draw(cx);
+        // The preview is the card itself, not a title chip.
+        let preview = cx.debug_bounds("task-card-drag-preview").unwrap();
+        assert_eq!(preview.size.width, source.size.width - px(2.));
+        assert!(cx.debug_bounds("task-drag-preview").is_none());
+        cx.simulate_mouse_up(target, MouseButton::Left, Modifiers::default());
+        draw(cx);
+    };
+
+    drag(cx, a, slot(c));
+    assert_eq!(cards(from), [b, c, a]);
+    drag(cx, a, slot(b));
+    assert_eq!(cards(from), [a, b, c]);
+    drag(cx, a, format!("column-end-{from}"));
+    assert_eq!(cards(from), [b, c, a]);
+
+    drag(cx, c, slot(other));
+    assert_eq!(cards(from), [b, a]);
+    assert_eq!(cards(to), [c, other]);
+    board.update(cx, |b, cx| b.undo_last(cx));
+    draw(cx);
+    assert_eq!(cards(from), [b, c, a]);
+    assert_eq!(cards(to), [other]);
+
+    drag(cx, b, format!("column-end-{to}"));
+    assert_eq!(cards(from), [c, a]);
+    assert_eq!(cards(to), [other, b]);
+}
+
+#[cfg(all(test, debug_assertions, target_os = "macos", feature = "preview"))]
+#[::core::prelude::v1::test]
+fn a_card_held_at_an_edge_scrolls_the_board_and_its_column() {
+    let root = tempfile::tempdir().unwrap();
+    let today = today_date();
+    let db = Workspace::open(root.path(), false, today).unwrap();
+    seed_board_demo(&db, today).unwrap();
+    let (items, projects) = db.read_snapshot(true).unwrap();
+    let project = projects[0].id;
+    let column = projects[0].columns[0].id;
+    // One column too long for the window, on a board too wide for it.
+    for item in &items {
+        db.commit(Change::Assign(item.id, Some((project, Some(column)))))
+            .unwrap();
+    }
+    let (items, projects) = db.read_snapshot(true).unwrap();
+    let first = items[0].id;
+
+    let mut app = TestAppContext::single();
+    app.update(gpui_kit::init);
+    let (board, cx) = app.add_window_view(|w, cx| {
+        let mut b = Board::new(db.clone(), items, projects, false, w, cx);
+        b.page = Page::Project(project);
+        b
+    });
+    cx.simulate_resize(size(px(640.), px(480.)));
+    let draw = |cx: &mut VisualTestContext| {
+        cx.run_until_parked();
+        cx.update(|w, cx| w.draw(cx).clear(cx));
+    };
+    // Frames arrive with nothing else happening, as when the pointer rests.
+    let run = |cx: &mut VisualTestContext| {
+        for _ in 0..200 {
+            cx.executor()
+                .advance_clock(std::time::Duration::from_millis(16));
+            cx.update(|w, cx| w.simulate_next_frame(cx));
+            draw(cx);
+        }
+    };
+    let offsets = |cx: &mut VisualTestContext| {
+        cx.update(|_, cx| {
+            let selection = &board.read(cx).selection;
+            let list = selection.columns.borrow()[&column].clone();
+            (
+                selection.scroll.offset().x,
+                selection.scroll.max_offset().x,
+                list.offset().y,
+                list.max_offset().y,
+                list.bounds(),
+                selection.scroll.bounds(),
+            )
+        })
+    };
+    draw(cx);
+    let (x, max_x, y, max_y, list, view) = offsets(cx);
+    assert_eq!((x, y), (px(0.), px(0.)));
+    assert!(max_x > px(0.) && max_y > px(0.));
+
+    let slot = cx
+        .debug_bounds(format!("card-slot-{first}").leak())
+        .unwrap();
+    cx.simulate_mouse_down(slot.center(), MouseButton::Left, Modifiers::default());
+    let hold = |cx: &mut VisualTestContext, at: Point<Pixels>| {
+        cx.simulate_mouse_move(at, MouseButton::Left, Modifiers::default());
+        draw(cx);
+        run(cx);
+    };
+
+    hold(cx, point(list.center().x, list.bottom() - px(4.)));
+    let (x, _, y, ..) = offsets(cx);
+    assert_eq!((x, y), (px(0.), -max_y));
+
+    hold(cx, point(list.center().x, list.top() + px(4.)));
+    assert_eq!(offsets(cx).2, px(0.));
+
+    hold(cx, point(view.right() - px(4.), view.center().y));
+    assert_eq!(offsets(cx).0, -max_x);
+
+    hold(cx, point(view.left() + px(4.), view.center().y));
+    assert_eq!(offsets(cx).0, px(0.));
+
+    // Away from the edges nothing moves, and nothing does after the drop.
+    hold(cx, view.center());
+    assert_eq!(offsets(cx).0, px(0.));
+    cx.simulate_keystrokes("escape");
+    cx.simulate_mouse_up(view.center(), MouseButton::Left, Modifiers::default());
+    cx.simulate_mouse_move(
+        point(view.right() - px(4.), view.center().y),
+        None,
+        Modifiers::default(),
+    );
+    draw(cx);
+    run(cx);
+    assert_eq!(offsets(cx).0, px(0.));
 }

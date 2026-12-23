@@ -37,6 +37,8 @@ mod shortcuts;
 #[path = "spans.rs"]
 mod spans;
 use email_drop::{Destination, EmailDrop};
+#[path = "edge_scroll.rs"]
+mod edge_scroll;
 #[path = "kanban.rs"]
 mod kanban;
 #[cfg(any(target_os = "windows", target_os = "macos"))]

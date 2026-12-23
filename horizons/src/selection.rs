@@ -1,5 +1,10 @@
 use super::*;
-use std::{cell::Cell, rc::Rc};
+use std::{
+    cell::{Cell, RefCell},
+    collections::HashMap,
+    rc::Rc,
+    time::Instant,
+};
 
 #[cfg(all(test, debug_assertions, target_os = "macos", feature = "preview"))]
 thread_local! {
@@ -14,6 +19,10 @@ pub(super) struct Selection {
     pub scroll: ScrollHandle,
     /// The task list of each Horizons column.
     pub lanes: [ScrollHandle; 5],
+    /// The card list of each board column.
+    pub columns: RefCell<HashMap<i64, ScrollHandle>>,
+    /// When a drag last scrolled the board, while it is still scrolling.
+    pub edge_tick: Rc<Cell<Option<Instant>>>,
     pub rows: Option<TaskRows>,
     pub reveal: Rc<Cell<Option<i64>>>,
 }

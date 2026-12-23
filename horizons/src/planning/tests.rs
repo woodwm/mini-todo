@@ -181,6 +181,58 @@ fn reorder_drag_matches_the_task_row_and_accepts_the_row_gutter() {
 
 #[cfg(debug_assertions)]
 #[core::prelude::v1::test]
+fn dragging_a_task_title_onto_a_neighbour_reorders_it() {
+    let root = tempfile::tempdir().unwrap();
+    let day = today_date();
+    let db = Workspace::open(root.path(), false, day).unwrap();
+    for title in ["Submit manuscript", "Run 80 km", "Plan the week"] {
+        db.commit(Change::Create {
+            title: title.into(),
+            place: Placement::new(Horizon::Week, day),
+            parent: None,
+            schedule: Schedule::default(),
+            project: None,
+        })
+        .unwrap();
+    }
+    let order = || {
+        db.load()
+            .unwrap()
+            .into_iter()
+            .map(|item| item.id)
+            .collect::<Vec<_>>()
+    };
+    let ids = order();
+    let tasks = db.load().unwrap();
+    let mut app = TestAppContext::single();
+    app.update(gpui_kit::init);
+    let (_, cx) = app.add_window_view(|w, cx| Board::new(db.clone(), tasks, vec![], false, w, cx));
+    let draw = |cx: &mut VisualTestContext| {
+        cx.run_until_parked();
+        cx.update(|w, cx| w.draw(cx).clear(cx));
+    };
+    cx.simulate_resize(size(px(760.), px(540.)));
+    draw(cx);
+
+    let row = |cx: &mut VisualTestContext, id: i64| {
+        cx.debug_bounds(format!("reorder-row-{id}").leak()).unwrap()
+    };
+    // Grab the title and drop it on another title, without using the handle.
+    let start = row(cx, ids[0]).origin + point(px(60.), px(12.));
+    let destination = row(cx, ids[1]).origin + point(px(60.), px(12.));
+    cx.simulate_mouse_down(start, MouseButton::Left, Modifiers::default());
+    cx.simulate_mouse_move(destination, MouseButton::Left, Modifiers::default());
+    draw(cx);
+    let preview = cx.debug_bounds("task-row-drag-preview").unwrap();
+    assert!(!preview.intersects(&row(cx, ids[1])));
+    cx.simulate_mouse_up(destination, MouseButton::Left, Modifiers::default());
+    draw(cx);
+    assert_eq!(order(), [ids[1], ids[0], ids[2]]);
+    assert!(db.load().unwrap().iter().all(|i| i.lane == Horizon::Week));
+}
+
+#[cfg(debug_assertions)]
+#[core::prelude::v1::test]
 fn dragging_a_task_title_between_horizons_keeps_the_full_row_preview() {
     let root = tempfile::tempdir().unwrap();
     let day = today_date();

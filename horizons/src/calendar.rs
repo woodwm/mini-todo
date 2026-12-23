@@ -92,9 +92,15 @@ pub(super) struct Dragged(
 impl Render for Dragged {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         match &self.3 {
-            Some(row) => row.view(window, cx, None).into_any_element(),
+            Some(row) => row.view(window, cx).into_any_element(),
             None => drag_preview(window, self.1.replace(['\r', '\n'], " ")).into_any_element(),
         }
+    }
+}
+
+impl Dragged {
+    pub(super) fn row_preview(&self) -> Option<&planning::TaskRowPreview> {
+        self.3.as_ref()
     }
 }
 
@@ -255,7 +261,26 @@ impl Board {
         } else {
             Duration::zero()
         };
-        self.drag_task(el, item, offset, Some((p, layout.clone())), cx)
+        self.drag_task(el, item, offset, Some((p, layout.clone(), false)), cx)
+    }
+
+    pub(super) fn task_card_drag(
+        &self,
+        el: Stateful<Div>,
+        item: &Item,
+        p: Palette,
+        layout: &planning::RowDragLayout,
+        cx: &Context<Self>,
+    ) -> Stateful<Div> {
+        let row = Some((p, layout.clone(), true));
+        self.drag_task(el, item, Duration::zero(), row, cx)
+    }
+
+    /// The task being dragged by its body, while that drag lasts.
+    pub(super) fn dragged_task(&self, cx: &App) -> Option<i64> {
+        // The preview owns the drag lifetime, including Escape and drops outside the window.
+        let drag = self.task_drag.as_ref().and_then(WeakEntity::upgrade)?;
+        cx.has_active_drag().then(|| drag.read(cx).0)
     }
 
     fn drag_task(
@@ -263,23 +288,17 @@ impl Board {
         el: Stateful<Div>,
         item: &Item,
         offset: Duration,
-        row: Option<(Palette, planning::RowDragLayout)>,
+        row: Option<(Palette, planning::RowDragLayout, bool)>,
         cx: &Context<Self>,
     ) -> Stateful<Div> {
-        // The preview owns the drag lifetime, including Escape and drops outside the window.
-        let dim = cx.has_active_drag()
-            && self
-                .task_drag
-                .as_ref()
-                .and_then(WeakEntity::upgrade)
-                .is_some_and(|drag| drag.read(cx).0 == item.id);
+        let dim = self.dragged_task(cx) == Some(item.id);
         let board = cx.weak_entity();
         el.when(dim, |s| s.opacity(0.55)).on_drag(
             Dragged(item.id, item.title.clone(), offset, None),
             move |drag, _, _, cx| {
                 let mut drag = drag.clone();
-                drag.3 = row.as_ref().map(|(p, layout)| {
-                    planning::TaskRowPreview::new(drag.0, board.clone(), *p, layout)
+                drag.3 = row.as_ref().map(|(p, layout, card)| {
+                    planning::TaskRowPreview::new(drag.0, board.clone(), *p, layout, *card)
                 });
                 let preview = cx.new(|_| drag);
                 let _ = board.update(cx, |b, cx| {
