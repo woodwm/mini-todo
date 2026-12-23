@@ -1,14 +1,15 @@
 //! `RegisterHotKey` delivers to the thread that registered, so one thread owns the shortcut
 //! and its message loop.
-use super::global::{Event, Hotkey, OFF, SHORTCUTS};
+use super::global::{Event, Hotkey};
+use super::{Choice, Key, Mods, Platform, Shortcut};
 use async_channel::Sender;
 use std::{ptr::null_mut, sync::mpsc, thread::JoinHandle};
 use windows_sys::Win32::{
     System::Threading::GetCurrentThreadId,
     UI::{
         Input::KeyboardAndMouse::{
-            MOD_ALT, MOD_CONTROL, MOD_NOREPEAT, MOD_SHIFT, RegisterHotKey, UnregisterHotKey,
-            VK_SPACE,
+            GetKeyState, MOD_ALT, MOD_CONTROL, MOD_NOREPEAT, MOD_SHIFT, RegisterHotKey,
+            UnregisterHotKey, VK_CONTROL, VK_LWIN, VK_MENU, VK_RWIN, VK_SHIFT,
         },
         WindowsAndMessaging::{
             GetMessageW, MSG, PM_NOREMOVE, PeekMessageW, PostThreadMessageW, WM_APP, WM_HOTKEY,
@@ -18,7 +19,7 @@ use windows_sys::Win32::{
 };
 
 enum Command {
-    Set(usize, bool),
+    Set(Choice, bool),
     Stop,
 }
 
@@ -38,7 +39,7 @@ impl Thread {
 }
 
 impl Hotkey for Thread {
-    fn set(&self, choice: usize, persist: bool) {
+    fn set(&self, choice: Choice, persist: bool) {
         self.send(Command::Set(choice, persist));
     }
 
@@ -68,8 +69,8 @@ fn run(commands: mpsc::Receiver<Command>, ready: mpsc::Sender<u32>, events: Send
     if ready.send(unsafe { GetCurrentThreadId() }).is_err() {
         return;
     }
-    // A registration's identifier is its choice, so a new one can precede the old one's release.
-    let mut active = None;
+    // Identifiers alternate, so a new registration can precede the old one's release.
+    let mut active: Option<(Shortcut, i32)> = None;
     while unsafe { GetMessageW(&mut message, null_mut(), 0, 0) } > 0 {
         if message.message == WM_HOTKEY {
             let _ = events.try_send(Event::Open);
@@ -85,15 +86,26 @@ fn run(commands: mpsc::Receiver<Command>, ready: mpsc::Sender<u32>, events: Send
                     return;
                 }
             };
-            let taken = choice != OFF && active != Some(choice) && !register(choice);
-            if !taken && active != Some(choice) {
-                release(active);
-                active = (choice != OFF).then_some(choice);
+            let wanted = choice.shortcut(Platform::Windows);
+            let mut taken = false;
+            if wanted != active.map(|(shortcut, _)| shortcut) {
+                let identifier = if active.is_some_and(|(_, id)| id == 1) {
+                    2
+                } else {
+                    1
+                };
+                match wanted {
+                    Some(shortcut) if !register(shortcut, identifier) => taken = true,
+                    _ => {
+                        release(active);
+                        active = wanted.map(|shortcut| (shortcut, identifier));
+                    }
+                }
             }
             let result = if taken {
                 Err("Windows or another application may be using it.".into())
             } else {
-                Ok(SHORTCUTS[choice].into())
+                Ok(choice.label(Platform::Windows))
             };
             let _ = events.try_send(Event::Report {
                 choice,
@@ -105,15 +117,48 @@ fn run(commands: mpsc::Receiver<Command>, ready: mpsc::Sender<u32>, events: Send
     release(active);
 }
 
-fn register(choice: usize) -> bool {
-    let second = if choice == 0 { MOD_ALT } else { MOD_SHIFT };
-    let modifiers = MOD_CONTROL | second | MOD_NOREPEAT;
+fn register(shortcut: Shortcut, identifier: i32) -> bool {
+    let Mods {
+        control,
+        alt,
+        shift,
+        ..
+    } = shortcut.mods;
+    let modifiers = [(control, MOD_CONTROL), (alt, MOD_ALT), (shift, MOD_SHIFT)]
+        .into_iter()
+        .filter(|(held, _)| *held)
+        .fold(MOD_NOREPEAT, |all, (_, bit)| all | bit);
     // A null window posts WM_HOTKEY to this thread.
-    unsafe { RegisterHotKey(null_mut(), choice as i32, modifiers, u32::from(VK_SPACE)) != 0 }
+    unsafe {
+        RegisterHotKey(
+            null_mut(),
+            identifier,
+            modifiers,
+            shortcut.key.virtual_key(),
+        ) != 0
+    }
 }
 
-fn release(choice: Option<usize>) {
-    if let Some(choice) = choice {
-        unsafe { UnregisterHotKey(null_mut(), choice as i32) };
+fn release(active: Option<(Shortcut, i32)>) {
+    if let Some((_, identifier)) = active {
+        unsafe { UnregisterHotKey(null_mut(), identifier) };
     }
+}
+
+/// The letter or digit being pressed, read from the keys that are down. GPUI reports the
+/// character, which Shift and non-Latin layouts change.
+#[cfg_attr(test, allow(dead_code, reason = "tests simulate characters only"))]
+pub(super) fn pressed_key() -> Option<(Mods, Option<Key>)> {
+    let down = |key: u16| unsafe { GetKeyState(i32::from(key)) } < 0;
+    let key = (b'A'..=b'Z')
+        .chain(b'0'..=b'9')
+        .find(|&key| down(u16::from(key)))?;
+    let mods = Mods {
+        control: down(VK_CONTROL),
+        alt: down(VK_MENU),
+        shift: down(VK_SHIFT),
+        command: down(VK_LWIN) || down(VK_RWIN),
+    };
+    let c = char::from(key);
+    Some((mods, Key::letter(c).or_else(|| Key::digit(c))))
 }

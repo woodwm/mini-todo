@@ -27,6 +27,9 @@ pub(super) struct Tools {
     fail_reload: bool,
     scroll: ScrollHandle,
     reveal: Rc<Cell<Option<Reveal>>>,
+    /// Set while Settings records a Quick Capture shortcut.
+    pub(super) recorder: Option<capture::Recorder>,
+    pub(super) capture_focus: capture::Focus,
 }
 
 // A section to scroll to, once the page has laid it out.
@@ -36,13 +39,14 @@ enum Reveal {
     Export,
 }
 // Focus can move independently of the saved preference.
-fn setting_choice(
+pub(super) fn setting_choice(
     group: &'static str,
-    label: &'static str,
+    label: impl Into<SharedString>,
     active: bool,
     p: Palette,
 ) -> Stateful<Div> {
-    ui::segment(label, label, active, p)
+    let label = label.into();
+    ui::segment(label.clone(), label.clone(), active, p)
         .role(Role::Button)
         .aria_label(format!("{group} · {label}"))
         .aria_toggled(if active {
@@ -50,7 +54,7 @@ fn setting_choice(
         } else {
             Toggled::False
         })
-        .debug_selector(move || label.into())
+        .debug_selector(move || label.to_string())
         .tab_index(0)
         .border_1()
         .border_color(if active { p.paper } else { p.wash })
@@ -604,32 +608,11 @@ impl Board {
                         .child(heading("Notifications"))
                         .child(self.reminder_preferences(p, cx)),
                 );
-            let body = body.child({
-                // "Ctrl+Shift+Space" needs more room than the Mac symbols.
-                let width = if cfg!(target_os = "macos") {
-                    320.
-                } else {
-                    420.
-                };
-                let shortcuts = ui::segments(p).w_full().max_w(px(width)).children(
-                    capture::SHORTCUTS
-                        .into_iter()
-                        .enumerate()
-                        .map(|(i, label)| {
-                            let active = capture::active_choice() == Some(i);
-                            setting_choice("Quick Capture", label, active, p).on_click(cx.listener(
-                                move |_, _, _, cx| {
-                                    capture::set_shortcut(i, cx);
-                                    cx.notify();
-                                },
-                            ))
-                        }),
-                );
+            let body = body.child(
                 divided("settings-quick-capture")
                     .child(heading("Quick Capture"))
-                    .child(description(capture::hint().into()))
-                    .child(shortcuts)
-            });
+                    .child(self.quick_capture_settings(p, cx)),
+            );
             body
                 .child(
                     divided("settings-calendars")

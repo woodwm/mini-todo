@@ -16,11 +16,29 @@ Quick Capture adds a task without switching to the planner. Type a title and pre
 
 | Platform | Open from Bearing | Global shortcut | Other choice |
 | --- | --- | --- | --- |
-| macOS | **Bearing → Quick Capture…** | Option+Space | Control+Option+Space |
-| Windows | **File → Quick Capture…** or **Quick Capture** in the sidebar | Ctrl+Alt+Space | Ctrl+Shift+Space |
-| Linux | **Quick Capture** in the sidebar | Ctrl+Alt+Space | Ctrl+Shift+Space |
+| macOS | **Bearing → Quick Capture…** | Option+Space | Control+Option+Space, or your own |
+| Windows | **File → Quick Capture…** or **Quick Capture** in the sidebar | Ctrl+Alt+Space | Ctrl+Shift+Space, or your own |
+| Linux | **Quick Capture** in the sidebar | Ctrl+Alt+Space | Ctrl+Shift+Space, or your own |
 
-The global shortcut works from any app while Bearing is running. In a narrow window, open the view switcher to find **Quick Capture**. Open **Settings** and look under **Quick Capture** to change the shortcut or turn it off. The choice applies to all profiles. Only one app can hold a combination. If another has it, Settings says it is unavailable, any shortcut that was already working stays, and the menu shows **Unavailable** when none is.
+The global shortcut works from any app while Bearing is running. In a narrow window, open the view switcher to find **Quick Capture**. Open **Settings** and look under **Quick Capture** to change the shortcut or turn it off. The choice applies to all profiles. If a shortcut cannot be registered, Settings says it is unavailable, any shortcut that was already working stays, and the menu shows **Unavailable** when none is.
+
+### Custom shortcut
+
+Choose **Custom** and press the keys you want. They are saved as soon as they are accepted, and the previous shortcut stays in use until then. **Change…** records new keys. Press Escape or **Cancel**, or move elsewhere, to leave things as they were. While Bearing is recording, its own shortcuts and menu keys wait, and the current global shortcut does not open Quick Capture. Choosing another option keeps your custom keys for later.
+
+| Key | Hold with it |
+| --- | --- |
+| Space or F1–F12 | At least one of Control, Option (Alt) or Command |
+| A letter or number | Control or Command, and at least one more modifier |
+
+Other keys are refused. The Windows or Super key cannot be used on Windows and Linux. Letters follow your keyboard layout. On layouts without Latin letters, the keys of your Latin layout are used. Numbers are the keys above the letters, not the number pad.
+
+After saving, try the shortcut in another app. Success does not show that the keys are free:
+
+- **macOS:** Bearing refuses keys that an enabled system shortcut uses. It cannot tell whether another app listens to the same keys, and both may then respond.
+- **Windows:** Windows refuses keys that another app has registered. Some keyboards type a special character with Ctrl+Alt and a letter or number; Bearing warns but allows it.
+- **X11:** the server refuses keys that another app has grabbed.
+- **Wayland:** your keys are a preference. The desktop may assign others, and Bearing shows the ones it reports.
 
 On Windows and Linux, Quick Capture is a small window. Press ↑ or ↓ in the title field to choose a board. The window stays above other apps on Windows. On Windows keyboards with AltGr, AltGr+Space may also count as Ctrl+Alt+Space.
 

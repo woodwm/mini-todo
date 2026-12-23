@@ -7,15 +7,16 @@ actions!(horizons, [QuickCapture]);
 /// Reports the result of a save to whichever capture surface asked for it.
 pub(super) type Finish = Box<dyn FnOnce(Option<&str>, &mut App)>;
 
-// Tests on macOS also build the Windows and Linux window and its shortcut settings.
-#[cfg(any(not(target_os = "macos"), all(test, feature = "preview")))]
 mod global;
 #[cfg(target_os = "macos")]
 mod native;
+mod recorder;
+mod shortcut;
 #[cfg(any(target_os = "linux", target_os = "freebsd"))]
 mod wayland;
 #[cfg(target_os = "windows")]
 mod win32;
+// Tests on macOS also build the Windows and Linux window.
 #[cfg(any(not(target_os = "macos"), all(test, feature = "preview")))]
 mod window;
 #[cfg(any(target_os = "linux", target_os = "freebsd"))]
@@ -23,12 +24,18 @@ mod x11;
 
 #[cfg(not(target_os = "macos"))]
 pub(crate) use global::install;
-#[cfg(not(target_os = "macos"))]
-pub(super) use global::{SHORTCUTS, active_choice, hint, set_shortcut, shortcut_label};
 #[cfg(target_os = "macos")]
 pub(crate) use native::install;
+
 #[cfg(target_os = "macos")]
-pub(super) use native::{SHORTCUTS, active_choice, hint, set_shortcut, shortcut_label};
+pub(super) use global::active_choice;
+pub(super) use global::shortcut_label;
+pub(super) use recorder::{Focus, Recorder};
+#[cfg(target_os = "macos")]
+pub(super) use shortcut::{Choice, Platform};
+#[cfg(not(target_os = "macos"))]
+use shortcut::{Choice, Platform};
+use shortcut::{Key, Mods, Shortcut};
 
 impl Board {
     /// The boards Quick Capture offers. Archived boards and templates are left out.

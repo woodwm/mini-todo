@@ -1,6 +1,7 @@
 //! Wayland has no key grabs. The desktop's GlobalShortcuts portal owns the keys: it may ask
 //! the user, and it may assign keys other than the ones Bearing prefers.
-use super::global::{Event, Hotkey, OFF};
+use super::global::{Event, Hotkey};
+use super::{Choice, Platform, Shortcut};
 use ashpd::{
     AppID,
     desktop::{
@@ -13,14 +14,12 @@ use async_channel::{Receiver, Sender};
 use futures_util::StreamExt;
 use gpui_kit::{App, BackgroundExecutor};
 
-// The portal's spelling of `SHORTCUTS`.
-const TRIGGERS: [&str; 2] = ["CTRL+ALT+space", "CTRL+SHIFT+space"];
 const PREFIX: &str = "quick-capture-";
 
-struct Portal(Sender<(usize, bool)>);
+struct Portal(Sender<(Choice, bool)>);
 
 impl Hotkey for Portal {
-    fn set(&self, choice: usize, persist: bool) {
+    fn set(&self, choice: Choice, persist: bool) {
         let _ = self.0.try_send((choice, persist));
     }
 
@@ -40,7 +39,7 @@ pub(super) fn start(events: Sender<Event>, cx: &mut App) -> Box<dyn Hotkey> {
 }
 
 struct Bound {
-    choice: usize,
+    choice: Choice,
     label: String,
     session: Session<GlobalShortcuts>,
 }
@@ -72,13 +71,22 @@ async fn connect(
 }
 
 /// Binds one choice in a session of its own, so a refusal leaves the previous one working.
-async fn bind(portal: &GlobalShortcuts, choice: usize) -> ashpd::Result<Option<Bound>> {
+async fn bind(
+    portal: &GlobalShortcuts,
+    choice: Choice,
+    keys: Shortcut,
+) -> ashpd::Result<Option<Bound>> {
     let session = portal
         .create_session(CreateSessionOptions::default())
         .await?;
-    let id = format!("{PREFIX}{choice}");
-    let shortcut =
-        NewShortcut::new(id.clone(), "Open Quick Capture").preferred_trigger(TRIGGERS[choice]);
+    // The desktop remembers keys by identifier, so different keys need different ones.
+    // The fixed choices keep the identifiers they have always had.
+    let id = match choice {
+        Choice::Custom(_) => format!("{PREFIX}custom-{}", keys.save().replace('+', "-")),
+        _ => format!("{PREFIX}{}", choice.number()),
+    };
+    let shortcut = NewShortcut::new(id.clone(), "Open Quick Capture")
+        .preferred_trigger(keys.portal_trigger().as_str());
     let response = match portal
         .bind_shortcuts(&session, &[shortcut], None, BindShortcutsOptions::default())
         .await
@@ -106,29 +114,25 @@ async fn bind(portal: &GlobalShortcuts, choice: usize) -> ashpd::Result<Option<B
 }
 
 async fn run(
-    commands: Receiver<(usize, bool)>,
+    commands: Receiver<(Choice, bool)>,
     events: Sender<Event>,
     executor: BackgroundExecutor,
 ) {
     let mut portal = None;
     let mut bound: Option<Bound> = None;
     while let Ok((choice, persist)) = commands.recv().await {
-        let result = if choice == OFF {
-            if let Some(old) = bound.take() {
-                let _ = old.session.close().await;
-            }
-            Ok("Off".to_owned())
-        } else if let Some(current) = bound.as_ref().filter(|b| b.choice == choice) {
-            Ok(current.label.clone())
-        } else {
-            if portal.is_none() {
-                portal = connect(&events, &executor).await.ok();
-            }
-            let outcome = match &portal {
-                Some(portal) => bind(portal, choice).await.ok(),
-                None => None,
-            };
-            match outcome {
+        let result = if let Some(keys) = choice.shortcut(Platform::Linux) {
+            if let Some(current) = bound.as_ref().filter(|b| b.choice == choice) {
+                Ok(current.label.clone())
+            } else {
+                if portal.is_none() {
+                    portal = connect(&events, &executor).await.ok();
+                }
+                let outcome = match &portal {
+                    Some(portal) => bind(portal, choice, keys).await.ok(),
+                    None => None,
+                };
+                match outcome {
                 Some(Some(new)) => {
                     let label = new.label.clone();
                     if let Some(old) = bound.replace(new) {
@@ -137,11 +141,17 @@ async fn run(
                     Ok(label)
                 }
                 Some(None) => Err("The desktop did not grant it.".to_owned()),
-                None => Err(
-                    "This Wayland desktop did not provide it through its GlobalShortcuts portal."
-                        .to_owned(),
-                ),
+                    None => Err(
+                        "This Wayland desktop did not provide it through its GlobalShortcuts portal."
+                            .to_owned(),
+                    ),
+                }
             }
+        } else {
+            if let Some(old) = bound.take() {
+                let _ = old.session.close().await;
+            }
+            Ok("Off".to_owned())
         };
         let _ = events.try_send(Event::Report {
             choice,

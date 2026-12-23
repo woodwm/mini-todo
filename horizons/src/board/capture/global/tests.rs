@@ -1,19 +1,21 @@
 use super::*;
 use std::{cell::Cell, rc::Rc};
 
-/// Answers like a platform backend whose second combination another app owns.
+mod custom;
+
+/// Answers like a platform backend with one combination that another app owns.
 struct Fake {
     events: Sender<Event>,
-    taken: Rc<Cell<Option<usize>>>,
+    taken: Rc<Cell<Option<Choice>>>,
     stopped: Rc<Cell<bool>>,
 }
 
 impl Hotkey for Fake {
-    fn set(&self, choice: usize, persist: bool) {
+    fn set(&self, choice: Choice, persist: bool) {
         let result = if self.taken.get() == Some(choice) {
             Err("Another application may be using it.".into())
         } else {
-            Ok(SHORTCUTS[choice].into())
+            Ok(choice.label(Platform::current()))
         };
         let _ = self.events.try_send(Event::Report {
             choice,
@@ -33,11 +35,19 @@ struct Harness {
     main: AnyWindowHandle,
     db: Workspace,
     events: Sender<Event>,
-    taken: Rc<Cell<Option<usize>>>,
+    taken: Rc<Cell<Option<Choice>>>,
     _dir: tempfile::TempDir,
 }
 
 fn harness() -> Harness {
+    harness_on(Platform::Windows)
+}
+
+/// A board as `platform` shows it, with the shortcut installed and no real registration.
+fn harness_on(platform: Platform) -> Harness {
+    Platform::pretend(platform);
+    // A restart begins with nothing registered, and reads what was saved.
+    STATUS.take();
     let dir = tempfile::tempdir().unwrap();
     let db = Workspace::open(dir.path(), false, today_date()).unwrap();
     db.commit(Change::Project(42, Some("Writing".into())))
@@ -237,25 +247,30 @@ fn recovery_blocks_capture() {
 #[::core::prelude::v1::test]
 fn a_refused_shortcut_keeps_the_previous_one() {
     let h = harness();
-    assert_eq!(active_choice(), Some(0));
-    assert_eq!(saved_choice(), 0);
-    h.taken.set(Some(1));
-    h.app.update(|cx| set_shortcut(1, cx));
+    let (first, second) = (Choice::Preset(0), Choice::Preset(1));
+    assert_eq!(active_choice(), Some(first));
+    assert_eq!(saved_preference().0, first);
+    h.taken.set(Some(second));
+    h.app.update(|cx| set_choice(second, cx));
     h.app.run_until_parked();
-    assert_eq!(active_choice(), Some(0));
+    assert_eq!(active_choice(), Some(first));
     assert_eq!(shortcut_label(), "Ctrl+Alt+Space");
-    assert_eq!(saved_choice(), 0);
+    assert_eq!(saved_preference().0, first);
     assert!(hint().starts_with("Ctrl+Shift+Space is unavailable."));
-    h.app.update(|cx| set_shortcut(OFF, cx));
+    h.app.update(|cx| set_choice(Choice::Off, cx));
     h.app.run_until_parked();
     assert_eq!(shortcut_label(), "Off");
-    assert_eq!(saved_choice(), OFF);
+    assert_eq!(saved_preference().0, Choice::Off);
     assert_eq!(hint(), "The global shortcut is off.");
 }
 
 #[::core::prelude::v1::test]
 fn a_shortcut_taken_at_startup_shows_as_unavailable() {
-    report(0, false, Err("Another application may be using it.".into()));
+    report(
+        Choice::Preset(0),
+        false,
+        Err("Another application may be using it.".into()),
+    );
     assert_eq!(active_choice(), None);
     assert_eq!(shortcut_label(), "Unavailable");
     assert!(hint().contains("still opens from Bearing"));

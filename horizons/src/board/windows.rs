@@ -118,7 +118,7 @@ fn shortcut(action: &dyn Action, cx: &App) -> String {
     }
     // The global shortcut belongs to the platform, so no key binding names it.
     if action.as_any().is::<capture::QuickCapture>() {
-        return capture::shortcut_label().to_string();
+        return capture::shortcut_label();
     }
     let keymap = cx.key_bindings();
     let keys = keymap.borrow();
@@ -153,6 +153,7 @@ impl Board {
         } else {
             None
         };
+        self.stop_recording(cx);
         self.windows_menu = Some(OpenMenu {
             heading,
             row,
@@ -162,8 +163,12 @@ impl Board {
     }
 
     fn menu_key(&mut self, event: &KeystrokeEvent, w: &mut Window, cx: &mut Context<Self>) {
-        // Other windows, such as Quick Capture, keep their own keys.
-        if w.window_handle() != self.window || w.has_active_prompt() {
+        // Other windows, such as Quick Capture, keep their own keys. So does a shortcut
+        // being recorded.
+        if w.window_handle() != self.window
+            || w.has_active_prompt()
+            || self.tools.recorder.is_some()
+        {
             return;
         }
         // GPUI synthesizes bare "alt" on release when no other input intervenes.
