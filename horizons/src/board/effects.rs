@@ -1,5 +1,6 @@
 use super::*;
 use crate::report::Operation;
+use capture::Finish;
 
 // Compute these against the pre-save view. Apply them only after SQLite commits.
 struct SaveEffects {
@@ -44,7 +45,7 @@ impl Board {
     pub(super) fn submit(
         &mut self,
         change: Change,
-        on_capture: Option<fn(Option<&str>)>,
+        on_capture: Option<Finish>,
         cx: &mut Context<Self>,
     ) {
         let command = PreparedCommand::new(change, &self.items, &self.projects, today_date());
@@ -63,7 +64,7 @@ impl Board {
     pub(super) fn dispatch(
         &mut self,
         command: PreparedCommand,
-        on_capture: Option<fn(Option<&str>)>,
+        on_capture: Option<Finish>,
         cx: &mut Context<Self>,
     ) {
         self.dispatch_after(command, on_capture, None, cx);
@@ -72,7 +73,7 @@ impl Board {
     fn dispatch_after(
         &mut self,
         command: PreparedCommand,
-        on_capture: Option<fn(Option<&str>)>,
+        on_capture: Option<Finish>,
         complete: Option<flush::Continuation>,
         cx: &mut Context<Self>,
     ) {
@@ -129,7 +130,7 @@ impl Board {
                         this.record_problem(Operation::Save, Some(err.kind()));
                         let message = format!("Save failed: {err}");
                         if let Some(finish) = on_capture {
-                            finish(Some(&message));
+                            finish(Some(&message), cx);
                         } else {
                             this.error = Some(message);
                         }
@@ -249,7 +250,7 @@ impl Board {
     fn after_save(
         &mut self,
         effects: SaveEffects,
-        on_capture: Option<fn(Option<&str>)>,
+        on_capture: Option<Finish>,
         cx: &mut Context<Self>,
     ) {
         let SaveEffects {
@@ -339,7 +340,7 @@ impl Board {
             self.editors.inspector = None;
         }
         if let Some(finish) = on_capture {
-            finish(None);
+            finish(None, cx);
         } else if !keep_panel {
             self.editors.panel = inspect.map(|id| Panel::Inspect(id, None));
         }

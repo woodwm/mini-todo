@@ -159,7 +159,6 @@ fn main() -> Result<(), String> {
                 });
                 #[cfg(target_os = "macos")]
                 promises::install(window, cx, board.downgrade());
-                #[cfg(target_os = "macos")]
                 board::capture::install(cx, board.downgrade());
                 #[cfg(all(target_os = "macos", feature = "preview"))]
                 if launch.render && std::env::var_os("BEARING_TRACE").is_some() {

@@ -67,12 +67,17 @@ pub(super) fn icon_button(
         .child(symbol)
 }
 
-pub(super) fn danger(id: impl Into<ElementId>, label: &'static str, p: Palette) -> Stateful<Div> {
-    let red = if p.paper.r > 0.5 {
+/// The colour of destructive actions and errors.
+pub(super) fn red(p: Palette) -> Rgba {
+    if p.paper.r > 0.5 {
         rgb(0xb42436)
     } else {
         rgb(0xff939a)
-    };
+    }
+}
+
+pub(super) fn danger(id: impl Into<ElementId>, label: &'static str, p: Palette) -> Stateful<Div> {
+    let red = red(p);
     keyboard_control(button(id), p)
         .aria_label(label)
         .child(label)

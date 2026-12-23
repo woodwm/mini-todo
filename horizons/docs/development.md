@@ -63,6 +63,8 @@ On macOS, also run the desktop tests with `preview`. Many of them, including mos
 cargo test --locked -p bearing --features preview
 ```
 
+Quick Capture’s Windows and Linux window is tested on macOS with `preview`. Its X11 shortcut test grabs and presses keys, so it is ignored by default. On Linux, run it on a virtual server with `xvfb-run -a cargo test --locked -p bearing x11 -- --ignored`, never on your desktop session.
+
 Use temporary profiles in tests. [Bearing CI](../../.github/workflows/horizons-ci.yml) checks macOS, Ubuntu and Windows. The `windows-preview` feature simulates Windows menus on macOS and still compiles macOS-specific code. Check native jobs for platform-specific warnings, including imports used only in conditional tests.
 
 ## Build locations

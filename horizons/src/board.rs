@@ -9,7 +9,6 @@ mod actions;
 mod agenda;
 mod backlog;
 mod calendar;
-#[cfg(target_os = "macos")]
 pub(crate) mod capture;
 mod days;
 mod details;

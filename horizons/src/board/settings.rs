@@ -122,13 +122,15 @@ impl Board {
             }
             _ => "Capture ideas in Backlog, then expand Today in Horizons to review your day.",
         };
-        #[cfg(target_os = "macos")]
+        let modifier = if cfg!(target_os = "macos") {
+            "⌘"
+        } else {
+            "Ctrl+"
+        };
         let keys = format!(
-            "⌘N  New task    ·    ⌘F  Search    ·    Quick Capture  {}",
+            "{modifier}N  New task    ·    {modifier}F  Search    ·    Quick Capture  {}",
             capture::shortcut_label()
         );
-        #[cfg(not(target_os = "macos"))]
-        let keys = "Ctrl+N  New task    ·    Ctrl+F  Search";
         div()
             .bg(p.today)
             .border_y_1()
@@ -472,7 +474,7 @@ impl Board {
 
     pub(super) fn tools_page(&self, p: Palette, cx: &mut Context<Self>) -> impl IntoElement {
         let heading = |text: &'static str| div().serif().text_heading().mt_4().mb_2().child(text);
-        let description = |text: &'static str| div().text_color(p.muted).mb_2().child(text);
+        let description = |text: SharedString| div().text_color(p.muted).mb_2().child(text);
         let section = |id: &'static str| div().debug_selector(move || id.into()).relative();
         let divided =
             |id: &'static str| section(id).child(div().mt_4().border_t_1().border_color(p.line));
@@ -593,7 +595,7 @@ impl Board {
                     section("settings-startup")
                         .child(heading("Startup"))
                         .child(description(
-                            "Choose the view that opens when you launch Bearing.",
+                            "Choose the view that opens when you launch Bearing.".into(),
                         ))
                         .child(startup),
                 )
@@ -602,30 +604,30 @@ impl Board {
                         .child(heading("Notifications"))
                         .child(self.reminder_preferences(p, cx)),
                 );
-            #[cfg(target_os = "macos")]
             let body = body.child({
-                let active = capture::shortcut_label();
-                let hint = if active == "Unavailable" {
-                    "Shortcut unavailable. Choose another combination or try again."
+                // "Ctrl+Shift+Space" needs more room than the Mac symbols.
+                let width = if cfg!(target_os = "macos") {
+                    320.
                 } else {
-                    "Open Quick Capture from any app while Bearing is running."
+                    420.
                 };
-                let shortcuts = ui::segments(p).w_full().max_w(px(320.)).children(
+                let shortcuts = ui::segments(p).w_full().max_w(px(width)).children(
                     capture::SHORTCUTS
                         .into_iter()
                         .enumerate()
                         .map(|(i, label)| {
-                            setting_choice("Quick Capture", label, active == label, p).on_click(
-                                cx.listener(move |_, _, _, cx| {
-                                    capture::set_shortcut(i as i32);
+                            let active = capture::active_choice() == Some(i);
+                            setting_choice("Quick Capture", label, active, p).on_click(cx.listener(
+                                move |_, _, _, cx| {
+                                    capture::set_shortcut(i, cx);
                                     cx.notify();
-                                }),
-                            )
+                                },
+                            ))
                         }),
                 );
                 divided("settings-quick-capture")
                     .child(heading("Quick Capture"))
-                    .child(description(hint))
+                    .child(description(capture::hint().into()))
                     .child(shortcuts)
             });
             body
@@ -643,7 +645,7 @@ impl Board {
                 .child(
                     divided("settings-backups")
                         .child(heading("Backups and recovery"))
-                        .child(description(backup_summary))
+                        .child(description(backup_summary.into()))
                         .child(backup_actions)
                         .when(
                             !self.tools.export_status && !self.tools.note.is_empty(),
@@ -668,9 +670,7 @@ impl Board {
                 .child(
                     divided("settings-your-data")
                         .child(heading("Your data"))
-                        .child(description(
-                            "Export readable copies of your tasks, or recover deleted ones.",
-                        ))
+                        .child(description("Export readable copies of your tasks, or recover deleted ones.".into()))
                         .child(
                             div()
                                 .flex()
