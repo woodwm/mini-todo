@@ -119,7 +119,7 @@ fn main() -> Result<(), String> {
                 }),
                 ..base
             };
-            gpui_kit::open_window(options, cx, |window, cx| {
+            let opening = gpui_kit::open_window(options, cx, move |window, cx| {
                 // This is a single-window app. Quit while the native view is still
                 // alive so AppKit can detach its nextResponder observers safely.
                 let board = cx.new(|cx| {
@@ -171,9 +171,12 @@ fn main() -> Result<(), String> {
                     });
                 }
                 board
+            });
+            cx.spawn(async move |cx| {
+                opening.await.expect("open Bearing window");
+                cx.update(|cx| cx.activate(true));
             })
-            .expect("open Bearing window");
-            cx.activate(true);
+            .detach();
         });
     Ok(())
 }

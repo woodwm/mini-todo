@@ -754,7 +754,7 @@ fn toolbar_and_sidebar_skip_unavailable_actions() {
         cx.run_until_parked();
         cx.update(|w, cx| w.draw(cx).clear(cx));
     }
-    fn activate(cx: &mut VisualTestContext, tabs: usize, key: &str) {
+    fn activate(cx: &mut VisualTestContext, tabs: usize, key: &'static str) {
         for _ in 0..tabs {
             cx.simulate_keystrokes("tab");
             draw(cx);

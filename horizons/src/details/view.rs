@@ -157,23 +157,27 @@ impl Board {
                 ),
             );
         } else {
-            let view =
-                mini_todo_markdown::view(("notes-preview", id as u64), d.notes.read(cx).value())
-                    .style(
-                        gpui_kit::base::TextViewStyle::default()
-                            .with_foreground(p.ink.into())
-                            .with_link(p.accent.into())
-                            .with_muted_foreground(p.muted.into())
-                            .with_border(p.line.into())
-                            .with_code_background(p.wash.into()),
-                    )
-                    .image_source(|_| ImageSource::Custom(Arc::new(|_, _| None)))
-                    .on_link_click(|url, evt, w, cx| {
-                        cx.stop_propagation();
-                        if evt.standard_click() {
-                            confirm_link(url, w, cx);
-                        }
-                    });
+            let view = gpui_kit::base::TextView::markdown(
+                ("notes-preview", id as u64),
+                d.notes.read(cx).value(),
+            )
+            .selectable(true)
+            .scrollable(false)
+            .style(
+                gpui_kit::base::TextViewStyle::default()
+                    .with_foreground(p.ink.into())
+                    .with_link(p.accent.into())
+                    .with_muted_foreground(p.muted.into())
+                    .with_border(p.line.into())
+                    .with_code_background(p.wash.into()),
+            )
+            .image_source(|_| ImageSource::Custom(Arc::new(|_, _| None)))
+            .on_link_click(|url, evt, w, cx| {
+                cx.stop_propagation();
+                if evt.standard_click() {
+                    confirm_link(url, w, cx);
+                }
+            });
             container = container.child(
                 div()
                     .flex_1()
