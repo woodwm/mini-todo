@@ -24,6 +24,8 @@ pub(super) struct Selection {
     pub columns: RefCell<HashMap<i64, ScrollHandle>>,
     /// When a drag last scrolled the board, while it is still scrolling.
     pub edge_tick: Rc<Cell<Option<Instant>>>,
+    /// The pointer over a board's scroll bar, or holding it.
+    pub bar: Rc<kanban::Pointer>,
     pub rows: Option<TaskRows>,
     pub reveal: Rc<Cell<Option<i64>>>,
 }

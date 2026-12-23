@@ -4,6 +4,9 @@ use crate::domain::Column;
 use calendar::Dragged;
 use std::collections::HashMap;
 
+mod scrollbar;
+pub(super) use scrollbar::Pointer;
+
 // Borrow this render's rows. Child links can cross boards, and the first
 // two previews must follow the same order as the complete task list.
 struct Cards<'a> {
@@ -788,6 +791,9 @@ impl Board {
         let stride = MIN_WIDTH + COLUMN_GAP;
         let total = stride * project.columns.len() as f32 - COLUMN_GAP;
         let overflow = total > visible;
+        if !overflow {
+            self.selection.bar.forget();
+        }
         let stacks = project
             .columns
             .iter()
@@ -857,24 +863,7 @@ impl Board {
                         .items_center()
                         .flex_shrink_0()
                         .child(arrow("Previous column", "chevron-left", prev, cx))
-                        .child(
-                            div()
-                                .relative()
-                                .h(px(3.))
-                                .flex_1()
-                                .rounded_full()
-                                .bg(p.line)
-                                .child(
-                                    div()
-                                        .absolute()
-                                        .debug_selector(|| "board-visible-columns".into())
-                                        .left(relative(offset / total))
-                                        .w(relative(visible / total))
-                                        .h_full()
-                                        .rounded_full()
-                                        .bg(p.muted),
-                                ),
-                        )
+                        .child(self.board_scrollbar(id, total, visible, p))
                         .child(arrow("Next column", "chevron-right", next, cx)),
                 )
             })
