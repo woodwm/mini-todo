@@ -65,6 +65,10 @@ windows-sys = { version = "0.61", features = ["Win32_Graphics_Gdi", "Win32_UI_Ac
 [target.'cfg(target_os = "windows")'.dev-dependencies]
 gpui_platform_windows = { version = "=0.3.0", default-features = false, features = ["test-support"] }
 
+# Measures real text in the preview tests.
+[target.'cfg(target_os = "macos")'.dev-dependencies]
+gpui_platform_apple = { version = "=0.3.0", features = ["font-kit"] }
+
 [build-dependencies]
 embed-resource = "3"
 

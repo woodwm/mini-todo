@@ -82,6 +82,10 @@ impl Panel {
         let preferred = match self {
             Self::Inspect(..) => details,
             Self::InspectMenu(..) => 144.,
+            // Each command menu is as wide as its own content needs.
+            Self::BoardMenu(_) => 200.,
+            Self::ColumnMenu(..) => 224.,
+            Self::Menu(_) => 240.,
             Self::Search(..) | Self::UndoHistory(_) => 440.,
             Self::Task(_)
             | Self::When(..)
@@ -94,10 +98,7 @@ impl Panel {
             | Self::Browse(_)
             | Self::DatePicker
             | Self::GoToDate
-            | Self::Menu(_)
-            | Self::BoardMenu(_)
             | Self::MoveCard(..)
-            | Self::ColumnMenu(..)
             | Self::Field(Field::BoardName(_) | Field::ColumnName(..), _)
             | Self::RemoveColumn(..)
             | Self::Boards(_)
@@ -128,6 +129,38 @@ impl Panel {
             | Self::BoardMenu(_)
             | Self::MoveCard(..)
             | Self::ColumnMenu(..)
+            | Self::Field(..)
+            | Self::RemoveColumn(..)
+            | Self::Search(..)
+            | Self::Boards(_)
+            | Self::NewBoard(..)
+            | Self::ConfirmDelete(_)
+            | Self::ConfirmBoard(_)
+            | Self::ConfirmMove(..)
+            | Self::Pages
+            | Self::Earlier(_)
+            | Self::Choose(_)
+            | Self::List(_)
+            | Self::Inspect(..)
+            | Self::InspectMenu(..) => false,
+        }
+    }
+
+    /// Lists of commands keep a narrow margin around them.
+    pub(super) fn has_narrow_margin(&self) -> bool {
+        match self {
+            Self::Menu(_) | Self::BoardMenu(_) | Self::ColumnMenu(..) => true,
+            Self::UndoHistory(_)
+            | Self::BatchSchedule
+            | Self::BatchTag(_)
+            | Self::BatchDelete
+            | Self::RestoreBackup(_)
+            | Self::Browse(_)
+            | Self::DatePicker
+            | Self::GoToDate
+            | Self::When(..)
+            | Self::Task(_)
+            | Self::MoveCard(..)
             | Self::Field(..)
             | Self::RemoveColumn(..)
             | Self::Search(..)

@@ -297,6 +297,8 @@ impl Board {
                 let index = columns.iter().position(|c| c.id == col).unwrap();
                 body.child(
                     div()
+                        .debug_selector(|| "menu-heading".into())
+                        .px_2()
                         .font_weight(FontWeight::SEMIBOLD)
                         .truncate()
                         .child(columns[index].name.clone()),
@@ -309,6 +311,7 @@ impl Board {
                         .children(COLORS.into_iter().enumerate().map(|(i, tint)| {
                             div()
                                 .id(("tint", i))
+                                .debug_selector(move || format!("tint-{i}"))
                                 .role(Role::Button)
                                 .map(|el| ui::keyboard_control(el, p))
                                 .aria_label(["Blue", "Green", "Gold", "Violet", "Teal", "Coral"][i])

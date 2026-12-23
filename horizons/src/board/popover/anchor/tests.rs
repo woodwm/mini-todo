@@ -346,3 +346,162 @@ fn close_details(cx: &mut VisualTestContext, board: &Entity<Board>) {
     cx.update(|w, cx| board.update(cx, |b, cx| b.close_details(w, cx)));
     draw(cx);
 }
+
+/// Checks a menu that is open and returns its bounds.
+fn command_menu(
+    cx: &mut VisualTestContext,
+    width: f32,
+    window: (f32, f32),
+    commands: &[&str],
+) -> Bounds<Pixels> {
+    let menu = bounds(cx, "property-panel");
+    assert_eq!(menu.size.width, px(width), "{commands:?}");
+    inside(menu, window.0, window.1);
+    // The border and the margin around the commands.
+    let (left, right) = (menu.left() + px(9.), menu.right() - px(9.));
+    for label in commands {
+        let selector: &'static str = if label.ends_with(" priority") {
+            "toggle-priority"
+        } else {
+            format!("action-{label}").leak()
+        };
+        let command = bounds(cx, selector);
+        assert_eq!((command.left(), command.right()), (left, right), "{label}");
+        // One line of body text and its padding. A label that wraps is taller.
+        assert_eq!(command.size.height, px(28.), "{label}");
+    }
+    menu
+}
+
+/// A heading is as wide as the commands and padded like them, so their text lines up.
+fn one_line_heading(cx: &mut VisualTestContext, menu: Bounds<Pixels>, line: f32) {
+    let heading = bounds(cx, "menu-heading");
+    assert_eq!(heading.left(), menu.left() + px(9.));
+    assert_eq!(heading.right(), menu.right() - px(9.));
+    assert_eq!(heading.size.height, px(line));
+}
+
+#[core::prelude::v1::test]
+fn command_menus_fit_their_content() {
+    let root = tempfile::tempdir().unwrap();
+    // The usual test text system gives every letter the same width.
+    let mut app = TestAppContext::build_with_text_system(
+        TestDispatcher::new(0),
+        None,
+        std::sync::Arc::new(gpui_platform_apple::AppleTextSystem::new()),
+    );
+    let (board, cx) = open_board(&mut app, root.path());
+    let (id, _) = project(cx, &board);
+    let long = "A very long name that cannot fit on one line of any menu ".repeat(3);
+    let (col, task, parent) = board.update(cx, |b, _| {
+        let project = b.projects.iter_mut().find(|p| p.id == id).unwrap();
+        project.columns[1].name = long.clone();
+        let col = project.columns[1].id;
+        let (task, parent) = (b.items[0].id, b.items[1].id);
+        b.items[0].title = long.clone();
+        b.items[0].project = Some(id);
+        (col, task, parent)
+    });
+    let column: &'static str = format!("column-options-{col}").leak();
+
+    for other_labels in [false, true] {
+        board.update(cx, |b, cx| {
+            let project = b.projects.iter_mut().find(|p| p.id == id).unwrap();
+            project.favourite = other_labels;
+            project.archived = other_labels;
+            if other_labels {
+                b.horizon_lists.insert(id);
+                project.columns[1].color = 255;
+            }
+            let item = b.items.iter_mut().find(|i| i.id == task).unwrap();
+            item.priority = other_labels;
+            item.done = other_labels;
+            item.parent = other_labels.then_some(parent);
+            cx.notify()
+        });
+        for window in [(1180., 680.), (480., 440.)] {
+            resize(cx, window.0, window.1);
+            show(cx, &board, Page::Project(id));
+
+            let button = bounds(cx, "board-options");
+            cx.simulate_click(button.center(), Modifiers::default());
+            draw(cx);
+            let labels = if other_labels {
+                ["Group list by column", "Remove favourite", "Restore board"]
+            } else {
+                ["Group list by horizon", "Favourite", "Archive board"]
+            };
+            let rest = [
+                "Rename board",
+                "Duplicate board",
+                "Save as template…",
+                "Delete board",
+            ];
+            let menu = command_menu(cx, 200., window, &[&labels[..], &rest].concat());
+            assert!((menu.right() - button.right()).abs() <= px(1.));
+            close(cx);
+
+            let button = bounds(cx, column);
+            cx.simulate_click(button.center(), Modifiers::default());
+            draw(cx);
+            let colour = if other_labels {
+                "✓ No colour"
+            } else {
+                "No colour"
+            };
+            let commands = [
+                colour,
+                "Rename column",
+                "Move left",
+                "Move right",
+                "Collapse",
+                "Delete column…",
+            ];
+            let menu = command_menu(cx, 224., window, &commands);
+            one_line_heading(cx, menu, 20.);
+            let circles = ["tint-0", "tint-1", "tint-2", "tint-3", "tint-4", "tint-5"]
+                .map(|key| bounds(cx, key));
+            for circle in circles {
+                assert_eq!(circle.size, size(px(26.), px(26.)));
+                assert_eq!(circle.top(), circles[0].top());
+                assert!(circle.left() >= menu.left() + px(1.), "{circle:?}");
+                assert!(circle.right() <= menu.right() - px(1.), "{circle:?}");
+            }
+            for pair in circles.windows(2) {
+                assert_eq!(pair[1].left() - pair[0].right(), px(8.));
+            }
+            close(cx);
+
+            // A right click near the far corner.
+            let at = point(px(window.0 - 20.), px(window.1 - 20.));
+            cx.update(|_, cx| board.update(cx, |b, cx| b.open(Panel::Menu(task), at, cx)));
+            draw(cx);
+            let (priority, done) = if other_labels {
+                ("Remove priority", "Reopen")
+            } else {
+                ("Mark priority", "Complete")
+            };
+            let parents: &[&str] = if other_labels {
+                &["Change parent…", "Unlink parent"]
+            } else {
+                &["Link to parent…"]
+            };
+            let rest = [
+                priority,
+                done,
+                "When…",
+                "Move to column…",
+                "Move to board…",
+                "Delete…",
+            ];
+            let add = board.update(cx, |b, _| match b.item(task).lane {
+                Horizon::Today | Horizon::Week | Horizon::Inbox => "Add subtask",
+                _ => "Add subgoal",
+            });
+            let commands = [&[add][..], &rest, parents].concat();
+            let menu = command_menu(cx, 240., window, &commands);
+            one_line_heading(cx, menu, 18.);
+            close(cx);
+        }
+    }
+}

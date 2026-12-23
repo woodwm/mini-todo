@@ -683,6 +683,7 @@ dependencies = [
  "dirs 5.0.1",
  "embed-resource",
  "gpui-kit",
+ "gpui_platform_apple",
  "gpui_platform_macos",
  "gpui_platform_windows",
  "hex",
