@@ -2,6 +2,8 @@
 #import <Carbon/Carbon.h>
 
 extern void hz_request_capture(void);
+extern void hz_hotkey_pressed(void);
+extern void hz_layout_changed(void);
 extern void hz_capture_save(const char *, int64_t);
 
 // A nonactivating panel takes keyboard focus without bringing the planner
@@ -174,51 +176,160 @@ static OSStatus pressed(EventHandlerCallRef next, EventRef event, void *unused) 
     if (GetEventParameter(event, kEventParamDirectObject, typeEventHotKeyID,
                           NULL, sizeof key, NULL, &key) != noErr || key.signature != 'Hzon')
         return eventNotHandledErr;
-    hz_request_capture();
+    hz_hotkey_pressed();
     return noErr;
 }
 
 static EventHandlerRef handler;
-static EventHotKeyRef key;
-static int active = -1;
+
+// Returns NULL when Carbon refuses. Registration is not exclusive, so success does not
+// show that no other app listens to the same keys.
+void *hz_hotkey_register(uint16_t code, uint32_t modifiers, uint32_t identifier) {
+    EventTypeSpec spec = { kEventClassKeyboard, kEventHotKeyPressed };
+    EventHotKeyID name = { 'Hzon', identifier };
+    EventHotKeyRef key = NULL;
+    if ((!handler && InstallApplicationEventHandler(pressed, 1, &spec, NULL, &handler) != noErr) ||
+        RegisterEventHotKey(code, modifiers, name, GetApplicationEventTarget(), 0, &key) != noErr)
+        return NULL;
+    return key;
+}
+
+void hz_hotkey_unregister(void *key) {
+    if (key) UnregisterEventHotKey((EventHotKeyRef)key);
+}
+
+void hz_hotkey_stop(void) {
+    if (handler) RemoveEventHandler(handler);
+    handler = NULL;
+}
 
 // Called on the app thread. Shutting down must not change the saved shortcut.
 void hz_capture_stop(void) {
-    if (key) UnregisterEventHotKey(key);
-    if (handler) RemoveEventHandler(handler);
-    key = NULL;
-    handler = NULL;
-    active = -1;
     [panel orderOut:nil];
     panel = nil;
 }
 
-int hz_shortcut(int choice) {
-    NSString *pref = @"HorizonsCaptureShortcut";
-    NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
-    BOOL startup = choice == -1;
-    if (startup) choice = (int)[defaults integerForKey:pref];
-    if (choice == active) return active;
-    EventHotKeyRef replacement = NULL;
-    if (choice != 2) {
-        EventTypeSpec spec = { kEventClassKeyboard, kEventHotKeyPressed };
-        EventHotKeyID identifier = { 'Hzon', (UInt32)choice };
-        UInt32 modifiers = optionKey | (choice == 1 ? controlKey : 0);
-        if ((!handler && InstallApplicationEventHandler(pressed, 1, &spec, NULL, &handler) != noErr) ||
-            RegisterEventHotKey(kVK_Space, modifiers, identifier, GetApplicationEventTarget(),
-                                0, &replacement) != noErr) {
-            if (!startup) dispatch_async(dispatch_get_main_queue(), ^{
-                NSAlert *alert = [NSAlert new];
-                alert.messageText = @"Shortcut unavailable";
-                alert.informativeText = @"Choose another combination in Bearing → Settings → Quick Capture.";
-                [alert runModal];
-            });
-            return active;
+// The letter or digit that a virtual key types on a layout, or 0.
+static char typed(TISInputSourceRef source, uint16_t code, uint32_t modifiers) {
+    CFDataRef data = source ? TISGetInputSourceProperty(source, kTISPropertyUnicodeKeyLayoutData) : NULL;
+    if (!data) return 0;
+    UniChar text[4];
+    UniCharCount length = 0;
+    UInt32 dead = 0;
+    if (UCKeyTranslate((const UCKeyboardLayout *)CFDataGetBytePtr(data), code, kUCKeyActionDown,
+                       (modifiers >> 8) & 0xff, LMGetKbdType(), kUCKeyTranslateNoDeadKeysMask,
+                       &dead, 4, &length, text) != noErr || length != 1 || text[0] > 127 ||
+        !isalnum(text[0]))
+        return 0;
+    return (char)tolower(text[0]);
+}
+
+static bool keypad(uint16_t code) {
+    return (code >= kVK_ANSI_KeypadDecimal && code <= kVK_ANSI_Keypad9);
+}
+
+// How GPUI reads a key: the Command layer when Command is held, because some layouts
+// change under it, and otherwise the plain layer. Digits may need Shift, as on AZERTY.
+// The Command layer is last so that layouts without Latin letters still have them.
+static char key_char(TISInputSourceRef source, uint16_t code, bool command) {
+    uint32_t layer = command ? cmdKey : 0;
+    char c = typed(source, code, layer);
+    if (c) return c;
+    c = typed(source, code, layer | shiftKey);
+    if (isdigit(c)) return c;
+    return typed(source, code, cmdKey);
+}
+
+static int find_key(TISInputSourceRef source, char wanted, bool command) {
+    for (uint16_t code = 0; code < 128; code++) {
+        if (!keypad(code) && key_char(source, code, command) == wanted) return code;
+    }
+    return -1;
+}
+
+// The current layout, then the ASCII-capable one for layouts without that key.
+char hz_key_char(uint16_t code, bool command) {
+    if (keypad(code)) return 0;
+    TISInputSourceRef current = TISCopyCurrentKeyboardLayoutInputSource();
+    char c = key_char(current, code, command);
+    if (current) CFRelease(current);
+    if (c) return c;
+    TISInputSourceRef ascii = TISCopyCurrentASCIICapableKeyboardLayoutInputSource();
+    c = key_char(ascii, code, command);
+    if (ascii) CFRelease(ascii);
+    return c;
+}
+
+int hz_key_code(char wanted, bool command) {
+    TISInputSourceRef current = TISCopyCurrentKeyboardLayoutInputSource();
+    int code = find_key(current, wanted, command);
+    if (current) CFRelease(current);
+    if (code >= 0) return code;
+    TISInputSourceRef ascii = TISCopyCurrentASCIICapableKeyboardLayoutInputSource();
+    code = find_key(ascii, wanted, command);
+    if (ascii) CFRelease(ascii);
+    return code;
+}
+
+bool hz_pressed_key(uint16_t *code, uint32_t *modifiers) {
+    NSEvent *event = NSApp.currentEvent;
+    if (event.type != NSEventTypeKeyDown) return false;
+    NSEventModifierFlags flags = event.modifierFlags;
+    *code = event.keyCode;
+    *modifiers = (flags & NSEventModifierFlagCommand ? cmdKey : 0) |
+                 (flags & NSEventModifierFlagShift ? shiftKey : 0) |
+                 (flags & NSEventModifierFlagOption ? optionKey : 0) |
+                 (flags & NSEventModifierFlagControl ? controlKey : 0);
+    return true;
+}
+
+// Whether macOS has an enabled system shortcut, such as a screenshot, on these keys.
+bool hz_system_shortcut(uint16_t code, uint32_t modifiers) {
+    CFArrayRef shortcuts = NULL;
+    if (CopySymbolicHotKeys(&shortcuts) != noErr || !shortcuts) return false;
+    uint32_t mask = cmdKey | shiftKey | optionKey | controlKey;
+    bool used = false;
+    for (NSDictionary *shortcut in (__bridge NSArray *)shortcuts) {
+        if ([shortcut[(__bridge NSString *)kHISymbolicHotKeyEnabled] boolValue] &&
+            [shortcut[(__bridge NSString *)kHISymbolicHotKeyCode] unsignedIntValue] == code &&
+            ([shortcut[(__bridge NSString *)kHISymbolicHotKeyModifiers] unsignedIntValue] & mask) == modifiers) {
+            used = true;
+            break;
         }
     }
-    if (key) UnregisterEventHotKey(key);
-    key = replacement;
-    active = choice;
-    if (!startup) [defaults setInteger:choice forKey:pref];
-    return active;
+    CFRelease(shortcuts);
+    return used;
+}
+
+static void layout_changed(CFNotificationCenterRef center, void *observer, CFNotificationName name,
+                           const void *object, CFDictionaryRef info) {
+    (void)center;
+    (void)observer;
+    (void)name;
+    (void)object;
+    (void)info;
+    hz_layout_changed();
+}
+
+void hz_watch_layout(void) {
+    CFNotificationCenterAddObserver(CFNotificationCenterGetDistributedCenter(), NULL, layout_changed,
+                                    kTISNotifySelectedKeyboardInputSourceChanged, NULL,
+                                    CFNotificationSuspensionBehaviorDeliverImmediately);
+}
+
+static NSString *const savedChoice = @"HorizonsCaptureShortcut";
+static NSString *const savedCustom = @"HorizonsCaptureCustomShortcut";
+
+int64_t hz_saved_shortcut(char *custom, size_t size) {
+    NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
+    NSString *keys = [defaults stringForKey:savedCustom];
+    custom[0] = 0;
+    if (keys) [keys getCString:custom maxLength:size encoding:NSUTF8StringEncoding];
+    return [defaults integerForKey:savedChoice];
+}
+
+void hz_save_shortcut(int number, const char *custom) {
+    NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
+    if (custom) [defaults setObject:@(custom) forKey:savedCustom];
+    [defaults setInteger:number forKey:savedChoice];
 }

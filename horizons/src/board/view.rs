@@ -96,6 +96,8 @@ impl Board {
             && self.editors.panel.is_none()
             && !self.focus.contains_focused(window, cx)
             && !self.capture.read(cx).focus_handle(cx).is_focused(window)
+            // The shortcut recorder takes focus before it is first drawn.
+            && self.tools.recorder.is_none()
         {
             self.focus.focus(window, cx);
         }

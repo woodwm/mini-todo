@@ -74,7 +74,7 @@ pub(super) struct MenuState {
     page: Page,
     sidebar: bool,
     #[cfg(target_os = "macos")]
-    shortcut: &'static str,
+    shortcut: Option<capture::Choice>,
 }
 
 impl MenuState {
@@ -88,7 +88,11 @@ impl MenuState {
 
     #[cfg(target_os = "macos")]
     fn capture_title(self) -> String {
-        format!("Quick Capture…    {}", self.shortcut)
+        let keys = self.shortcut.map_or_else(
+            || "Unavailable".into(),
+            |choice| choice.label(capture::Platform::Mac),
+        );
+        format!("Quick Capture…    {keys}")
     }
 
     // GPUI 0.3.0 retains every registered menu action for the life of the app.
@@ -254,7 +258,7 @@ impl Board {
             page: self.page,
             sidebar: sidebar_visible(w, self.sidebar),
             #[cfg(target_os = "macos")]
-            shortcut: capture::shortcut_label(),
+            shortcut: capture::active_choice(),
         }
     }
 
@@ -343,7 +347,7 @@ fn menu_labels_and_checks_follow_the_active_view() {
     let menus = MenuState {
         page: Page::Month,
         sidebar: false,
-        shortcut: "Off",
+        shortcut: Some(capture::Choice::Off),
     }
     .mac_menus();
     assert_eq!(
@@ -378,7 +382,7 @@ fn windows_layout_respects_action_availability_and_calendar_selection() {
         page: Page::Month,
         sidebar: true,
         #[cfg(target_os = "macos")]
-        shortcut: "Off",
+        shortcut: Some(capture::Choice::Off),
     };
     let menus = state.windows_layout(|action| {
         action.as_any().is::<input::Copy>() || action.as_any().is::<About>()

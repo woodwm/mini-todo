@@ -16,7 +16,7 @@ fn next(events: &async_channel::Receiver<Event>) -> Event {
     panic!("no event from the X11 backend");
 }
 
-fn set(hotkey: &dyn Hotkey, events: &async_channel::Receiver<Event>, choice: usize) -> bool {
+fn set(hotkey: &dyn Hotkey, events: &async_channel::Receiver<Event>, choice: Choice) -> bool {
     hotkey.set(choice, false);
     loop {
         if let Event::Report { result, .. } = next(events) {
@@ -32,10 +32,11 @@ fn grabs_opens_and_releases_the_shortcut() {
     let mut first = start_on(None, sender);
     let (sender, other_events) = async_channel::unbounded();
     let mut other = start_on(None, sender);
-    assert!(set(&*first, &events, 0));
-    assert!(set(&*other, &other_events, 1));
+    let (alt_space, shift_space) = (Choice::Preset(0), Choice::Preset(1));
+    assert!(set(&*first, &events, alt_space));
+    assert!(set(&*other, &other_events, shift_space));
     // The other client owns Ctrl+Shift+Space, so this one keeps Ctrl+Alt+Space.
-    assert!(!set(&*first, &events, 1));
+    assert!(!set(&*first, &events, shift_space));
 
     let (display, screen) = RustConnection::connect(None).unwrap();
     let root = display.setup().roots[screen].root;
@@ -48,9 +49,15 @@ fn grabs_opens_and_releases_the_shortcut() {
             .find(|&&key| key != 0)
             .expect("modifier has no key")
     };
-    let space = Keyboard::open(None, async_channel::unbounded().0)
-        .unwrap()
-        .space;
+    let keyboard = Keyboard::open(None, async_channel::unbounded().0).unwrap();
+    let letter = Choice::Custom(Shortcut::load("control+alt+k", Platform::Linux).unwrap());
+    let key_for = |choice: Choice| {
+        keyboard
+            .locate(choice.shortcut(Platform::Linux).unwrap())
+            .unwrap()
+            .key
+    };
+    let (space, k) = (key_for(alt_space), key_for(letter));
     let send = |kind, key| {
         display
             .xtest_fake_input(kind, key, 0, root, 0, 0, 0)
@@ -58,22 +65,35 @@ fn grabs_opens_and_releases_the_shortcut() {
             .check()
             .unwrap();
     };
-    let press = |second: Keycode| {
-        let keys = [key_of(2), second, space];
+    let press = |second: Keycode, last: Keycode| {
+        let keys = [key_of(2), second, last];
         keys.iter().for_each(|&key| send(KEY_PRESS_EVENT, key));
         keys.iter()
             .rev()
             .for_each(|&key| send(KEY_RELEASE_EVENT, key));
     };
-    press(key_of(3));
+    press(key_of(3), space);
     assert!(matches!(next(&events), Event::Open));
-    press(key_of(0));
+    press(key_of(0), space);
     assert!(matches!(next(&other_events), Event::Open));
+
+    // A letter replaces the fixed shortcut, and opens with Num Lock or Caps Lock on.
+    assert!(set(&*first, &events, letter));
+    press(key_of(3), k);
+    assert!(matches!(next(&events), Event::Open));
+    send(KEY_PRESS_EVENT, key_of(1));
+    send(KEY_RELEASE_EVENT, key_of(1));
+    press(key_of(3), k);
+    assert!(matches!(next(&events), Event::Open));
+    send(KEY_PRESS_EVENT, key_of(1));
+    send(KEY_RELEASE_EVENT, key_of(1));
+    assert!(!set(&*other, &other_events, letter));
 
     // Releasing lets another client take the combination.
     first.stop();
-    assert!(set(&*other, &other_events, 0));
-    assert!(set(&*other, &other_events, OFF));
+    assert!(set(&*other, &other_events, letter));
+    assert!(set(&*other, &other_events, alt_space));
+    assert!(set(&*other, &other_events, Choice::Off));
     other.stop();
 }
 
@@ -81,7 +101,7 @@ fn grabs_opens_and_releases_the_shortcut() {
 fn a_missing_display_reports_unavailable() {
     let (sender, events) = async_channel::unbounded();
     let mut hotkey = start_on(Some("/nonexistent:0".into()), sender);
-    assert!(!set(&*hotkey, &events, 0));
-    assert!(set(&*hotkey, &events, OFF));
+    assert!(!set(&*hotkey, &events, Choice::Preset(0)));
+    assert!(set(&*hotkey, &events, Choice::Off));
     hotkey.stop();
 }
