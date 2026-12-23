@@ -75,6 +75,10 @@ x11rb = "0.13"
 [target.'cfg(any(target_os = "linux", target_os = "freebsd"))'.dev-dependencies]
 x11rb = { version = "0.13", features = ["xtest"] }
 
+# Measures real text in the preview tests.
+[target.'cfg(target_os = "macos")'.dev-dependencies]
+gpui_platform_apple = { version = "=0.3.0", features = ["font-kit"] }
+
 [build-dependencies]
 embed-resource = "3"
 

@@ -14,6 +14,7 @@ impl Board {
     ) -> Stateful<Div> {
         div()
             .id(label)
+            .debug_selector(move || format!("action-{label}"))
             .role(Role::Button)
             .map(|el| ui::keyboard_control(el, p))
             .aria_label(label)
@@ -176,7 +177,10 @@ impl Board {
         let lane = item.lane;
         let done = item.done;
         body.child(
+            // Lines up with the text of the commands.
             div()
+                .debug_selector(|| "menu-heading".into())
+                .px_2()
                 .text_detail()
                 .text_color(p.muted)
                 .truncate()
