@@ -42,7 +42,7 @@ impl Board {
         self.tools.export_status = matches!(job, Job::Export);
         self.tools.note = "Working…".into();
         if self.tools.export_status {
-            self.tools.scroll.scroll_to_bottom();
+            self.tools.reveal.set(Some(Reveal::Export));
         }
         let db = self.db.clone();
         #[cfg(test)]
@@ -115,7 +115,7 @@ impl Board {
                 }
                 b.refresh_tools(cx);
                 if b.tools.export_status && b.page == Page::Settings {
-                    b.tools.scroll.scroll_to_bottom();
+                    b.tools.reveal.set(Some(Reveal::Export));
                 }
                 cx.notify()
             });

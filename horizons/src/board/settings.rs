@@ -1,5 +1,5 @@
 use super::*;
-use std::path::PathBuf;
+use std::{cell::Cell, path::PathBuf, rc::Rc};
 
 mod daily_backup;
 mod jobs;
@@ -25,6 +25,14 @@ pub(super) struct Tools {
     #[cfg(test)]
     fail_reload: bool,
     scroll: ScrollHandle,
+    reveal: Rc<Cell<Option<Reveal>>>,
+}
+
+// A section to scroll to, once the page has laid it out.
+#[derive(Clone, Copy, PartialEq)]
+enum Reveal {
+    Calendars,
+    Export,
 }
 // Focus can move independently of the saved preference.
 fn setting_choice(
@@ -218,7 +226,7 @@ impl Board {
                 b.tools.startup = startup;
                 b.tools.daily = daily;
                 if b.tools.export_status && b.page == Page::Settings {
-                    b.tools.scroll.scroll_to_bottom();
+                    b.tools.reveal.set(Some(Reveal::Export));
                 }
                 cx.notify();
             });
@@ -242,7 +250,7 @@ impl Board {
         if self.busy() {
             return;
         }
-        self.tools.scroll.set_offset(Default::default());
+        self.tools.reveal.set(Some(Reveal::Calendars));
         self.navigate_to(Page::Settings, w, cx);
     }
 
@@ -427,6 +435,37 @@ impl Board {
         section.child(actions)
     }
 
+    // Fills its section and moves the page to it. Scrolling from here, rather than
+    // from the caller, also works on the first frame, before the page has any size.
+    fn revealer(&self, target: Reveal) -> impl IntoElement {
+        let scroll = self.tools.scroll.clone();
+        let pending = self.tools.reveal.clone();
+        canvas(
+            move |section, _, cx| {
+                if pending.get() != Some(target) {
+                    return;
+                }
+                pending.set(None);
+                let view = scroll.bounds();
+                // Calendars goes to the top. Export feedback only has to come into view.
+                let shift = if target == Reveal::Calendars || section.top() < view.top() {
+                    view.top() - section.top()
+                } else {
+                    (view.bottom() - section.bottom()).min(px(0.))
+                };
+                let offset = scroll.offset();
+                scroll.set_offset(point(offset.x, offset.y + shift));
+                // The new offset shows on the next frame.
+                cx.defer(|cx| cx.refresh_windows());
+            },
+            |_, _, _, _| {},
+        )
+        .absolute()
+        .top_0()
+        .left_0()
+        .size_full()
+    }
+
     pub(super) fn tools_page(&self, p: Palette, cx: &mut Context<Self>) -> impl IntoElement {
         let heading = |text: &'static str| {
             div()
@@ -436,6 +475,10 @@ impl Board {
                 .mb_2()
                 .child(text)
         };
+        let description = |text: &'static str| div().text_color(p.muted).mb_2().child(text);
+        let section = |id: &'static str| div().debug_selector(move || id.into()).relative();
+        let divided =
+            |id: &'static str| section(id).child(div().mt_4().border_t_1().border_color(p.line));
         let body = div().w_full().max_w(px(720.)).pb_6().text_sm();
         let body = if self.page == Page::Trash {
             body.child(
@@ -483,15 +526,6 @@ impl Board {
                     )
             }))
         } else {
-            let body = body
-                .child(heading("Calendars"))
-                .child(
-                    div()
-                        .w_full()
-                        .min_w_0()
-                        .child(self.calendar_management(p, cx)),
-                )
-                .child(div().mt_4().border_t_1().border_color(p.line));
             let daily = self.tools.daily;
             let startup = ui::segments(p).w_full().max_w(px(320.)).children(
                 ["Horizons", "Today", "Inbox"].into_iter().map(|name| {
@@ -556,141 +590,168 @@ impl Board {
                         )
                 })
                 .collect::<Vec<_>>();
-            body.child(
-                div()
-                    .flex()
-                    .justify_between()
-                    .items_center()
-                    .child(heading("Startup"))
-                    .child(
-                        ui::secondary("getting-started", "Getting started", p)
-                            .text_color(p.accent)
-                            .on_click(cx.listener(|b, _, _, cx| {
-                                b.guide = true;
-                                cx.notify()
-                            })),
-                    ),
-            )
-            .child(
-                div()
-                    .text_color(p.muted)
-                    .mb_2()
-                    .child("Choose the view that opens when you launch Bearing."),
-            )
-            .child(startup)
-            .map(|body| {
-                #[cfg(target_os = "macos")]
-                let body = {
-                    let active = capture::shortcut_label();
-                    let hint = if active == "Unavailable" {
-                        "Shortcut unavailable. Choose another combination or try again."
-                    } else {
-                        "Open Quick Capture from any app while Bearing is running."
-                    };
-                    let shortcuts = ui::segments(p).w_full().max_w(px(320.)).children(
-                        capture::SHORTCUTS
-                            .into_iter()
-                            .enumerate()
-                            .map(|(i, label)| {
-                                setting_choice("Quick Capture", label, active == label, p).on_click(cx.listener(
-                                    move |_, _, _, cx| {
-                                        capture::set_shortcut(i as i32);
-                                        cx.notify();
-                                    },
-                                ))
-                            }),
-                    );
-                    use crate::cli_install::Status;
-                    let cli = match &self.tools.cli {
-                        Some(Status::Installed) => div()
-                            .child(div().text_color(p.accent).child("✓ Installed at ~/.local/bin/bearing"))
-                            .child(div().mt_1().text_color(p.muted).child(
-                                "Try bearing --version in Terminal. If the command is missing, add this line to ~/.zshrc and open a new terminal."
-                            ))
-                            .child(div().mt_1().child(r#"export PATH="$HOME/.local/bin:$PATH""#)),
-                        Some(Status::Unavailable(message)) => div().text_color(p.muted).child(message.clone()),
-                        _ => div()
-                            .child(div().text_color(p.muted).mb_2().child(
-                                "Use Bearing in Terminal and automation tools. Creates a link at ~/.local/bin/bearing for your account."
-                            ))
-                            .child(ui::secondary("install-cli", "Install Command Line Tool", p)
-                                .text_color(p.accent).bg(p.wash)
-                                .on_click(cx.listener(|b, _, _, cx| {
-                                    b.tools.cli = Some(Status::check(true));
-                                    cx.notify();
-                                }))),
-                    };
-                    body.child(div().mt_4().border_t_1().border_color(p.line))
-                        .child(heading("Quick Capture"))
-                        .child(div().text_color(p.muted).mb_2().child(hint))
-                        .child(shortcuts)
-                        .child(div().mt_4().border_t_1().border_color(p.line))
-                        .child(heading("Command Line Tool"))
-                        .child(cli)
-                };
-                body
-            })
-            .child(div().mt_4().border_t_1().border_color(p.line))
-            .child(heading("Notifications"))
-            .child(self.reminder_preferences(p, cx))
-            .child(div().mt_4().border_t_1().border_color(p.line))
-            .child(heading("Backups and recovery"))
-            .child(div().text_color(p.muted).mb_2().child(backup_summary))
-            .child(backup_actions)
-            .when(
-                !self.tools.export_status && !self.tools.note.is_empty(),
-                |s| {
-                    s.child(
-                        div()
-                            .my_2()
-                            .text_color(p.accent)
-                            .child(self.tools.note.clone()),
-                    )
-                },
-            )
-            .child(
-                div()
-                    .mt_4()
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .child("Available backups"),
-            )
-            .when(self.tools.files.is_empty(), |s| s.child("No backups yet."))
-            .children(backups)
-            .child(div().mt_4().border_t_1().border_color(p.line))
-            .child(heading("About & Updates"))
-            .child(self.update_settings(p, cx))
-            .child(div().mt_4().border_t_1().border_color(p.line))
-            .child(heading("Your data"))
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .justify_between()
-                    .flex_wrap()
-                    .child(
-                        ui::secondary("export", "Export Markdown, CSV and JSON", p)
-                            .text_color(p.accent)
-                            .on_click(cx.listener(|b, _, _, cx| b.run_job(Job::Export, cx))),
-                    )
-                    .child(
-                        ui::secondary("trash", "Open Trash →", p)
-                            .text_color(p.accent)
-                            .on_click(cx.listener(|b, _, _, cx| {
-                                b.page = Page::Trash;
-                                b.refresh_tools(cx);
-                                cx.notify()
-                            })),
-                    ),
-            )
-            .when(self.tools.export_status, |s| {
-                s.child(
-                    div()
-                        .debug_selector(|| "export-status".into())
-                        .my_2()
-                        .text_color(p.accent)
-                        .child(self.tools.note.clone()),
+            // Everyday options lead. The terminal tool is for few people, so it stays last.
+            let body = body
+                .child(
+                    section("settings-startup")
+                        .child(heading("Startup"))
+                        .child(description(
+                            "Choose the view that opens when you launch Bearing.",
+                        ))
+                        .child(startup),
                 )
-            })
+                .child(
+                    divided("settings-notifications")
+                        .child(heading("Notifications"))
+                        .child(self.reminder_preferences(p, cx)),
+                );
+            #[cfg(target_os = "macos")]
+            let body = body.child({
+                let active = capture::shortcut_label();
+                let hint = if active == "Unavailable" {
+                    "Shortcut unavailable. Choose another combination or try again."
+                } else {
+                    "Open Quick Capture from any app while Bearing is running."
+                };
+                let shortcuts = ui::segments(p).w_full().max_w(px(320.)).children(
+                    capture::SHORTCUTS
+                        .into_iter()
+                        .enumerate()
+                        .map(|(i, label)| {
+                            setting_choice("Quick Capture", label, active == label, p).on_click(
+                                cx.listener(move |_, _, _, cx| {
+                                    capture::set_shortcut(i as i32);
+                                    cx.notify();
+                                }),
+                            )
+                        }),
+                );
+                divided("settings-quick-capture")
+                    .child(heading("Quick Capture"))
+                    .child(description(hint))
+                    .child(shortcuts)
+            });
+            body
+                .child(
+                    divided("settings-calendars")
+                        .child(heading("Calendars"))
+                        .child(
+                            div()
+                                .w_full()
+                                .min_w_0()
+                                .child(self.calendar_management(p, cx)),
+                        )
+                        .child(self.revealer(Reveal::Calendars)),
+                )
+                .child(
+                    divided("settings-backups")
+                        .child(heading("Backups and recovery"))
+                        .child(description(backup_summary))
+                        .child(backup_actions)
+                        .when(
+                            !self.tools.export_status && !self.tools.note.is_empty(),
+                            |s| {
+                                s.child(
+                                    div()
+                                        .my_2()
+                                        .text_color(p.accent)
+                                        .child(self.tools.note.clone()),
+                                )
+                            },
+                        )
+                        .child(
+                            div()
+                                .mt_4()
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .child("Available backups"),
+                        )
+                        .when(self.tools.files.is_empty(), |s| s.child("No backups yet."))
+                        .children(backups),
+                )
+                .child(
+                    divided("settings-your-data")
+                        .child(heading("Your data"))
+                        .child(description(
+                            "Export readable copies of your tasks, or recover deleted ones.",
+                        ))
+                        .child(
+                            div()
+                                .flex()
+                                .flex_wrap()
+                                .gap_2()
+                                .child(
+                                    ui::secondary("export", "Export Markdown, CSV and JSON", p)
+                                        .text_color(p.accent)
+                                        .on_click(
+                                            cx.listener(|b, _, _, cx| b.run_job(Job::Export, cx)),
+                                        ),
+                                )
+                                .child(
+                                    ui::secondary("trash", "Open Trash →", p)
+                                        .text_color(p.accent)
+                                        .on_click(cx.listener(|b, _, _, cx| {
+                                            b.page = Page::Trash;
+                                            b.refresh_tools(cx);
+                                            cx.notify()
+                                        })),
+                                ),
+                        )
+                        .when(self.tools.export_status, |s| {
+                            s.child(
+                                div()
+                                    .debug_selector(|| "export-status".into())
+                                    .my_2()
+                                    .text_color(p.accent)
+                                    .child(self.tools.note.clone()),
+                            )
+                        })
+                        .child(self.revealer(Reveal::Export)),
+                )
+                .child(
+                    divided("settings-about")
+                        .child(heading("About & Updates"))
+                        .child(self.update_settings(p, cx))
+                        .child(
+                            div().flex().mt_2().child(
+                                ui::secondary("getting-started", "Getting started", p)
+                                    .debug_selector(|| "getting-started".into())
+                                    .text_color(p.accent)
+                                    .on_click(cx.listener(|b, _, _, cx| {
+                                        b.guide = true;
+                                        cx.notify()
+                                    })),
+                            ),
+                        ),
+                )
+                .map(|body| {
+                    #[cfg(target_os = "macos")]
+                    let body = body.child({
+                        use crate::cli_install::Status;
+                        let cli = match &self.tools.cli {
+                            Some(Status::Installed) => div()
+                                .child(div().text_color(p.accent).child("✓ Installed at ~/.local/bin/bearing"))
+                                .child(div().mt_1().text_color(p.muted).child(
+                                    "Try bearing --version in Terminal. If the command is missing, add this line to ~/.zshrc and open a new terminal."
+                                ))
+                                .child(div().mt_1().child(r#"export PATH="$HOME/.local/bin:$PATH""#)),
+                            Some(Status::Unavailable(message)) => div().text_color(p.muted).child(message.clone()),
+                            _ => div()
+                                .child(div().text_color(p.muted).mb_2().child(
+                                    "Use Bearing in Terminal and automation tools. Creates a link at ~/.local/bin/bearing for your account."
+                                ))
+                                .child(div().flex().child(ui::secondary("install-cli", "Install Command Line Tool", p)
+                                    .text_color(p.accent).bg(p.wash)
+                                    .on_click(cx.listener(|b, _, _, cx| {
+                                        b.tools.cli = Some(Status::check(true));
+                                        cx.notify();
+                                    })))),
+                        };
+                        divided("settings-cli")
+                            .child(heading("Command Line Tool"))
+                            .child(cli)
+                    });
+                    body
+                })
         };
         div()
             .id("profile-tools")
@@ -742,15 +803,32 @@ fn export_feedback_stays_visible_after_long_backup_list() {
 
 #[cfg(all(test, debug_assertions, target_os = "macos", feature = "preview"))]
 #[::core::prelude::v1::test]
-fn calendar_settings_return_to_top_on_narrow_windows() {
+fn calendar_settings_link_shows_calendars_on_narrow_windows() {
     let root = tempfile::tempdir().unwrap();
     let db = Workspace::open(root.path(), false, today_date()).unwrap();
     let mut app = TestAppContext::single();
     app.update(gpui_kit::init);
     let (board, cx) = app.add_window_view(|w, cx| Board::new(db, vec![], vec![], true, w, cx));
     cx.simulate_resize(size(px(480.), px(420.)));
+    let assert_at_calendars = |cx: &mut VisualTestContext| {
+        cx.run_until_parked();
+        cx.update(|w, cx| w.draw(cx).clear(cx));
+        let section = cx.debug_bounds("settings-calendars").unwrap();
+        let connect = cx.debug_bounds("calendar-connect").unwrap();
+        let viewport = cx.update(|_, cx| board.read(cx).tools.scroll.bounds());
+        assert!(
+            (section.top() - viewport.top()).abs() < px(1.),
+            "{section:?} not at the top of {viewport:?}"
+        );
+        assert!(
+            connect.bottom() <= viewport.bottom(),
+            "{connect:?} outside {viewport:?}"
+        );
+    };
+    // The first visit has no earlier layout to scroll from.
+    cx.update(|w, cx| board.update(cx, |b, cx| b.open_calendar_settings(w, cx)));
+    assert_at_calendars(cx);
     cx.update(|w, cx| {
-        board.update(cx, |b, cx| b.navigate_to(Page::Settings, w, cx));
         w.draw(cx).clear(cx);
         board.read(cx).tools.scroll.scroll_to_bottom();
         w.draw(cx).clear(cx);
@@ -758,17 +836,40 @@ fn calendar_settings_return_to_top_on_narrow_windows() {
         board.update(cx, |b, cx| b.navigate_to(Page::Day, w, cx));
         w.draw(cx).clear(cx);
         board.update(cx, |b, cx| b.open_calendar_settings(w, cx));
-        w.draw(cx).clear(cx);
         let b = board.read(cx);
         assert!(b.page == Page::Settings);
         assert!(!b.external.visible);
     });
-    let connect = cx.debug_bounds("calendar-connect").unwrap();
-    let viewport = cx.update(|_, cx| board.read(cx).tools.scroll.bounds());
-    assert!(
-        connect.top() >= viewport.top() && connect.bottom() <= viewport.bottom(),
-        "{connect:?} outside {viewport:?}"
-    );
+    assert_at_calendars(cx);
+}
+
+#[cfg(all(test, debug_assertions, target_os = "macos", feature = "preview"))]
+#[::core::prelude::v1::test]
+fn settings_sections_lead_with_everyday_options() {
+    let root = tempfile::tempdir().unwrap();
+    let db = Workspace::open(root.path(), false, today_date()).unwrap();
+    let mut app = TestAppContext::single();
+    app.update(gpui_kit::init);
+    let (board, cx) = app.add_window_view(|w, cx| Board::new(db, vec![], vec![], true, w, cx));
+    cx.simulate_resize(size(px(900.), px(3000.)));
+    cx.update(|w, cx| {
+        board.update(cx, |b, cx| b.navigate_to(Page::Settings, w, cx));
+        w.draw(cx).clear(cx);
+    });
+    let tops = [
+        "settings-startup",
+        "settings-notifications",
+        "settings-quick-capture",
+        "settings-calendars",
+        "settings-backups",
+        "settings-your-data",
+        "settings-about",
+        "settings-cli",
+    ]
+    .map(|section| cx.debug_bounds(section).expect(section).top());
+    assert!(tops.is_sorted_by(|a, b| a < b), "{tops:?}");
+    let help = cx.debug_bounds("getting-started").unwrap();
+    assert!(help.top() > tops[6] && help.bottom() < tops[7], "{help:?}");
 }
 
 #[cfg(all(test, debug_assertions, target_os = "macos", feature = "preview"))]
