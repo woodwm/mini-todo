@@ -2,10 +2,6 @@
 members = ["crates/bearing-core", "crates/bearing-cli", "crates/bearing-ipc"]
 resolver = "3"
 
-# Cocoa and Metal still depend on block 0.1. Remove when GPUI drops that dependency.
-[patch.crates-io]
-block = { path = "compat/block" }
-
 [package]
 name = "bearing"
 version = "0.1.0"
@@ -20,11 +16,12 @@ path = "src/main.rs"
 async-channel = "2"
 base64 = "0.22"
 markdown = "1"
-mini-todo-markdown = { path = "../shared/mini-todo-markdown" }
+# Parsing only. The shared GUI wrapper stays on Mini Todo's GPUI version.
+mini-todo-markdown = { path = "../shared/mini-todo-markdown", default-features = false }
 bearing-ipc = { path = "crates/bearing-ipc" }
 bearing-core = { path = "crates/bearing-core" }
 url = "2"
-gpui-kit = "=0.7.3"
+gpui-kit = "=1.1.0"
 chrono = "0.4"
 dirs = "5"
 reqwest = { version = "0.12", default-features = false, features = ["blocking", "rustls-tls"] }
@@ -54,19 +51,19 @@ debug = false
 [features]
 default = ["eventkit"]
 eventkit = []
-preview = ["dep:gpui-pre-macos"]
+preview = ["dep:gpui_platform_macos"]
 # Exercise the Windows menu in the macOS renderer and GPUI test harness.
 windows-preview = ["preview"]
 
 [target.'cfg(target_os = "macos")'.dependencies]
-gpui-pre-macos = { version = "=0.3.9", features = ["test-support"], optional = true }
+gpui_platform_macos = { version = "=0.3.0", features = ["test-support"], optional = true }
 raw-window-handle = "0.6"
 
 [target.'cfg(target_os = "windows")'.dependencies]
 windows-sys = { version = "0.61", features = ["Win32_Graphics_Gdi", "Win32_UI_Accessibility", "Win32_UI_WindowsAndMessaging"] }
 
 [target.'cfg(target_os = "windows")'.dev-dependencies]
-gpui-pre-windows = { version = "=0.3.9", default-features = false, features = ["test-support"] }
+gpui_platform_windows = { version = "=0.3.0", default-features = false, features = ["test-support"] }
 
 [build-dependencies]
 embed-resource = "3"

@@ -167,13 +167,32 @@ impl Board {
         }
     }
 
+    /// True once a card is requested. Callers may mark the alert delivered
+    /// straight away: a window that fails to open makes it due again.
     fn show_card(&mut self, alert: Alert, cx: &mut Context<Self>) -> bool {
-        let shown = self.reminders.cards.show(alert, cx);
-        #[cfg(target_os = "macos")]
-        if shown && self.reminders.rules.sound {
-            notifications::play_sound();
+        let board = cx.weak_entity();
+        let retry = alert.clone();
+        self.reminders.cards.show(alert, cx, move |opened, cx| {
+            let _ = board.update(cx, |b, cx| b.card_opened(opened, &retry, cx));
+        })
+    }
+
+    fn card_opened(&mut self, opened: bool, alert: &Alert, cx: &mut Context<Self>) {
+        if opened {
+            #[cfg(target_os = "macos")]
+            if self.reminders.rules.sound {
+                notifications::play_sound();
+            }
+            return;
         }
-        shown
+        if alert.key.is_empty() {
+            self.reminders.message = Some("Could not show a reminder. Try again.".into());
+        } else {
+            self.reminders.rules.snooze(&alert.key, alert.at);
+            self.persist_receipts();
+            self.reminders.next = Local::now().timestamp() + 3;
+        }
+        cx.notify();
     }
 
     fn sync_reminders(&mut self, cx: &mut Context<Self>) {
@@ -381,17 +400,23 @@ fn reminder_delivery_snooze_and_completion_use_the_same_task() {
     app.update(gpui_kit::init);
     let win =
         app.add_window(|w, cx| Board::new(db.clone(), db.load().unwrap(), vec![], true, w, cx));
+    win.update(&mut app, |b, _, cx| {
+        b.reminders.active = true;
+        b.edit_reminders(
+            |r| {
+                r.enabled = true;
+                r.sound = false;
+                r.set_custom(id, Some(now));
+            },
+            cx,
+        );
+        // A second pass while the window is still opening must not request another.
+        b.sync_reminders(cx);
+    })
+    .unwrap();
+    app.run_until_parked();
     let key = win
         .update(&mut app, |b, _, cx| {
-            b.reminders.active = true;
-            b.edit_reminders(
-                |r| {
-                    r.enabled = true;
-                    r.sound = false;
-                    r.set_custom(id, Some(now));
-                },
-                cx,
-            );
             // The card appears once, stays open and records delivery in the profile.
             assert_eq!(cx.windows().len(), 2);
             b.sync_reminders(cx);
@@ -400,7 +425,11 @@ fn reminder_delivery_snooze_and_completion_use_the_same_task() {
             let mut saved = Reminders::default();
             saved.enabled = true;
             saved.set_custom(id, Some(now));
-            let key = saved.plan(&b.items, now)[0].key.clone();
+            let alert = saved.plan(&b.items, now)[0].clone();
+            // A card that fails to open is due again.
+            b.card_opened(false, &alert, cx);
+            assert_eq!(Reminders::load(&db).plan(&b.items, now).len(), 1);
+            let key = alert.key;
             b.reminder_action("snooze", &key, cx);
             b.reminder_action("delivered", &key, cx);
             assert!(Reminders::load(&db).plan(&b.items, now)[0].at >= now + 600);

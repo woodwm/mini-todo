@@ -1,7 +1,11 @@
 //! Small independent popup windows never take focus from the current editor.
 use super::*;
 use bearing_core::reminders::Alert;
-use std::{cell::RefCell, collections::VecDeque, rc::Rc};
+use std::{
+    cell::{Cell, RefCell},
+    collections::VecDeque,
+    rc::Rc,
+};
 
 type Actions = Rc<RefCell<VecDeque<(String, String)>>>;
 
@@ -103,9 +107,24 @@ impl Render for Card {
     }
 }
 
+#[derive(Clone, Copy)]
+enum State {
+    Opening,
+    Open(AnyWindowHandle),
+    Failed,
+}
+
+struct Slot {
+    index: usize,
+    key: String,
+    state: Rc<Cell<State>>,
+    // Dropping a pending request cancels it, so a removed card never appears.
+    _opening: Task<()>,
+}
+
 #[derive(Default)]
 pub(super) struct Cards {
-    windows: Vec<(usize, String, AnyWindowHandle)>,
+    windows: Vec<Slot>,
     actions: Actions,
 }
 
@@ -116,25 +135,35 @@ impl Cards {
 
     pub(super) fn retain(&mut self, cx: &mut App, keep: impl Fn(&str) -> bool) {
         let open = cx.windows();
-        self.windows.retain(|(_, key, handle)| {
-            if !open.contains(handle) {
-                return false;
+        self.windows.retain(|slot| match slot.state.get() {
+            State::Opening => keep(&slot.key),
+            State::Open(handle) if open.contains(&handle) => {
+                if keep(&slot.key) {
+                    return true;
+                }
+                let _ = handle.update(cx, |_, w, _| w.remove_window());
+                false
             }
-            if keep(key) {
-                return true;
-            }
-            let _ = handle.update(cx, |_, w, _| w.remove_window());
-            false
+            State::Open(_) | State::Failed => false,
         });
     }
 
-    pub(super) fn show(&mut self, alert: Alert, cx: &mut App) -> bool {
+    /// Requests a card. Returns false if there is no room for one. The window
+    /// opens later, and `done` reports whether it did.
+    pub(super) fn show(
+        &mut self,
+        alert: Alert,
+        cx: &mut App,
+        done: impl FnOnce(bool, &mut App) + 'static,
+    ) -> bool {
+        self.windows
+            .retain(|slot| !matches!(slot.state.get(), State::Failed));
         let Some(display) = cx.primary_display() else {
             return false;
         };
         let area = display.visible_bounds();
         let Some(slot) = (0..4).find(|i| {
-            !self.windows.iter().any(|(s, _, _)| s == i)
+            !self.windows.iter().any(|slot| slot.index == *i)
                 && px((*i + 1) as f32 * 154.) < area.size.height
         }) else {
             return false;
@@ -158,16 +187,27 @@ impl Cards {
         };
         let key = alert.key.clone();
         let actions = self.actions.clone();
-        let Ok((handle, _)) = gpui_kit::open_window(options, cx, |_, cx| {
+        let request = gpui_kit::open_window(options, cx, |_, cx| {
             cx.new(|_| Card {
                 alert,
                 actions,
                 choosing: false,
             })
-        }) else {
-            return false;
-        };
-        self.windows.push((slot, key, handle));
+        });
+        let state = Rc::new(Cell::new(State::Opening));
+        let opened = state.clone();
+        let opening = cx.spawn(async move |cx| {
+            let result = request.await;
+            let ok = result.is_ok();
+            opened.set(result.map_or(State::Failed, |(handle, _)| State::Open(handle)));
+            cx.update(|cx| done(ok, cx));
+        });
+        self.windows.push(Slot {
+            index: slot,
+            key,
+            state,
+            _opening: opening,
+        });
         true
     }
 }

@@ -40,27 +40,31 @@ pub(super) fn install(cx: &mut App) {
             KeyBinding::new("alt-cmd-h", HideOthers, None),
         ]);
     }
-    let modifier = if cfg!(target_os = "macos") {
-        "cmd"
-    } else {
-        "ctrl"
-    };
-    let key = |suffix: &str| format!("{modifier}-{suffix}");
+    // GPUI needs static key strings, so both platform spellings are literals.
+    macro_rules! key {
+        ($suffix:literal) => {
+            if cfg!(target_os = "macos") {
+                concat!("cmd-", $suffix)
+            } else {
+                concat!("ctrl-", $suffix)
+            }
+        };
+    }
     let board = Some("HorizonsBoard");
     cx.bind_keys([
-        KeyBinding::new(&key(","), Settings, board),
-        KeyBinding::new(&key("n"), NewTask, board),
-        KeyBinding::new(&key("shift-i"), NewInboxTask, board),
-        KeyBinding::new(&key("f"), SearchTasks, board),
-        KeyBinding::new(&key("b"), ToggleSidebar, board),
-        KeyBinding::new(&key("1"), Inbox, board),
-        KeyBinding::new(&key("2"), Day, board),
-        KeyBinding::new(&key("3"), Horizons, board),
-        KeyBinding::new(&key("4"), Calendar, board),
-        KeyBinding::new(&key("5"), Completed, board),
-        KeyBinding::new(&key("t"), GoToToday, board),
+        KeyBinding::new(key!(","), Settings, board),
+        KeyBinding::new(key!("n"), NewTask, board),
+        KeyBinding::new(key!("shift-i"), NewInboxTask, board),
+        KeyBinding::new(key!("f"), SearchTasks, board),
+        KeyBinding::new(key!("b"), ToggleSidebar, board),
+        KeyBinding::new(key!("1"), Inbox, board),
+        KeyBinding::new(key!("2"), Day, board),
+        KeyBinding::new(key!("3"), Horizons, board),
+        KeyBinding::new(key!("4"), Calendar, board),
+        KeyBinding::new(key!("5"), Completed, board),
+        KeyBinding::new(key!("t"), GoToToday, board),
         // Input fields own their own undo/redo, including Ctrl+Y on Windows.
-        KeyBinding::new(&key("z"), input::Undo, Some("HorizonsBoard && !Input")),
+        KeyBinding::new(key!("z"), input::Undo, Some("HorizonsBoard && !Input")),
     ]);
 }
 
@@ -86,7 +90,7 @@ impl MenuState {
         format!("Quick Capture…    {}", self.shortcut)
     }
 
-    // GPUI 0.3.9 retains every registered menu action for the life of the app.
+    // GPUI 0.3.0 retains every registered menu action for the life of the app.
     // Keep the menu installed and patch only the native labels and checkmarks.
     #[cfg(target_os = "macos")]
     fn refresh(self, old: Self) {

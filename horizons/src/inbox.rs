@@ -355,7 +355,7 @@ fn backlog_keyboard_actions_and_inline_drafts_follow_the_destination() {
         cx.run_until_parked();
         cx.update(|w, cx| w.draw(cx).clear(cx));
     }
-    fn activate(cx: &mut VisualTestContext, key: &str) {
+    fn activate(cx: &mut VisualTestContext, key: &'static str) {
         cx.simulate_keystrokes(key);
         cx.update(|w, cx| {
             w.dispatch_event(

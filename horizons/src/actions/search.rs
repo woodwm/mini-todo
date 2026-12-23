@@ -377,7 +377,7 @@ mod dialog_keyboard {
         cx.update(|w, cx| w.draw(cx).clear(cx));
     }
 
-    fn press(cx: &mut VisualTestContext, key: &str) {
+    fn press(cx: &mut VisualTestContext, key: &'static str) {
         cx.simulate_keystrokes(key);
         cx.update(|w, cx| {
             w.dispatch_event(
