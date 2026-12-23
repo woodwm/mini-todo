@@ -61,6 +61,7 @@ raw-window-handle = "0.6"
 
 [target.'cfg(target_os = "windows")'.dependencies]
 windows-sys = { version = "0.61", features = ["Win32_Graphics_Gdi", "Win32_System_Threading", "Win32_UI_Accessibility", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_WindowsAndMessaging"] }
+windows-version = "0.1"
 
 [target.'cfg(target_os = "windows")'.dev-dependencies]
 gpui_platform_windows = { version = "=0.3.0", default-features = false, features = ["test-support"] }

@@ -1,4 +1,5 @@
 use super::*;
+use crate::report::Operation;
 use std::{cell::Cell, path::PathBuf, rc::Rc};
 
 mod daily_backup;
@@ -8,7 +9,7 @@ mod quit;
 mod recovery;
 mod restore;
 
-use jobs::Job;
+pub(super) use jobs::Job;
 pub(super) use recovery::Recovery;
 
 #[derive(Default)]
@@ -149,7 +150,7 @@ impl Board {
                     )
                     .child(
                         self.action("Dismiss", p, cx, |b, _, cx| {
-                            match b.db.set("guide", "seen") {
+                            match b.noted(Operation::Preference, b.db.set("guide", "seen")) {
                                 Ok(()) => b.guide = false,
                                 Err(e) => b.error = Some(e.to_string()),
                             }
@@ -214,6 +215,8 @@ impl Board {
                     return;
                 }
                 let mut warnings = Vec::new();
+                let trash = b.noted(Operation::LoadData, trash);
+                let files = b.noted(Operation::LoadData, files);
                 b.tools.trash = trash.unwrap_or_else(|e| {
                     warnings.push(format!("Could not load Trash: {e}"));
                     vec![]
@@ -239,7 +242,8 @@ impl Board {
         if self.busy() {
             return;
         }
-        self.error = self.db.set(key, value).err().map(|e| e.to_string());
+        let saved = self.noted(Operation::Preference, self.db.set(key, value));
+        self.error = saved.err().map(|e| e.to_string());
         self.refresh_tools(cx);
         if key == "daily" && value != "off" && self.error.is_none() {
             self.tools.backup_day = None;
@@ -705,15 +709,21 @@ impl Board {
                         .child(heading("About & Updates"))
                         .child(self.update_settings(p, cx))
                         .child(
-                            div().flex().mt_2().child(
-                                ui::secondary("getting-started", "Getting started", p)
-                                    .debug_selector(|| "getting-started".into())
-                                    .text_color(p.accent)
-                                    .on_click(cx.listener(|b, _, _, cx| {
-                                        b.guide = true;
-                                        cx.notify()
-                                    })),
-                            ),
+                            div()
+                                .flex()
+                                .flex_wrap()
+                                .gap_2()
+                                .mt_2()
+                                .child(
+                                    ui::secondary("getting-started", "Getting started", p)
+                                        .debug_selector(|| "getting-started".into())
+                                        .text_color(p.accent)
+                                        .on_click(cx.listener(|b, _, _, cx| {
+                                            b.guide = true;
+                                            cx.notify()
+                                        })),
+                                )
+                                .child(self.problem_report_button(p, cx)),
                         ),
                 )
                 .map(|body| {

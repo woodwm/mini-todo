@@ -14,6 +14,7 @@ mod external;
 mod notifications;
 #[cfg(target_os = "macos")]
 mod promises;
+mod report;
 mod updates;
 
 use bearing_core::{Workspace, application, domain, reader};
@@ -68,6 +69,7 @@ fn main() -> Result<(), String> {
     let base = dirs::data_local_dir().ok_or("Cannot find application data directory")?;
     let dir = launch.profile.directory(&base);
     Workspace::set_app_data_dir(dir.clone()).map_err(|e| e.to_string())?;
+    report::Log::in_dir(&dir).record_panics();
     let day = board::today_date();
     let db =
         Workspace::open(&dir, launch.profile == Profile::Demo, day).map_err(|e| e.to_string())?;
@@ -137,6 +139,7 @@ fn main() -> Result<(), String> {
                         board.start_reminders(cx);
                     }
                     if let Some(error) = backup_error {
+                        board.record_problem(report::Operation::Backup, Some(error.kind()));
                         board.error = Some(format!("Backup failed: {error}"));
                     }
                     board

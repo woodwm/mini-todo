@@ -56,7 +56,8 @@ impl Board {
                             cx.quit();
                         }
                     })),
-                );
+                )
+                .child(self.problem_report_button(p, cx));
         div()
             .size_full()
             .bg(p.paper)

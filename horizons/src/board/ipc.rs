@@ -1,4 +1,5 @@
 use super::*;
+use crate::report::Operation;
 use std::path::Path;
 
 type Snapshot = Result<(Vec<Item>, Vec<Project>), bearing_core::WorkspaceError>;
@@ -15,6 +16,7 @@ impl Board {
         });
         let Ok(listener) = listener else {
             eprintln!("Bearing CLI connection unavailable");
+            self.record_problem(Operation::CommandLine, None);
             return;
         };
         self.ipc_listener = Some(listener);
@@ -120,7 +122,10 @@ impl Board {
                     }
                 }
                 // The commit is durable. Block edits against the old view but allow quit.
-                Err(_) => self.require_reload(settings::Recovery::External),
+                Err(e) => {
+                    self.record_problem(Operation::Reload, Some(e.kind()));
+                    self.require_reload(settings::Recovery::External)
+                }
             }
         }
         self.operations.finish();
