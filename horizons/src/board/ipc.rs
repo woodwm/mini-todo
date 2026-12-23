@@ -80,7 +80,7 @@ impl Board {
         {
             return Err(Refusal::Busy);
         }
-        #[cfg(target_os = "macos")]
+        #[cfg(any(target_os = "macos", target_os = "windows"))]
         if self.promised_email.is_some() {
             return Err(Refusal::Busy);
         }

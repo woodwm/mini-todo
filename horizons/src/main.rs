@@ -12,7 +12,7 @@ mod eventkit;
 mod external;
 #[cfg(target_os = "macos")]
 mod notifications;
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "windows"))]
 mod promises;
 mod report;
 mod updates;
@@ -157,7 +157,7 @@ fn main() -> Result<(), String> {
                     }
                     false
                 });
-                #[cfg(target_os = "macos")]
+                #[cfg(any(target_os = "macos", target_os = "windows"))]
                 promises::install(window, cx, board.downgrade());
                 board::capture::install(cx, board.downgrade());
                 #[cfg(all(target_os = "macos", feature = "preview"))]

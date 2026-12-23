@@ -338,7 +338,7 @@ pub struct Board {
     deadline_apply: FocusHandle,
     commands: Commands,
     history_scroll: ScrollHandle,
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", target_os = "windows"))]
     pub(crate) promised_email: Option<crate::promises::Delivery>,
     pub(crate) error: Option<String>,
 }
@@ -489,7 +489,7 @@ impl Board {
             move_notice: None,
             details_width: 440.,
             position: point(px(0.), px(0.)),
-            #[cfg(target_os = "macos")]
+            #[cfg(any(target_os = "macos", target_os = "windows"))]
             promised_email: None,
             ipc_listener: None,
             error: None,

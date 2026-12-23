@@ -57,7 +57,7 @@ impl Board {
                 let path = path.clone();
                 executor.spawn(async move { crate::email::read(&path) })
             }
-            #[cfg(target_os = "macos")]
+            #[cfg(any(target_os = "macos", target_os = "windows"))]
             [] if self.promised_email.is_some() => {
                 let delivery = self.promised_email.take().unwrap();
                 let timeout = executor.timer(std::time::Duration::from_secs(30));
@@ -70,7 +70,7 @@ impl Board {
                     .detach();
                 executor.spawn(async move {
                     delivery.recv().await.unwrap_or(Err(
-                        "Outlook did not deliver the email. Try dropping an .eml file from Finder.",
+                        "The mail app did not deliver the email. Try saving it as a file and dropping that.",
                     ))
                 })
             }

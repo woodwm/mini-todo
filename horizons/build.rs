@@ -38,6 +38,7 @@ fn main() {
             .flag("-fobjc-arc")
             .flag("-fblocks")
             .compile("horizons_promises");
+        println!("cargo:rustc-link-lib=framework=ApplicationServices");
         println!("cargo:rustc-link-lib=framework=AppKit");
     }
 }

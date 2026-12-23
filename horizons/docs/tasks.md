@@ -62,9 +62,9 @@ Before quitting or restoring a backup, resume and save any drafts you need. To p
 
 ## Create a task from email
 
-Drag one message from Outlook for Mac onto Backlog, a planning column, a calendar date, an hour slot or a board column. Drop on a board name to use its first column. If Outlook does not offer a file, drag the message to Finder first, then drop the resulting `.eml` file into Bearing.
+Drag one message from Outlook for Mac or Windows onto Backlog, a planning column, a calendar date, an hour slot or a board column. Drop on a board name to use its first column. If a message does not arrive, drag it to Finder or File Explorer first, then drop the resulting `.eml` or `.msg` file into Bearing. Other mail apps work when they offer the dragged message in either format.
 
-The subject becomes the title. The sender, sent date and message become one editable Markdown note. Import uses the HTML body when available and falls back to plain text. Headings, lists, emphasis, quotations and web links are supported. Complex layouts are simplified. Scripts, remote images and attachments are skipped. Import is local and leaves the original email alone. A second drop creates another task. The limits are 25 MiB per message, 128 KiB of notes and 2 KiB for the title.
+The subject becomes the title. The sender, sent date and message become one editable Markdown note. Import uses the HTML body when available and falls back to plain text, which some `.msg` files are limited to. Headings, lists, emphasis, quotations and web links are supported. Complex layouts are simplified. Scripts, remote images and attachments are skipped. Import is local and leaves the original email alone. A second drop creates another task. The limits are 25 MiB per message, 128 KiB of notes and 2 KiB for the title.
 
 ## Task details
 
