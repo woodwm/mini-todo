@@ -323,7 +323,7 @@ impl Board {
             .bg(p.paper)
             .border_color(p.line)
             .text_color(if w.is_window_active() { p.ink } else { p.muted })
-            .text_size(px(13.))
+            .text_detail()
             .child(
                 div()
                     .flex()
@@ -441,7 +441,7 @@ impl Board {
             .flex_col()
             .p_1()
             .bg(p.paper)
-            .text_size(px(13.))
+            .text_detail()
             .rounded_lg()
             .border_1()
             .border_color(p.line)
@@ -501,7 +501,7 @@ impl Board {
                     .child(div().flex_1())
                     .child(
                         div()
-                            .text_xs()
+                            .text_caption()
                             .when(available && !active, |s| s.text_color(p.muted))
                             .child(hint),
                     )

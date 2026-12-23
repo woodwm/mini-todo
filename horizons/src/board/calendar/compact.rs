@@ -58,7 +58,7 @@ impl Board {
                     .flex()
                     .items_center()
                     .h(px(if height < 500. { 19. } else { 26. }))
-                    .text_xs()
+                    .text_caption()
                     .text_color(p.muted)
                     .child(div().w(px(WEEK_WIDTH)))
                     .children(
@@ -179,7 +179,7 @@ impl Board {
                     } else {
                         p.muted
                     })
-                    .when(!daily, |s| s.text_xs())
+                    .when(!daily, |s| s.text_detail())
                     .when(selected_week, |s| {
                         s.text_color(p.accent).font_weight(FontWeight::SEMIBOLD)
                     })

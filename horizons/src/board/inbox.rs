@@ -164,7 +164,7 @@ impl Board {
             .p_2()
             .text_color(p.muted)
             .hover(move |s| s.bg(p.wash).text_color(p.accent))
-            .when(planner, |s| s.text_sm().text_color(p.muted.opacity(0.93)))
+            .when(planner, |s| s.text_body().text_color(p.muted.opacity(0.93)))
             .child(text)
             .when(ended, |s| {
                 s.child(div().debug_selector(move || format!("inline-add-ended-{:?}", place.lane)))

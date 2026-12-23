@@ -12,7 +12,7 @@ impl Board {
             self.action("Clear date", p, cx, Self::clear_date)
                 .track_focus(&plan.clear)
                 .debug_selector(|| "clear-date".into())
-                .text_xs()
+                .text_detail()
                 .text_color(p.accent)
         });
         // Day shares its line with the end date controls.
@@ -75,7 +75,7 @@ impl Board {
                         .flex()
                         .items_center()
                         .when(plan.picking_end, |s| {
-                            s.child(div().text_xs().child("Select the last day"))
+                            s.child(div().text_detail().child("Select the last day"))
                                 .child(div().flex_1())
                         })
                         .child(
@@ -98,7 +98,7 @@ impl Board {
                                 }
                             })
                             .debug_selector(|| "choose-end-date".into())
-                            .text_xs()
+                            .text_detail()
                             .text_color(p.accent),
                         )
                         .when(plan.extra_days > 0 && !plan.picking_end, |s| {
@@ -113,7 +113,7 @@ impl Board {
                                         cx.notify();
                                     }
                                 })
-                                .text_xs()
+                                .text_detail()
                                 .text_color(p.muted),
                             )
                         })

@@ -29,7 +29,7 @@ fn option(
     p: Palette,
 ) -> Stateful<Div> {
     ui::secondary(id, label, p)
-        .text_xs()
+        .text_detail()
         .bg(p.wash)
         .aria_toggled(if active {
             Toggled::True
@@ -303,7 +303,7 @@ impl Board {
             }
             cx.notify();
         }));
-        let section = div().flex().flex_col().gap_1().text_xs().child(row);
+        let section = div().flex().flex_col().gap_1().text_detail().child(row);
         let Some((_, field)) = field else {
             return section;
         };

@@ -34,6 +34,8 @@ fn calendar_heading(date: NaiveDate) -> String {
 
 const CELL_MIN: f32 = 76.;
 const ENTRY_HEIGHT: f32 = 25.;
+/// A narrower day gives its whole width to task titles and leaves out their times.
+const TIMED_WIDTH: f32 = 150.;
 
 fn cell_limit(height: f32, count: usize) -> usize {
     // 22 px date header, two borders and 4 px padding. Reserve the 'more'
@@ -124,7 +126,7 @@ pub(super) fn drag_preview(window: &Window, label: String) -> impl IntoElement +
                 .shadow_sm()
                 .opacity(0.94)
                 .text_color(p.ink)
-                .text_size(px(12.))
+                .text_detail()
                 .line_height(px(24.))
                 .truncate()
                 .child(label),
@@ -192,7 +194,7 @@ impl Board {
             .flex()
             .items_center()
             .h(px(28.))
-            .text_xs()
+            .text_detail()
             .text_color(p.muted)
             .child(arrow(-1))
             .child(
@@ -322,6 +324,7 @@ impl Board {
         place: Placement,
         extent: f32,
         horizontal: bool,
+        timed: bool,
         p: Palette,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
@@ -417,7 +420,7 @@ impl Board {
                             .role(Role::Button)
                             .aria_label(format!("Open {name}"))
                             .cursor_pointer()
-                            .text_size(px(12.))
+                            .text_detail()
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_color(if current {
                                 p.accent
@@ -466,7 +469,7 @@ impl Board {
                             .role(Role::Button)
                             .aria_label(format!("Add task for {name}"))
                             .tab_index(0)
-                            .text_xs()
+                            .text_detail()
                             .text_color(p.accent)
                             .cursor_pointer()
                             .opacity(0.)
@@ -503,6 +506,10 @@ impl Board {
                     .block
                     .filter(|_| range.is_none())
                     .map(|(start, _)| format!("{:02}:{:02}", start / 60, start % 60));
+                let hint = match &time {
+                    Some(time) if !timed => format!("{} · {time}", item.title),
+                    _ => item.title.clone(),
+                };
                 div()
                     .flex()
                     .items_center()
@@ -526,9 +533,9 @@ impl Board {
                             .flex()
                             .items_center()
                             .gap_1()
-                            .text_size(px(12.))
+                            .text_detail()
                             .cursor_pointer()
-                            .tooltip(planning::hint(item.title.clone()))
+                            .tooltip(planning::hint(hint))
                             .when(item.done, |s| s.text_color(p.muted))
                             .hover(move |s| s.text_color(p.accent))
                             .child(
@@ -539,11 +546,12 @@ impl Board {
                                     .when(item.done, |s| s.line_through())
                                     .child(title),
                             )
-                            .when_some(time, |s, time| {
+                            .when_some(time.filter(|_| timed), |s, time| {
                                 s.child(
                                     div()
+                                        .debug_selector(|| "calendar-time".into())
                                         .flex_shrink_0()
-                                        .text_size(px(10.))
+                                        .text_caption()
                                         .text_color(p.muted)
                                         .when(item.done, |s| s.line_through())
                                         .child(time),
@@ -575,7 +583,7 @@ impl Board {
                         .aria_label(format!("Show {} more tasks for {name}", count - limit))
                         .px_1()
                         .cursor_pointer()
-                        .text_xs()
+                        .text_detail()
                         .text_color(p.accent)
                         .child(format!("+{} more", count - limit))
                         .on_click(cx.listener(move |this, e: &ClickEvent, _, cx| {
@@ -604,7 +612,7 @@ impl Board {
                     .flex_shrink_0()
                     .child(self.period_heading(
                         calendar_heading(self.selected),
-                        if compact { 22. } else { 26. },
+                        if compact { HEADING } else { DISPLAY },
                         p,
                         w,
                         cx,
@@ -640,6 +648,8 @@ impl Board {
                 );
         }
         let rows = weeks(self.selected);
+        // Seven days and the week goals share the width inside the page padding.
+        let timed = (width - 24.) / 8. >= TIMED_WIDTH;
         // App toolbar, month navigation, goal strip and weekday headings.
         let mut reserved = 48. + 48. + 42. + 28.;
         if !self.selection.ids.is_empty() && self.editors.panel.is_none() {
@@ -654,24 +664,30 @@ impl Board {
                 Placement::new(Horizon::Month, self.selected),
                 width,
                 true,
+                false,
                 p,
                 cx,
             )))
             .child(
-                div().flex().py_1().text_xs().text_color(p.muted).children(
-                    [
-                        "Mon",
-                        "Tue",
-                        "Wed",
-                        "Thu",
-                        "Fri",
-                        "Sat",
-                        "Sun",
-                        "Week goals",
-                    ]
-                    .into_iter()
-                    .map(|label| div().flex_1().px_2().child(label)),
-                ),
+                div()
+                    .flex()
+                    .py_1()
+                    .text_caption()
+                    .text_color(p.muted)
+                    .children(
+                        [
+                            "Mon",
+                            "Tue",
+                            "Wed",
+                            "Thu",
+                            "Fri",
+                            "Sat",
+                            "Sun",
+                            "Week goals",
+                        ]
+                        .into_iter()
+                        .map(|label| div().flex_1().px_2().child(label)),
+                    ),
             )
             .child(
                 div()
@@ -711,11 +727,12 @@ impl Board {
                                             ),
                                             height,
                                             false,
+                                            timed,
                                             p,
                                             cx,
                                         )
                                     }))
-                                    .child(self.cell(week, height, false, p, cx)),
+                                    .child(self.cell(week, height, false, timed, p, cx)),
                             )
                     })),
             )
@@ -1017,5 +1034,26 @@ fn lane_picker_stays_below_the_header_without_resizing_the_lane() {
         board.update(cx, |b, _| {
             assert_eq!(b.periods[Horizon::Week as usize], today)
         });
+    }
+}
+
+#[cfg(all(test, debug_assertions, target_os = "macos", feature = "preview"))]
+#[::core::prelude::v1::test]
+fn narrow_days_leave_out_task_times() {
+    let root = tempfile::tempdir().unwrap();
+    let db = Workspace::open(root.path(), true, today_date()).unwrap();
+    let (items, projects) = db.read_snapshot(true).unwrap();
+    let mut app = TestAppContext::single();
+    app.update(gpui_kit::init);
+    let (board, cx) = app.add_window_view(|w, cx| Board::new(db, items, projects, true, w, cx));
+    board.update(cx, |b, _| b.page = Page::CalendarGrid);
+    // Seven days, the week goals, the page padding and the sidebar.
+    let enough = TIMED_WIDTH * 8. + 24. + SIDEBAR_WIDTH;
+    for (width, timed) in [(1180., false), (enough - 1., false), (enough, true)] {
+        cx.simulate_resize(size(px(width), px(900.)));
+        cx.update(|w, cx| w.draw(cx).clear(cx));
+        assert!(cx.debug_bounds("calendar-entry").is_some());
+        let time = cx.debug_bounds("calendar-time");
+        assert_eq!(time.is_some(), timed, "{width}");
     }
 }

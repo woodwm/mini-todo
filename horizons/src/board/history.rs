@@ -91,7 +91,7 @@ impl Board {
                             .debug_selector(move || format!("undo-time-{i}"))
                             .flex_none()
                             .whitespace_nowrap()
-                            .text_xs()
+                            .text_detail()
                             .font_weight(FontWeight::NORMAL)
                             .text_color(p.muted)
                             .child(time),
@@ -119,14 +119,14 @@ impl Board {
                     )
                     .child(
                         div()
-                            .text_xs()
+                            .text_detail()
                             .text_color(p.muted)
                             .child("This session · Newest first"),
                     ),
             )
             .child(
                 div()
-                    .text_sm()
+                    .text_body()
                     .text_color(p.muted)
                     .child("Select a change to undo it and all newer changes."),
             )
@@ -139,7 +139,7 @@ impl Board {
                     .children(rows),
             )
             .when_some(self.error.clone(), |s, e| {
-                s.child(div().text_xs().text_color(p.accent).child(e))
+                s.child(div().text_detail().text_color(p.accent).child(e))
             })
             .child(
                 ui::footer(p)

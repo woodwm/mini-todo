@@ -27,9 +27,8 @@ impl Board {
                     .px_1()
                     .child(
                         div()
-                            .font_family("Georgia")
-                            .text_size(px(18.))
-                            .line_height(px(24.))
+                            .serif()
+                            .text_title()
                             .min_w_0()
                             .truncate()
                             .child(planning::day_label(self.selected, today_date())),
@@ -38,7 +37,7 @@ impl Board {
                     .when(!empty, |s| {
                         s.child(
                             div()
-                                .text_xs()
+                                .text_detail()
                                 .text_color(p.muted)
                                 .flex_shrink_0()
                                 .child(format!("{open} open · {done} done")),
@@ -70,7 +69,7 @@ impl Board {
                                 .px_2()
                                 .py_2()
                                 .text_color(p.muted)
-                                .text_sm()
+                                .text_body()
                                 .child("No tasks planned for this day."),
                         )
                     })
@@ -105,7 +104,7 @@ impl Board {
             .cursor_pointer()
             .flex_shrink_0()
             .text_color(p.accent)
-            .text_sm()
+            .text_body()
             .px_2()
             .py_1()
             .rounded_md()
@@ -152,7 +151,7 @@ impl Board {
                 .h(px(30.))
                 .px_2()
                 .rounded_md()
-                .text_sm()
+                .text_body()
                 .text_color(p.ink)
                 .bg(p.wash)
                 .cursor_pointer()

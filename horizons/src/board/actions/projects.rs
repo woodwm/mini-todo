@@ -161,7 +161,7 @@ impl Board {
                         .email_drop(Destination::Board(id, None), p, cx)
                         .px_2()
                         .h(px(32.))
-                        .text_sm()
+                        .text_body()
                         .cursor_pointer()
                         .truncate()
                         .rounded_md()
@@ -232,9 +232,8 @@ impl Board {
                     .flex_1()
                     .min_w_0()
                     .truncate()
-                    .font_family("Georgia")
-                    .text_size(px(25.))
-                    .line_height(px(34.))
+                    .serif()
+                    .text_display()
                     .child(self.project_name(id).to_string()),
             )
             .when(!self.lists.contains(&id), |s| {
@@ -286,7 +285,7 @@ impl Board {
             .gap_2()
             .items_center()
             .mb_3()
-            .text_xs()
+            .text_detail()
             .text_color(p.muted)
             .child(self.badge(id))
             .child(format!("{done} of {total} done"));

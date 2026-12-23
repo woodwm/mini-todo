@@ -59,7 +59,7 @@ impl Board {
                 )
                 .child(ui::field(field, self.busy(), p))
                 .when_some(self.error.clone(), |s, e| {
-                    s.child(div().text_xs().text_color(p.accent).child(e))
+                    s.child(div().text_detail().text_color(p.accent).child(e))
                 })
                 .child(
                     self.dialog_actions(
@@ -146,7 +146,7 @@ impl Board {
             .flex_col()
             .gap_2()
             .child(div().font_weight(FontWeight::SEMIBOLD).child(title))
-            .child(div().text_sm().text_color(p.muted).child(detail))
+            .child(div().text_body().text_color(p.muted).child(detail))
             .child(self.dialog_actions(action, p, cx))
     }
 
@@ -177,7 +177,7 @@ impl Board {
         let done = item.done;
         body.child(
             div()
-                .text_xs()
+                .text_detail()
                 .text_color(p.muted)
                 .truncate()
                 .child(item.title.clone()),

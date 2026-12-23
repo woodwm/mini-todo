@@ -444,7 +444,7 @@ impl Board {
             .p_2()
             .rounded_md()
             .bg(p.wash)
-            .text_xs();
+            .text_detail();
         if let Some(error) = &c.preference_error {
             body = body
                 .child(div().text_color(p.accent).child(error.clone()))
@@ -781,7 +781,7 @@ impl Board {
             .flex()
             .items_center()
             .gap_1()
-            .text_xs()
+            .text_detail()
             .children(options)
             .child(
                 div()
@@ -841,7 +841,7 @@ impl Board {
             .flex_col()
             .flex_shrink_0()
             .mb_1()
-            .text_xs()
+            .text_detail()
             .child(header);
         if let Some(error) = &c.error {
             controls = controls.child(div().text_color(p.accent).child(error.clone()));

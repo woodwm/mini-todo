@@ -199,7 +199,7 @@ impl Board {
                         }
                     })
                     .debug_selector(|| "clear-deadline".into())
-                    .text_xs()
+                    .text_detail()
                     .text_color(p.accent),
                 )
             })
@@ -226,7 +226,7 @@ impl Board {
                     body.child(ui::field(field, self.busy(), p))
                 }
                 .when_some(self.error.clone(), |s, e| {
-                    s.child(div().text_xs().text_color(p.accent).child(e))
+                    s.child(div().text_detail().text_color(p.accent).child(e))
                 })
                 .child(self.dialog_actions(submit, p, cx));
                 if deadline {
@@ -286,7 +286,7 @@ impl Board {
                         .font_weight(FontWeight::SEMIBOLD)
                         .child(format!("Delete “{}”?", self.column(id, col).name)),
                 )
-                .child(div().text_sm().text_color(p.muted).child(format!(
+                .child(div().text_body().text_color(p.muted).child(format!(
                     "Its cards will move to “{}” and keep their dates.",
                     next.name
                 )))
@@ -430,7 +430,6 @@ impl Board {
                         .flex_1()
                         .min_w_0()
                         .pt(px(2.))
-                        .font_weight(FontWeight::MEDIUM)
                         .child(ui::task_title(item, p)),
                 ),
             )
@@ -438,7 +437,7 @@ impl Board {
                 s.child(
                     div()
                         .mt_1()
-                        .text_xs()
+                        .text_detail()
                         .text_color(p.muted)
                         .child(info.join(" · ")),
                 )
@@ -447,7 +446,7 @@ impl Board {
                 s.child(
                     div()
                         .mt_1()
-                        .text_xs()
+                        .text_detail()
                         .text_color(if day < today_date() && !item.done {
                             p.accent
                         } else {
@@ -460,7 +459,7 @@ impl Board {
                 s.child(
                     div()
                         .mt_2()
-                        .text_xs()
+                        .text_detail()
                         .text_color(p.muted)
                         .child(rows::subtask_progress(done, total)),
                 )
@@ -476,7 +475,7 @@ impl Board {
                         ))
                         .tooltip(planning::hint(child.title.clone()))
                         .mt_1()
-                        .text_xs()
+                        .text_detail()
                         .line_clamp(2)
                         .text_color(p.muted)
                         .child(format!(
@@ -580,7 +579,7 @@ impl Board {
                     .ml(px(2.))
                     .flex_shrink_0()
                     .text_color(p.muted)
-                    .text_xs()
+                    .text_detail()
                     .child(count.to_string()),
             )
     }

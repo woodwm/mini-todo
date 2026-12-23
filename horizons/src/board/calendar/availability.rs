@@ -44,7 +44,7 @@ impl Board {
         Some(
             ui::secondary("availability-status", label, p)
                 .aria_label(format!("{label}. Open calendar settings"))
-                .text_xs()
+                .text_detail()
                 .when(!calendar.loading, |s| s.text_color(p.accent))
                 .on_click(cx.listener(|b, _, w, cx| b.open_calendar_settings(w, cx))),
         )
@@ -112,7 +112,7 @@ impl Board {
                 .flex_shrink_0()
                 .rounded_md()
                 .cursor_pointer()
-                .text_xs()
+                .text_detail()
                 .text_color(p.muted)
                 .hover(move |s| s.bg(p.line).text_color(p.ink))
                 .when(grid, |s| s.h(px(20.)))

@@ -32,7 +32,7 @@ impl Board {
                     .child("Restore this backup?"),
             )
             .child(backup_label(&path))
-            .child(div().text_sm().text_color(p.muted).child(warning))
+            .child(div().text_body().text_color(p.muted).child(warning))
             .child(
                 self.dialog_actions(
                     ui::danger("restore-backup", "Restore backup", p).on_click(

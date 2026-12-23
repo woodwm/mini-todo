@@ -113,7 +113,7 @@ impl Board {
             .gap_2()
             .px_1()
             .py_1()
-            .text_sm()
+            .text_body()
             .child(
                 div()
                     .flex()
@@ -134,7 +134,7 @@ impl Board {
                             .flex()
                             .gap_1()
                             .items_center()
-                            .text_xs()
+                            .text_detail()
                             .when(start.is_some(), |s| {
                                 s.children([("15m", 15), ("30m", 30), ("1h", 60), ("2h", 120)].map(
                                     |(label, duration)| {

@@ -147,7 +147,8 @@ impl Board {
                             .child(
                                 div()
                                     .debug_selector(|| "period-heading-label".into())
-                                    .font_family("Georgia")
+                                    .serif()
+                                    // Own size: callers pass a size from the type scale.
                                     .text_size(px(font_size))
                                     .line_height(px(font_size + 6.))
                                     .min_w_0()

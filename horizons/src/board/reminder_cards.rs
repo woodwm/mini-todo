@@ -83,7 +83,7 @@ impl Render for Card {
                     .justify_between()
                     .child(
                         div()
-                            .text_xs()
+                            .text_detail()
                             .text_color(p.accent)
                             .font_weight(FontWeight::SEMIBOLD)
                             .child("Bearing  ·  Reminder"),
@@ -99,7 +99,7 @@ impl Render for Card {
             .child(
                 div()
                     .truncate()
-                    .text_sm()
+                    .text_body()
                     .text_color(p.muted)
                     .child(self.alert.body.clone()),
             )

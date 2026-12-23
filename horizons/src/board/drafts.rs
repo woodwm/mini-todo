@@ -386,7 +386,7 @@ impl Board {
                 cx.notify();
             }))
             .child(format!("Unsubmitted drafts ({})", rows.len()))
-            .child(div().text_sm().text_color(p.muted).child(if restoring {
+            .child(div().text_body().text_color(p.muted).child(if restoring {
                 "↑ ↓ Select · Return Resume · Esc Cancel"
             } else {
                 "↑ ↓ Select · Return Resume · Delete Discard · Esc Cancel"
@@ -394,7 +394,7 @@ impl Board {
             .when_some(confirm, |s, label| {
                 s.child(
                     div()
-                        .text_sm()
+                        .text_body()
                         .child(format!("Ctrl+Shift+Return · {label}")),
                 )
             })

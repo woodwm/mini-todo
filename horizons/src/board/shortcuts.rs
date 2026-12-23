@@ -63,7 +63,7 @@ impl Board {
                         .min_w(px(24.))
                         .px_1()
                         .text_center()
-                        .text_xs()
+                        .text_caption()
                         .child(key)
                 }))
         };
@@ -71,7 +71,7 @@ impl Board {
             div()
                 .mt_3()
                 .mb_1()
-                .text_xs()
+                .text_detail()
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(p.muted)
                 .child(label)
@@ -93,7 +93,7 @@ impl Board {
                 .border_color(p.line)
                 .shadow_lg()
                 .p_4()
-                .text_sm()
+                .text_body()
                 .child(
                     div()
                         .flex()
@@ -106,7 +106,7 @@ impl Board {
                         )
                         .child(
                             self.action("×", p, cx, |b, _, cx| b.dismiss_shortcuts(cx))
-                                .text_lg()
+                                .text_title()
                                 .tooltip(planning::hint("Close shortcuts · Esc")),
                         ),
                 )
@@ -135,7 +135,7 @@ impl Board {
                     card.child(row("File, Edit, View, Help", &["Alt", "F / E / V / H"]))
                 })
                 .child(heading("Task lists"))
-                .child(div().text_xs().text_color(p.muted).mb_1().child(
+                .child(div().text_detail().text_color(p.muted).mb_1().child(
                     "Backlog, Agenda and Completed. Press Esc to leave the input field first.",
                 ))
                 .child(row("Navigate", &["↑", "↓"]))

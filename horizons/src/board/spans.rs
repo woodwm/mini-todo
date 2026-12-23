@@ -130,7 +130,7 @@ impl Board {
                     .w(px(10.))
                     .h_full()
                     .flex_shrink_0()
-                    .text_xs()
+                    .text_detail()
                     .text_color(p.muted)
                     .when(clipped, |s| s.child(if left { "‹" } else { "›" }))
                     .when(!clipped, |s| {
@@ -168,7 +168,7 @@ impl Board {
                                     .flex_1()
                                     .min_w_0()
                                     .truncate()
-                                    .text_size(px(13.))
+                                    .text_detail()
                                     .line_height(px(26.))
                                     .when(item.done, |s| s.line_through().text_color(p.muted))
                                     .cursor_pointer()

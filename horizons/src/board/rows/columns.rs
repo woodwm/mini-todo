@@ -5,7 +5,7 @@ use super::content::{DeadlineLine, ScheduleLine, Subtasks};
 use crate::board::{Palette, *};
 
 /// The narrowest page that leaves a title room beside its three details.
-pub(in crate::board) const ALIGNED_WIDTH: f32 = 820.;
+pub(in crate::board) const ALIGNED_WIDTH: f32 = 850.;
 
 pub(super) struct Details {
     pub deadline: Option<DeadlineLine>,
@@ -22,10 +22,10 @@ impl Details {
                 .debug_selector(move || format!("list-{name}-{id}"))
                 .w(px(width))
                 .flex_shrink_0()
-                .text_xs()
+                .text_detail()
                 .text_color(p.muted)
         };
-        let plan = cell("plan", 200.)
+        let plan = cell("plan", 216.)
             .flex()
             .flex_wrap()
             .gap_x_2()
@@ -37,12 +37,12 @@ impl Details {
                         .child(line.text),
                 )
             });
-        let deadline = cell("deadline", 140.).when_some(self.deadline, |s, line| {
+        let deadline = cell("deadline", 148.).when_some(self.deadline, |s, line| {
             s.when(line.urgent, |s| s.text_color(p.accent))
                 .child(line.text)
         });
         let subtasks =
-            cell("subtasks", 104.).when_some(self.subtasks, |s, subtasks| s.child(subtasks.label));
+            cell("subtasks", 112.).when_some(self.subtasks, |s, subtasks| s.child(subtasks.label));
         [plan, deadline, subtasks]
     }
 }

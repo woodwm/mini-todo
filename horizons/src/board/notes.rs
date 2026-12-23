@@ -70,6 +70,7 @@ impl Board {
                 .size(px(20.))
                 .text_center()
                 .line_height(px(20.))
+                // Own size: a glyph used as an icon.
                 .text_size(px(15.))
                 .text_color(p.muted)
                 .opacity(0.)
@@ -89,7 +90,7 @@ impl Board {
         let place = place.period_start();
         let line = div()
             .min_w_0()
-            .text_size(px(13.))
+            .text_detail()
             .line_height(px(20.))
             .text_color(p.ink);
         if let Some(field) = self.editing_note(place) {
@@ -117,7 +118,7 @@ impl Board {
                             .appearance(false)
                             .bordered(false)
                             .h(px(20.))
-                            .text_size(px(13.)),
+                            .text_detail(),
                     ),
             );
         }

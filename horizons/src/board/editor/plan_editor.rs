@@ -34,7 +34,7 @@ impl Board {
                         .gap_2()
                         .px_2()
                         .py_1()
-                        .text_xs()
+                        .text_detail()
                         .text_color(p.muted)
                         .child(icon("folder", p.muted))
                         .child(

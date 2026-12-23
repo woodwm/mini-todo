@@ -81,14 +81,19 @@ impl Board {
                     .gap_2()
                     .child(
                         div()
-                            .font_family("Georgia")
+                            .serif()
                             .when(current, |s| s.text_color(p.accent))
-                            .text_size(px(if stacked { 17. } else { 21. }))
-                            .line_height(px(30.))
+                            .map(|s| {
+                                if stacked {
+                                    s.text_title()
+                                } else {
+                                    s.text_heading()
+                                }
+                            })
                             .child(format!("Week {}", monday.iso_week().week())),
                     )
                     .when(stacked, |s| {
-                        s.child(div().text_sm().text_color(p.muted).child(range.clone()))
+                        s.child(div().text_body().text_color(p.muted).child(range.clone()))
                     })
                     .child(div().flex_1())
                     .child(
@@ -100,12 +105,12 @@ impl Board {
                             .child("›"),
                     ),
             )
-            .when(!stacked, |s| s.child(div().text_xs().child(range)))
+            .when(!stacked, |s| s.child(div().text_detail().child(range)))
             .when(align_notes || self.has_note(place), |s| {
                 s.child(self.note_line(place, p, cx).h(px(20.)))
             })
             .when_some(label, |s, label| {
-                s.child(div().text_color(p.muted).text_xs().mt_1().child(label))
+                s.child(div().text_color(p.muted).text_detail().mt_1().child(label))
             })
             .on_click(
                 cx.listener(move |this, _, w, cx| this.open_planner(Page::Week, target, w, cx)),

@@ -67,8 +67,7 @@ impl Render for TimelineHint {
             .debug_selector(|| "fit-timeline-hint".into())
             .bg(rgb(0x292c36))
             .text_color(rgb(0xffffff))
-            .text_size(px(14.))
-            .line_height(px(20.))
+            .text_body()
             .max_w(px(320.))
             .rounded_md()
             .px_2()
@@ -110,7 +109,7 @@ fn fit_block(
         let stacked = size.height >= FIT_LINE_HEIGHT * 2. && size.width >= px(96.);
         let inline = !stacked && size.width >= px(320.);
         let time = time
-            .text_size(px(12.))
+            .text_caption()
             .line_height(line)
             .debug_selector(|| "fit-timeline-time".into());
         let (below, beside) = if stacked {
@@ -128,11 +127,13 @@ fn fit_block(
             .flex_col()
             .when(size.height < FIT_LINE_HEIGHT * 2., |s| s.justify_center())
             .px_1()
-            .text_size(px(if size.height < FIT_LINE_HEIGHT {
-                12.
-            } else {
-                14.
-            }))
+            .map(|s| {
+                if size.height < FIT_LINE_HEIGHT {
+                    s.text_detail()
+                } else {
+                    s.text_body()
+                }
+            })
             .line_height(line)
             .child(
                 div()
@@ -351,7 +352,7 @@ impl Board {
             .gap_1()
             .child(
                 div()
-                    .text_xs()
+                    .text_detail()
                     .text_color(p.muted)
                     .child("Repeat after completion"),
             )
@@ -535,7 +536,7 @@ impl Board {
             })
             .when(cx.has_active_drag(), |s| {
                 s.text_color(p.ink.opacity(0.))
-                    .text_xs()
+                    .text_detail()
                     .pl_2()
                     .child(clock(start))
             })
@@ -574,7 +575,7 @@ impl Board {
             ));
         }
         let time = div()
-            .text_xs()
+            .text_detail()
             .text_color(
                 if !item.done && item.deadline.is_some_and(|day| day <= today_date()) {
                     p.accent
@@ -647,7 +648,7 @@ impl Board {
                             s.child(
                                 div()
                                     .id(("busy-overlap", id as u64))
-                                    .text_xs()
+                                    .text_detail()
                                     .text_color(p.accent)
                                     .tooltip(planning::hint("Overlaps busy calendar time"))
                                     .child("⚠"),
@@ -727,7 +728,7 @@ impl Board {
             )
             .into_any_element()
         } else {
-            card.text_xs()
+            card.text_detail()
                 .child(
                     div()
                         .flex()
@@ -765,7 +766,7 @@ impl Board {
                     .debug_selector(|| "calendar-all-day".into())
                     .cursor_pointer()
                     .py_1()
-                    .text_xs()
+                    .text_detail()
                     .text_color(p.muted)
                     .hover(move |s| s.text_color(p.accent))
                     .child(format!(
@@ -838,7 +839,7 @@ impl Board {
                         div()
                             .w(px(TIME_RULER_WIDTH))
                             .relative()
-                            .text_xs()
+                            .text_caption()
                             .text_color(p.muted)
                             .child(
                                 div()
@@ -866,7 +867,7 @@ impl Board {
                         .absolute()
                         .left_0()
                         .bottom_0()
-                        .text_xs()
+                        .text_caption()
                         .line_height(px(13.))
                         .text_color(p.muted)
                         .child(clock(scale.end)),
@@ -1051,7 +1052,7 @@ impl Board {
                     div()
                         .id("more-untimed")
                         .debug_selector(|| "more-untimed".into())
-                        .text_sm()
+                        .text_body()
                         .cursor_pointer()
                         .px_2()
                         .py_1()
@@ -1109,7 +1110,7 @@ impl Board {
                         .when(count == 0, |s| {
                             s.child(
                                 div()
-                                    .text_xs()
+                                    .text_detail()
                                     .p_2()
                                     .text_color(p.muted)
                                     .child("Drop a task here to clear its time."),
@@ -1136,7 +1137,7 @@ impl Board {
                     .flex_shrink_0()
                     .child(self.period_heading(
                         planning::day_label(self.selected, today_date()),
-                        if compact { 20. } else { 25. },
+                        if compact { HEADING } else { DISPLAY },
                         p,
                         w,
                         cx,
@@ -1154,7 +1155,7 @@ impl Board {
                                     p,
                                 )
                                 .debug_selector(|| "day-scale".into())
-                                .text_xs()
+                                .text_detail()
                                 .on_click(cx.listener(
                                     |b, _, _, cx| {
                                         b.timeline_detail = !b.timeline_detail;
@@ -1177,7 +1178,7 @@ impl Board {
                                 .aria_label("Manage calendars")
                                 .debug_selector(|| "calendar-manage".into())
                                 .bg(p.wash)
-                                .text_xs()
+                                .text_detail()
                                 .on_click(
                                     cx.listener(|b, _, w, cx| b.open_calendar_settings(w, cx)),
                                 ),
@@ -1189,7 +1190,7 @@ impl Board {
                     div()
                         .debug_selector(|| "empty-timeline-hint".into())
                         .flex_shrink_0()
-                        .text_xs()
+                        .text_detail()
                         .text_color(p.muted)
                         .pb_1()
                         .child("Drag a task onto the timeline to give it a time."),

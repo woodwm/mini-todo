@@ -106,14 +106,14 @@ impl Board {
                 plan.lane != Horizon::Today && self.item(id).schedule != Schedule::default(),
                 |s| {
                     s.child(
-                        div().text_xs().text_color(p.accent).child(
+                        div().text_detail().text_color(p.accent).child(
                             "Applying this change clears any end date, time or repeat rule.",
                         ),
                     )
                 },
             )
             .when_some(self.error.clone(), |s, e| {
-                s.child(div().text_color(p.accent).text_xs().child(e))
+                s.child(div().text_color(p.accent).text_detail().child(e))
             })
             .child(self.plan_actions(plan, "Apply", p, cx))
     }
@@ -162,7 +162,7 @@ impl Board {
         content
             .child(
                 div()
-                    .font_weight(FontWeight::BOLD)
+                    .font_weight(FontWeight::SEMIBOLD)
                     .child(place.lane.subtitle(place.date)),
             )
             .child(
@@ -219,7 +219,7 @@ impl Board {
                     .id("parent")
                     .cursor_pointer()
                     .text_color(p.muted)
-                    .text_xs()
+                    .text_detail()
                     .child(format!("↳ {}", parent.title))
                     .on_click(
                         cx.listener(move |b, _, w, cx| b.open_related_task(pid, b.position, w, cx)),
@@ -266,7 +266,7 @@ impl Board {
                     )
                     .child(
                         div()
-                            .text_xs()
+                            .text_detail()
                             .text_color(p.muted)
                             .child(i.lane.subtitle(i.period.unwrap_or_else(today_date))),
                     )
@@ -299,7 +299,7 @@ impl Board {
                 )))
             })
             .when_some(self.error.clone(), |s, e| {
-                s.child(div().text_color(p.accent).text_xs().child(e))
+                s.child(div().text_color(p.accent).text_detail().child(e))
             })
             .child(self.plan_actions(&task.plan, "Save", p, cx))
     }

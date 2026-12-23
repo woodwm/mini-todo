@@ -130,6 +130,7 @@ impl TaskRowPreview {
                         .max_h(height)
                         .overflow_hidden()
                         .font(text.font())
+                        // Own size: the drag preview copies the row it was lifted from.
                         .text_size(text.font_size)
                         .line_height(text.line_height)
                         .text_color(text.color)
@@ -169,7 +170,7 @@ impl Render for Hint {
         div()
             .bg(rgb(0x292c36))
             .text_color(rgb(0xffffff))
-            .text_xs()
+            .text_detail()
             .max_w(px(320.))
             .rounded_md()
             .px_2()

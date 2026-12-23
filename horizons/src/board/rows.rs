@@ -88,6 +88,7 @@ impl Board {
             .when(done, |s| {
                 s.bg(p.accent)
                     .text_color(p.paper)
+                    // Own size: the check mark is drawn to fit its circle.
                     .text_size(px(size * 0.7))
                     .line_height(px(size * 0.7))
                     .child("✓")
@@ -207,7 +208,7 @@ impl Board {
                                 .when_some(project, |s, name| {
                                     s.child(
                                         div()
-                                            .text_xs()
+                                            .text_detail()
                                             .text_color(p.muted)
                                             .truncate()
                                             .child(name.to_string()),
@@ -217,7 +218,7 @@ impl Board {
                                     s.child(
                                         div()
                                             .flex_shrink_0()
-                                            .text_xs()
+                                            .text_detail()
                                             .text_color(if missed { p.accent } else { p.muted })
                                             .child(when),
                                     )
@@ -227,7 +228,7 @@ impl Board {
                     .when_some(deadline, |s, line| {
                         s.child(
                             div()
-                                .text_xs()
+                                .text_detail()
                                 .text_color(if line.urgent { p.accent } else { p.muted })
                                 .when(line.truncate, |s| s.truncate())
                                 .child(line.text),
@@ -236,18 +237,18 @@ impl Board {
                     .when_some(schedule, |s, line| {
                         s.child(
                             div()
-                                .text_xs()
+                                .text_detail()
                                 .text_color(if line.emphasized { p.accent } else { p.muted })
                                 .child(line.text),
                         )
                     })
                     .when_some(period, |s, label| {
-                        s.child(div().text_xs().text_color(p.muted).child(label))
+                        s.child(div().text_detail().text_color(p.muted).child(label))
                     })
                     .when_some(project, |s, name| {
                         s.child(
                             div()
-                                .text_xs()
+                                .text_detail()
                                 .text_color(p.muted)
                                 .truncate()
                                 .child(name.to_string()),
@@ -255,7 +256,7 @@ impl Board {
                     })
                     .when_some(parent, |s, parent| {
                         let link = div()
-                            .text_xs()
+                            .text_detail()
                             .text_color(p.accent)
                             .truncate()
                             .child(format!("↗ {}", self.item(parent).title));
@@ -277,13 +278,7 @@ impl Board {
                                 .items_center()
                                 .gap_2()
                                 .mt_1()
-                                .map(|s| {
-                                    if on_board {
-                                        s.text_xs()
-                                    } else {
-                                        s.text_size(px(11.))
-                                    }
-                                })
+                                .text_detail()
                                 .text_color(p.muted)
                                 .when_some(subtasks.bar, |s, share| {
                                     s.child(
@@ -429,9 +424,8 @@ impl Board {
                                                 }))
                                         },
                                     )
-                                    .font_family("Georgia")
-                                    .text_size(px(26.))
-                                    .line_height(px(34.))
+                                    .serif()
+                                    .text_display()
                                     .when(current_day, |s| s.text_color(p.accent))
                                     .child(calendar::relative_title(lane, date, today_date())),
                             )
@@ -443,7 +437,7 @@ impl Board {
                                         .tooltip(planning::hint("Expand today's tasks"))
                                         .flex_shrink_0()
                                         .px_1()
-                                        .text_xs()
+                                        .text_detail()
                                         .text_color(p.muted),
                                 )
                             })
@@ -458,7 +452,7 @@ impl Board {
                                 .h(px(28.))
                                 .flex()
                                 .items_center()
-                                .text_xs()
+                                .text_detail()
                                 .text_color(p.muted)
                                 .child("Anytime"),
                         )
@@ -515,7 +509,7 @@ impl Board {
                                     s.child(
                                         div()
                                             .id(("earlier", lane as usize))
-                                            .text_xs()
+                                            .text_detail()
                                             .text_color(p.accent)
                                             .cursor_pointer()
                                             .p_2()

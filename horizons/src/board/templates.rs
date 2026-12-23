@@ -321,7 +321,7 @@ impl Board {
                             .gap_1()
                             .px_3()
                             .h(px(28.))
-                            .text_sm()
+                            .text_body()
                             .max_w(px(220.))
                             .rounded_md()
                             .cursor_pointer()
@@ -420,7 +420,7 @@ impl Board {
                     .id("blank-board-hint")
                     .min_h_0()
                     .overflow_y_scroll()
-                    .text_sm()
+                    .text_body()
                     .text_color(p.muted)
                     .when(roomy, |s| {
                         s.child(
@@ -509,7 +509,12 @@ impl Board {
                     .when(!stacked, |s| s.flex_1())
                     .child(div().font_weight(FontWeight::SEMIBOLD).child(heading))
                     .when(saving, |s| {
-                        s.child(div().text_xs().text_color(p.muted).child("Template name"))
+                        s.child(
+                            div()
+                                .text_detail()
+                                .text_color(p.muted)
+                                .child("Template name"),
+                        )
                     }),
             )
             .child(
@@ -550,7 +555,7 @@ impl Board {
                         .flex()
                         .items_center()
                         .h(px(28.))
-                        .text_xs(),
+                        .text_detail(),
                     )
                 },
             )
@@ -599,7 +604,7 @@ impl Board {
                             .flex()
                             .items_center()
                             .gap_2()
-                            .text_xs()
+                            .text_detail()
                             .text_color(p.muted)
                             .child(div().font_weight(FontWeight::SEMIBOLD).child("Preview"))
                             .child(div().min_w_0().truncate().child(caption))
@@ -616,7 +621,7 @@ impl Board {
                                 .max_h(px(40.))
                                 .overflow_y_scroll()
                                 .text_color(p.accent)
-                                .text_xs()
+                                .text_detail()
                                 .child(e),
                         )
                     })

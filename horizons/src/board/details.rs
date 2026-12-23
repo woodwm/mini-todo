@@ -395,7 +395,7 @@ impl Board {
                             .flex()
                             .items_center()
                             .justify_between()
-                            .text_xs()
+                            .text_detail()
                             .text_color(p.muted)
                             .child("Tags · separate with commas")
                             .child(self.action("Hide", p, cx, |this, w, cx| {
@@ -419,7 +419,7 @@ impl Board {
                 .flex_wrap()
                 .items_center()
                 .gap_1()
-                .text_xs()
+                .text_detail()
                 .children(tags.split(", ").enumerate().map(|(index, tag)| {
                     div()
                         .id(("detail-tag", index))

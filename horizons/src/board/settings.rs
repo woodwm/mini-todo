@@ -134,7 +134,7 @@ impl Board {
             .border_color(p.line)
             .px_4()
             .py_2()
-            .text_sm()
+            .text_body()
             .child(
                 div()
                     .flex()
@@ -172,7 +172,7 @@ impl Board {
                         cx.notify()
                     })),
             )
-            .child(div().text_xs().text_color(p.muted).child(keys))
+            .child(div().text_detail().text_color(p.muted).child(keys))
     }
 
     pub(super) fn refresh_tools(&mut self, cx: &mut Context<Self>) {
@@ -467,19 +467,12 @@ impl Board {
     }
 
     pub(super) fn tools_page(&self, p: Palette, cx: &mut Context<Self>) -> impl IntoElement {
-        let heading = |text: &'static str| {
-            div()
-                .font_family("Georgia")
-                .text_size(px(23.))
-                .mt_4()
-                .mb_2()
-                .child(text)
-        };
+        let heading = |text: &'static str| div().serif().text_heading().mt_4().mb_2().child(text);
         let description = |text: &'static str| div().text_color(p.muted).mb_2().child(text);
         let section = |id: &'static str| div().debug_selector(move || id.into()).relative();
         let divided =
             |id: &'static str| section(id).child(div().mt_4().border_t_1().border_color(p.line));
-        let body = div().w_full().max_w(px(720.)).pb_6().text_sm();
+        let body = div().w_full().max_w(px(720.)).pb_6().text_body();
         let body = if self.page == Page::Trash {
             body.child(
                 self.action("← Settings", p, cx, |b, _, cx| {

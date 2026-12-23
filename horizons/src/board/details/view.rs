@@ -23,7 +23,7 @@ impl Board {
             .flex()
             .items_center()
             .gap_1()
-            .text_sm()
+            .text_body()
             .when(full && d.editing, |s| {
                 s.children(
                     [
@@ -49,7 +49,7 @@ impl Board {
             .when(!d.editing || !full, |s| {
                 s.child(
                     div()
-                        .text_xs()
+                        .text_detail()
                         .text_color(p.muted)
                         .font_weight(FontWeight::SEMIBOLD)
                         .child("Notes"),
@@ -68,7 +68,7 @@ impl Board {
                     },
                     p,
                 )
-                .text_xs()
+                .text_detail()
                 .on_click(cx.listener(|b, _, w, cx| b.toggle_source(w, cx)))
                 .text_color(p.accent),
             );
@@ -145,8 +145,7 @@ impl Board {
                                 .appearance(false)
                                 .font_family(".SystemUIFont")
                                 .h(relative(1.))
-                                .text_size(px(16.))
-                                .line_height(px(26.)),
+                                .text_reading(),
                         ),
                 );
         } else if d.editing {
@@ -332,7 +331,7 @@ impl Board {
             .when(dirty && d.invalid_deadline.is_none(), |s| {
                 s.child(
                     div()
-                        .text_xs()
+                        .text_detail()
                         .text_color(p.muted)
                         .child("Deadline not applied · Press Enter or click Apply"),
                 )
@@ -341,7 +340,7 @@ impl Board {
                 s.child(
                     div()
                         .debug_selector(|| "deadline-error".into())
-                        .text_xs()
+                        .text_detail()
                         .text_color(p.accent)
                         .child(editor::DEADLINE_DATE_HINT),
                 )
@@ -377,7 +376,7 @@ impl Board {
                             .cursor_pointer()
                             .pr(px(30.))
                             .text_right()
-                            .text_xs()
+                            .text_detail()
                             .text_color(p.muted)
                             .hover(move |s| s.text_color(p.accent))
                             .child(hours::summary(item.schedule))
@@ -489,7 +488,7 @@ impl Board {
                     .items_center()
                     .justify_between()
                     .gap_2()
-                    .text_xs()
+                    .text_detail()
                     .text_color(p.muted)
                     .child(div().min_w_0().truncate().child("Task details"))
                     .child(
@@ -533,13 +532,13 @@ impl Board {
             .child(self.notes_view(item.id, d, false, p, cx))
             .children(self.tag_controls(d, p, cx))
             .when_some(self.error.clone(), |s, message| {
-                s.child(div().text_xs().text_color(p.accent).child(message))
+                s.child(div().text_detail().text_color(p.accent).child(message))
                     .when(self.details_changed(cx) && !d.session.is_saving(), |s| {
                         s.child(
                             div()
                                 .flex()
                                 .flex_wrap()
-                                .text_xs()
+                                .text_detail()
                                 .child(self.action("Retry", p, cx, |b, _, cx| {
                                     b.flush_before(cx, |_, _, _| {});
                                 }))
@@ -580,7 +579,7 @@ impl Board {
         let label = |name: &'static str| {
             div()
                 .text_color(p.muted)
-                .text_xs()
+                .text_detail()
                 .font_weight(FontWeight::SEMIBOLD)
                 .child(name)
         };
@@ -604,7 +603,7 @@ impl Board {
             .flex()
             .flex_col()
             .gap_2()
-            .text_sm()
+            .text_body()
             .child(self.task_properties(item, d, false, p, window, cx))
             .child(self.priority_action(item, p, cx))
             .when_some(self.task_column(item), |s, (board, name)| {
@@ -657,7 +656,7 @@ impl Board {
                     .when(item.progress.1 > 0, |s| {
                         s.child(
                             div()
-                                .text_xs()
+                                .text_detail()
                                 .text_color(p.muted)
                                 .child(format!("{} of {}", item.progress.0, item.progress.1)),
                         )
@@ -707,7 +706,7 @@ impl Board {
             .border_color(p.line)
             .px_3()
             .py_3()
-            .text_sm()
+            .text_body()
             .child(self.action("← Back", p, cx, |b, w, cx| b.leave_document(false, w, cx)))
             .child(
                 div()
@@ -722,7 +721,7 @@ impl Board {
                     }),
             )
             .when_some(self.error.clone(), |s, message| {
-                s.child(div().text_xs().text_color(p.accent).child(message))
+                s.child(div().text_detail().text_color(p.accent).child(message))
             })
             .child(self.action(
                 if show { "Hide details" } else { "Details" },
@@ -783,7 +782,13 @@ impl Board {
                                     .disabled(self.busy())
                                     .bordered(false)
                                     .appearance(false)
-                                    .text_size(px(if narrow { 20. } else { 26. }))
+                                    .map(|s| {
+                                        if narrow {
+                                            s.text_heading()
+                                        } else {
+                                            s.text_display()
+                                        }
+                                    })
                                     .font_weight(FontWeight::SEMIBOLD),
                             ),
                         ),

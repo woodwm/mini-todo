@@ -124,7 +124,7 @@ impl Board {
             .items_center()
             .gap_1()
             .when(w.viewport_size().width < px(580.), |s| {
-                s.text_size(px(12.)).gap_0()
+                s.text_detail().gap_0()
             })
             .when(wide, |s| {
                 s.child(
@@ -244,7 +244,7 @@ impl Board {
             .when(page == Page::Inbox && self.backlog_count() > 0, |s| {
                 s.child(div().flex_1()).child(
                     div()
-                        .text_xs()
+                        .text_detail()
                         .text_color(p.muted)
                         .child(self.backlog_count().to_string()),
                 )
@@ -347,7 +347,7 @@ impl Board {
                         .border_l_1()
                         .border_color(p.line)
                         .pl_2()
-                        .text_sm()
+                        .text_body()
                         .children(
                             Page::CALENDAR
                                 .into_iter()
@@ -399,7 +399,7 @@ impl Board {
                             .cursor_pointer()
                             .mt_4()
                             .p_2()
-                            .text_xs()
+                            .text_detail()
                             .text_color(p.muted)
                             .rounded_md()
                             .hover(move |s| s.bg(p.line))
@@ -408,7 +408,10 @@ impl Board {
                             .items_center()
                             .font_weight(FontWeight::SEMIBOLD)
                             .child("Boards")
-                            .child(div().text_base().line_height(px(16.)).child("＋"))
+                            .child(
+                                // Own size: a glyph used as an icon.
+                                div().text_size(px(16.)).line_height(px(16.)).child("＋"),
+                            )
                             .tooltip(planning::hint("Create a board"))
                             .on_click(cx.listener(|this, e: &ClickEvent, w, cx| {
                                 this.new_board(
@@ -430,7 +433,7 @@ impl Board {
                                 .aria_label("Archived boards")
                                 .cursor_pointer()
                                 .p_2()
-                                .text_xs()
+                                .text_detail()
                                 .text_color(p.muted)
                                 .child("Archived…")
                                 .anchor_source(&self.editors.anchors, "archives", Hang::Control)

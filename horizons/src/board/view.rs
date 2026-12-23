@@ -20,7 +20,7 @@ impl Board {
                         .debug_selector(|| format!("jump-{}", calendar::name(lane)))
                         .flex_1()
                         .text_center()
-                        .text_sm()
+                        .text_body()
                         .rounded_md()
                         .cursor_pointer()
                         .py_1()
@@ -196,7 +196,7 @@ impl Board {
                         .role(Role::Heading)
                         .aria_label(self.page_label())
                         .font_weight(FontWeight::SEMIBOLD)
-                        .text_size(px(18.))
+                        .text_title()
                         .min_w_0()
                         .truncate()
                         .child(self.page_label()),
@@ -208,7 +208,7 @@ impl Board {
             .when(self.demo, |s| {
                 s.child(
                     div()
-                        .text_xs()
+                        .text_caption()
                         .text_color(p.muted)
                         .bg(p.wash)
                         .px_2()
@@ -384,7 +384,7 @@ impl Board {
             .gap_3()
             .flex_shrink_0()
             .text_color(p.muted)
-            .text_xs()
+            .text_detail()
             .border_t_1()
             .border_color(p.line)
             .when(self.error.is_none(), |s| s.child(summary))
@@ -490,7 +490,7 @@ impl Board {
                     .border_1()
                     .border_color(p.line)
                     .p_2()
-                    .text_sm()
+                    .text_body()
                     .child(format!("Moved to {label}"))
                     .child(
                         self.action("View", p, cx, move |b, _, cx| b.view_moved(id, cx))
@@ -573,8 +573,7 @@ impl Render for Board {
             .flex_col()
             .bg(p.paper)
             .text_color(p.ink)
-            .text_size(px(14.))
-            .line_height(px(20.))
+            .text_body()
             .child(self.header(sidebar_visible, p, window, cx))
             .when(
                 !self.selection.ids.is_empty() && self.editors.panel.is_none(),

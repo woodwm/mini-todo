@@ -57,9 +57,14 @@ impl Board {
                     .role(Role::Button)
                     .aria_label(planning::month_label(first, today_date()))
                     .cursor_pointer()
-                    .font_family("Georgia")
-                    .text_size(px(if compact { 17. } else { 20. }))
-                    .line_height(px(28.))
+                    .serif()
+                    .map(|s| {
+                        if compact {
+                            s.text_title()
+                        } else {
+                            s.text_heading()
+                        }
+                    })
                     .when(current, |s| s.text_color(p.accent))
                     .hover(move |s| s.text_color(p.accent))
                     .child(format!("{name} ›"))
@@ -75,7 +80,7 @@ impl Board {
             .when(count > 0, |s| {
                 s.child(
                     div()
-                        .text_xs()
+                        .text_detail()
                         .text_color(p.muted)
                         .child(format!("{done}/{count}")),
                 )
@@ -136,7 +141,13 @@ impl Board {
                     .items_center()
                     .h(px(56.))
                     .flex_shrink_0()
-                    .child(self.period_heading(self.selected.year().to_string(), 26., p, w, cx)),
+                    .child(self.period_heading(
+                        self.selected.year().to_string(),
+                        DISPLAY,
+                        p,
+                        w,
+                        cx,
+                    )),
             )
             .child(self.goals_bar(year, cols == 2, p, cx))
             .child(

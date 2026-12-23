@@ -21,7 +21,7 @@ fn button(id: impl Into<ElementId>) -> Stateful<Div> {
         .flex_shrink_0()
         .px_2()
         .rounded_md()
-        .text_sm()
+        .text_body()
         .cursor_pointer()
 }
 
@@ -91,7 +91,7 @@ pub(super) fn footer(p: Palette) -> Div {
         .border_t_1()
         .border_color(p.line)
         .pt_3()
-        .text_sm()
+        .text_body()
 }
 
 #[derive(IntoElement)]
@@ -111,7 +111,7 @@ impl RenderOnce for FieldView {
                     .appearance(false)
                     .bordered(false)
                     .disabled(busy)
-                    .when(inline, |s| s.h(px(24.)).text_sm().text_right()),
+                    .when(inline, |s| s.h(px(24.)).text_body().text_right()),
             )
     }
 }
@@ -205,7 +205,7 @@ pub(super) fn row_with_field(
         .child(symbol)
         .child(
             div()
-                .text_sm()
+                .text_body()
                 .text_color(if open { p.accent } else { p.ink })
                 .child(label),
         )
@@ -215,7 +215,7 @@ pub(super) fn row_with_field(
                 .min_w_0()
                 .truncate()
                 .text_right()
-                .text_sm()
+                .text_body()
                 .text_color(color)
                 .child(shown),
         )
@@ -240,7 +240,7 @@ pub(super) fn segment(
         .py(px(3.))
         .rounded_md()
         .cursor_pointer()
-        .text_xs()
+        .text_detail()
         .text_color(p.ink)
         .when(active, |s| {
             s.bg(p.paper)

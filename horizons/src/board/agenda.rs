@@ -52,7 +52,7 @@ impl Board {
             .items_center()
             .flex_wrap()
             .gap_2()
-            .text_xs()
+            .text_detail()
             .text_color(p.muted);
         if current {
             let stats = plan_workload(&self.items, today);
@@ -151,9 +151,8 @@ impl Board {
             let empty = rows.len() == 1; // Only the heading remains.
             let list = self.task_rows(rows, p, cx, move |_, _, _| {
                 let title = div()
-                    .font_family("Georgia")
-                    .text_size(px(28.))
-                    .line_height(px(36.))
+                    .serif()
+.text_display()
                     .mb_3()
                     .child("Completed tasks");
                 div()
@@ -195,16 +194,15 @@ impl Board {
                     .mb_3()
                     .child(
                         div()
-                            .font_family("Georgia")
-                            .text_size(px(28.))
-                            .line_height(px(36.))
+                            .serif()
+.text_display()
                             .child("Agenda"),
                     )
             )
             .when(page == Page::Agenda, |s| {
                 s.child(
                     div()
-                        .text_sm()
+                        .text_body()
                         .text_color(p.muted)
                         .child("Open tasks appear here when the earlier of their planned day and deadline is after today."),
                 )
@@ -231,7 +229,7 @@ impl Board {
                     div()
                         .mt_4()
                         .mb_1()
-                        .text_sm()
+                        .text_body()
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(p.muted)
                         .child({
@@ -248,7 +246,7 @@ impl Board {
                     .child(
                         div()
                             .mt_4()
-                            .text_sm()
+                            .text_body()
                             .text_color(p.muted)
                             .font_weight(FontWeight::SEMIBOLD)
                             .child("Undated goals"),
@@ -270,7 +268,7 @@ impl Board {
                                 .h(px(34.))
                                 .rounded_md()
                                 .bg(p.wash)
-                                .text_sm()
+                                .text_body()
                                 .cursor_pointer()
                                 .hover(move |s| s.bg(p.line))
                                 .child(format!("This {unit}"))
@@ -356,7 +354,7 @@ impl Board {
             .aria_label(format!("Plan {} for {}", item.title, label.to_lowercase()))
             .flex_shrink_0()
             .cursor_pointer()
-            .text_sm()
+            .text_body()
             .text_color(p.accent)
             .p_2()
             .rounded_md()
@@ -416,7 +414,7 @@ impl Board {
                         } else {
                             p.accent
                         })
-                        .text_sm()
+                        .text_body()
                         .tooltip(planning::hint("Choose a day or longer period"))
                         .child("When…")
                         .anchor_source(&self.editors.anchors, ("when", id as u64), Hang::Control)

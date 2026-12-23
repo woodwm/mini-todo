@@ -29,7 +29,9 @@ mod menu;
 mod months;
 mod navigation;
 mod templates;
+mod type_scale;
 pub(crate) use templates::seed_board_demo;
+use type_scale::{DISPLAY, HEADING, TypeScale};
 #[cfg(all(test, target_os = "macos", feature = "preview"))]
 mod undo;
 mod weeks;

@@ -313,7 +313,7 @@ impl Board {
             .bg(p.today)
             .px_3()
             .py_1()
-            .text_sm()
+            .text_body()
             .text_color(p.accent)
             .child(
                 div()

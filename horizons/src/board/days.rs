@@ -83,8 +83,10 @@ impl Board {
             .child(
                 div()
                     .when(today, |s| s.text_color(p.accent))
-                    .font_family("Georgia")
-                    .text_size(px(22.))
+                    .serif()
+                    .text_heading()
+                    // A day number sits in a compact row and has no descenders.
+                    .line_height(px(24.))
                     .child(date.day().to_string()),
             )
             .child(date.format(if stacked { "%A" } else { "%a" }).to_string())
@@ -325,7 +327,7 @@ impl Board {
                             .gap_1()
                             .child(self.period_heading(
                                 title,
-                                if stacked { 21. } else { 26. },
+                                if stacked { HEADING } else { DISPLAY },
                                 p,
                                 w,
                                 cx,

@@ -132,7 +132,7 @@ impl Board {
                     .flex_wrap()
                     .justify_between()
                     .gap_1()
-                    .text_xs()
+                    .text_detail()
                     .text_color(p.muted)
                     .child(if count > 100 {
                         format!("Showing 100 of {count} · refine your search")
@@ -191,7 +191,7 @@ impl Board {
                             .rounded_md()
                             .p_2()
                             .child(ui::task_title(item, p))
-                            .child(div().text_color(p.muted).text_xs().child(when))
+                            .child(div().text_color(p.muted).text_detail().child(when))
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 this.activate_result(child, id, cx)
                             }))
@@ -212,7 +212,7 @@ impl Board {
             .flex()
             .flex_col()
             .gap_2()
-            .text_xs()
+            .text_detail()
             .child(
                 ui::segments(p).flex_wrap().children(
                     [

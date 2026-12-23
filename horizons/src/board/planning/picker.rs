@@ -104,7 +104,7 @@ impl Board {
             .flex_col()
             .gap(px(2.))
             .line_height(px(18.))
-            .text_xs()
+            .text_detail()
             .when(!scheduling, |s| {
                 s.child(div().flex().justify_between().children(
                     shortcuts.iter().copied().enumerate().map(|(i, label)| {
@@ -116,7 +116,7 @@ impl Board {
                         self.action(label, p, cx, move |b, w, cx| b.pick_date(date, w, cx))
                             .debug_selector(|| format!("date-shortcut-{label}"))
                             .px_1()
-                            .when(navigating || browsing, |s| s.text_size(px(13.)).px_2())
+                            .when(navigating || browsing, |s| s.text_detail().px_2())
                             .text_color(p.accent)
                     }),
                 ))
@@ -139,7 +139,7 @@ impl Board {
                             cx.notify()
                         }
                     })
-                    .text_lg()
+                    .text_title()
                     .when(navigating && delta < 0, |s| {
                         s.debug_selector(|| "picker-previous".into())
                     })
@@ -176,7 +176,7 @@ impl Board {
                         .text_center()
                         .rounded_md()
                         .when(lane.start(date) == lane.start(today), |s| {
-                            s.text_color(p.accent).font_weight(FontWeight::BOLD)
+                            s.text_color(p.accent).font_weight(FontWeight::SEMIBOLD)
                         })
                         .when(range.is_some_and(|(a, b)| a <= date && date <= b), |s| {
                             s.bg(p.accent.opacity(0.14))
@@ -247,7 +247,7 @@ impl Board {
                                         .py(px(3.))
                                         .text_center()
                                         .when(day == today, |s| {
-                                            s.underline().font_weight(FontWeight::BOLD)
+                                            s.underline().font_weight(FontWeight::SEMIBOLD)
                                         })
                                         .when(day.month() != month.month(), |s| s.opacity(0.6))
                                         .child(day.day().to_string())

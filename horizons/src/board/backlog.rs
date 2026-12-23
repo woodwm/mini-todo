@@ -159,7 +159,7 @@ impl Board {
                 .gap_2()
                 .pt_4()
                 .pb_1()
-                .text_sm()
+                .text_body()
                 .child(
                     div()
                         .font_weight(FontWeight::SEMIBOLD)
@@ -184,7 +184,7 @@ impl Board {
                     .aria_expanded(self.backlog_expanded)
                     .cursor_pointer()
                     .py_2()
-                    .text_sm()
+                    .text_body()
                     .text_color(p.muted)
                     .hover(move |s| s.text_color(p.accent))
                     .child(label)
@@ -248,24 +248,17 @@ impl Board {
                     } else {
                         px(12.)
                     })
+                    .child(div().mb_1().serif().text_display().child("Backlog"))
                     .child(
                         div()
-                            .mb_1()
-                            .font_family("Georgia")
-                            .text_size(px(28.))
-                            .line_height(px(36.))
-                            .child("Backlog"),
-                    )
-                    .child(
-                        div()
-                            .text_sm()
+                            .text_body()
                             .text_color(p.muted)
                             .mb_4()
                             .child("Tasks with no date, and tasks whose day has passed."),
                     )
                     .child(capture)
                     .child(list)
-                    .child(div().py_3().text_xs().text_color(p.muted).child(
+                    .child(div().py_3().text_detail().text_color(p.muted).child(
                         if cfg!(target_os = "macos") {
                             "Add to Backlog from any view   ⌘⇧I"
                         } else {
@@ -304,7 +297,7 @@ impl Board {
             .cursor_pointer()
             .rounded_md()
             .p_2()
-            .text_xs()
+            .text_detail()
             .text_color(p.accent)
             .hover(move |s| s.bg(p.wash))
             .child(label)
@@ -594,7 +587,7 @@ impl Board {
                     .max_h(px(260.))
                     .overflow_y_scroll()
                     .when(rows.is_empty(), |s| {
-                        s.child(div().p_2().text_sm().text_color(p.muted).child(empty))
+                        s.child(div().p_2().text_body().text_color(p.muted).child(empty))
                     })
                     .children(rows.into_iter().map(|(index, added)| {
                         let item = &self.items[index];
@@ -614,7 +607,7 @@ impl Board {
                             .px_2()
                             .py(px(6.))
                             .rounded_md()
-                            .text_sm()
+                            .text_body()
                             .when(selected, |s| s.bg(p.wash))
                             .when(added, |s| s.text_color(p.muted))
                             .when(!added, |s| {
@@ -637,7 +630,7 @@ impl Board {
                             .child(
                                 div()
                                     .flex_shrink_0()
-                                    .text_xs()
+                                    .text_detail()
                                     .text_color(if missed && !added { p.accent } else { p.muted })
                                     .child(note),
                             )
@@ -652,7 +645,7 @@ impl Board {
                         .border_t_1()
                         .border_color(p.line)
                         .pt_2()
-                        .text_xs()
+                        .text_detail()
                         .text_color(p.muted)
                         .child(format!("{added} added to {name}"))
                         .child(
