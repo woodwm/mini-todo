@@ -43,16 +43,16 @@ cargo clippy --workspace --all-targets --locked -- -D warnings
 cargo test --workspace --locked
 ```
 
-On macOS, also run the feature builds. Many desktop tests, including most interaction tests, are
-compiled only with `preview`, so the commands above skip them without saying so.
+On macOS, also run the desktop tests with `preview`. Many of them, including most interaction
+tests, are compiled only with this feature, so the commands above skip them without saying so.
 
 ```sh
 cargo test --locked -p bearing --features preview
-cargo test --locked -p bearing --features windows-preview
 ```
 
-`windows-preview` runs the Windows menu in the macOS renderer. It does not compile Windows-only
-code; [Bearing CI](.github/workflows/horizons-ci.yml) does that on a Windows runner.
+Only when changing the Windows menu, run the same command with `--features windows-preview`. It
+runs that menu in the macOS renderer but does not compile Windows-only code;
+[Bearing CI](.github/workflows/horizons-ci.yml) does that on a Windows runner.
 
 `cargo test --workspace` in `horizons/` does not run the tests of `mini-todo-core`, and Bearing CI
 does not either. After changing it, run them yourself.

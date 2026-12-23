@@ -57,6 +57,12 @@ cargo clippy --workspace --locked --all-targets -- -D warnings
 cargo test --workspace --locked
 ```
 
+On macOS, also run the desktop tests with `preview`. Many of them, including most interaction tests, are compiled only with this feature, so the commands above skip them without saying so.
+
+```sh
+cargo test --locked -p bearing --features preview
+```
+
 Use temporary profiles in tests. [Bearing CI](../../.github/workflows/horizons-ci.yml) checks macOS, Ubuntu and Windows. The `windows-preview` feature simulates Windows menus on macOS and still compiles macOS-specific code. Check native jobs for platform-specific warnings, including imports used only in conditional tests.
 
 ## Build locations
