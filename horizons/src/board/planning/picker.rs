@@ -12,6 +12,7 @@ impl Board {
         }
         self.editors.picker = None;
         self.error = None;
+        let outside = self.when_row_outside(w);
         match &mut self.editors.panel {
             Some(Panel::DatePicker | Panel::GoToDate) => return self.go_to_date(date, w, cx),
             Some(Panel::BatchSchedule) => self.batch(
@@ -42,10 +43,16 @@ impl Board {
                     }
                     plan.set_day(date, w, cx);
                 }
-                plan.collapse();
-                // Picking a day closes the field, which must not keep the keyboard.
-                if typing {
-                    plan.focus_date_row(w, cx);
+                if outside {
+                    // The calendar stays, and Return in the row applies the day.
+                    plan.picking_end = false;
+                    plan.date.update(cx, |field, cx| field.focus(w, cx));
+                } else {
+                    plan.collapse();
+                    // Picking a day closes the field, which must not keep the keyboard.
+                    if typing {
+                        plan.focus_date_row(w, cx);
+                    }
                 }
             }
             Some(Panel::Field(Field::Deadline(_), f)) => {

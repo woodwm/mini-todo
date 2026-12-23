@@ -134,6 +134,17 @@ impl Board {
                 .when(cfg!(target_os = "windows"), |card| {
                     card.child(row("File, Edit, View, Help", &["Alt", "F / E / V / H"]))
                 })
+                .child(heading("Typing dates"))
+                .child(
+                    div()
+                        .debug_selector(|| "typing-dates".into())
+                        .flex()
+                        .flex_col()
+                        .py_1()
+                        .child("Words: today, tomorrow, weekend, next week")
+                        .child("Next weekday: fri or friday")
+                        .child("Dates: 15 jan, 15 jan 2027, 2027-01-15"),
+                )
                 .child(heading("Task lists"))
                 .child(div().text_detail().text_color(p.muted).mb_1().child(
                     "Backlog, Agenda and Completed. Press Esc to leave the input field first.",

@@ -10,6 +10,7 @@ mod agenda;
 mod backlog;
 mod calendar;
 pub(crate) mod capture;
+mod date_help;
 mod days;
 mod details;
 mod email_drop;

@@ -57,6 +57,7 @@ impl Board {
             };
         }
         self.prepare_details(window, cx);
+        self.focus_refused_date(window, cx);
         if self.editors.inspector.is_some()
             && !matches!(
                 self.editors.panel,
@@ -373,6 +374,7 @@ impl Board {
         summary: String,
         draft_count: usize,
         p: Palette,
+        window: &Window,
         cx: &mut Context<Self>,
     ) -> Div {
         div()
@@ -387,7 +389,11 @@ impl Board {
             .text_detail()
             .border_t_1()
             .border_color(p.line)
-            .when(self.error.is_none(), |s| s.child(summary))
+            .when(self.error.is_none(), |s| match self.date_help(window, cx) {
+                // Date help takes the summary's place while a date is being typed.
+                Some(help) => s.child(date_help::help_line(help, p)),
+                None => s.child(summary),
+            })
             .when_some(self.error.clone(), |s, error| {
                 s.child(div().flex_1().min_w_0().text_color(p.accent).child(error))
             })
@@ -587,7 +593,7 @@ impl Render for Board {
                 |s| s.child(self.start_guide(p, cx)),
             )
             .child(self.main_area(sidebar_visible, width, p, window, cx))
-            .child(self.status_footer(summary, draft_count, p, cx));
+            .child(self.status_footer(summary, draft_count, p, window, cx));
         let workspace = self.with_overlays(workspace, day, p, window, cx);
         #[cfg(windows_menu)]
         let workspace = self

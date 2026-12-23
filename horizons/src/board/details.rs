@@ -27,7 +27,6 @@ pub(super) struct Editor {
     deadline: Entity<InputState>,
     // None requests a refresh after Apply, even when the saved date stayed the same.
     synced_deadline: Option<Option<NaiveDate>>,
-    invalid_deadline: Option<SharedString>,
     deadline_prompt_open: bool,
     editing_tags: bool,
     pub(super) compact_scroll: ScrollHandle,
@@ -54,6 +53,16 @@ fn document_field(id: &'static str, active: bool, p: Palette) -> Stateful<Div> {
 }
 
 impl Editor {
+    #[cfg(all(test, debug_assertions, target_os = "macos", feature = "preview"))]
+    pub(super) fn title_field(&self) -> Entity<InputState> {
+        self.title.clone()
+    }
+
+    #[cfg(all(test, debug_assertions, target_os = "macos", feature = "preview"))]
+    pub(super) fn show_sidebar(&mut self) {
+        self.sidebar = Some(true);
+    }
+
     fn active<'a>(
         full: &'a mut Option<(i64, Editor)>,
         panel: &'a mut Option<Panel>,
@@ -154,7 +163,6 @@ impl Board {
             let editor = self.active_editor().unwrap();
             if editor.synced_deadline != Some(saved) {
                 editor.synced_deadline = Some(saved);
-                editor.invalid_deadline = None;
                 let value = deadline_text(saved);
                 if editor.deadline.read(cx).value().as_ref() != value {
                     editor
@@ -213,7 +221,7 @@ impl Board {
         let saved_deadline = self.item(id).deadline;
         let deadline = cx.new(|cx| {
             InputState::new(w, cx)
-                .placeholder("YYYY-MM-DD")
+                .placeholder("e.g. 15 jan")
                 .default_value(deadline_text(saved_deadline))
         });
         cx.subscribe_in(
@@ -221,16 +229,8 @@ impl Board {
             w,
             move |b, field, event: &InputEvent, _, cx| match event {
                 InputEvent::Change => {
-                    if let Some(d) = b.active_editor()
-                        && d.deadline == *field
-                    {
-                        if d.invalid_deadline
-                            .as_ref()
-                            .is_some_and(|value| *value != field.read(cx).value())
-                        {
-                            d.invalid_deadline = None;
-                        }
-                        cx.notify();
+                    if b.active_editor().is_some_and(|d| d.deadline == *field) {
+                        b.date_typed(field, cx);
                     }
                 }
                 InputEvent::PressEnter { .. } => b.apply_inline_deadline(id, cx),
@@ -244,7 +244,6 @@ impl Board {
             tags,
             deadline,
             synced_deadline: Some(saved_deadline),
-            invalid_deadline: None,
             deadline_prompt_open: false,
             editing_tags: false,
             compact_scroll: ScrollHandle::new(),
@@ -466,6 +465,20 @@ impl Board {
         }
     }
 
+    /// The deadline fields of the open task details, each with its saved value.
+    pub(super) fn deadline_fields(&self) -> impl Iterator<Item = (Entity<InputState>, String)> {
+        let docked = [&self.editors.panel, &self.editors.inspector]
+            .into_iter()
+            .filter_map(|panel| match panel {
+                Some(Panel::Inspect(id, Some(d))) => Some((*id, d.as_ref())),
+                _ => None,
+            });
+        let full = self.editors.full.iter().map(|(id, d)| (*id, d));
+        docked
+            .chain(full)
+            .map(|(id, d)| (d.deadline.clone(), deadline_text(self.item(id).deadline)))
+    }
+
     pub(super) fn has_deadline_draft(&self, cx: &App) -> bool {
         self.inline_deadline_editor().is_some_and(|(id, d)| {
             d.deadline.read(cx).value().as_ref() != deadline_text(self.item(id).deadline)
@@ -588,10 +601,9 @@ impl Board {
         let Some(editor) = self.active_editor() else {
             return;
         };
-        let value = editor.deadline.read(cx).value();
-        let Ok(date) = editor::deadline_date(&value) else {
-            editor.invalid_deadline = Some(value);
-            cx.notify();
+        let field = editor.deadline.clone();
+        let Ok(date) = editor::deadline_date(&field.read(cx).value()) else {
+            self.date_refused(&field, cx);
             return;
         };
         if date == self.item(id).deadline {

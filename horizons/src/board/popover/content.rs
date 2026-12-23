@@ -34,7 +34,10 @@ impl Board {
             Panel::BatchDelete => self.batch_delete_form(content, p, cx),
             Panel::BatchTag(ref input) => self.batch_tag_form(content, input, p, cx),
             Panel::RestoreBackup(ref file) => content.child(self.confirm_restore(file, p, cx)),
-            Panel::When(id, ref plan) => self.when_form(content, id, plan, p, cx),
+            Panel::When(id, ref plan) => {
+                let outside = self.when_row_outside(window);
+                self.when_form(content, id, plan, outside, p, cx)
+            }
             Panel::DatePicker => content.child(self.picker(Some(self.selected), p, cx)),
             Panel::Browse(lane) => {
                 content.child(self.picker(Some(self.periods[lane as usize]), p, cx))
@@ -96,12 +99,15 @@ impl Board {
         content: Stateful<Div>,
         id: i64,
         plan: &editor::Plan,
+        row_outside: bool,
         p: Palette,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
         content
-            .child(div().font_weight(FontWeight::SEMIBOLD).child("Schedule"))
-            .child(self.plan_editor(plan, p, cx))
+            .when(!row_outside, |s| {
+                s.child(div().font_weight(FontWeight::SEMIBOLD).child("Schedule"))
+            })
+            .child(self.plan_editor(plan, row_outside, p, cx))
             .when(
                 plan.lane != Horizon::Today && self.item(id).schedule != Schedule::default(),
                 |s| {
