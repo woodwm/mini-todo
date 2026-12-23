@@ -293,7 +293,8 @@ impl Board {
 
     fn toggle_calendar(&mut self, cx: &mut Context<Self>) {
         let value = if self.calendar_expanded { "off" } else { "on" };
-        match self.db.set("calendar_expanded", value) {
+        let saved = self.db.set("calendar_expanded", value);
+        match self.noted(crate::report::Operation::Preference, saved) {
             Ok(()) => self.calendar_expanded = !self.calendar_expanded,
             Err(e) => self.error = Some(e.to_string()),
         }

@@ -1,4 +1,5 @@
 use super::*;
+use crate::report::Operation;
 
 // Compute these against the pre-save view. Apply them only after SQLite commits.
 struct SaveEffects {
@@ -125,6 +126,7 @@ impl Board {
                         this.reminder_items_changed(cx);
                     }
                     Err(err) => {
+                        this.record_problem(Operation::Save, Some(err.kind()));
                         let message = format!("Save failed: {err}");
                         if let Some(finish) = on_capture {
                             finish(Some(&message));

@@ -513,6 +513,9 @@ impl Render for Board {
         #[cfg(test)]
         let dark = self.test_dark.unwrap_or(dark);
         let p = Palette::new(dark);
+        if self.problem_report.is_open() && self.drafts.review.is_none() {
+            return self.problem_report_page(window, p, cx);
+        }
         if let Some(reason) = self.operations.recovery() {
             return self.recovery_page(reason, p, cx);
         }
