@@ -911,7 +911,7 @@ fn settings_choices_require_activation_and_backups_toggle() {
     app.update(gpui_kit::init);
     let (board, cx) =
         app.add_window_view(|w, cx| Board::new(db.clone(), vec![], vec![], true, w, cx));
-    cx.simulate_resize(size(px(480.), px(1100.)));
+    cx.simulate_resize(size(px(480.), px(1400.)));
     cx.update(|w, cx| board.update(cx, |b, cx| b.navigate_to(Page::Settings, w, cx)));
     draw(cx);
     let start = cx.debug_bounds("Horizons").unwrap().center();

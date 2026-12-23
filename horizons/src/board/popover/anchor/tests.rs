@@ -245,7 +245,8 @@ fn time_slots_anchor_and_context_menus_stay_at_the_pointer() {
     let root = tempfile::tempdir().unwrap();
     let mut app = TestAppContext::single();
     let (board, cx) = open_board(&mut app, root.path());
-    let day = today_date();
+    // Today's hours stretch to the current time, which can push 09:00 out of view.
+    let day = today_date().succ_opt().unwrap();
     board.update(cx, |b, _| b.selected = day);
     resize(cx, 1180., 900.);
     show(cx, &board, Page::Day);
