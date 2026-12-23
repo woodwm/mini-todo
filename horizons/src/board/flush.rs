@@ -96,6 +96,10 @@ impl Board {
                             let saved = match *result {
                                 Ok(saved) => saved,
                                 Err(e) => {
+                                    b.record_problem(
+                                        crate::report::Operation::SaveNote,
+                                        Some(e.kind()),
+                                    );
                                     b.error = Some(format!("Could not save note: {e}"));
                                     return;
                                 }

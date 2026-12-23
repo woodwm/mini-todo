@@ -14,6 +14,7 @@ impl Board {
             let _ = this.update(cx, |board, cx| {
                 board.operations.backing_up = false;
                 if let Err(e) = result {
+                    board.record_problem(crate::report::Operation::Backup, Some(e.kind()));
                     board.error = Some(format!("Backup failed: {e}"));
                 } else {
                     board.tools.backup_day = Some(day);

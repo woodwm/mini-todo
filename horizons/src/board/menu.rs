@@ -22,7 +22,8 @@ actions!(
         Agenda,
         GoToToday,
         KeyboardShortcuts,
-        GettingStarted
+        GettingStarted,
+        ReportProblem
     ]
 );
 
@@ -189,6 +190,7 @@ impl MenuState {
             Menu::new("Help").items([
                 M::action("Keyboard Shortcuts    ?", KeyboardShortcuts),
                 M::action("Getting Started", GettingStarted),
+                M::action("Report a Problem…", ReportProblem),
             ]),
         ]
     }
@@ -327,6 +329,7 @@ impl Board {
                 cx.notify();
             }))
             .on_action(cx.listener(|b, _: &GettingStarted, w, cx| b.show_getting_started(w, cx)))
+            .on_action(cx.listener(|b, _: &ReportProblem, w, cx| b.open_problem_report(w, cx)))
     }
 }
 

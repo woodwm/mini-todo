@@ -1,6 +1,6 @@
 # Settings and recovery
 
-[Bearing guide](../README.md) · [Backups and Trash](#settings-trash-and-recovery) · [Reminders](#task-reminders) · [Updates](#checking-for-updates)
+[Bearing guide](../README.md) · [Backups and Trash](#settings-trash-and-recovery) · [Reminders](#task-reminders) · [Updates](#checking-for-updates) · [Problem reports](#reporting-a-problem)
 
 ## Settings, Trash and recovery
 
@@ -63,3 +63,45 @@ If the download fails, **Release notes** opens the GitHub release page.
 Bearing stores downloads under `Bearing/updates` in the system cache.
 Starting a new download clears leftover partial files older than a day
 and cached packages for this platform older than 30 days.
+
+## Reporting a problem
+
+Choose **Settings → About & Updates → Report a Problem…**. On macOS and
+Windows it is also in the **Help** menu, except while you are editing
+something. If Bearing cannot reload a restored or externally changed profile,
+the button is on that screen.
+
+Bearing shows the whole report before you do anything with it. **Copy
+report** and **Save to file…** use exactly that text. **Open a GitHub issue**
+opens an empty new-issue page in your browser, without any of the report.
+Issues are public. Bearing does not send the report anywhere, and there is
+no automatic reporting.
+
+The report contains:
+
+- the Bearing version, debug or release build, and kind of installation
+- the operating system and its version, and the processor architecture
+- the database schema version
+- whether the profile is Personal or a demo, whether it needs reloading, and
+  whether the appearance is light or dark
+- the startup view, and whether daily backups, automatic update checks,
+  reminders and calendar events are on
+- rough counts of tasks and boards, such as "10 to 99"
+- if recording is on, recent error codes and crash locations with their times
+  in UTC. A crash location is a source file and line in Bearing, Rust or a
+  library it uses.
+
+It never contains task, board, column or tag names, notes, email, search
+text, drafts, calendar names, events or accounts, profile names, your user or
+computer name, file locations on your computer, database queries or the
+wording of error messages.
+
+**Record recent errors**, on the report screen, is off by default. While it
+is on, Bearing notes crashes and failures such as saves, backups, restores,
+calendar reads and update checks. It keeps the latest 50 in `problem-log.txt` in the
+profile folder, which **Open folder** under Backups and recovery shows. Each
+profile has its own switch and record. Turning it off deletes the file.
+Backups and exports do not include it. Errors from before you turned it on,
+from the `bearing` command-line tool, or that stop Bearing from opening a
+profile are not recorded.
+
