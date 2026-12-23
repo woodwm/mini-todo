@@ -102,6 +102,406 @@ impl Board {
 
         day
     }
+
+    fn footer_summary(&self, day: NaiveDate) -> String {
+        match self.page {
+            Page::Day if self.selected == day => String::new(),
+            Page::Inbox => match self.backlog_count() {
+                1 => "1 task in Backlog".to_owned(),
+                n => format!("{n} tasks in Backlog"),
+            },
+            Page::Settings | Page::Trash => {
+                if self.demo {
+                    "Demo profile".to_string()
+                } else {
+                    "Personal profile".to_string()
+                }
+            }
+            Page::Project(id) => {
+                let open = self
+                    .items
+                    .iter()
+                    .filter(|i| i.project == Some(id) && !i.done)
+                    .count();
+                format!("{open} open on this board")
+            }
+            Page::Agenda => {
+                let count = self
+                    .items
+                    .iter()
+                    .filter(|i| agenda::upcoming_date(i, day).is_some())
+                    .count();
+                if count == 1 {
+                    "1 upcoming task".into()
+                } else {
+                    format!("{count} upcoming tasks")
+                }
+            }
+            Page::Completed => {
+                format!("{} completed", self.items.iter().filter(|i| i.done).count())
+            }
+            Page::Horizons
+            | Page::CalendarGrid
+            | Page::Week
+            | Page::Month
+            | Page::Year
+            | Page::Day => {
+                let progress = agenda::plan_workload(&self.items, day).progress;
+                let done = progress.completed;
+                match progress.total {
+                    0 => "Nothing planned today".to_string(),
+                    total => format!("{done} of {total} done today"),
+                }
+            }
+        }
+    }
+
+    fn header(
+        &self,
+        sidebar_visible: bool,
+        p: Palette,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        div()
+            .flex()
+            .items_center()
+            .px(if window.viewport_size().width < px(580.) {
+                px(8.)
+            } else {
+                px(20.)
+            })
+            .py_2()
+            .border_b_1()
+            .border_color(p.line)
+            .flex_shrink_0()
+            .gap_2()
+            .child(self.navigation(p, window, cx).relative().map(|s| {
+                if let Some(panel @ Panel::Pages) = &self.editors.panel {
+                    s.child(
+                        div()
+                            .absolute()
+                            .left_0()
+                            .top(relative(1.))
+                            .child(self.popover(panel, p, window, cx)),
+                    )
+                } else {
+                    s
+                }
+            }))
+            .when(sidebar_visible, |s| {
+                s.child(
+                    div()
+                        .id("page-title")
+                        .role(Role::Heading)
+                        .aria_label(self.page_label())
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_size(px(18.))
+                        .min_w_0()
+                        .truncate()
+                        .child(self.page_label()),
+                )
+            })
+            .when(!matches!(self.page, Page::Settings | Page::Trash), |s| {
+                s.child(self.go_to_date_button(p, window, cx))
+            })
+            .when(self.demo, |s| {
+                s.child(
+                    div()
+                        .text_xs()
+                        .text_color(p.muted)
+                        .bg(p.wash)
+                        .px_2()
+                        .rounded_md()
+                        .child("Demo"),
+                )
+            })
+            .child(div().flex_1())
+            .child(div().relative().child(self.search_button(p, cx)).map(|s| {
+                if let Some(panel @ Panel::Search(None, _)) = &self.editors.panel {
+                    s.child(
+                        div()
+                            .absolute()
+                            .right_0()
+                            .top(relative(1.))
+                            .child(self.popover(panel, p, window, cx)),
+                    )
+                } else {
+                    s
+                }
+            }))
+            .child(self.undo_button(p, window, cx))
+            .child(self.new_button(window.viewport_size().width < px(540.), p, cx))
+    }
+
+    fn undo_button(&self, p: Palette, window: &Window, cx: &mut Context<Self>) -> Stateful<Div> {
+        div()
+            .id("undo")
+            .map(|el| {
+                if self.commands.can_undo() {
+                    ui::keyboard_control(el, p)
+                        .role(Role::Button)
+                        .aria_label("Undo history")
+                        .tooltip(planning::hint(shortcuts::UNDO_HINT))
+                        .cursor_pointer()
+                        .hover(move |s| s.bg(p.wash))
+                        .on_click(cx.listener(|this, _, w, cx| this.show_history(w, cx)))
+                } else {
+                    el.role(Role::Label)
+                        .aria_label("Undo unavailable")
+                        .tooltip(planning::hint("Nothing to undo"))
+                        .opacity(0.45)
+                }
+            })
+            .py_1()
+            .rounded_md()
+            .text_color(p.muted)
+            .px_2()
+            .flex()
+            .items_center()
+            .gap_1()
+            .child(icon("undo-2", p.muted))
+            .when(window.viewport_size().width >= px(620.), |s| {
+                s.child("Undo").when(self.commands.can_undo(), |s| {
+                    s.child(icon("chevron-down", p.muted).size(px(12.)))
+                })
+            })
+            .debug_selector(|| "undo-history".into())
+    }
+
+    // The sidebar and the current page, between the header and the footer.
+    fn main_area(
+        &mut self,
+        sidebar_visible: bool,
+        width: f32,
+        p: Palette,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        div()
+            .flex()
+            .flex_1()
+            .min_h_0()
+            .when(sidebar_visible, |s| s.child(self.sidebar(p, cx)))
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .flex_1()
+                    .min_w_0()
+                    .min_h_0()
+                    .child(self.page_body(
+                        div().flex().flex_1().min_h_0().min_w_0(),
+                        width,
+                        p,
+                        window,
+                        cx,
+                    )),
+            )
+    }
+
+    // No wildcard arm: a new page must say what it shows.
+    fn page_body(
+        &mut self,
+        slot: Div,
+        width: f32,
+        p: Palette,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        match self.page {
+            Page::Agenda | Page::Completed => slot.child(self.daily_page(p, cx)),
+            Page::Settings | Page::Trash => slot.child(self.tools_page(p, cx)),
+            Page::Project(id) => slot.child(self.project_page(id, p, window, cx)),
+            Page::Day => slot.child(self.hours_page(p, window, cx)),
+            Page::Inbox => slot.child(self.backlog_page(p, window, cx)),
+            Page::Year => slot.child(self.months_page(p, window, cx)),
+            Page::Week | Page::Month => slot.child(self.planner_page(p, window, cx)),
+            Page::CalendarGrid => slot.child(self.calendar_page(p, window, cx)),
+            Page::Horizons => slot.child(self.horizons_page(width, p, window, cx)),
+        }
+    }
+
+    fn horizons_page(
+        &self,
+        width: f32,
+        p: Palette,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let lane_count = visible_lanes(width);
+        let compact_board = lane_count < Horizon::BOARD.len();
+        div()
+            .flex()
+            .flex_col()
+            .flex_1()
+            .min_w_0()
+            .when(!compact_board, |s| {
+                s.child(
+                    img(self.sky.clone())
+                        .w_full()
+                        .h(px(if workspace_size(window).height < px(610.) {
+                            64.
+                        } else {
+                            100.
+                        }))
+                        .flex_shrink_0()
+                        .object_fit(ObjectFit::Fill),
+                )
+            })
+            .when(compact_board, |s| {
+                s.child(self.lane_shortcuts(width, lane_count, p, cx))
+            })
+            .child(
+                div()
+                    .id("board")
+                    .track_scroll(&self.horizon_scroll)
+                    .flex()
+                    .flex_1()
+                    .min_h_0()
+                    .overflow_x_scroll()
+                    .children(
+                        Horizon::BOARD
+                            .into_iter()
+                            .map(|lane| self.lane(lane, lane_count, p, window, cx)),
+                    ),
+            )
+    }
+
+    fn status_footer(
+        &self,
+        summary: String,
+        draft_count: usize,
+        p: Palette,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        div()
+            .flex()
+            .items_center()
+            .justify_between()
+            .px_4()
+            .py_1()
+            .gap_3()
+            .flex_shrink_0()
+            .text_color(p.muted)
+            .text_xs()
+            .border_t_1()
+            .border_color(p.line)
+            .when(self.error.is_none(), |s| s.child(summary))
+            .when_some(self.error.clone(), |s, error| {
+                s.child(div().flex_1().min_w_0().text_color(p.accent).child(error))
+            })
+            .when(draft_count > 0, |s| {
+                s.child(
+                    div()
+                        .id("drafts")
+                        .role(Role::Button)
+                        .map(|el| ui::keyboard_control(el, p))
+                        .aria_label("Review drafts")
+                        .debug_selector(|| "drafts".into())
+                        .cursor_pointer()
+                        .text_color(p.accent)
+                        .child(format!("Drafts ({draft_count})"))
+                        .on_click(
+                            cx.listener(|b, _, _, cx| b.review_drafts(drafts::Review::Browse, cx)),
+                        ),
+                )
+            })
+            .when(self.busy(), |s| s.child("Saving…"))
+            .child(
+                self.action("Shortcuts", p, cx, |b, _, cx| {
+                    b.selection.help = !b.selection.help;
+                    cx.notify()
+                })
+                .debug_selector(|| "shortcuts-button".into())
+                .on_mouse_down(MouseButton::Left, |_, w, _| w.prevent_default()),
+            )
+    }
+
+    // Everything drawn over the page, lowest first.
+    fn with_overlays(
+        &self,
+        workspace: Div,
+        day: NaiveDate,
+        p: Palette,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        workspace
+            .when(
+                self.editors.panel.is_none() && self.editors.full.is_none() && !self.busy(),
+                |s| {
+                    s.when_some(self.move_notice.as_ref(), |s, (id, _)| {
+                        s.child(self.moved_notice(*id, day, p, cx))
+                    })
+                },
+            )
+            .when(self.selection.help, |s| {
+                s.child(self.shortcut_help(p, window, cx))
+            })
+            .when_some(self.editors.full.as_ref(), |s, (id, d)| {
+                s.child(self.document(self.item(*id), d, p, window, cx))
+            })
+            .when(
+                self.details_changed(cx)
+                    || (self.editors.full.is_none() && self.has_deadline_draft(cx))
+                    || (self.editors.full.is_some() && self.editors.panel.is_some()),
+                |s| s.child(div().absolute().inset_0().occlude()),
+            )
+            .when_some(self.editors.inspector.as_ref(), |s, inspector| {
+                s.child(self.popover(inspector, p, window, cx))
+                    .child(deferred(div().absolute().inset_0().occlude()).with_priority(2))
+            })
+            .when_some(self.editors.panel.as_ref(), |s, panel| {
+                if panel.renders_at_control() || self.detail_picker(window).is_some() {
+                    // These menus render at their controls.
+                    s
+                } else if let Panel::NewBoard(name, draft) = panel {
+                    s.child(self.chooser(name, draft, p, window, cx))
+                } else {
+                    s.child(self.popover(panel, p, window, cx))
+                }
+            })
+    }
+
+    fn moved_notice(&self, id: i64, day: NaiveDate, p: Palette, cx: &mut Context<Self>) -> Div {
+        let item = self.item(id);
+        let label = if item.in_backlog(day) {
+            "Backlog".into()
+        } else {
+            planning::item_when(item, day)
+        };
+        div()
+            .absolute()
+            .bottom(px(54.))
+            .left_0()
+            .right_0()
+            .flex()
+            .justify_center()
+            .child(
+                div()
+                    .occlude()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .rounded_lg()
+                    .shadow_lg()
+                    .bg(p.paper)
+                    .border_1()
+                    .border_color(p.line)
+                    .p_2()
+                    .text_sm()
+                    .child(format!("Moved to {label}"))
+                    .child(
+                        self.action("View", p, cx, move |b, _, cx| b.view_moved(id, cx))
+                            .text_color(p.accent),
+                    )
+                    .child(
+                        self.action("Undo", p, cx, |b, _, cx| b.undo_last(cx))
+                            .text_color(p.accent),
+                    ),
+            )
+    }
 }
 
 impl Render for Board {
@@ -126,49 +526,7 @@ impl Render for Board {
         if self.page == Page::Horizons {
             self.align_lanes(width);
         }
-        let lane_count = visible_lanes(width);
-        let compact_board = lane_count < Horizon::BOARD.len();
-        let summary = if self.page == Page::Day && self.selected == day {
-            String::new()
-        } else if self.page == Page::Inbox {
-            match self.backlog_count() {
-                1 => "1 task in Backlog".to_owned(),
-                n => format!("{n} tasks in Backlog"),
-            }
-        } else if matches!(self.page, Page::Settings | Page::Trash) {
-            if self.demo {
-                "Demo profile".to_string()
-            } else {
-                "Personal profile".to_string()
-            }
-        } else if let Page::Project(id) = self.page {
-            let open = self
-                .items
-                .iter()
-                .filter(|i| i.project == Some(id) && !i.done)
-                .count();
-            format!("{open} open on this board")
-        } else if self.page == Page::Agenda {
-            let count = self
-                .items
-                .iter()
-                .filter(|i| agenda::upcoming_date(i, day).is_some())
-                .count();
-            if count == 1 {
-                "1 upcoming task".into()
-            } else {
-                format!("{count} upcoming tasks")
-            }
-        } else if self.page == Page::Completed {
-            format!("{} completed", self.items.iter().filter(|i| i.done).count())
-        } else {
-            let progress = agenda::plan_workload(&self.items, day).progress;
-            let done = progress.completed;
-            match progress.total {
-                0 => "Nothing planned today".to_string(),
-                total => format!("{done} of {total} done today"),
-            }
-        };
+        let summary = self.footer_summary(day);
         let root = div();
         #[cfg(any(target_os = "windows", target_os = "macos"))]
         let root = self.with_menu(root, window, cx);
@@ -201,112 +559,7 @@ impl Render for Board {
             .text_color(p.ink)
             .text_size(px(14.))
             .line_height(px(20.))
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .px(if window.viewport_size().width < px(580.) {
-                        px(8.)
-                    } else {
-                        px(20.)
-                    })
-                    .py_2()
-                    .border_b_1()
-                    .border_color(p.line)
-                    .flex_shrink_0()
-                    .gap_2()
-                    .child(self.navigation(p, window, cx).relative().map(|s| {
-                        if let Some(panel @ Panel::Pages) = &self.editors.panel {
-                            s.child(
-                                div()
-                                    .absolute()
-                                    .left_0()
-                                    .top(relative(1.))
-                                    .child(self.popover(panel, p, window, cx)),
-                            )
-                        } else {
-                            s
-                        }
-                    }))
-                    .when(sidebar_visible, |s| {
-                        s.child(
-                            div()
-                                .id("page-title")
-                                .role(Role::Heading)
-                                .aria_label(self.page_label())
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .text_size(px(18.))
-                                .min_w_0()
-                                .truncate()
-                                .child(self.page_label()),
-                        )
-                    })
-                    .when(!matches!(self.page, Page::Settings | Page::Trash), |s| {
-                        s.child(self.go_to_date_button(p, window, cx))
-                    })
-                    .when(self.demo, |s| {
-                        s.child(
-                            div()
-                                .text_xs()
-                                .text_color(p.muted)
-                                .bg(p.wash)
-                                .px_2()
-                                .rounded_md()
-                                .child("Demo"),
-                        )
-                    })
-                    .child(div().flex_1())
-                    .child(div().relative().child(self.search_button(p, cx)).map(|s| {
-                        if let Some(panel @ Panel::Search(None, _)) = &self.editors.panel {
-                            s.child(
-                                div()
-                                    .absolute()
-                                    .right_0()
-                                    .top(relative(1.))
-                                    .child(self.popover(panel, p, window, cx)),
-                            )
-                        } else {
-                            s
-                        }
-                    }))
-                    .child(
-                        div()
-                            .id("undo")
-                            .map(|el| {
-                                if self.commands.can_undo() {
-                                    ui::keyboard_control(el, p)
-                                        .role(Role::Button)
-                                        .aria_label("Undo history")
-                                        .tooltip(planning::hint(shortcuts::UNDO_HINT))
-                                        .cursor_pointer()
-                                        .hover(move |s| s.bg(p.wash))
-                                        .on_click(
-                                            cx.listener(|this, _, w, cx| this.show_history(w, cx)),
-                                        )
-                                } else {
-                                    el.role(Role::Label)
-                                        .aria_label("Undo unavailable")
-                                        .tooltip(planning::hint("Nothing to undo"))
-                                        .opacity(0.45)
-                                }
-                            })
-                            .py_1()
-                            .rounded_md()
-                            .text_color(p.muted)
-                            .px_2()
-                            .flex()
-                            .items_center()
-                            .gap_1()
-                            .child(icon("undo-2", p.muted))
-                            .when(window.viewport_size().width >= px(620.), |s| {
-                                s.child("Undo").when(self.commands.can_undo(), |s| {
-                                    s.child(icon("chevron-down", p.muted).size(px(12.)))
-                                })
-                            })
-                            .debug_selector(|| "undo-history".into()),
-                    )
-                    .child(self.new_button(window.viewport_size().width < px(540.), p, cx)),
-            )
+            .child(self.header(sidebar_visible, p, window, cx))
             .when(
                 !self.selection.ids.is_empty() && self.editors.panel.is_none(),
                 |s| s.child(self.batch_bar(p, cx)),
@@ -315,198 +568,9 @@ impl Render for Board {
                 self.guide && self.editors.panel.is_none() && !self.busy(),
                 |s| s.child(self.start_guide(p, cx)),
             )
-            .child(
-                div()
-                    .flex()
-                    .flex_1()
-                    .min_h_0()
-                    .when(sidebar_visible, |s| s.child(self.sidebar(p, cx)))
-                    .child(div().flex().flex_col().flex_1().min_w_0().min_h_0().child(
-                        div().flex().flex_1().min_h_0().min_w_0().map(|s| {
-                            if matches!(self.page, Page::Agenda | Page::Completed) {
-                                s.child(self.daily_page(p, cx))
-                            } else if matches!(self.page, Page::Settings | Page::Trash) {
-                                s.child(self.tools_page(p, cx))
-                            } else if let Page::Project(id) = self.page {
-                                s.child(self.project_page(id, p, window, cx))
-                            } else if self.page == Page::Day {
-                                s.child(self.hours_page(p, window, cx))
-                            } else if self.page == Page::Inbox {
-                                s.child(self.backlog_page(p, window, cx))
-                            } else if self.page == Page::Year {
-                                s.child(self.months_page(p, window, cx))
-                            } else if self.page.is_planner() {
-                                s.child(self.planner_page(p, window, cx))
-                            } else if self.page == Page::CalendarGrid {
-                                s.child(self.calendar_page(p, window, cx))
-                            } else {
-                                s.child(
-                                    div()
-                                        .flex()
-                                        .flex_col()
-                                        .flex_1()
-                                        .min_w_0()
-                                        .when(!compact_board, |s| {
-                                            s.child(
-                                                img(self.sky.clone())
-                                                    .w_full()
-                                                    .h(px(
-                                                        if workspace_size(window).height < px(610.)
-                                                        {
-                                                            64.
-                                                        } else {
-                                                            100.
-                                                        },
-                                                    ))
-                                                    .flex_shrink_0()
-                                                    .object_fit(ObjectFit::Fill),
-                                            )
-                                        })
-                                        .when(compact_board, |s| {
-                                            s.child(self.lane_shortcuts(width, lane_count, p, cx))
-                                        })
-                                        .child(
-                                            div()
-                                                .id("board")
-                                                .track_scroll(&self.horizon_scroll)
-                                                .flex()
-                                                .flex_1()
-                                                .min_h_0()
-                                                .overflow_x_scroll()
-                                                .children(Horizon::BOARD.into_iter().map(|lane| {
-                                                    self.lane(lane, lane_count, p, window, cx)
-                                                })),
-                                        ),
-                                )
-                            }
-                        }),
-                    )),
-            )
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .justify_between()
-                    .px_4()
-                    .py_1()
-                    .gap_3()
-                    .flex_shrink_0()
-                    .text_color(p.muted)
-                    .text_xs()
-                    .border_t_1()
-                    .border_color(p.line)
-                    .when(self.error.is_none(), |s| s.child(summary))
-                    .when_some(self.error.clone(), |s, error| {
-                        s.child(div().flex_1().min_w_0().text_color(p.accent).child(error))
-                    })
-                    .when(draft_count > 0, |s| {
-                        s.child(
-                            div()
-                                .id("drafts")
-                                .role(Role::Button)
-                                .map(|el| ui::keyboard_control(el, p))
-                                .aria_label("Review drafts")
-                                .debug_selector(|| "drafts".into())
-                                .cursor_pointer()
-                                .text_color(p.accent)
-                                .child(format!("Drafts ({draft_count})"))
-                                .on_click(cx.listener(|b, _, _, cx| {
-                                    b.review_drafts(drafts::Review::Browse, cx)
-                                })),
-                        )
-                    })
-                    .when(self.busy(), |s| s.child("Saving…"))
-                    .child(
-                        self.action("Shortcuts", p, cx, |b, _, cx| {
-                            b.selection.help = !b.selection.help;
-                            cx.notify()
-                        })
-                        .debug_selector(|| "shortcuts-button".into())
-                        .on_mouse_down(MouseButton::Left, |_, w, _| w.prevent_default()),
-                    ),
-            )
-            .when(
-                self.editors.panel.is_none() && self.editors.full.is_none() && !self.busy(),
-                |s| {
-                    s.when_some(self.move_notice.as_ref(), |s, (id, _)| {
-                        let id = *id;
-                        let item = self.item(id);
-                        let label = if item.in_backlog(day) {
-                            "Backlog".into()
-                        } else {
-                            planning::item_when(item, day)
-                        };
-                        s.child(
-                            div()
-                                .absolute()
-                                .bottom(px(54.))
-                                .left_0()
-                                .right_0()
-                                .flex()
-                                .justify_center()
-                                .child(
-                                    div()
-                                        .occlude()
-                                        .flex()
-                                        .items_center()
-                                        .gap_2()
-                                        .rounded_lg()
-                                        .shadow_lg()
-                                        .bg(p.paper)
-                                        .border_1()
-                                        .border_color(p.line)
-                                        .p_2()
-                                        .text_sm()
-                                        .child(format!("Moved to {label}"))
-                                        .child(
-                                            self.action("View", p, cx, move |b, _, cx| {
-                                                b.view_moved(id, cx)
-                                            })
-                                            .text_color(p.accent),
-                                        )
-                                        .child(
-                                            self.action("Undo", p, cx, |b, _, cx| b.undo_last(cx))
-                                                .text_color(p.accent),
-                                        ),
-                                ),
-                        )
-                    })
-                },
-            )
-            .when(self.selection.help, |s| {
-                s.child(self.shortcut_help(p, window, cx))
-            })
-            .when_some(self.editors.full.as_ref(), |s, (id, d)| {
-                s.child(self.document(self.item(*id), d, p, window, cx))
-            })
-            .when(
-                self.details_changed(cx)
-                    || (self.editors.full.is_none() && self.has_deadline_draft(cx))
-                    || (self.editors.full.is_some() && self.editors.panel.is_some()),
-                |s| s.child(div().absolute().inset_0().occlude()),
-            )
-            .when_some(self.editors.inspector.as_ref(), |s, inspector| {
-                s.child(self.popover(inspector, p, window, cx))
-                    .child(deferred(div().absolute().inset_0().occlude()).with_priority(2))
-            })
-            .when_some(self.editors.panel.as_ref(), |s, panel| {
-                if matches!(
-                    panel,
-                    Panel::Pages
-                        | Panel::Search(None, _)
-                        | Panel::DatePicker
-                        | Panel::GoToDate
-                        | Panel::Browse(_)
-                ) || self.detail_picker(window).is_some()
-                {
-                    // These menus render at their controls.
-                    s
-                } else if let Panel::NewBoard(name, draft) = panel {
-                    s.child(self.chooser(name, draft, p, window, cx))
-                } else {
-                    s.child(self.popover(panel, p, window, cx))
-                }
-            });
+            .child(self.main_area(sidebar_visible, width, p, window, cx))
+            .child(self.status_footer(summary, draft_count, p, cx));
+        let workspace = self.with_overlays(workspace, day, p, window, cx);
         #[cfg(windows_menu)]
         let workspace = self
             .with_windows_title(div().size_full().flex().flex_col(), p, window, cx)
