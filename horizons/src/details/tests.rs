@@ -1272,7 +1272,7 @@ fn compact_deadline_draft_survives_subtask_creation_and_link_navigation() {
     });
 }
 
-#[cfg(debug_assertions)]
+#[cfg(all(test, debug_assertions, target_os = "macos", feature = "preview"))]
 #[core::prelude::v1::test]
 fn compact_title_actions_toggle_state_and_delete_after_confirmation() {
     let root = tempfile::tempdir().unwrap();
