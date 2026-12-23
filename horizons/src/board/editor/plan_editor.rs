@@ -24,7 +24,7 @@ impl Board {
             (_, Page::Project(id)) => Some(id),
             _ => None,
         };
-        self.plan_editor(&task.plan, p, cx).when_some(
+        self.plan_editor(&task.plan, false, p, cx).when_some(
             project.filter(|id| !self.project_name(*id).is_empty()),
             |s, id| {
                 s.child(
@@ -88,13 +88,10 @@ impl Board {
             Section::Repeat => ("Repeat", icon("refresh-cw", color)),
         };
         // The open row is where a date is typed, also for a task with none yet.
-        let typable = matches!(plan.lane, Horizon::Today | Horizon::Inbox);
-        let field = (section == Section::Date && open && typable).then(|| {
-            ui::inline_field(&plan.date, self.busy(), p)
-                .w(px(if plan.extra_days > 0 { 210. } else { 130. }))
+        let field = (section == Section::Date && open && plan.typable()).then(|| {
+            self.when_field(plan, p, cx)
                 // A click in the field must not close the row around it.
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                .debug_selector(|| "schedule-date".into())
         });
         ui::row_with_field(label, label, value, symbol, p, open, field)
             .track_focus(&plan.rows[section as usize])
@@ -103,25 +100,28 @@ impl Board {
             .on_click(cx.listener(move |b, _, w, cx| b.toggle_section(section, w, cx)))
     }
 
+    pub(in crate::board) fn when_field(&self, plan: &Plan, p: Palette, cx: &App) -> Div {
+        self.date_field(&plan.date, String::new(), true, p, cx)
+            .w(px(if plan.extra_days > 0 { 210. } else { 130. }))
+            .debug_selector(|| "schedule-date".into())
+    }
+
+    /// `row_outside` leaves out the When row, which task details already show.
     pub(in crate::board) fn plan_editor(
         &self,
         plan: &Plan,
+        row_outside: bool,
         p: Palette,
         cx: &mut Context<Self>,
     ) -> Div {
-        let today = today_date();
         let date = plan.day(cx);
-        let label = match date {
-            Some(start) if plan.lane == Horizon::Today && plan.extra_days > 0 => {
-                planning::range_label(start, start + Duration::days(plan.extra_days.into()))
-            }
-            _ => planning::when_label(plan.lane, date, today),
-        };
         div()
             .flex()
             .flex_col()
             .gap_1()
-            .child(self.plan_row(plan, Section::Date, label, p, cx))
+            .when(!row_outside, |s| {
+                s.child(self.plan_row(plan, Section::Date, plan.label(cx), p, cx))
+            })
             .when(plan.section == Some(Section::Date), |s| {
                 s.child(self.date_options(plan, date, p, cx))
             })

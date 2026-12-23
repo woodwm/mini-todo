@@ -38,6 +38,7 @@ impl Board {
             w.prevent_default();
             return;
         }
+        let outside = self.when_row_outside(w);
         let (plan, title) = match &mut self.editors.panel {
             Some(Panel::Task(task)) => (&mut task.plan, Some(task.title.focus_handle(cx))),
             Some(Panel::When(_, plan)) => (plan, None),
@@ -51,9 +52,7 @@ impl Board {
             "tab" => {
                 let mut stops: Vec<_> = title.into_iter().collect();
                 stops.push(plan.rows[Section::Date as usize].clone());
-                if matches!(plan.lane, Horizon::Today | Horizon::Inbox)
-                    && plan.section == Some(Section::Date)
-                {
+                if plan.typable() && (outside || plan.section == Some(Section::Date)) {
                     stops.push(plan.date.focus_handle(cx));
                 }
                 if plan.can_clear() {
@@ -84,13 +83,14 @@ impl Board {
             }
             "enter" | "space" if plan.submit.is_focused(w) => self.save(cx),
             "enter" | "space" if plan.clear.is_focused(w) => self.clear_date(w, cx),
+            "enter" | "space" if outside && row == Some(Section::Date) => self.edit_when(w, cx),
             "enter" | "space" => {
                 let Some(section) = row else { return };
                 self.toggle_section(section, w, cx);
             }
             "up" | "down"
                 if row == Some(Section::Date)
-                    && row == plan.section
+                    && (outside || row == plan.section)
                     && plan.lane == Horizon::Inbox =>
             {
                 // The first press chooses today, and later ones move from there.
@@ -99,7 +99,9 @@ impl Board {
                 self.editors.picker = None;
             }
             "up" | "down"
-                if row == Some(Section::Date) && row == plan.section && !plan.lane.undated() =>
+                if row == Some(Section::Date)
+                    && (outside || row == plan.section)
+                    && !plan.lane.undated() =>
             {
                 let date = plan.day(cx).unwrap_or(plan.picked);
                 let next = calendar::shift(date, plan.lane, if key == "up" { -1 } else { 1 });
@@ -108,7 +110,14 @@ impl Board {
                     self.editors.picker = None;
                 }
             }
-            "left" | "right" if row.is_some() && row == plan.section => {
+            "left" | "right"
+                if row.is_some()
+                    && (row == plan.section || outside && row == Some(Section::Date)) =>
+            {
+                if row == Some(Section::Date) && row != plan.section {
+                    plan.collapse();
+                    plan.section = row;
+                }
                 let step = if key == "left" { -1 } else { 1 };
                 match row {
                     Some(Section::Date) => {

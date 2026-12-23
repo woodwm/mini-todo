@@ -11,6 +11,7 @@ mod backlog;
 mod calendar;
 #[cfg(target_os = "macos")]
 pub(crate) mod capture;
+mod date_help;
 mod days;
 mod details;
 mod email_drop;

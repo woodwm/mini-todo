@@ -7,14 +7,7 @@ impl Board {
         };
         let (place, schedule) = match plan.read(cx) {
             Ok(v) => v,
-            Err(e) => {
-                if let Some(plan) = self.plan_mut() {
-                    plan.reveal_invalid(cx);
-                }
-                self.error = Some(e.into());
-                cx.notify();
-                return;
-            }
+            Err(e) => return self.refuse_plan(e, cx),
         };
         let item = self.item(*id);
         if place.matches(item)
@@ -28,6 +21,23 @@ impl Board {
         } else {
             self.write(item.edit(item.title.clone(), place, schedule), cx)
         }
+    }
+
+    /// Shows what is wrong with the plan. Unreadable text is explained by the date help
+    /// alone, which then has the cursor.
+    fn refuse_plan(&mut self, message: &'static str, cx: &mut Context<Self>) {
+        let Some(plan) = self.plan_mut() else { return };
+        plan.reveal_invalid(cx);
+        let unreadable =
+            (!plan.lane.undated() && plan.day(cx).is_none()).then(|| plan.date.clone());
+        match unreadable {
+            Some(field) => {
+                self.error = None;
+                self.date_refused(&field, cx);
+            }
+            None => self.error = Some(message.into()),
+        }
+        cx.notify();
     }
 
     pub(in crate::board) fn save(&mut self, cx: &mut Context<Self>) {
@@ -48,7 +58,7 @@ impl Board {
             match deadline_date(&value) {
                 Ok(date) => self.write(Change::Deadline(id, date), cx),
                 Err(message) => {
-                    self.error = Some(message.into());
+                    self.error = Some(message.to_string());
                     cx.notify();
                 }
             }
@@ -102,12 +112,7 @@ impl Board {
         };
         let (place, schedule) = match task.plan.read(cx) {
             Ok(v) => v,
-            Err(e) => {
-                task.plan.reveal_invalid(cx);
-                self.error = Some(e.into());
-                cx.notify();
-                return;
-            }
+            Err(e) => return self.refuse_plan(e, cx),
         };
         let parent = task.parent;
         self.create_task(title, place, parent, schedule, cx)

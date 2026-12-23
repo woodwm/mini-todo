@@ -95,38 +95,27 @@ pub(super) fn footer(p: Palette) -> Div {
 }
 
 #[derive(IntoElement)]
-struct FieldView(Entity<InputState>, bool, Palette, bool);
+struct FieldView(Entity<InputState>, bool, Palette);
 
 impl RenderOnce for FieldView {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let Self(input, busy, p, inline) = self;
+        let Self(input, busy, p) = self;
         let focused = input.focus_handle(cx).is_focused(window);
         div()
             .border_1()
             .rounded_md()
             .border_color(if focused { p.accent } else { p.field_border })
-            .when(inline, |s| s.bg(p.paper))
             .child(
                 Input::new(&input)
                     .appearance(false)
                     .bordered(false)
-                    .disabled(busy)
-                    .when(inline, |s| s.h(px(24.)).text_body().text_right()),
+                    .disabled(busy),
             )
     }
 }
 
 pub(super) fn field(input: &Entity<InputState>, busy: bool, p: Palette) -> Div {
-    div()
-        .min_w_0()
-        .child(FieldView(input.clone(), busy, p, false))
-}
-
-/// A field small enough to sit inside a property row, aligned like its value.
-pub(super) fn inline_field(input: &Entity<InputState>, busy: bool, p: Palette) -> Div {
-    div()
-        .min_w_0()
-        .child(FieldView(input.clone(), busy, p, true))
+    div().min_w_0().child(FieldView(input.clone(), busy, p))
 }
 
 pub(super) fn task_title(item: &Item, p: Palette) -> Div {

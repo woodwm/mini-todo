@@ -1,4 +1,5 @@
 use super::*;
+use crate::application::planning::{DateError, read_date};
 
 mod date_options;
 mod open_panels;
@@ -25,15 +26,11 @@ pub(super) struct TaskEditor {
 }
 
 const TIME_ROW: f32 = 30.;
-pub(super) const DEADLINE_DATE_HINT: &str = "Enter a deadline as YYYY-MM-DD.";
-
-pub(super) fn deadline_date(value: &str) -> Result<Option<NaiveDate>, &'static str> {
+pub(super) fn deadline_date(value: &str) -> Result<Option<NaiveDate>, DateError> {
     if value.trim().is_empty() {
         Ok(None)
     } else {
-        planning::parse_date(value, today_date())
-            .map(Some)
-            .ok_or(DEADLINE_DATE_HINT)
+        read_date(value, today_date()).map(Some)
     }
 }
 
@@ -66,6 +63,7 @@ fn input(
                 {
                     plan.follow_typing(cx);
                     this.editors.picker = None;
+                    this.date_typed(field, cx);
                 }
                 cx.notify()
             }

@@ -1,4 +1,6 @@
+use super::super::date_help::help_line;
 use super::super::popover::anchor::{AnchorSource, Hang};
+use super::super::popover::raised::Raised;
 use super::*;
 use bearing_core::service::{TaskId, children};
 
@@ -240,6 +242,16 @@ impl Board {
         (*id == task && show_document_inspector(editor, window)).then_some((panel, row))
     }
 
+    /// Whether task details for `id` are on screen, or about to be, with their When row.
+    pub(in crate::board) fn has_when_row(&self, id: i64, window: &Window) -> bool {
+        if let Some((task, editor)) = &self.editors.full {
+            return *task == id && show_document_inspector(editor, window);
+        }
+        [&self.editors.panel, &self.editors.inspector]
+            .into_iter()
+            .any(|panel| matches!(panel, Some(Panel::Inspect(task, _)) if *task == id))
+    }
+
     fn detail_property_row(
         &self,
         key: &'static str,
@@ -252,12 +264,19 @@ impl Board {
         let panel = self
             .detail_picker(window)
             .filter(|(_, active)| *active == key && compact == self.editors.inspector.is_some());
+        let row = row
+            .debug_selector(move || key.into())
+            .aria_expanded(panel.is_some());
         div()
             .relative()
-            .child(
-                row.debug_selector(move || key.into())
-                    .aria_expanded(panel.is_some()),
-            )
+            .map(|s| {
+                // The When row holds the field for its own picker.
+                if key == "detail-when" && panel.is_some() {
+                    s.child(Raised::new(row, self.editors.when_row.clone()))
+                } else {
+                    s.child(row)
+                }
+            })
             .when_some(panel, |s, (panel, _)| {
                 s.child(self.property_popover(panel, p, window, cx))
             })
@@ -292,7 +311,7 @@ impl Board {
                     )
                     .child("Deadline")
                     .child(
-                        ui::field(&d.deadline, self.busy(), p)
+                        self.date_field(&d.deadline, deadline_text(item.deadline), false, p, cx)
                             .debug_selector(|| "deadline-input".into())
                             .flex_1()
                             .min_w_0(),
@@ -328,23 +347,32 @@ impl Board {
                         )
                     }),
             )
-            .when(dirty && d.invalid_deadline.is_none(), |s| {
-                s.child(
-                    div()
-                        .text_detail()
-                        .text_color(p.muted)
-                        .child("Deadline not applied · Press Enter or click Apply"),
-                )
-            })
-            .when(d.invalid_deadline.is_some(), |s| {
-                s.child(
-                    div()
-                        .debug_selector(|| "deadline-error".into())
-                        .text_detail()
-                        .text_color(p.accent)
-                        .child(editor::DEADLINE_DATE_HINT),
-                )
-            })
+    }
+
+    /// The task's date, or the draft and its text field while the picker is open below.
+    fn when_row(
+        &self,
+        item: &Item,
+        compact: bool,
+        p: Palette,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        let id = item.id;
+        let open = self.detail_picker(window).filter(|(_, row)| {
+            *row == "detail-when" && compact == self.editors.inspector.is_some()
+        });
+        let Some((Panel::When(_, plan), _)) = open else {
+            let when = planning::item_when(item, today_date());
+            return ui::row("when", "When", when, icon("calendar", p.muted), p).on_click(
+                cx.listener(move |b, e: &ClickEvent, w, cx| b.open_when(id, e.position(), w, cx)),
+            );
+        };
+        let field = plan.typable().then(|| self.when_field(plan, p, cx));
+        let symbol = icon("calendar", p.accent);
+        ui::row_with_field("when", "When", plan.label(cx), symbol, p, true, field)
+            .track_focus(&plan.rows[0])
+            .on_click(cx.listener(|b, _, w, cx| b.edit_when(w, cx)))
     }
 
     fn task_properties(
@@ -357,10 +385,7 @@ impl Board {
         cx: &mut Context<Self>,
     ) -> Div {
         let id = item.id;
-        let when = planning::item_when(item, today_date());
-        let when_row = ui::row("when", "When", when, icon("calendar", p.muted), p).on_click(
-            cx.listener(move |b, e: &ClickEvent, w, cx| b.open_when(id, e.position(), w, cx)),
-        );
+        let when_row = self.when_row(item, compact, p, window, cx);
         div()
             .flex()
             .flex_col()
@@ -771,6 +796,7 @@ impl Board {
                             d.title.read(cx).focus_handle(cx).is_focused(w),
                             p,
                         )
+                        .debug_selector(|| "document-title-area".into())
                         .flex()
                         .items_center()
                         .pl(px(5.))
@@ -798,9 +824,12 @@ impl Board {
         div()
             .id("document")
             .capture_key_down(cx.listener(Self::document_keys))
-            .capture_action(
-                cx.listener(|b, _: &gpui_kit::base::input::Escape, w, cx| b.finish_edit(w, cx)),
-            )
+            // Escape in an open picker's field closes the picker, not the document.
+            .capture_action(cx.listener(|b, _: &gpui_kit::base::input::Escape, w, cx| {
+                if b.editors.panel.is_none() {
+                    b.finish_edit(w, cx)
+                }
+            }))
             .absolute()
             .inset_0()
             .occlude()
@@ -830,6 +859,27 @@ impl Board {
                                 .child(self.inspector(item, d, p, w, cx)),
                         )
                     }),
+            )
+            // The document covers the status bar, so date help runs along its foot. A save
+            // error, shown above, takes its place as it does there.
+            .when_some(
+                self.date_help(w, cx).filter(|_| self.error.is_none()),
+                |s, help| {
+                    s.child(
+                        div()
+                            .absolute()
+                            .left_0()
+                            .right_0()
+                            .bottom_0()
+                            .flex()
+                            .px_4()
+                            .py_1()
+                            .bg(p.paper)
+                            .border_t_1()
+                            .border_color(p.line)
+                            .child(help_line(help, p)),
+                    )
+                },
             )
     }
 }

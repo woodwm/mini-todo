@@ -575,15 +575,12 @@ fn deadline_can_be_typed_in_details_or_picked_from_the_calendar() {
     });
     cx.simulate_keystrokes("enter");
     draw(cx);
-    board.update(cx, |b, cx| {
-        let editor = b.active_editor().unwrap();
-        assert!(
-            editor.invalid_deadline.is_some(),
-            "deadline={:?}",
-            editor.deadline.read(cx).value()
-        );
+    cx.update(|w, cx| {
+        let help = board.read(cx).date_help(w, cx).unwrap();
+        assert!(help.error, "{}", help.text);
     });
-    assert!(cx.debug_bounds("deadline-error").is_some());
+    assert!(cx.debug_bounds("date-error").is_some());
+    assert!(cx.debug_bounds("date-invalid").is_some());
     assert!(cx.debug_bounds("property-panel").is_none());
     assert_eq!(saved(), original);
 
@@ -591,7 +588,7 @@ fn deadline_can_be_typed_in_details_or_picked_from_the_calendar() {
     cx.simulate_keystrokes("enter");
     draw(cx);
     assert_eq!(saved(), Some(typed));
-    assert!(cx.debug_bounds("deadline-error").is_none());
+    assert!(cx.debug_bounds("date-invalid").is_none());
     assert!(cx.debug_bounds("deadline-input").is_some());
 
     click(cx, "deadline-calendar-button");

@@ -3,6 +3,7 @@ use super::*;
 pub(in crate::board) mod anchor;
 mod content;
 mod panel;
+pub(in crate::board) mod raised;
 use panel::Anchoring;
 
 struct ResizeDetails;
@@ -22,6 +23,7 @@ impl Board {
     ) -> Div {
         ui::footer(p).child(self.cancel_button(p, cx)).child(
             ui::primary("save-plan", label, p)
+                .debug_selector(|| "save-plan".into())
                 .track_focus(&plan.submit)
                 .focus(move |s| s.bg(p.ink))
                 .on_click(cx.listener(|b, _, _, cx| b.save(cx))),
@@ -30,6 +32,7 @@ impl Board {
 
     fn cancel_button(&self, p: Palette, cx: &mut Context<Self>) -> Stateful<Div> {
         ui::secondary("cancel-panel", "Cancel", p)
+            .debug_selector(|| "cancel-panel".into())
             .on_click(cx.listener(|b, _, w, cx| b.cancel_plan(w, cx)))
     }
 
@@ -67,10 +70,17 @@ impl Board {
         let width = panel.width(self.details_width, max_width);
         // Leave the toolbar and a bottom gutter clear even after snapping a tall menu.
         let top = px(52.);
+        // A panel with a typed date keeps clear of the date help below it.
+        let typing = match panel {
+            Panel::When(..) => true,
+            Panel::Task(task) => task.plan.date_open(),
+            _ => false,
+        };
+        let bottom = px(if typing { 40. } else { 10. });
         let content = self.popover_frame(panel, width, top, p, window, cx);
         let mut content = self.popover_content(content, panel, p, window, cx);
         if below_property {
-            return anchor::hang(content, width, top, anchor::From::Row);
+            return anchor::hang(content, width, top, bottom, anchor::From::Row);
         }
         if anchoring == Anchoring::Opener && self.editors.anchors.is_anchored() {
             // Keep the task visible beside the panel.
@@ -79,7 +89,7 @@ impl Board {
             });
             let anchors = self.editors.anchors.clone();
             let from = anchor::From::Pressed { anchors, docked };
-            return anchor::hang(content, width, top, from);
+            return anchor::hang(content, width, top, bottom, from);
         }
         let at = if details {
             // Leave the toolbar and footer accessible even with a long note.
@@ -114,6 +124,7 @@ impl Board {
             anchor
                 .snap_to_window_with_margin(Edges {
                     top: title_height() + top,
+                    bottom,
                     ..Edges::all(px(10.))
                 })
                 .child(content),
@@ -169,6 +180,11 @@ impl Board {
             .shadow_lg()
             .occlude()
             .on_mouse_down_out(cx.listener(move |this, event: &MouseDownEvent, w, cx| {
+                // A press on the When row belongs to the picker that hangs from it.
+                if this.when_row_outside(w) && this.editors.when_row.get().contains(&event.position)
+                {
+                    return;
+                }
                 if this.menu_click(event) {
                     return;
                 }

@@ -68,7 +68,7 @@ impl Board {
                     .deadline
                     .map(|d| d.to_string())
                     .unwrap_or_default(),
-                "YYYY-MM-DD",
+                "e.g. 15 jan",
             ),
         };
         let field = input(value, hint, w, cx);
@@ -156,9 +156,36 @@ impl Board {
         let item = self.item(id);
         let mut plan = Plan::new(item.placement(today_date()), item.schedule, w, cx);
         plan.section = Some(Section::Date);
+        // With a When row on screen in task details, the cursor goes straight into it.
+        let field = (plan.typable() && self.has_when_row(id, w)).then(|| plan.date.clone());
 
         self.open(Panel::When(id, plan), at, cx);
         self.focus.focus(w, cx);
+        if let Some(field) = field {
+            field.update(cx, |field, cx| field.focus(w, cx));
+        }
+    }
+
+    /// Whether the open When picker hangs from the row in task details.
+    pub(in crate::board) fn when_row_outside(&self, w: &Window) -> bool {
+        matches!(self.editors.panel, Some(Panel::When(..))) && self.detail_picker(w).is_some()
+    }
+
+    /// A press on that row, or Return, brings the calendar back and keeps the draft.
+    pub(in crate::board) fn edit_when(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        if let Some(plan) = self.plan_mut() {
+            if plan.section != Some(Section::Date) {
+                plan.collapse();
+                plan.section = Some(Section::Date);
+            }
+            if plan.typable() {
+                plan.date.update(cx, |field, cx| field.focus(w, cx));
+            } else {
+                plan.focus_date_row(w, cx);
+            }
+            self.editors.picker = None;
+            cx.notify();
+        }
     }
 
     pub(in crate::board) fn cancel_plan(&mut self, w: &mut Window, cx: &mut Context<Self>) {

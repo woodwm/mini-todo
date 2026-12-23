@@ -13,6 +13,9 @@ pub(super) struct Editors {
     pub(super) picker: Option<NaiveDate>,
     pub(super) note_editor: Option<(Placement, Entity<InputState>)>,
     pub(super) anchors: super::popover::anchor::Anchors,
+    pub(super) dates: super::date_help::Typing,
+    /// Where the When row in task details was last drawn while its picker was open.
+    pub(super) when_row: std::rc::Rc<std::cell::Cell<gpui_kit::Bounds<gpui_kit::Pixels>>>,
 }
 
 impl Editors {

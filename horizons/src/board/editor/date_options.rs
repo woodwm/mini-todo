@@ -29,10 +29,13 @@ impl Board {
                 plan.lane == lane || plan.lane == Horizon::Inbox && lane == Horizon::Today,
                 p,
             )
+            .debug_selector(move || format!("tab-{}", calendar::name(lane)))
             .on_click(cx.listener(move |b, _, w, cx| {
+                // The tabs stay while the row is outside them.
+                let outside = b.when_row_outside(w);
                 if let Some(plan) = b.plan_mut() {
                     plan.set_lane(lane, w, cx);
-                    if lane.undated() {
+                    if lane.undated() && !outside {
                         plan.section = None;
                     }
                     b.editors.picker = None;
@@ -125,12 +128,18 @@ impl Board {
 
     /// Drafts the task as undated. Apply or Add saves it.
     pub(super) fn clear_date(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        let outside = self.when_row_outside(w);
         if let Some(plan) = self.plan_mut() {
             plan.lane = Horizon::Inbox;
             // Drops typed text, which would otherwise outlive the date.
             plan.set_day(plan.picked, w, cx);
-            plan.collapse();
-            plan.rows[Section::Date as usize].focus(w, cx);
+            if outside {
+                // The calendar stays, and the next date can be typed at once.
+                plan.date.update(cx, |field, cx| field.focus(w, cx));
+            } else {
+                plan.collapse();
+                plan.rows[Section::Date as usize].focus(w, cx);
+            }
             self.editors.picker = None;
             self.error = None;
             cx.notify();

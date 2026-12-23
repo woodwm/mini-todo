@@ -122,13 +122,19 @@ pub(super) enum From {
 }
 
 /// Lays the panel out against its control, scrolling it where the window is too small.
-pub(super) fn hang(content: Stateful<Div>, width: f32, top: Pixels, from: From) -> Deferred {
+pub(super) fn hang(
+    content: Stateful<Div>,
+    width: f32,
+    top: Pixels,
+    bottom: Pixels,
+    from: From,
+) -> Deferred {
     deferred(
         canvas(
             move |row, window, cx| {
                 let viewport = window.viewport_size();
                 let top_limit = title_height() + top;
-                let bottom_limit = viewport.height - px(10.);
+                let bottom_limit = viewport.height - bottom;
                 let right_limit = viewport.width - px(10.);
                 let full = bottom_limit - top_limit;
 

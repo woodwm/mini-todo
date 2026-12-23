@@ -41,7 +41,24 @@ Today's workload adds the lengths of open time blocks scheduled for today. Overl
 
 ## Plan and prioritise
 
-Open **When** in task details or the task menu. Choose Day, Week, Month, Year or Lifetime, or choose **Clear date** to leave the task without one. A task with no date opens on the Day calendar, so choosing or typing a day schedules it. On Day, you can also type over the date in the open **When** row and press Return. Day tasks can repeat on completion. **Apply** saves the date, time and repetition together. Escape discards the draft. New tasks use the same controls under **When** and save with the title. Date fields accept today, tomorrow, weekend, next week and weekday names. To remove an independent deadline, choose **Deadline → Clear deadline → Apply**.
+Open **When** in task details or the task menu. Choose Day, Week, Month, Year or Lifetime, or choose **Clear date** to leave the task without one. A task with no date opens on the Day calendar, so choosing or typing a day schedules it. Day tasks can repeat on completion.
+
+In task details, one click on the date in **When** puts the cursor in that row, with the calendar below it. Type a day, or pick one in the calendar, which stays open. **Time** and **Repeat** fold the calendar away, and clicking **When** brings it back. When no task details are on screen, the picker has its own **When** row to type in. Weeks, months, years and Lifetime are chosen in the picker rather than typed.
+
+ **Apply** saves the date, time and repetition together. Escape discards the draft. New tasks use the same controls under **When** and save with the title. To remove an independent deadline, choose **Deadline → Clear deadline → Apply**.
+
+## Typing dates
+
+The **When** and **Deadline** fields accept:
+
+- **today**, **tomorrow**, **weekend** or **this weekend**, and **next week** (its Monday).
+- A weekday such as **fri** or **friday**. It means the next one, so **fri** typed on a Friday is a week later.
+- A day and the name of a month, in full or three letters: **15 jan** or **15 january**, with a year if you like: **15 jan 2027**. A weekday may come first, as Bearing shows dates: **wed 23 dec** or **Wed 23 Dec 2026**.
+- **2027-01-15**.
+
+Capitals and extra spaces do not matter. Without a year, a date is the next time it comes up, counting today, and **29 feb** waits for a leap year. With a weekday, a day of this year that has already passed is also read, as Bearing shows it.
+
+While a date field has the cursor, the status bar (the foot of the full editor) shows the date that was read, with its weekday and year, or why the text cannot be read. Bearing does not guess: write the month as a word instead of **1/2**, and correct dates such as **31 feb** or a weekday that does not match. Unreadable text is never saved. It stays in the field, with a red border.
 
 Today’s progress counts the tasks planned or due today. Unfinished tasks from earlier days wait in [Backlog](tasks.md#backlog).
 

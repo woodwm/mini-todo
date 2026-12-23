@@ -14,7 +14,7 @@ pub(super) enum Section {
 }
 
 pub(in crate::board) struct Plan {
-    pub(super) rows: [FocusHandle; 3],
+    pub(in crate::board) rows: [FocusHandle; 3],
     pub(in crate::board) submit: FocusHandle,
     pub(super) clear: FocusHandle,
     pub(super) section: Option<Section>,
@@ -120,6 +120,29 @@ impl Plan {
             self.dated_by_typing = false;
         }
         self.picking_end = false;
+        // Typing shows the calendar that it moves.
+        self.section = Some(Section::Date);
+        self.dropdown = None;
+    }
+
+    /// Whether the plan has a day that can be typed, which a task with no date can be given.
+    pub(in crate::board) fn typable(&self) -> bool {
+        matches!(self.lane, Horizon::Today | Horizon::Inbox)
+    }
+
+    /// Whether the calendar, and in a form the date field, is showing.
+    pub(in crate::board) fn date_open(&self) -> bool {
+        self.section == Some(Section::Date)
+    }
+
+    /// The draft as the When row words it.
+    pub(in crate::board) fn label(&self, cx: &App) -> String {
+        match self.day(cx) {
+            Some(start) if self.lane == Horizon::Today && self.extra_days > 0 => {
+                planning::range_label(start, start + Duration::days(self.extra_days.into()))
+            }
+            date => planning::when_label(self.lane, date, today_date()),
+        }
     }
 
     pub(in crate::board) fn read(&self, cx: &App) -> Result<(Placement, Schedule), &'static str> {
