@@ -12,6 +12,8 @@ pub(super) struct Selection {
     pub ids: Vec<i64>,
     pub help: bool,
     pub scroll: ScrollHandle,
+    /// The task list of each Horizons column.
+    pub lanes: [ScrollHandle; 5],
     pub rows: Option<TaskRows>,
     pub reveal: Rc<Cell<Option<i64>>>,
 }

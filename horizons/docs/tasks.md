@@ -18,6 +18,8 @@ Choose **Bearing → Settings…** (⌘,) and look under **Quick Capture** to sw
 
 Choose **＋ Add** in a Horizons, Week, Month or Year column and press Return to save a title in that period. Keep typing to add more. Escape closes the inline field. Backlog and the project List view have a permanent entry field. In Board view use **＋ Add card** in the target column. Unsubmitted inline drafts stay separate by board or period during the session.
 
+On Horizons, day tasks with a time come first in clock order, and you drag the others to reorder them. When a column is too long for the window, **＋ Add** stays at its foot. The **Choose from Backlog** link below it reads, for example, **3 overdue in Backlog** when tasks are overdue.
+
 **New task** in the toolbar or Cmd/Ctrl+N opens a compact editor using the active view. Select **When** to change the period, date, time or repetition. Selecting a time slot in Calendar → Day opens the expanded editor.
 
 ## Pending drafts

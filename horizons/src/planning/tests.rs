@@ -8,7 +8,7 @@ fn priority_and_order_persist_and_undo() {
     let items = db.load().unwrap();
     let ids = items
         .iter()
-        .filter(|i| i.lane == Horizon::Today && !i.done)
+        .filter(|i| i.lane == Horizon::Week && !i.done)
         .map(|i| i.id)
         .collect::<Vec<_>>();
     let mut app = TestAppContext::single();
@@ -25,7 +25,7 @@ fn priority_and_order_persist_and_undo() {
             let other = b
                 .items
                 .iter()
-                .find(|i| !i.done && i.lane != Horizon::Today)
+                .find(|i| !i.done && i.lane != Horizon::Week)
                 .unwrap()
                 .id;
             b.page = Page::Horizons;
@@ -394,4 +394,139 @@ fn browse_and_reschedule_are_independent() {
         assert!(b.move_notice.is_none());
     })
     .unwrap();
+}
+
+fn add_task(db: &Workspace, title: &str, day: NaiveDate, block: Option<(u16, u16)>) -> i64 {
+    db.commit(Change::Create {
+        title: title.into(),
+        place: Placement::new(Horizon::Today, day),
+        parent: None,
+        project: None,
+        schedule: Schedule {
+            block,
+            ..Schedule::default()
+        },
+    })
+    .unwrap()
+    .created
+    .unwrap()
+}
+
+fn row_bounds(cx: &mut VisualTestContext, id: i64) -> Bounds<Pixels> {
+    // A row with a reorder handle is renamed by its drop target.
+    cx.debug_bounds(format!("reorder-row-{id}").leak())
+        .or_else(|| cx.debug_bounds(format!("task-row-{id}").leak()))
+        .unwrap()
+}
+
+#[::core::prelude::v1::test]
+fn horizons_today_follows_the_clock_and_only_untimed_tasks_move() {
+    let dir = tempfile::tempdir().unwrap();
+    let day = today_date();
+    let db = Workspace::open(dir.path(), false, day).unwrap();
+    let first = add_task(&db, "Call Mum", day, None);
+    let evening = add_task(&db, "Run", day, Some((17 * 60, 18 * 60)));
+    let second = add_task(&db, "Email Sam", day, None);
+    let morning = add_task(&db, "Lab meeting", day, Some((11 * 60, 12 * 60)));
+    let mut app = TestAppContext::single();
+    app.update(gpui_kit::init);
+    let (board, cx) = app.add_window_view(|w, cx| {
+        let mut b = Board::new(db.clone(), db.load().unwrap(), vec![], false, w, cx);
+        b.guide = false;
+        b.page = Page::Horizons;
+        b
+    });
+    let draw = |cx: &mut VisualTestContext| {
+        cx.run_until_parked();
+        cx.update(|w, cx| w.draw(cx).clear(cx));
+    };
+    cx.simulate_resize(size(px(1180.), px(680.)));
+    draw(cx);
+    let order = |cx: &mut VisualTestContext, ids: [i64; 4]| ids.map(|id| row_bounds(cx, id).top());
+    let tops = order(cx, [morning, evening, first, second]);
+    assert!(tops.is_sorted(), "{tops:?}");
+
+    // A timed task keeps its place; the others still swap.
+    cx.update(|_, cx| {
+        board.update(cx, |b, cx| {
+            b.reorder(second, morning, cx);
+            assert!(b.error.is_some());
+            b.reorder(second, first, cx);
+            assert!(b.error.is_none());
+        })
+    });
+    draw(cx);
+    let tops = order(cx, [morning, evening, second, first]);
+    assert!(tops.is_sorted(), "{tops:?}");
+}
+
+#[::core::prelude::v1::test]
+fn horizons_keeps_add_and_backlog_in_reach() {
+    let dir = tempfile::tempdir().unwrap();
+    let day = today_date();
+    let db = Workspace::open(dir.path(), false, day).unwrap();
+    let only = add_task(&db, "Only task", day, None);
+    add_task(&db, "Left over", day - Duration::days(1), None);
+    let mut app = TestAppContext::single();
+    app.update(gpui_kit::init);
+    let (board, cx) = app.add_window_view(|w, cx| {
+        let mut b = Board::new(db.clone(), db.load().unwrap(), vec![], false, w, cx);
+        b.guide = false;
+        b.page = Page::Horizons;
+        b
+    });
+    let draw = |cx: &mut VisualTestContext| {
+        cx.run_until_parked();
+        cx.update(|w, cx| w.draw(cx).clear(cx));
+    };
+    cx.simulate_resize(size(px(1180.), px(680.)));
+    draw(cx);
+    // A short list is unchanged: Add follows the last task.
+    let gap = cx.debug_bounds("inline-add-Today-0").unwrap().top() - row_bounds(cx, only).bottom();
+    assert!(gap >= px(0.) && gap < px(8.), "{gap:?}");
+
+    for n in 0..20 {
+        add_task(&db, &format!("Task {n}"), day, None);
+    }
+    cx.update(|_, cx| {
+        board.update(cx, |b, cx| {
+            b.items = db.load().unwrap();
+            cx.notify();
+        })
+    });
+    draw(cx);
+    let list = cx.debug_bounds("lane-list-Day").unwrap();
+    let add = cx.debug_bounds("inline-add-Today-0").unwrap();
+    let choose = cx.debug_bounds("choose-backlog").unwrap();
+    assert!(add.top() >= list.bottom());
+    assert!(choose.top() >= add.bottom() && choose.bottom() <= px(680.));
+
+    // Adding from the pinned button brings the new task into view.
+    cx.simulate_click(add.center(), Modifiers::default());
+    draw(cx);
+    cx.update(|w, cx| {
+        board.update(cx, |b, cx| {
+            b.capture
+                .update(cx, |field, cx| field.set_value("Newest", w, cx));
+            b.capture_item(cx);
+        })
+    });
+    draw(cx);
+    draw(cx);
+    let newest = cx
+        .update(|_, cx| {
+            board
+                .read(cx)
+                .items
+                .iter()
+                .find(|i| i.title == "Newest")
+                .map(|i| i.id)
+        })
+        .unwrap();
+    let row = row_bounds(cx, newest);
+    let list = cx.debug_bounds("lane-list-Day").unwrap();
+    assert!(
+        row.top() >= list.top() && row.bottom() <= list.bottom() + px(1.),
+        "{row:?} {list:?}"
+    );
 }

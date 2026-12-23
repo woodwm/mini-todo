@@ -122,6 +122,7 @@ impl Board {
         let controls = layout.as_ref().zip(cx);
         div()
             .when(cx.is_some(), |s| s.group("task-row"))
+            .debug_selector(move || format!("task-row-{id}"))
             .relative()
             .flex()
             .items_start()
@@ -141,7 +142,8 @@ impl Board {
             })
             .when(show_reorder, |row| {
                 // Keep the handle inside the gutter, without an extra flex gap.
-                let sorted = self.page == Page::Inbox && item.overdue(today_date());
+                let sorted = (self.page == Page::Inbox && item.overdue(today_date()))
+                    || (self.page == Page::Horizons && item.schedule.block.is_some());
                 row.pl_4().when(!item.done && !sorted, |row| {
                     if let Some((layout, cx)) = controls {
                         self.reorder_row(row, id, p, layout, cx)
@@ -371,12 +373,25 @@ impl Board {
             .into_iter()
             .any(|unit| self.has_note(Placement::new(unit, self.periods[unit as usize])));
         let current_day = today && date == today_date();
-        let waiting = if current_day { self.backlog_count() } else { 0 };
+        let mut items: Vec<_> = self.items.iter().filter(|i| place.shows(i)).collect();
+        if today {
+            // Timed tasks follow the clock. The stable sort leaves the rest as dragged.
+            items.sort_by_key(|i| (i.schedule.block.is_none(), i.schedule.block));
+        }
         let earlier = self
             .items
             .iter()
             .filter(|i| i.lane == lane && !i.done && i.period < lane.start(today_date()))
             .count();
+        // Overdue tasks leave Today overnight, so say when some are waiting.
+        let backlog = current_day
+            .then(|| self.backlog())
+            .and_then(|(late, undated)| match (late.len(), undated.len()) {
+                (0, 0) => None,
+                (0, undated) => Some(format!("Choose from Backlog ({undated})")),
+                (late, _) => Some(format!("{late} overdue in Backlog")),
+            });
+        let scroll = self.selection.lanes[lane as usize].clone();
         div()
             .id(("email-lane", lane as usize))
             .role(Role::List)
@@ -496,48 +511,86 @@ impl Board {
             .child(
                 div()
                     .id(("items", lane as usize))
-                    .pl_3()
+                    .flex()
+                    .flex_col()
+                    .flex_1()
+                    .min_h_0()
+                    .pb_2()
                     .drag_over::<calendar::Dragged>(move |s, _, _, _| s.bg(p.wash))
                     .on_drop(cx.listener(move |this, d: &calendar::Dragged, _, cx| {
                         this.move_task(d.0, place, cx)
                     }))
-                    .when(
-                        !today && earlier > 0 && lane.start(date) == lane.start(today_date()),
-                        |s| {
-                            s.child(
-                                div()
-                                    .id(("earlier", lane as usize))
-                                    .text_xs()
-                                    .text_color(p.accent)
-                                    .cursor_pointer()
-                                    .p_2()
-                                    .child(format!("Review earlier ({earlier})"))
-                                    .on_click(cx.listener(move |this, e: &ClickEvent, _, cx| {
-                                        this.open(Panel::Earlier(lane), e.position(), cx)
-                                    })),
+                    .child(
+                        // Shrinks to make room for the footer, never the reverse.
+                        div()
+                            .id(("list", lane as usize))
+                            .debug_selector(move || format!("lane-list-{}", calendar::name(lane)))
+                            .pl_3()
+                            .min_h_0()
+                            .overflow_y_scroll()
+                            .track_scroll(&scroll)
+                            .when(
+                                !today
+                                    && earlier > 0
+                                    && lane.start(date) == lane.start(today_date()),
+                                |s| {
+                                    s.child(
+                                        div()
+                                            .id(("earlier", lane as usize))
+                                            .text_xs()
+                                            .text_color(p.accent)
+                                            .cursor_pointer()
+                                            .p_2()
+                                            .child(format!("Review earlier ({earlier})"))
+                                            .on_click(cx.listener(
+                                                move |this, e: &ClickEvent, _, cx| {
+                                                    this.open(
+                                                        Panel::Earlier(lane),
+                                                        e.position(),
+                                                        cx,
+                                                    )
+                                                },
+                                            )),
+                                    )
+                                },
                             )
-                        },
+                            .children(
+                                items
+                                    .into_iter()
+                                    // Extend into the scroll area's padding so the handle stays hittable.
+                                    .map(|i| self.row(i, p, cx).ml(px(-12.))),
+                            ),
                     )
-                    .flex_1()
-                    .overflow_y_scroll()
-                    .pb_4()
-                    .children(
-                        self.items
-                            .iter()
-                            .filter(|i| place.shows(i))
-                            // Extend into the scroll area's padding so the handle stays hittable.
-                            .map(|i| self.row(i, p, cx).ml(px(-12.))),
-                    )
-                    .child(self.inline_add(place, lane as usize, p, cx))
-                    .when(waiting > 0, |s| {
-                        s.child(div().flex().child(self.choose_link(
-                            date,
-                            format!("Choose from Backlog ({waiting})"),
-                            None,
-                            p,
-                            cx,
-                        )))
-                    }),
+                    .child(
+                        div()
+                            .relative()
+                            .flex_shrink_0()
+                            .pl_3()
+                            .child(
+                                // A rule only while part of the list is out of sight.
+                                canvas(
+                                    |_, _, _| (),
+                                    move |bounds, _, window, _| {
+                                        if scroll.max_offset().y > px(0.) {
+                                            window.paint_quad(fill(bounds, p.line));
+                                        }
+                                    },
+                                )
+                                .absolute()
+                                .top_0()
+                                .left_5()
+                                .right_2()
+                                .h(px(1.)),
+                            )
+                            .child(self.inline_add(place, lane as usize, p, cx))
+                            .when_some(backlog, |s, label| {
+                                s.child(
+                                    div()
+                                        .flex()
+                                        .child(self.choose_link(date, label, None, p, cx)),
+                                )
+                            }),
+                    ),
             )
     }
 }

@@ -3,6 +3,7 @@ use super::*;
 // Compute these against the pre-save view. Apply them only after SQLite commits.
 struct SaveEffects {
     created: Option<Placement>,
+    appended: Option<Placement>,
     moved: Option<i64>,
     capture: Option<(drafts::CaptureKey, String)>,
     keep_panel: bool,
@@ -212,6 +213,16 @@ impl Board {
                 } if !command.is_undo() => Some(*place),
                 _ => None,
             },
+            // A task without a time goes to the end of its column.
+            appended: match change {
+                Change::Create {
+                    place,
+                    parent: None,
+                    schedule,
+                    ..
+                } if !command.is_undo() && schedule.block.is_none() => Some(*place),
+                _ => None,
+            },
             moved,
             capture,
             keep_panel,
@@ -237,6 +248,7 @@ impl Board {
     ) {
         let SaveEffects {
             created,
+            appended,
             moved,
             capture,
             keep_panel,
@@ -261,6 +273,17 @@ impl Board {
             && place.lane.start(place.date) == place.lane.start(self.selected)
         {
             self.goal_scroll.scroll_to_bottom();
+        }
+        // Add sits below the column, so bring the new task into view.
+        if on_capture.is_none()
+            && self.page == Page::Horizons
+            && let Some(place) = appended
+            && self
+                .periods
+                .get(place.lane as usize)
+                .is_some_and(|&shown| place.lane.start(place.date) == place.lane.start(shown))
+        {
+            self.selection.lanes[place.lane as usize].scroll_to_bottom();
         }
 
         if on_capture.is_none()

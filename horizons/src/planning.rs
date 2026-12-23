@@ -271,6 +271,13 @@ impl Board {
                     item.lane == Horizon::Inbox && item.in_backlog(today) && !item.overdue(today)
                 })
             }
+            // Horizons lists timed tasks by the clock, so only the others move.
+            Page::Horizons => {
+                i.lane == target.lane
+                    && i.period == target.period
+                    && i.schedule.block.is_none()
+                    && target.schedule.block.is_none()
+            }
             _ => i.lane == target.lane && i.period == target.period,
         }
     }
