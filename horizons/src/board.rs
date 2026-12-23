@@ -290,6 +290,8 @@ pub struct Board {
     projects: Vec<Project>,
     lists: std::collections::HashSet<i64>,
     horizon_lists: std::collections::HashSet<i64>,
+    /// Whether a board's List has room to line its details up in columns.
+    list_aligned: std::cell::Cell<bool>,
     drafts: drafts::CaptureDrafts,
     timeline: ScrollHandle,
     timeline_detail: bool,
@@ -447,6 +449,7 @@ impl Board {
             projects,
             lists: Default::default(),
             horizon_lists: Default::default(),
+            list_aligned: Default::default(),
             drafts: Default::default(),
             timeline: ScrollHandle::new(),
             timeline_detail: false,

@@ -1,6 +1,8 @@
 use super::popover::anchor::{AnchorSource, Hang};
 use super::*;
 
+mod columns;
+pub(super) use columns::ALIGNED_WIDTH;
 mod content;
 use content::{RowContent, Waiting, row_content};
 
@@ -121,6 +123,34 @@ impl Board {
             item.project.map(|id| self.project_name(id)),
             self.editors.panel.is_some(),
         );
+        // A board's List labels the plan, and lines the details up when wide.
+        let on_board = matches!(self.page, Page::Project(_));
+        let aligned = on_board && self.list_aligned.get();
+        let plan = |text: String| {
+            if on_board {
+                format!("Plan: {text}")
+            } else {
+                text
+            }
+        };
+        let period = period.map(plan);
+        let schedule = schedule.map(|mut line| {
+            if item.schedule.extra_days > 0 {
+                line.text = plan(line.text);
+            }
+            line
+        });
+        let (deadline, schedule, period, subtasks, columns) = if aligned {
+            let details = columns::Details {
+                deadline,
+                schedule,
+                period,
+                subtasks,
+            };
+            (None, None, None, None, Some(details))
+        } else {
+            (deadline, schedule, period, subtasks, None)
+        };
         let selected = cx.is_some()
             && matches!(self.editors.inspector.as_ref().or(self.editors.panel.as_ref()), Some(Panel::Inspect(i, _)) if *i == id);
         let layout = cx.map(|_| planning::RowDragLayout::default());
@@ -162,7 +192,11 @@ impl Board {
                     .rounded_md()
                     .map(|s| {
                         let Some(Waiting { project, since }) = waiting else {
-                            return s.child(ui::task_title(item, p));
+                            return s.child(ui::task_title(item, p).when(aligned, |s| {
+                                s.debug_selector(move || format!("list-title-{id}"))
+                                    .flex_1()
+                                    .min_w_0()
+                            }));
                         };
                         s.child(
                             div()
@@ -243,7 +277,13 @@ impl Board {
                                 .items_center()
                                 .gap_2()
                                 .mt_1()
-                                .text_size(px(11.))
+                                .map(|s| {
+                                    if on_board {
+                                        s.text_xs()
+                                    } else {
+                                        s.text_size(px(11.))
+                                    }
+                                })
                                 .text_color(p.muted)
                                 .when_some(subtasks.bar, |s, share| {
                                     s.child(
@@ -258,6 +298,12 @@ impl Board {
                                 })
                                 .child(subtasks.label),
                         )
+                    })
+                    .when_some(columns, |s, details| {
+                        s.flex()
+                            .items_start()
+                            .gap_3()
+                            .children(details.cells(id, p))
                     })
                     .map(|body| {
                         let Some((layout, cx)) = controls else {

@@ -6,8 +6,7 @@ fn list_groups<'a>(
     tasks: impl Iterator<Item = &'a Item>,
     by_horizon: bool,
 ) -> Vec<(String, Vec<&'a Item>)> {
-    let mut groups: std::collections::HashMap<Option<i64>, Vec<&Item>> =
-        std::collections::HashMap::new();
+    let mut groups: std::collections::BTreeMap<Option<i64>, Vec<&Item>> = Default::default();
     for task in tasks {
         let key = if by_horizon {
             Some(task.lane as i64)
@@ -32,14 +31,14 @@ fn list_groups<'a>(
             })
             .collect();
     }
-    // Preserve the board's visual column order and the stored card order.
+    // Preserve the board's visual column order and the stored card order. Every
+    // column has a group, in `board.columns` order, even when it holds no cards.
     let mut ordered: Vec<_> = board
         .columns
         .iter()
-        .filter_map(|column| {
-            groups
-                .remove(&Some(column.id))
-                .map(|rows| (column.name.clone(), rows))
+        .map(|column| {
+            let rows = groups.remove(&Some(column.id)).unwrap_or_default();
+            (column.name.clone(), rows)
         })
         .collect();
     if !groups.is_empty() {
@@ -50,6 +49,9 @@ fn list_groups<'a>(
     }
     ordered
 }
+
+#[cfg(test)]
+mod tests;
 
 impl Board {
     pub(in crate::board) fn project_name(&self, id: i64) -> &str {
@@ -297,11 +299,17 @@ impl Board {
             .px_4()
             .child(header)
             .child(progress);
-        if !self.lists.contains(&id) {
+        let listed = self.lists.contains(&id);
+        self.list_aligned
+            .set(listed && content_width(w, self.sidebar) >= rows::ALIGNED_WIDTH);
+        if !listed {
             return page.child(self.kanban(id, p, w, cx));
         }
         let capture = self.capture_bar(p, cx);
-        let groups = list_groups(self.project(id), items, self.horizon_lists.contains(&id));
+        let by_horizon = self.horizon_lists.contains(&id);
+        let project = self.project(id);
+        let groups = list_groups(project, items, by_horizon);
+        let aligned = self.list_aligned.get();
         let list = div()
             .id("project-items")
             .role(Role::List)
@@ -310,7 +318,7 @@ impl Board {
             .flex_1()
             .min_h_0()
             .overflow_y_scroll()
-            .when(groups.is_empty(), |s| {
+            .when(total == 0, |s| {
                 s.child(div().py_3().text_color(p.muted).child(
                     "Add your first task above. It stays on this board until you schedule it.",
                 ))
@@ -320,22 +328,42 @@ impl Board {
                     .into_iter()
                     .enumerate()
                     .map(|(index, (label, rows))| {
+                        // Headings match Board view. Collapsing only saves width
+                        // there, so List keeps every card in view.
+                        let column = (!by_horizon).then(|| project.columns.get(index)).flatten();
+                        let heading = match column {
+                            Some(column) => {
+                                let col = column.id;
+                                div()
+                                    .debug_selector(move || format!("list-column-{col}"))
+                                    .py_1()
+                                    .child(Self::column_label(column, rows.len(), p))
+                                    .into_any_element()
+                            }
+                            None => div()
+                                .id(("board-group-name", index))
+                                .role(Role::Heading)
+                                .aria_label(label.clone())
+                                .text_color(p.accent)
+                                .child(label.clone())
+                                .into_any_element(),
+                        };
                         div()
                             .id(("board-group", index))
                             .role(Role::List)
-                            .aria_label(label.clone())
+                            .aria_label(label)
                             .py_2()
                             .border_t_1()
                             .border_color(p.line)
-                            .child(
+                            .child(heading)
+                            .children(rows.into_iter().enumerate().map(|(at, i)| {
+                                // The rule sits outside the row, clear of its drop line.
                                 div()
-                                    .id(("board-group-name", index))
-                                    .role(Role::Heading)
-                                    .aria_label(label.clone())
-                                    .text_color(p.accent)
-                                    .child(label),
-                            )
-                            .children(rows.into_iter().map(|i| self.row(i, p, cx)))
+                                    .when(aligned && at > 0, |s| {
+                                        s.border_t_1().border_color(p.wash)
+                                    })
+                                    .child(self.row(i, p, cx))
+                            }))
                     }),
             );
         page.child(capture).child(list)
