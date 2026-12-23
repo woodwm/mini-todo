@@ -22,7 +22,7 @@ The root package, `bearing`, builds the desktop executable. It owns the windows,
 
 | What you’re changing | Where to start |
 | --- | --- |
-| App startup and navigation | [main.rs](../src/main.rs) opens the profile. [board.rs](../src/board.rs) holds desktop state. [view.rs](../src/board/view.rs) renders it. [navigation.rs](../src/board/navigation.rs) handles page changes and shortcuts. |
+| App startup and navigation | [main.rs](../src/main.rs) opens the profile. [board.rs](../src/board.rs) holds desktop state. [view.rs](../src/board/view.rs) renders it. [navigation.rs](../src/board/navigation.rs) handles page changes. [keys.rs](../src/board/navigation/keys.rs) decides which mode gets a key. |
 | Calendar and scheduling UI | [Day timeline](../src/board/hours.rs), [Week and Month](../src/board/days.rs), [Year](../src/board/months.rs), [calendar grid](../src/board/calendar.rs), [date picker](../src/board/date_picker.rs) |
 | Calendar providers | [Desktop integration](../src/board/calendars.rs), [Google and Microsoft sign-in](../src/cloud_auth.rs), [cloud events](../src/cloud_calendar.rs), [Apple Calendar](../src/eventkit.rs) and [provider setup](calendar.md#calendar-availability-in-day-view) |
 | Task rules and data | [bearing-core](../crates/bearing-core/src/lib.rs) contains [models](../crates/bearing-core/src/domain/), [commands and Undo](../crates/bearing-core/src/application/), [SQLite storage](../crates/bearing-core/src/store/) and [profile recovery](../crates/bearing-core/src/workspace/). |
