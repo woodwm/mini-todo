@@ -25,15 +25,14 @@ Todo changes there.
 | --- | --- |
 | `src/main.rs` | Opens the profile and the single window. |
 | `src/board.rs` | `Board`, the desktop state, and the `Panel` enum of popovers. |
-| `src/board/` | Rendering (`view.rs`, `popover.rs`, `rows.rs`), saving (`effects.rs`), drafts, IPC, reminders, launch flags (`launch.rs`). |
+| `src/board/` | The modules of `board`: pages, rendering (`view.rs`, `popover.rs`, `rows.rs`), saving (`effects.rs`), drafts, IPC, reminders, launch flags (`launch.rs`). |
 | `src/*.m` | Native macOS code, compiled by `build.rs`. |
 | `crates/bearing-core/` | Models, commands and Undo, SQLite storage, recovery. |
 | `crates/bearing-cli/` | Terminal commands. |
 | `crates/bearing-ipc/` | Carries CLI requests to a running desktop. |
 
-A file's folder does not tell you its parent module. Most files directly in `src/` belong to
-`board`, declared with `#[path]` in `src/board.rs`, and a few are declared the same way by another
-of those files. Search for the file name to find its `mod` line.
+Folders match the module tree. Keep it that way: add a module without `#[path]`, in the folder of
+its parent.
 
 ## Checks
 

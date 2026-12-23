@@ -5,55 +5,33 @@ use bearing_core::{
     service::{Assignment, ColumnId, ProjectId},
 };
 use chrono::{Datelike, Duration, Local, Months, NaiveDate};
-#[path = "actions.rs"]
 mod actions;
-#[path = "agenda.rs"]
 mod agenda;
-#[path = "backlog.rs"]
 mod backlog;
-#[path = "calendar.rs"]
 mod calendar;
 #[cfg(target_os = "macos")]
-#[path = "capture.rs"]
 pub(crate) mod capture;
-#[path = "days.rs"]
 mod days;
-#[path = "details.rs"]
 mod details;
-#[path = "email_drop.rs"]
 mod email_drop;
-#[path = "hours.rs"]
 mod hours;
-#[path = "inbox.rs"]
 mod inbox;
-#[path = "planning.rs"]
 mod planning;
-#[path = "selection.rs"]
 mod selection;
-#[path = "settings.rs"]
 mod settings;
-#[path = "shortcuts.rs"]
 mod shortcuts;
-#[path = "spans.rs"]
 mod spans;
 use email_drop::{Destination, EmailDrop};
-#[path = "edge_scroll.rs"]
 mod edge_scroll;
-#[path = "kanban.rs"]
 mod kanban;
 #[cfg(any(target_os = "windows", target_os = "macos"))]
 mod menu;
-#[path = "months.rs"]
 mod months;
-#[path = "navigation.rs"]
 mod navigation;
-#[path = "templates.rs"]
 mod templates;
 pub(crate) use templates::seed_board_demo;
 #[cfg(all(test, target_os = "macos", feature = "preview"))]
-#[path = "undo.rs"]
 mod undo;
-#[path = "weeks.rs"]
 mod weeks;
 #[cfg(windows_menu)]
 mod windows;
@@ -234,7 +212,6 @@ fn landscape() -> Arc<RenderImage> {
     Arc::new(RenderImage::new([image::Frame::new(buffer)]))
 }
 
-#[path = "editor.rs"]
 mod editor;
 use editor::{Field, TaskEditor};
 
@@ -275,7 +252,6 @@ mod drafts;
 mod editors;
 mod effects;
 #[cfg(all(test, target_os = "macos", feature = "preview"))]
-#[path = "external_tests.rs"]
 mod external_tests;
 mod flush;
 mod history;

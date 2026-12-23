@@ -3,7 +3,6 @@ use gpui_kit::component::scroll::{Scrollbar, ScrollbarMode};
 
 const COLUMN_GAP: Pixels = px(12.);
 const MIN_COLUMN_WIDTH: Pixels = px(186.);
-#[path = "templates/layout.rs"]
 mod layout;
 use crate::domain::{Column, Step, workflow};
 use layout::ChooserLayout;

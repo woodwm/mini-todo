@@ -28,7 +28,7 @@ Day, Week, Month and shared goal entry landed in [8cc1150](https://github.com/wo
 
 | Order | Area | First checks |
 | --- | --- | --- |
-| 1 | Calendar | src/calendar.rs, src/calendar/compact.rs, src/calendar/day_list.rs. Compare month/year heading, today vs selected date, activity dots, goal shortcuts, schedule text and Add placement. Check adjacent months, six-week grids and keyboard navigation. |
+| 1 | Calendar | src/board/calendar.rs, src/board/calendar/compact.rs, src/board/calendar/day_list.rs. Compare month/year heading, today vs selected date, activity dots, goal shortcuts, schedule text and Add placement. Check adjacent months, six-week grids and keyboard navigation. |
 | 2 | Inbox and Today focus | Capture, planning, completed items, overdue items and the route from Expand. |
 | 3 | Agenda | Date grouping, empty states, deadlines and which scheduled items belong here. |
 | 4 | Project boards | Board and List modes, long titles, subtask progress, creation and drag targets. |
@@ -67,4 +67,4 @@ cargo test --locked --offline -p bearing
 git diff --check
 ~~~
 
-Check formatting with `rustfmt --edition 2024 --check --config skip_children=true` on the edited Rust files. Match existing GPUI interaction tests in src/days.rs, src/months.rs and src/board/view.rs. Keep screenshots and generated reports outside the source tree unless requested.
+Check formatting with `rustfmt --edition 2024 --check --config skip_children=true` on the edited Rust files. Match existing GPUI interaction tests in src/board/days.rs, src/board/months.rs and src/board/view.rs. Keep screenshots and generated reports outside the source tree unless requested.

@@ -1,14 +1,10 @@
 use super::*;
 
-#[path = "calendar/availability.rs"]
 mod availability;
 
-#[path = "calendar/compact.rs"]
 mod compact;
 #[cfg(all(test, debug_assertions, target_os = "macos", feature = "preview"))]
-#[path = "calendar/compact_tests.rs"]
 mod compact_tests;
-#[path = "calendar/day_list.rs"]
 mod day_list;
 
 pub(super) fn name(lane: Horizon) -> &'static str {

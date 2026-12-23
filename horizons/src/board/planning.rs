@@ -6,10 +6,8 @@ use std::{
     rc::Rc,
 };
 
-#[path = "planning/picker.rs"]
 mod picker;
 #[cfg(all(test, target_os = "macos", feature = "preview"))]
-#[path = "planning/tests.rs"]
 mod tests;
 
 struct Reorder(i64);

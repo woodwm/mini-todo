@@ -1,10 +1,7 @@
 use super::*;
 
-#[path = "actions/filters.rs"]
 mod filters;
-#[path = "actions/projects.rs"]
 mod projects;
-#[path = "actions/search.rs"]
 mod search;
 
 impl Board {

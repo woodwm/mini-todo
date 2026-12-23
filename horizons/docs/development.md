@@ -22,8 +22,8 @@ The root package, `bearing`, builds the desktop executable. It owns the windows,
 
 | What you’re changing | Where to start |
 | --- | --- |
-| App startup and navigation | [main.rs](../src/main.rs) opens the profile. [board.rs](../src/board.rs) holds desktop state. [view.rs](../src/board/view.rs) renders it. [navigation.rs](../src/navigation.rs) handles page changes and shortcuts. |
-| Calendar and scheduling UI | [Day timeline](../src/hours.rs), [Week and Month](../src/days.rs), [Year](../src/months.rs), [calendar grid](../src/calendar.rs), [date picker](../src/board/date_picker.rs) |
+| App startup and navigation | [main.rs](../src/main.rs) opens the profile. [board.rs](../src/board.rs) holds desktop state. [view.rs](../src/board/view.rs) renders it. [navigation.rs](../src/board/navigation.rs) handles page changes and shortcuts. |
+| Calendar and scheduling UI | [Day timeline](../src/board/hours.rs), [Week and Month](../src/board/days.rs), [Year](../src/board/months.rs), [calendar grid](../src/board/calendar.rs), [date picker](../src/board/date_picker.rs) |
 | Calendar providers | [Desktop integration](../src/board/calendars.rs), [Google and Microsoft sign-in](../src/cloud_auth.rs), [cloud events](../src/cloud_calendar.rs), [Apple Calendar](../src/eventkit.rs) and [provider setup](calendar.md#calendar-availability-in-day-view) |
 | Task rules and data | [bearing-core](../crates/bearing-core/src/lib.rs) contains [models](../crates/bearing-core/src/domain/), [commands and Undo](../crates/bearing-core/src/application/), [SQLite storage](../crates/bearing-core/src/store/) and [profile recovery](../crates/bearing-core/src/workspace/). |
 | Notes and imports | [Document saves](../crates/bearing-core/src/application/document.rs) and [HTML-to-Markdown conversion](../crates/bearing-core/src/reader.rs) live in `crates/bearing-core`. |
@@ -34,7 +34,7 @@ The root package, `bearing`, builds the desktop executable. It owns the windows,
 
 Suppose a task appears on the right day after a drag but moves back after restart. Trace one move through these steps.
 
-1. [`Board::move_task`](../src/calendar.rs) checks whether the placement changed and whether moving the task would clear its schedule. A placement identifies a planning period, such as the week beginning on a particular Monday.
+1. [`Board::move_task`](../src/board/calendar.rs) checks whether the placement changed and whether moving the task would clear its schedule. A placement identifies a planning period, such as the week beginning on a particular Monday.
 2. [`Board::write` and `submit`](../src/board/effects.rs) flush pending edits and prepare a command. [`PreparedCommand`](../crates/bearing-core/src/application/mod.rs) captures the state needed for Undo.
 3. [`Workspace::execute`](../crates/bearing-core/src/workspace/mod.rs) runs the command against SQLite. Back in [`dispatch`](../src/board/effects.rs), the desktop applies the committed result and refreshes the view.
 
