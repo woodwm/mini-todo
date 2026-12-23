@@ -41,14 +41,14 @@ impl SpanDrag {
 }
 
 impl Render for SpanDrag {
-    fn render(&mut self, w: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let (a, b) = self.proposed(w.mouse_position().x);
         let label = if a == b {
             planning::day_label(a, today_date())
         } else {
             planning::range_label(a, b)
         };
-        calendar::drag_preview(w, label)
+        calendar::drag_preview(w, cx, label)
     }
 }
 

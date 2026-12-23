@@ -40,7 +40,7 @@ The queue is a review plan. Confirm each issue visually before proposing a chang
 
 ## Reproduce screenshots and tests on macOS
 
-Run from horizons/. Use a fresh temporary HOME for each preview. Do not use personal data. This fixed clock selects the light palette. Verify dark mode separately before claiming coverage.
+Run from horizons/. Use a fresh temporary HOME for each preview. Do not use personal data. With the default System theme, this fixed clock selects the light palette. A profile saved with the Dark theme renders dark. Verify dark mode separately before claiming coverage.
 
 ~~~sh
 cargo build --locked --offline -p bearing --features preview --no-default-features

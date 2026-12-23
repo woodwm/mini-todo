@@ -195,6 +195,8 @@ pub struct ProfileSnapshot {
     pub guide: bool,
     pub startup: String,
     pub daily: bool,
+    /// The saved light or dark choice. `None` follows the system.
+    pub theme: Option<String>,
 }
 
 /// Read one coherent version of the live profile without reapplying a write.
@@ -205,7 +207,7 @@ pub fn reload(db: &Database) -> Outcome<ProfileSnapshot> {
         let projects = projects(&tx)?;
         let period_notes = super::queries::period_notes(&tx)?;
         let preferences = tx.prepare(
-            "SELECT name,value FROM horizons_preferences WHERE name IN ('calendar_expanded','guide','startup','daily')"
+            "SELECT name,value FROM horizons_preferences WHERE name IN ('calendar_expanded','guide','startup','daily','theme')"
         )?.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<Result<HashMap<String, String>>>()?;
         tx.commit()?;
         Ok(ProfileSnapshot {
@@ -213,6 +215,7 @@ pub fn reload(db: &Database) -> Outcome<ProfileSnapshot> {
             guide: items.is_empty() && projects.is_empty() && !preferences.contains_key("guide"),
             startup: preferences.get("startup").cloned().unwrap_or_else(|| "Horizons".into()),
             daily: preferences.get("daily").is_none_or(|v| v != "off"),
+            theme: preferences.get("theme").cloned(),
             items,
             projects,
             period_notes,
@@ -365,12 +368,14 @@ mod tests {
         let initial = reload(&db).unwrap();
         assert!(initial.daily && initial.calendar_expanded && initial.guide);
         assert_eq!(initial.startup, "Horizons");
+        assert_eq!(initial.theme, None);
         let place = Placement::new(Horizon::Month, day).period_start();
         commit(&db, Change::PeriodNote(place, String::new(), "Plan".into())).unwrap();
         set(&db, "daily", "off").unwrap();
         set(&db, "guide", "seen").unwrap();
         set(&db, "calendar_expanded", "off").unwrap();
         set(&db, "startup", "Inbox").unwrap();
+        set(&db, "theme", "Dark").unwrap();
         let backup = snapshot(&db, "manual").unwrap();
         set(&db, "startup", "Today").unwrap();
         restore(&db, &backup).unwrap();
@@ -387,6 +392,7 @@ mod tests {
             let state = reload(&db).unwrap();
             assert!(!state.daily && !state.calendar_expanded && !state.guide);
             assert_eq!(state.startup, "Inbox");
+            assert_eq!(state.theme.as_deref(), Some("Dark"));
             assert_eq!(state.period_notes[&place], "Plan");
             assert_eq!(
                 db.with_connection(revisions::generation).unwrap(),

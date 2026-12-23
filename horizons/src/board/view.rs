@@ -514,13 +514,7 @@ impl Board {
 
 impl Render for Board {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let dark = matches!(
-            window.appearance(),
-            WindowAppearance::Dark | WindowAppearance::VibrantDark
-        );
-        #[cfg(test)]
-        let dark = self.test_dark.unwrap_or(dark);
-        let p = Palette::new(dark);
+        let p = Palette::new(theme::is_dark(window, cx));
         if self.problem_report.is_open() && self.drafts.review.is_none() {
             return self.problem_report_page(window, p, cx);
         }
@@ -645,7 +639,8 @@ fn breakpoint_matrix_keeps_primary_controls_in_view() {
     let mut app = TestAppContext::single();
     app.update(gpui_kit::init);
     let (board, cx) = app.add_window_view(|w, cx| Board::new(db, items, projects, true, w, cx));
-    for dark in [false, true] {
+    for theme in [theme::Choice::Light, theme::Choice::Dark] {
+        cx.update(|_, cx| theme.apply(cx));
         for width in [
             480, 560, 719, 720, 721, 899, 900, 901, 1179, 1180, 1181, 1440,
         ] {
@@ -666,7 +661,6 @@ fn breakpoint_matrix_keeps_primary_controls_in_view() {
             ] {
                 cx.update(|w, cx| {
                     board.update(cx, |b, cx| {
-                        b.test_dark = Some(dark);
                         b.page = page;
                         b.selected = day;
                         cx.notify();

@@ -77,7 +77,7 @@ impl Board {
         focus.focus(w, cx);
         self.selection.help = false;
         self.problem_report.open = Some(Open {
-            text: self.problem_report_text(w),
+            text: self.problem_report_text(w, cx),
             message: None,
             focus,
             previous,
@@ -96,7 +96,7 @@ impl Board {
     }
 
     // Built from fixed values only. Never pass a name, a message or a path from the board.
-    fn problem_report_text(&self, w: &Window) -> String {
+    fn problem_report_text(&self, w: &Window, cx: &App) -> String {
         let recovery = self.operations.recovery();
         let log = self.problem_report.log.as_ref();
         let recording = log.is_some_and(Log::enabled);
@@ -107,10 +107,7 @@ impl Board {
                 Some(Recovery::Restore) => DataState::ReloadAfterRestore,
                 Some(Recovery::External) => DataState::ReloadAfterExternalChange,
             },
-            dark: matches!(
-                w.appearance(),
-                WindowAppearance::Dark | WindowAppearance::VibrantDark
-            ),
+            dark: theme::is_dark(w, cx),
             startup: match self.db.preference("startup").as_deref() {
                 Some("Today" | "Day") => StartupView::Day,
                 Some("Inbox") => StartupView::Backlog,
@@ -152,7 +149,7 @@ impl Board {
             Err(_) if enabled => "Could not delete the record.",
             Err(_) => "Could not turn on recording.",
         };
-        let text = self.problem_report_text(w);
+        let text = self.problem_report_text(w, cx);
         if let Some(open) = &mut self.problem_report.open {
             open.text = text;
             open.message = Some(message);

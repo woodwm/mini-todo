@@ -4,7 +4,7 @@
 
 ## Settings, Trash and recovery
 
-**Settings** lets you start on Horizons, Day or Inbox. Planner preferences and data stay separate for each profile. Open **Settings → Trash** to recover a deleted task after restarting. Restoring a parent reconnects children that are still available and unassigned.
+**Settings** lets you start on Horizons, Day or Inbox. Under **Theme**, choose **Light** or **Dark**, or keep **System** to match your computer’s appearance as it changes. On Windows and Linux, a window frame drawn by the system keeps the system’s colours. Planner preferences and data stay separate for each profile. Open **Settings → Trash** to recover a deleted task after restarting. Restoring a parent reconnects children that are still available and unassigned.
 
 Daily backups are enabled by default. Bearing makes a local SQLite snapshot on the first launch each day and checks again at day rollover. It keeps seven daily snapshots plus all manual and pre-restore copies. Choose **Back up now** before a large change. **Restore…** checks the selected file and creates a safety copy before replacing the current profile, including preferences and Trash. Restoring clears session Undo. To reverse a restore, select the corresponding **before restore** copy.
 

@@ -92,7 +92,7 @@ impl Render for Dragged {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         match &self.3 {
             Some(row) => row.view(window, cx).into_any_element(),
-            None => drag_preview(window, self.1.replace(['\r', '\n'], " ")).into_any_element(),
+            None => drag_preview(window, cx, self.1.replace(['\r', '\n'], " ")).into_any_element(),
         }
     }
 }
@@ -103,11 +103,8 @@ impl Dragged {
     }
 }
 
-pub(super) fn drag_preview(window: &Window, label: String) -> impl IntoElement + use<> {
-    let p = Palette::new(matches!(
-        window.appearance(),
-        WindowAppearance::Dark | WindowAppearance::VibrantDark
-    ));
+pub(super) fn drag_preview(window: &Window, cx: &App, label: String) -> impl IntoElement + use<> {
+    let p = Palette::new(theme::is_dark(window, cx));
     // Keep the preview beside the pointer even when dragging from a wide or tall task.
     anchored()
         .position(window.mouse_position())

@@ -354,10 +354,7 @@ impl Live {
         w: &mut Window,
         cx: &mut Context<Board>,
     ) {
-        let p = Palette::new(matches!(
-            w.appearance(),
-            WindowAppearance::Dark | WindowAppearance::VibrantDark
-        ));
+        let p = Palette::new(theme::is_dark(w, cx));
         if parse {
             self.marks.clear();
             #[cfg(all(test, target_os = "macos", feature = "preview"))]
@@ -583,5 +580,34 @@ fn projection_shows_only_active_syntax() {
             assert!(src.is_char_boundary(raw));
             assert_eq!(view.display(raw), offset);
         }
+    }
+}
+
+#[cfg(all(test, target_os = "macos", feature = "preview"))]
+#[core::prelude::v1::test]
+fn open_notes_take_the_colours_of_a_new_theme() {
+    let root = tempfile::tempdir().unwrap();
+    let db = Workspace::open(root.path(), true, today_date()).unwrap();
+    let mut items = db.load().unwrap();
+    let id = items[0].id;
+    items[0].notes = "[paper](https://example.org)".into();
+    let mut app = TestAppContext::single();
+    app.update(gpui_kit::init);
+    let win = app.add_window(|w, cx| Board::new(db, items, vec![], true, w, cx));
+    win.update(&mut app, |b, w, cx| {
+        b.open(Panel::Inspect(id, None), point(px(60.), px(90.)), cx);
+        b.prepare_details(w, cx);
+        b.expand_document(w, cx);
+    })
+    .unwrap();
+    for (choice, dark) in [(theme::Choice::Dark, true), (theme::Choice::Light, false)] {
+        app.update(|cx| choice.apply(cx));
+        app.run_until_parked();
+        win.update(&mut app, |b, _, _| {
+            let live = b.editors.full.as_ref().unwrap().1.live.as_ref().unwrap();
+            let link = live.marks.iter().find(|m| m.url.is_some()).unwrap();
+            assert_eq!(link.style.color, Some(Palette::new(dark).accent.into()));
+        })
+        .unwrap();
     }
 }

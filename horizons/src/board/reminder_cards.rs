@@ -35,10 +35,7 @@ impl Card {
 
 impl Render for Card {
     fn render(&mut self, w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let p = Palette::new(matches!(
-            w.appearance(),
-            WindowAppearance::Dark | WindowAppearance::VibrantDark
-        ));
+        let p = Palette::new(theme::is_dark(w, cx));
         let actions = div().flex().items_center().gap_1();
         let actions = if self.alert.key.is_empty() {
             actions.child(self.action("dismiss", "Dismiss", p))

@@ -27,7 +27,7 @@ for page, flag in pages.items():
     profile = "--board-demo" if page in {"board", "board-list"} else "--demo"
     for layout in ("wide", "narrow"):
         with TemporaryDirectory(prefix="bearing-preview-") as home:
-            # Fixed clock also selects a light palette. Launch controls the two viewport sizes.
+            # Fixed clock also selects a light palette for the default System theme. Launch controls the two viewport sizes.
             filename = f"{page}-{layout}.png"
             frame = Path(home) / filename
             args = [binary, profile, "--preview", "--preview-now", "2026-12-20T10:30",

@@ -256,6 +256,16 @@ impl Board {
         cx.notify()
     }
 
+    fn choose_theme(&mut self, choice: theme::Choice, cx: &mut Context<Self>) {
+        if self.busy() {
+            return;
+        }
+        self.preference(theme::Choice::PREFERENCE, choice.name(), cx);
+        if self.error.is_none() {
+            choice.apply(cx);
+        }
+    }
+
     pub(super) fn open_calendar_settings(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         if self.busy() {
             return;
@@ -541,6 +551,14 @@ impl Board {
                         .on_click(cx.listener(move |b, _, _, cx| b.preference("startup", name, cx)))
                 }),
             );
+            let current = theme::Choice::current(cx);
+            let themes = ui::segments(p)
+                .w_full()
+                .max_w(px(320.))
+                .children(theme::Choice::ALL.map(|choice| {
+                    setting_choice("Theme", choice.name(), choice == current, p)
+                        .on_click(cx.listener(move |b, _, _, cx| b.choose_theme(choice, cx)))
+                }));
             let backup_actions = div()
                 .flex()
                 .flex_wrap()
@@ -602,6 +620,15 @@ impl Board {
                             "Choose the view that opens when you launch Bearing.".into(),
                         ))
                         .child(startup),
+                )
+                .child(
+                    divided("settings-theme")
+                        .child(heading("Theme"))
+                        .child(description(
+                            "Choose System to match your computer’s light or dark appearance."
+                                .into(),
+                        ))
+                        .child(themes),
                 )
                 .child(
                     divided("settings-notifications")
@@ -844,6 +871,7 @@ fn settings_sections_lead_with_everyday_options() {
     });
     let tops = [
         "settings-startup",
+        "settings-theme",
         "settings-notifications",
         "settings-quick-capture",
         "settings-calendars",
@@ -855,7 +883,7 @@ fn settings_sections_lead_with_everyday_options() {
     .map(|section| cx.debug_bounds(section).expect(section).top());
     assert!(tops.is_sorted_by(|a, b| a < b), "{tops:?}");
     let help = cx.debug_bounds("getting-started").unwrap();
-    assert!(help.top() > tops[6] && help.bottom() < tops[7], "{help:?}");
+    assert!(help.top() > tops[7] && help.bottom() < tops[8], "{help:?}");
 }
 
 #[cfg(all(test, debug_assertions, target_os = "macos", feature = "preview"))]

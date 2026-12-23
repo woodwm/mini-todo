@@ -22,6 +22,7 @@ mod selection;
 mod settings;
 mod shortcuts;
 mod spans;
+mod theme;
 use email_drop::{Destination, EmailDrop};
 mod edge_scroll;
 mod kanban;
@@ -174,8 +175,6 @@ struct Palette {
 
 impl Palette {
     fn new(dark: bool) -> Self {
-        #[cfg(all(target_os = "macos", feature = "preview"))]
-        let dark = dark && launch::CLOCK.get().is_none();
         let color = |light, night| rgb(if dark { night } else { light });
         Self {
             paper: color(0xfffefa, 0x1e2024),
@@ -306,8 +305,6 @@ pub struct Board {
     day_attention_expanded: bool,
     #[cfg(windows_menu)]
     profile: launch::Profile,
-    #[cfg(test)]
-    test_dark: Option<bool>,
     demo: bool,
     sky: Arc<RenderImage>,
     move_notice: Option<(i64, Task<()>)>,
@@ -383,14 +380,9 @@ impl Board {
         menu::install(cx);
         #[cfg(windows_menu)]
         windows::install(window, cx);
-        #[cfg(all(target_os = "macos", feature = "preview"))]
-        if launch::CLOCK.get().is_some() {
-            use gpui_kit::component::theme::{Theme, ThemeMode};
-            Theme::change(ThemeMode::Light, Some(window), cx);
-        }
-        gpui_kit::component::theme::Theme::update(cx, |theme| {
-            theme.colors.caret = Palette::new(theme.mode.is_dark()).accent.into();
-        });
+        theme::Choice::parse(db.preference(theme::Choice::PREFERENCE).as_deref()).apply(cx);
+        theme::sync_components(window, cx);
+        Self::observe_theme(window, cx);
         let capture = cx.new(|cx| InputState::new(window, cx).placeholder("Add a task or idea…"));
         cx.subscribe_in(&capture, window, |this, _, event: &InputEvent, _, cx| {
             if matches!(event, InputEvent::PressEnter { .. }) {
@@ -490,8 +482,6 @@ impl Board {
             commands: Commands::default(),
             history_scroll: ScrollHandle::new(),
             items,
-            #[cfg(test)]
-            test_dark: None,
             demo,
             #[cfg(windows_menu)]
             profile: launch.profile,

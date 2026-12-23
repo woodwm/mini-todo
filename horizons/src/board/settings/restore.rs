@@ -51,7 +51,9 @@ fn restore_reloads_live_preferences() {
     let dir = tempfile::tempdir().unwrap();
     let db = Workspace::open(dir.path(), false, today_date()).unwrap();
     db.set("calendar_expanded", "off").unwrap();
+    db.set("theme", "Dark").unwrap();
     let backup = db.snapshot("manual").unwrap();
+    db.set("theme", "Light").unwrap();
     db.set("calendar_expanded", "on").unwrap();
     db.set("guide", "seen").unwrap();
     let mut app = TestAppContext::single();
@@ -59,11 +61,15 @@ fn restore_reloads_live_preferences() {
     let win = app.add_window(|w, cx| Board::new(db, vec![], vec![], false, w, cx));
     win.update(&mut app, |b, _, cx| {
         assert!(b.calendar_expanded && !b.guide);
+        assert_eq!(theme::Choice::current(cx), theme::Choice::Light);
         b.page = Page::Settings;
         b.run_job(Job::Restore(backup), cx);
     })
     .unwrap();
     app.run_until_parked();
-    win.update(&mut app, |b, _, _| assert!(!b.calendar_expanded && b.guide))
-        .unwrap();
+    win.update(&mut app, |b, w, cx| {
+        assert!(!b.calendar_expanded && b.guide);
+        assert!(theme::is_dark(w, cx));
+    })
+    .unwrap();
 }

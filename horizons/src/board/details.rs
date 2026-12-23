@@ -91,6 +91,23 @@ impl Editor {
     }
 }
 
+impl Board {
+    /// Note styles hold their colours, so a new theme has to build them again.
+    pub(super) fn recolor_notes(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        let Some(d) = Editor::active(&mut self.editors.full, &mut self.editors.panel) else {
+            return;
+        };
+        if let Some(live) = &mut d.live {
+            if d.editing {
+                let notes = d.notes.read(cx);
+                live.refresh(&notes.value(), notes.selected_range(), true, w, cx);
+            } else {
+                live.read_note(&d.notes, true, w, cx);
+            }
+        }
+    }
+}
+
 fn confirm_link(url: &str, w: &mut Window, cx: &mut App) {
     if !crate::reader::web_link(url) {
         return;

@@ -105,6 +105,7 @@ impl Board {
                                     b.guide = profile.guide;
                                     b.tools.startup = profile.startup;
                                     b.tools.daily = profile.daily;
+                                    theme::Choice::parse(profile.theme.as_deref()).apply(cx);
                                     b.ensure_valid_page();
                                     b.operations.reloaded();
                                     b.reload_reminders(cx);
