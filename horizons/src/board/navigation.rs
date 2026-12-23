@@ -1,3 +1,4 @@
+use super::popover::anchor::{AnchorSource, Hang};
 use super::*;
 
 mod keys;
@@ -175,6 +176,7 @@ impl Board {
                         .rounded_md()
                         .bg(p.wash)
                         .child(format!("{} ▾", self.page_label()))
+                        .anchor_source(&self.editors.anchors, "pages", Hang::Control)
                         .on_click(cx.listener(|this, e: &ClickEvent, _, cx| {
                             this.open(Panel::Pages, e.position(), cx)
                         })),
@@ -431,6 +433,7 @@ impl Board {
                                 .text_xs()
                                 .text_color(p.muted)
                                 .child("Archived…")
+                                .anchor_source(&self.editors.anchors, "archives", Hang::Control)
                                 .on_click(cx.listener(|this, e: &ClickEvent, _, cx| {
                                     this.open(Panel::Boards(None), e.position(), cx)
                                 })),

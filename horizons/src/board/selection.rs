@@ -1,3 +1,4 @@
+use super::popover::anchor::{AnchorSource, Hang};
 use super::*;
 use std::{
     cell::{Cell, RefCell},
@@ -320,9 +321,13 @@ impl Board {
                     .mr_2()
                     .child(format!("{} selected", self.selection.ids.len())),
             )
-            .child(self.action("Choose date…", p, cx, move |b, _, cx| {
-                b.open(Panel::BatchSchedule, at, cx)
-            }))
+            .child(
+                self.action("Choose date…", p, cx, move |b, _, cx| {
+                    b.open(Panel::BatchSchedule, at, cx)
+                })
+                .debug_selector(|| "batch-date".into())
+                .anchor_source(&self.editors.anchors, "batch-date", Hang::Control),
+            )
             .when(
                 self.selection.ids.iter().any(|id| !self.item(*id).done),
                 |s| {
@@ -331,15 +336,27 @@ impl Board {
                     }))
                 },
             )
-            .child(self.action("Tag…", p, cx, move |b, w, cx| {
-                let field =
-                    cx.new(|cx| InputState::new(w, cx).placeholder("Tags, separated by commas"));
-                field.update(cx, |f, cx| f.focus(w, cx));
-                b.open(Panel::BatchTag(field), at, cx)
-            }))
-            .child(self.action("Delete…", p, cx, move |b, _, cx| {
-                b.open(Panel::BatchDelete, at, cx)
-            }))
+            .child(
+                self.action("Tag…", p, cx, move |b, w, cx| {
+                    let field = cx
+                        .new(|cx| InputState::new(w, cx).placeholder("Tags, separated by commas"));
+                    field.update(cx, |f, cx| f.focus(w, cx));
+                    b.open(Panel::BatchTag(field), at, cx)
+                })
+                .debug_selector(|| "batch-tag".into())
+                .anchor_source(&self.editors.anchors, "batch-tag", Hang::Control),
+            )
+            .child(
+                self.action("Delete…", p, cx, move |b, _, cx| {
+                    b.open(Panel::BatchDelete, at, cx)
+                })
+                .debug_selector(|| "batch-delete".into())
+                .anchor_source(
+                    &self.editors.anchors,
+                    "batch-delete",
+                    Hang::Control,
+                ),
+            )
             .child(self.action("Clear", p, cx, |b, _, cx| {
                 b.selection.ids.clear();
                 cx.notify()

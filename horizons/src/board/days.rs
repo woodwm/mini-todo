@@ -1,3 +1,4 @@
+use super::popover::anchor::{AnchorSource, Hang};
 use super::*;
 use calendar::Dragged;
 
@@ -260,6 +261,7 @@ impl Board {
                             .text_color(p.muted)
                             .hover(move |s| s.bg(p.wash).text_color(p.ink))
                             .child("＋ Add goal")
+                            .anchor_source(&self.editors.anchors, "add-goal", Hang::Control)
                             .on_click(cx.listener(move |this, e: &ClickEvent, w, cx| {
                                 this.add_at(place, e.position(), w, cx)
                             })),

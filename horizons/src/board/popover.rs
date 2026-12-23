@@ -1,5 +1,6 @@
 use super::*;
 
+pub(in crate::board) mod anchor;
 mod content;
 mod panel;
 use panel::Anchoring;
@@ -69,7 +70,16 @@ impl Board {
         let content = self.popover_frame(panel, width, top, p, window, cx);
         let mut content = self.popover_content(content, panel, p, window, cx);
         if below_property {
-            return below_row(content, width, top);
+            return anchor::hang(content, width, top, anchor::From::Row);
+        }
+        if anchoring == Anchoring::Opener && self.editors.anchors.is_anchored() {
+            // Keep the task visible beside the panel.
+            let docked = self.editors.inspector.is_some().then(|| {
+                window.viewport_size().width - px(self.details_width.min(max_width) + width + 20.)
+            });
+            let anchors = self.editors.anchors.clone();
+            let from = anchor::From::Pressed { anchors, docked };
+            return anchor::hang(content, width, top, from);
         }
         let at = if details {
             // Leave the toolbar and footer accessible even with a long note.
@@ -179,7 +189,7 @@ impl Board {
             }))
     }
 
-    // Where a panel goes unless it hangs from a fixed control.
+    // Where a panel goes if no control is known to have opened it.
     fn popover_position(
         &self,
         anchoring: Anchoring,
@@ -231,48 +241,4 @@ impl Board {
                 },
             ))
     }
-}
-
-// Places a property panel under its row, or above it where there is more room.
-fn below_row(content: Stateful<Div>, width: f32, top: Pixels) -> Deferred {
-    deferred(
-        canvas(
-            move |row, window, cx| {
-                let viewport = window.viewport_size();
-                let top_limit = title_height() + top;
-                let bottom_limit = viewport.height - px(10.);
-                let below = (row.bottom() + px(4.)).max(top_limit);
-                let above = (row.top() - px(4.)).min(bottom_limit);
-                let room_below = bottom_limit - below;
-                let room_above = above - top_limit;
-                // Prefer a scrollable menu below the row, even in a short window.
-                let open_above = room_below < px(72.) && room_above > room_below;
-                let height = if open_above { room_above } else { room_below };
-                let mut content = content.max_h(height.max(px(1.))).into_any_element();
-                let size = content.layout_as_root(
-                    size(
-                        AvailableSpace::Definite(px(width)),
-                        AvailableSpace::MaxContent,
-                    ),
-                    window,
-                    cx,
-                );
-                let left = (row.right() - size.width).clamp(
-                    px(10.),
-                    (viewport.width - size.width - px(10.)).max(px(10.)),
-                );
-                let top = if open_above {
-                    above - size.height
-                } else {
-                    below
-                };
-                content.prepaint_at(point(left, top), window, cx);
-                content
-            },
-            |_, mut content, window, cx| content.paint(window, cx),
-        )
-        .absolute()
-        .inset_0(),
-    )
-    .with_priority(3)
 }

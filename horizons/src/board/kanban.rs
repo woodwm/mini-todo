@@ -1,3 +1,4 @@
+use super::popover::anchor::{AnchorSource, Hang};
 use super::*;
 use crate::domain::Column;
 use calendar::Dragged;
@@ -643,6 +644,12 @@ impl Board {
                     .rounded_md()
                     .hover(move |s| s.bg(p.line))
                     .child("•••")
+                    .debug_selector(move || format!("column-options-{col}"))
+                    .anchor_source(
+                        &self.editors.anchors,
+                        ("options", col as u64),
+                        Hang::Control,
+                    )
                     .on_click(cx.listener(move |this, e: &ClickEvent, _, cx| {
                         this.open(Panel::ColumnMenu(board, col), e.position(), cx)
                     })),

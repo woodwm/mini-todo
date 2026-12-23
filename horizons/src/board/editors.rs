@@ -12,6 +12,7 @@ pub(super) struct Editors {
     pub(super) full: Option<(i64, details::Editor)>,
     pub(super) picker: Option<NaiveDate>,
     pub(super) note_editor: Option<(Placement, Entity<InputState>)>,
+    pub(super) anchors: super::popover::anchor::Anchors,
 }
 
 impl Editors {
@@ -19,6 +20,11 @@ impl Editors {
         if let Some((_, d)) = &mut self.full {
             d.refresh_title = true;
         }
+        // Docked details are a page to open panels from, not a panel that led to one.
+        // A context menu stays at the pointer, even when opened over another panel.
+        let follows = !matches!(panel, Panel::Menu(_))
+            && !matches!(self.panel, None | Some(Panel::Inspect(..)));
+        self.anchors.opened(follows);
         if let Some(Panel::Inspect(id, Some(_))) = &self.panel
             && match &panel {
                 Panel::When(target, _)

@@ -1,3 +1,4 @@
+use super::super::popover::anchor::{AnchorSource, Hang};
 use super::*;
 use bearing_core::service::{TaskId, children};
 
@@ -467,6 +468,8 @@ impl Board {
             icon("ellipsis", p.muted),
             p,
         )
+        // For the confirmation that its menu can open.
+        .anchor_source(&self.editors.anchors, "details-more", Hang::Control)
         .on_click(cx.listener(move |b, e: &ClickEvent, w, cx| {
             if !b.busy() {
                 let focus = cx.focus_handle();
@@ -735,9 +738,17 @@ impl Board {
             .child(self.action("Compact view", p, cx, |b, w, cx| {
                 b.leave_document(true, w, cx)
             }))
-            .child(self.action("•••", p, cx, move |b, w, cx| {
-                b.open(Panel::Menu(id), w.mouse_position(), cx)
-            }));
+            .child(
+                self.action("•••", p, cx, move |b, w, cx| {
+                    b.open(Panel::Menu(id), w.mouse_position(), cx)
+                })
+                .debug_selector(|| "document-more".into())
+                .anchor_source(
+                    &self.editors.anchors,
+                    "document-more",
+                    Hang::Control,
+                ),
+            );
         let main = div()
             .flex_1()
             .min_w_0()

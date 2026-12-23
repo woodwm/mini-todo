@@ -1,5 +1,6 @@
 //! Backlog: open work with no current plan. One page tidies it, and a list
 //! opened from a date picks from it without leaving the calendar.
+use super::popover::anchor::{AnchorSource, Hang};
 use super::*;
 use editor::TaskEditor;
 
@@ -307,6 +308,10 @@ impl Board {
             .text_color(p.accent)
             .hover(move |s| s.bg(p.wash))
             .child(label)
+            // A link inside an open form keeps the form's place.
+            .when(at.is_none(), |s| {
+                s.anchor_source(&self.editors.anchors, ("choose", key), Hang::Control)
+            })
             .on_click(cx.listener(move |b, e: &ClickEvent, w, cx| {
                 // By default, open the list under the link that asked for it.
                 let at = at.unwrap_or_else(|| e.position() + point(px(-30.), px(34.)));

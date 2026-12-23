@@ -1,3 +1,4 @@
+use super::popover::anchor::{AnchorSource, Hang};
 use super::*;
 
 mod availability;
@@ -355,6 +356,8 @@ impl Board {
         let key = date.num_days_from_ce().cast_unsigned() as usize * 5 + lane as usize;
         div()
             .id(("cell", key))
+            // Its date link, "+ Add" and "+N more" open beside this cell too.
+            .anchor_source(&self.editors.anchors, ("cell", key), Hang::Area)
             .group("calendar-cell")
             .role(if horizontal {
                 Role::Group
@@ -470,6 +473,7 @@ impl Board {
                             .group_hover("calendar-cell", |s| s.opacity(1.))
                             .focus_visible(move |s| s.opacity(1.).bg(p.wash))
                             .child(if has_events { "+" } else { "+ Add" })
+                            .debug_selector(move || format!("calendar-add-{lane:?}-{date}"))
                             .on_click(cx.listener(move |this, e: &ClickEvent, w, cx| {
                                 cx.stop_propagation();
                                 if daily {

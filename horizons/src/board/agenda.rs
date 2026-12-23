@@ -1,3 +1,4 @@
+use super::popover::anchor::{AnchorSource, Hang};
 use super::*;
 
 pub(super) use bearing_core::service::agenda::{next_date, plan_workload, upcoming_date};
@@ -219,7 +220,7 @@ impl Board {
                         .child("Nothing scheduled after today. Add a task or set a future deadline.")
                         .when(page==Page::Agenda,|s|s.child(div().mt_2().flex().child(self.action("Add for tomorrow",p,cx,move|b,w,cx| {
                             b.add_at(Placement::new(Horizon::Today,today+Duration::days(1)),point(px(240.),px(100.)),w,cx)
-                        }).text_color(p.accent)))),
+                        }).anchor_source(&self.editors.anchors, "add-tomorrow", Hang::Control).text_color(p.accent)))),
                 )
             });
         for ((_, date), items) in groups {
@@ -418,6 +419,7 @@ impl Board {
                         .text_sm()
                         .tooltip(planning::hint("Choose a day or longer period"))
                         .child("When…")
+                        .anchor_source(&self.editors.anchors, ("when", id as u64), Hang::Control)
                         .on_click(cx.listener(move |b, e: &ClickEvent, w, cx| {
                             b.open_when(id, e.position(), w, cx)
                         })),

@@ -1,3 +1,4 @@
+use super::super::popover::anchor::{AnchorSource, Anchors, Hang};
 use super::*;
 
 impl Board {
@@ -44,8 +45,12 @@ impl Board {
                         )
                     })
                     .when(empty, |s| {
-                        s.child(div().flex_1())
-                            .child(Self::compact_add(place, p, cx))
+                        s.child(div().flex_1()).child(Self::compact_add(
+                            place,
+                            &self.editors.anchors,
+                            p,
+                            cx,
+                        ))
                     }),
             )
             .child(
@@ -75,12 +80,22 @@ impl Board {
                             .debug_selector(|| "compact-day-task".into())
                     }))
                     .when(!empty, |s| {
-                        s.child(div().flex().child(Self::compact_add(place, p, cx)))
+                        s.child(div().flex().child(Self::compact_add(
+                            place,
+                            &self.editors.anchors,
+                            p,
+                            cx,
+                        )))
                     }),
             )
     }
 
-    fn compact_add(place: Placement, p: Palette, cx: &mut Context<Self>) -> Stateful<Div> {
+    fn compact_add(
+        place: Placement,
+        anchors: &Anchors,
+        p: Palette,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
         div()
             .id("compact-day-add")
             .map(|el| ui::keyboard_control(el, p))
@@ -96,6 +111,7 @@ impl Board {
             .rounded_md()
             .hover(move |s| s.bg(p.wash))
             .child("＋ Add")
+            .anchor_source(anchors, "compact-day-add", Hang::Control)
             .on_click(
                 cx.listener(move |b, e: &ClickEvent, w, cx| b.add_at(place, e.position(), w, cx)),
             )
@@ -143,6 +159,7 @@ impl Board {
                 .hover(move |s| s.bg(p.line))
                 .child(label)
                 .child(icon("chevron-right", p.muted).size(px(14.)))
+                .anchor_source(&self.editors.anchors, selector, Hang::Control)
                 .on_click(cx.listener(move |b, e: &ClickEvent, _, cx| {
                     b.open(Panel::List(place), e.position(), cx)
                 })),

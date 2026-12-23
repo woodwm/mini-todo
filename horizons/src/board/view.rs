@@ -530,8 +530,24 @@ impl Render for Board {
         let root = div();
         #[cfg(any(target_os = "windows", target_os = "macos"))]
         let root = self.with_menu(root, window, cx);
+        // Forget the last press before the control under a new one claims it.
+        let (mouse, keyboard) = (self.editors.anchors.clone(), self.editors.anchors.clone());
         let workspace = root
             .track_focus(&self.focus)
+            .capture_key_down(move |_, _, _| keyboard.forget_press())
+            .child(
+                canvas(
+                    |_, _, _| {},
+                    move |_, _, window, _| {
+                        window.on_mouse_event(move |_: &MouseDownEvent, phase, _, _| {
+                            if phase == DispatchPhase::Capture {
+                                mouse.forget_press();
+                            }
+                        });
+                    },
+                )
+                .absolute(),
+            )
             .when(self.selection.help, |s| {
                 s.capture_key_down(cx.listener(|b, e: &KeyDownEvent, _, cx| {
                     if e.keystroke.key == "escape" {

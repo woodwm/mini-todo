@@ -1,3 +1,4 @@
+use super::popover::anchor::{AnchorSource, Hang};
 use super::*;
 use crate::external::Event;
 use calendar::Dragged;
@@ -506,6 +507,7 @@ impl Board {
     fn slot(&self, start: u16, p: Palette, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         div()
             .id(("slot", start as usize))
+            .anchor_source(&self.editors.anchors, ("slot", start as usize), Hang::Area)
             .role(Role::Button)
             .aria_label(format!("Add task at {}", clock(start)))
             .debug_selector(|| format!("hour-slot-{start}"))
@@ -994,6 +996,7 @@ impl Board {
                 .text_color(p.muted)
                 .hover(move |s| s.bg(p.line))
                 .child("+ Add")
+                .anchor_source(&self.editors.anchors, "add-untimed", Hang::Control)
                 .on_click(cx.listener(move |this, e: &ClickEvent, w, cx| {
                     this.add_at(day, e.position(), w, cx)
                 }))

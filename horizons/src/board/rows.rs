@@ -1,3 +1,4 @@
+use super::popover::anchor::{AnchorSource, Hang};
 use super::*;
 
 mod content;
@@ -473,6 +474,11 @@ impl Board {
                                             .cursor_pointer()
                                             .p_2()
                                             .child(format!("Review earlier ({earlier})"))
+                                            .anchor_source(
+                                                &self.editors.anchors,
+                                                ("earlier", lane as usize),
+                                                Hang::Control,
+                                            )
                                             .on_click(cx.listener(
                                                 move |this, e: &ClickEvent, _, cx| {
                                                     this.open(

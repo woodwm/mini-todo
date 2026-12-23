@@ -15,7 +15,7 @@ pub(super) enum Anchoring {
     ToolbarCorner,
     /// In the middle of the workspace.
     Center,
-    /// Beside the point that opened it.
+    /// From the control that opened it, or else beside the point that did.
     Opener,
     /// Docked to the right edge of the window.
     Details,

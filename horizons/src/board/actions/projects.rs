@@ -1,3 +1,4 @@
+use super::super::popover::anchor::{AnchorSource, Hang};
 use super::*;
 
 fn list_groups<'a>(
@@ -244,6 +245,7 @@ impl Board {
                             cx,
                         )
                     })
+                    .anchor_source(&self.editors.anchors, "add-column", Hang::Control)
                     .text_color(p.accent),
                 )
             })
@@ -267,7 +269,13 @@ impl Board {
                 )
                 .role(Role::Button)
                 .map(|el| ui::keyboard_control(el, p))
-                .aria_label("Board options"),
+                .aria_label("Board options")
+                .debug_selector(|| "board-options".into())
+                .anchor_source(
+                    &self.editors.anchors,
+                    "board-options",
+                    Hang::Control,
+                ),
             );
         let total = items.clone().count();
         let done = items.clone().filter(|i| i.done).count();

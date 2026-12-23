@@ -1,3 +1,4 @@
+use super::popover::anchor::{AnchorSource, Hang};
 use super::*;
 pub(super) use crate::application::document::normalize_tags;
 use crate::application::document::{DocumentSave, DocumentSession};
@@ -344,6 +345,7 @@ impl Board {
             p,
         )
         .debug_selector(|| "add-child-button".into())
+        .anchor_source(&self.editors.anchors, "add-child", Hang::Control)
         .on_click(cx.listener(move |b, e: &ClickEvent, w, cx| {
             b.position = e.position();
             b.add_child(id, w, cx)
