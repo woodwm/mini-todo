@@ -24,9 +24,33 @@ impl Board {
     }
 
     pub(super) fn tick(&self, item: &Item, p: Palette, cx: &Context<Self>) -> Stateful<Div> {
+        let view = Self::tick_view(item.done, p);
+        self.tick_control(view, item, p, cx)
+    }
+
+    /// A tick that fits inside a one-line timeline block.
+    pub(super) fn small_tick(&self, item: &Item, p: Palette, cx: &Context<Self>) -> Stateful<Div> {
+        let view = div()
+            .flex()
+            .flex_shrink_0()
+            .items_center()
+            .justify_center()
+            .w(px(16.))
+            .rounded_md()
+            .debug_selector(|| "hour-tick".into())
+            .child(Self::tick_circle(item.done, p, 12.));
+        self.tick_control(view, item, p, cx)
+    }
+
+    fn tick_control(
+        &self,
+        view: Div,
+        item: &Item,
+        p: Palette,
+        cx: &Context<Self>,
+    ) -> Stateful<Div> {
         let (id, done) = (item.id, item.done);
-        Self::tick_view(done, p)
-            .id(("tick", id as u64))
+        view.id(("tick", id as u64))
             .role(Role::CheckBox)
             .map(|el| ui::keyboard_control(el, p))
             .aria_label(item.title.clone())
@@ -40,22 +64,28 @@ impl Board {
     }
 
     fn tick_view(done: bool, p: Palette) -> Div {
-        div().p_1().rounded_md().child(
-            div()
-                .size(px(17.))
-                .flex()
-                .items_center()
-                .justify_center()
-                .rounded_full()
-                .border_1()
-                .border_color(if done { p.accent } else { p.muted })
-                .when(done, |s| {
-                    s.bg(p.accent)
-                        .text_color(p.paper)
-                        .text_size(px(12.))
-                        .child("✓")
-                }),
-        )
+        div()
+            .p_1()
+            .rounded_md()
+            .child(Self::tick_circle(done, p, 17.))
+    }
+
+    fn tick_circle(done: bool, p: Palette, size: f32) -> Div {
+        div()
+            .size(px(size))
+            .flex()
+            .items_center()
+            .justify_center()
+            .rounded_full()
+            .border_1()
+            .border_color(if done { p.accent } else { p.muted })
+            .when(done, |s| {
+                s.bg(p.accent)
+                    .text_color(p.paper)
+                    .text_size(px(size * 0.7))
+                    .line_height(px(size * 0.7))
+                    .child("✓")
+            })
     }
 
     pub(super) fn row(&self, item: &Item, p: Palette, cx: &mut Context<Self>) -> Div {

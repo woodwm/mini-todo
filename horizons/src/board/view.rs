@@ -86,6 +86,7 @@ impl Board {
         }
         self.sync_calendars(window, cx);
         self.finish_timeline_reveal();
+        self.hold_timeline_time();
         self.sync_capture(window, cx);
         self.sync_confirmation_focus(window, cx);
         if self.editors.full.is_none()

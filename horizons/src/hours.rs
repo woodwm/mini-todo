@@ -3,11 +3,192 @@ use crate::external::Event;
 use calendar::Dragged;
 use chrono::{TimeZone, Timelike};
 const HOUR: f32 = 84.;
+const MIDNIGHT: u16 = 1440;
+// Fit day covers these hours, and stretches to include anything outside them.
+const DAY_START: u16 = 7 * 60;
+const DAY_END: u16 = 22 * 60;
+// The fitted grid scrolls rather than squeezing an hour below this height.
+const FIT_HOUR: f32 = 28.;
+// Short blocks are drawn, and laid out, as if they lasted this long.
+const FIT_SLOT: u16 = 30;
+const TIME_RULER_WIDTH: f32 = 55.;
+const FIT_LINE_HEIGHT: Pixels = px(16.);
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Scale {
+    start: u16,
+    end: u16,
+    fit: bool,
+}
+
+impl Scale {
+    const DETAIL: Self = Self {
+        start: 0,
+        end: MIDNIGHT,
+        fit: false,
+    };
+
+    fn fitted(spans: impl Iterator<Item = (u16, u16)>) -> Self {
+        let (start, end) = spans.fold((DAY_START, DAY_END), |(first, last), (a, b)| {
+            (first.min(a / 60 * 60), last.max(b.div_ceil(60) * 60))
+        });
+        Self {
+            start,
+            end: end.min(MIDNIGHT),
+            fit: true,
+        }
+    }
+
+    fn fraction(self, minute: f32) -> f32 {
+        (minute - f32::from(self.start)) / f32::from(self.end - self.start)
+    }
+
+    // Keeps a short block at the end of the day inside the fitted grid.
+    fn drawn_start(self, start: u16) -> u16 {
+        if self.fit {
+            start.min(self.end - FIT_SLOT)
+        } else {
+            start
+        }
+    }
+
+    fn layout(self, entries: Vec<(Key<'_>, u16, u16)>) -> Vec<Block<'_>> {
+        let minimum = if self.fit { FIT_SLOT } else { 20 };
+        layout(entries, minimum, |start| self.drawn_start(start))
+    }
+}
+
+struct TimelineHint(String);
+
+impl Render for TimelineHint {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .debug_selector(|| "fit-timeline-hint".into())
+            .bg(rgb(0x292c36))
+            .text_color(rgb(0xffffff))
+            .text_size(px(14.))
+            .line_height(px(20.))
+            .max_w(px(320.))
+            .rounded_md()
+            .px_2()
+            .py_1()
+            .child(self.0.clone())
+    }
+}
+
+fn timeline_hint(text: String) -> impl Fn(&mut Window, &mut App) -> AnyView {
+    move |_, cx| cx.new(|_| TimelineHint(text.clone())).into()
+}
+
+struct CardParts {
+    tick: Option<Stateful<Div>>,
+    conflict: bool,
+    title: Div,
+    time: Div,
+}
+
+fn fit_block(
+    focus_key: ElementId,
+    card: Stateful<Div>,
+    parts: CardParts,
+    label: String,
+    p: Palette,
+) -> impl IntoElement {
+    container_query(move |size, window, cx| {
+        let state = window.use_keyed_state(focus_key, cx, |_, cx| cx.focus_handle().tab_stop(true));
+        let focus = state.read(cx).clone();
+        let keyboard_focused = window.last_input_was_keyboard() && focus.is_focused(window);
+        let CardParts {
+            tick,
+            conflict,
+            title,
+            time,
+        } = parts;
+        let line = size.height.min(FIT_LINE_HEIGHT);
+        // The time takes its own line, or the end of a wide one. It never wraps.
+        let stacked = size.height >= FIT_LINE_HEIGHT * 2. && size.width >= px(96.);
+        let inline = !stacked && size.width >= px(320.);
+        let time = time
+            .text_size(px(12.))
+            .line_height(line)
+            .debug_selector(|| "fit-timeline-time".into());
+        let (below, beside) = if stacked {
+            (Some(time), None)
+        } else {
+            (None, inline.then_some(time))
+        };
+        let card = card
+            .track_focus(&focus)
+            .focus_visible(move |s| s.bg(p.accent.opacity(0.28)))
+            .role(Role::Button)
+            .aria_label(label.clone())
+            .tooltip(timeline_hint(label.clone()))
+            .flex()
+            .flex_col()
+            .when(size.height < FIT_LINE_HEIGHT * 2., |s| s.justify_center())
+            .px_1()
+            .text_size(px(if size.height < FIT_LINE_HEIGHT {
+                12.
+            } else {
+                14.
+            }))
+            .line_height(line)
+            .child(
+                div()
+                    .flex()
+                    .flex_shrink_0()
+                    .items_center()
+                    .gap_1()
+                    .h(line)
+                    .min_w_0()
+                    .when_some(tick.filter(|_| size.width >= px(56.)), |s, tick| {
+                        s.child(tick.h(line))
+                    })
+                    .when(conflict, |s| {
+                        s.child(div().flex_shrink_0().text_color(p.accent).child("⚠"))
+                    })
+                    .child(
+                        title
+                            .flex_1()
+                            .min_w_0()
+                            .debug_selector(|| "fit-timeline-title".into()),
+                    )
+                    .when_some(beside, |s, time| {
+                        s.child(time.flex_shrink_0().max_w(relative(0.5)))
+                    }),
+            )
+            .when_some(below, |s, time| s.child(time.flex_shrink_0()));
+
+        div()
+            .size_full()
+            .relative()
+            .child(card)
+            .when(keyboard_focused, |s| {
+                s.child(
+                    canvas(
+                        move |bounds, window, cx| {
+                            let view = timeline_hint(label)(window, cx);
+                            window.set_tooltip(AnyTooltip {
+                                view,
+                                mouse_position: point(bounds.left() + px(4.), bounds.bottom()),
+                                check_visible_and_update: std::rc::Rc::new(move |_, window, _| {
+                                    focus.is_focused(window) && window.last_input_was_keyboard()
+                                }),
+                            });
+                        },
+                        |_, _, _, _| {},
+                    )
+                    .absolute()
+                    .size_full(),
+                )
+            })
+    })
+}
 
 #[derive(Default, PartialEq, Eq, Clone, Copy)]
 pub(super) enum AnyTime {
-    Collapsed,
     #[default]
+    Collapsed,
     Preview,
     Expanded,
 }
@@ -75,24 +256,29 @@ struct Block<'a> {
 }
 
 // Greedy interval partitioning. Each connected group shares the same column widths.
-fn layout(mut blocks: Vec<(Key<'_>, u16, u16)>) -> Vec<Block<'_>> {
+fn layout(
+    mut blocks: Vec<(Key<'_>, u16, u16)>,
+    minimum: u16,
+    drawn_start: impl Fn(u16) -> u16,
+) -> Vec<Block<'_>> {
     blocks.sort_by_key(|&(_, a, b)| (a, b));
     let mut out: Vec<Block> = Vec::new();
     let mut ends = Vec::<u16>::new();
     let mut first = 0;
     for (key, start, end) in blocks {
-        if ends.iter().all(|t| *t <= start) {
+        let top = drawn_start(start);
+        if ends.iter().all(|t| *t <= top) {
             for b in &mut out[first..] {
                 b.width = ends.len();
             }
             ends.clear();
             first = out.len();
         }
-        let col = ends.iter().position(|t| *t <= start).unwrap_or(ends.len());
+        let col = ends.iter().position(|t| *t <= top).unwrap_or(ends.len());
         if col == ends.len() {
             ends.push(0)
         }
-        ends[col] = end.max(start + 20);
+        ends[col] = end.max(top + minimum);
         out.push(Block {
             key,
             start,
@@ -107,7 +293,7 @@ fn layout(mut blocks: Vec<(Key<'_>, u16, u16)>) -> Vec<Block<'_>> {
     out
 }
 
-// Layout reserves 20 minutes for readability. Conflict checks use actual half-open intervals.
+// Conflict checks use actual half-open intervals, including in the zoomed view.
 fn overlaps((a, b): (u16, u16), (c, d): (u16, u16)) -> bool {
     a < d && c < b
 }
@@ -128,15 +314,26 @@ fn block_height(start: u16, end: u16) -> f32 {
     HOUR * f32::from((end - start).max(20)) / 60.
 }
 
-fn position(block: &Block<'_>) -> Div {
+fn position(block: &Block<'_>, scale: Scale) -> Div {
     let size = 1. / block.width as f32;
+    let start = f32::from(block.start);
     let height = block_height(block.start, block.end);
     div()
         .absolute()
         .left(relative(size * block.column as f32))
         .w(relative(size))
-        .top(px(HOUR * f32::from(block.start) / 60.))
-        .h(px(height))
+        .map(|s| {
+            if scale.fit {
+                let top = scale.fraction(f32::from(scale.drawn_start(block.start)));
+                let bottom = scale.fraction(f32::from(block.end));
+                s.top(relative(top))
+                    .h(relative(bottom - top))
+                    .min_h(px(FIT_HOUR / 2.))
+                    .pb(px(1.))
+            } else {
+                s.top(px(HOUR * start / 60.)).h(px(height)).pb(px(2.))
+            }
+        })
         .px_1()
 }
 
@@ -208,32 +405,72 @@ impl Board {
         }
     }
 
-    fn position_timeline(&self) {
+    fn day_scale(&self) -> Scale {
+        if self.timeline_detail {
+            return Scale::DETAIL;
+        }
         let place = Placement::new(Horizon::Today, self.selected);
-        let first = self
-            .items
-            .iter()
-            .filter(|i| place.matches(i))
-            .filter_map(|i| i.schedule.block.map(|b| b.0 as usize / 60))
-            .chain(
-                self.external
-                    .events(self.selected)
-                    .iter()
-                    .filter(|event| !event.all_day)
-                    .map(|event| event.start as usize / 60),
-            )
-            .min();
         let now = local_time();
-        let start = match first {
-            Some(hour) => hour.saturating_sub(1) as f32,
-            None if self.selected == now.date() => {
-                (now.time().num_seconds_from_midnight() as f32 / 3600. - 0.5).max(0.)
-            }
-            None => 7.,
-        };
-        self.timeline.set_offset(point(px(0.), px(-start * HOUR)));
+        let minute = (now.time().num_seconds_from_midnight() / 60) as u16;
+        Scale::fitted(
+            self.items
+                .iter()
+                .filter(|i| place.shows(i))
+                .filter_map(|i| i.schedule.block)
+                .chain(
+                    self.external
+                        .events(self.selected)
+                        .iter()
+                        .filter(|event| !event.all_day)
+                        .map(|event| (event.start, event.end)),
+                )
+                .chain((self.selected == now.date()).then_some((minute, minute))),
+        )
     }
-    fn set_hour(&mut self, id: i64, start: Option<u16>, cx: &mut Context<Self>) {
+
+    // Today opens an hour before now. Other days open an hour before their first block.
+    fn position_timeline(&mut self) {
+        let place = Placement::new(Horizon::Today, self.selected);
+        let now = local_time();
+        let start = if self.selected == now.date() {
+            (now.time().num_seconds_from_midnight() as f32 / 3600. - 1.).max(0.)
+        } else {
+            self.items
+                .iter()
+                .filter(|i| place.matches(i))
+                .filter_map(|i| i.schedule.block.map(|b| b.0 as usize / 60))
+                .chain(
+                    self.external
+                        .events(self.selected)
+                        .iter()
+                        .filter(|event| !event.all_day)
+                        .map(|event| event.start as usize / 60),
+                )
+                .min()
+                .map_or(7., |hour| hour.saturating_sub(1) as f32)
+        };
+        let scale = self.day_scale();
+        self.timeline_start = scale.start;
+        let hour = if scale.fit { FIT_HOUR } else { HOUR };
+        let top = f32::from(scale.start) / 60.;
+        self.timeline
+            .set_offset(point(px(0.), px(-(start - top).max(0.) * hour)));
+    }
+    // Keep the same time at the top when Fit day gains or loses early hours,
+    // for example when calendar events arrive after the page has opened.
+    pub(super) fn hold_timeline_time(&mut self) {
+        if self.page != Page::Day || self.pending_timeline.is_some() {
+            return;
+        }
+        let start = self.day_scale().start;
+        let before = std::mem::replace(&mut self.timeline_start, start);
+        if !self.timeline_detail && before != start {
+            let shift = px((f32::from(start) - f32::from(before)) / 60. * FIT_HOUR);
+            let y = (self.timeline.offset().y + shift).min(px(0.));
+            self.timeline.set_offset(point(px(0.), y));
+        }
+    }
+    fn set_hour(&mut self, id: i64, start: Option<u16>, w: &mut Window, cx: &mut Context<Self>) {
         let item = self.item(id);
         if item.schedule.extra_days > 0 {
             if start.is_some() {
@@ -251,6 +488,9 @@ impl Board {
         }
         schedule.block = start.map(|s| (s, s + length));
         if schedule != item.schedule {
+            // A mouse drag can start from a focusable bar. Return focus to the board
+            // after rescheduling so its Undo command is immediately available.
+            self.focus.focus(w, cx);
             self.write(
                 Change::Edit(
                     id,
@@ -270,7 +510,16 @@ impl Board {
             .aria_label(format!("Add task at {}", clock(start)))
             .debug_selector(|| format!("hour-slot-{start}"))
             .email_drop(Destination::Hour(self.selected, Some(start)), p, cx)
-            .h(px(HOUR / 2.))
+            .map(|s| {
+                if self.timeline_detail {
+                    s.h(px(HOUR / 2.)).flex_shrink_0()
+                } else {
+                    s.flex_1()
+                        .min_h_0()
+                        .overflow_hidden()
+                        .tooltip(planning::hint(clock(start)))
+                }
+            })
             .cursor_pointer()
             .border_t_1()
             .border_color(if start.is_multiple_of(60) {
@@ -289,7 +538,7 @@ impl Board {
                     .child(clock(start))
             })
             .on_drop(
-                cx.listener(move |this, d: &Dragged, _, cx| this.set_hour(d.0, Some(start), cx)),
+                cx.listener(move |this, d: &Dragged, w, cx| this.set_hour(d.0, Some(start), w, cx)),
             )
             .on_click(cx.listener(move |this, e: &ClickEvent, w, cx| {
                 this.open_task(
@@ -310,8 +559,9 @@ impl Board {
         column_width: f32,
         p: Palette,
         cx: &mut Context<Self>,
-    ) -> Div {
+    ) -> AnyElement {
         let item = self.item(id);
+        let fit = !self.timeline_detail;
         // Allow a 25px checkbox row, a second line and a gap between tasks.
         let inline = block_height(b.start, b.end) < 46.;
         let mut label = summary(item.schedule);
@@ -332,36 +582,59 @@ impl Board {
             )
             .truncate()
             .child(label.clone());
-        position(&b).pb(px(2.)).child(
-            div()
-                .id(("block", id as u64))
-                .role(Role::Button)
-                .aria_label(format!("{} · {}", item.title, label))
-                .debug_selector(|| "hour-task".into())
-                .size_full()
-                .overflow_hidden()
-                .occlude()
-                .rounded_md()
-                .bg(p.wash)
-                .tooltip(planning::hint(label))
-                .cursor_pointer()
-                .hover(move |s| s.bg(p.line))
-                .drag_over::<Dragged>(move |s, _, _, _| s.bg(p.line))
-                .on_drop(cx.listener(move |this, d: &Dragged, _, cx| {
-                    if d.0 != id {
-                        this.set_hour(d.0, Some(b.start), cx)
-                    }
-                }))
-                .map(|el| self.task_drag_source(el, item, cx))
-                .on_mouse_down(
-                    MouseButton::Right,
-                    cx.listener(move |this, e: &MouseDownEvent, _, cx| {
-                        this.open(Panel::Menu(id), e.position, cx)
-                    }),
-                )
-                .on_click(cx.listener(move |this, e: &ClickEvent, _, cx| {
-                    this.open(Panel::Inspect(id, None), e.position(), cx)
-                }))
+        let mut tooltip = format!("{} · {label}", item.title);
+        if conflict {
+            tooltip.push_str(" · Overlaps busy calendar time");
+        }
+        let card = div()
+            .id(("block", id as u64))
+            .role(Role::Button)
+            .debug_selector(|| "hour-task".into())
+            .size_full()
+            .overflow_hidden()
+            .occlude()
+            .rounded_md()
+            .bg(p.wash)
+            .cursor_pointer()
+            .hover(move |s| s.bg(if fit { p.today } else { p.line }))
+            .drag_over::<Dragged>(move |s, _, _, _| s.bg(p.line))
+            .on_drop(cx.listener(move |this, d: &Dragged, w, cx| {
+                if d.0 != id {
+                    this.set_hour(d.0, Some(b.start), w, cx)
+                }
+            }))
+            .map(|el| self.task_drag_source(el, item, cx))
+            .on_mouse_down(
+                MouseButton::Right,
+                cx.listener(move |this, e: &MouseDownEvent, _, cx| {
+                    this.open(Panel::Menu(id), e.position, cx)
+                }),
+            )
+            .on_click(cx.listener(move |this, e: &ClickEvent, _, cx| {
+                this.open(Panel::Inspect(id, None), e.position(), cx)
+            }));
+        if fit {
+            let color = if conflict {
+                p.accent.opacity(0.2)
+            } else {
+                p.line
+            };
+            fit_block(
+                ("hour-task-focus", id as u64).into(),
+                card.bg(color),
+                CardParts {
+                    tick: Some(self.small_tick(item, p, cx)),
+                    conflict,
+                    title: ui::task_title(item, p).truncate(),
+                    time,
+                },
+                tooltip,
+                p,
+            )
+            .into_any_element()
+        } else {
+            card.aria_label(tooltip.clone())
+                .tooltip(planning::hint(tooltip))
                 .child(
                     div()
                         .flex()
@@ -396,20 +669,22 @@ impl Board {
                                     s.child(time.when(inline, |t| t.max_w(relative(0.5))))
                                 }),
                         ),
-                ),
-        )
+                )
+                .into_any_element()
+        }
     }
 
-    fn event_card(&self, event: &Event, p: Palette, cx: &mut Context<Self>) -> Stateful<Div> {
+    fn event_card(&self, event: &Event, fit: bool, p: Palette, cx: &mut Context<Self>) -> Div {
         let source = self.external.source(&event.source);
         let color = source.map_or(p.muted, |s| rgb(s.color));
         let name = source.map_or("Calendar", |s| s.name.as_str());
         let id = event.id.clone();
+        let fit = fit && !event.all_day;
         let label = event
             .title
             .as_deref()
             .unwrap_or(if event.busy { "Busy" } else { "Event" });
-        div()
+        let card = div()
             .id(SharedString::from(format!("event-{id}")))
             .debug_selector(|| "external-event".into())
             .block_mouse_except_scroll()
@@ -420,31 +695,56 @@ impl Board {
             .cursor_pointer()
             .rounded_md()
             .bg(color.opacity(0.12))
-            .hover(move |s| s.bg(color.opacity(0.22)))
+            .hover(move |s| s.bg(color.opacity(if fit { 0.30 } else { 0.22 })))
+            .when(!event.all_day, |s| s.size_full())
             .overflow_hidden()
             .px_2()
-            .text_xs()
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_1()
-                    .h(px(24.))
-                    .child(icon("calendar", p.muted).size(px(13.)))
-                    .child(div().flex_1().min_w_0().truncate().child(if event.all_day {
-                        format!("{label} · {name}")
-                    } else {
-                        format!("{label} · {}", event.time)
-                    })),
-            )
-            .when(!event.all_day, |s| {
-                s.child(div().truncate().text_color(p.muted).child(name.to_owned()))
-            })
             .on_drop::<ExternalPaths>(|_, _, cx| cx.stop_propagation())
-            .on_click(cx.listener(move |b, _, _, cx| {
-                cx.stop_propagation();
-                b.inspect_event(id.clone(), cx);
-            }))
+            .on_click(cx.listener({
+                let id = id.clone();
+                move |b, _, _, cx| {
+                    cx.stop_propagation();
+                    b.inspect_event(id.clone(), cx);
+                }
+            }));
+        let content = if fit {
+            fit_block(
+                SharedString::from(format!("hour-event-focus-{id}")).into(),
+                card.bg(color.opacity(0.22)),
+                CardParts {
+                    tick: None,
+                    conflict: false,
+                    title: div().truncate().child(label.to_owned()),
+                    time: div()
+                        .truncate()
+                        .text_color(p.muted)
+                        .child(event.time.clone()),
+                },
+                format!("{label} · {} · {name}", event.time),
+                p,
+            )
+            .into_any_element()
+        } else {
+            card.text_xs()
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_1()
+                        .h(px(24.))
+                        .child(icon("calendar", p.muted).size(px(13.)))
+                        .child(div().flex_1().min_w_0().truncate().child(if event.all_day {
+                            format!("{label} · {name}")
+                        } else {
+                            format!("{label} · {}", event.time)
+                        })),
+                )
+                .when(!event.all_day, |s| {
+                    s.child(div().truncate().text_color(p.muted).child(name.to_owned()))
+                })
+                .into_any_element()
+        };
+        div().child(content)
     }
 
     fn all_day_strip(&self, events: &[&Event], p: Palette, cx: &mut Context<Self>) -> Div {
@@ -485,10 +785,165 @@ impl Board {
                         .children(
                             events
                                 .iter()
-                                .map(|event| self.event_card(event, p, cx).mb_1()),
+                                .map(|event| self.event_card(event, false, p, cx).mb_1()),
                         ),
                 )
             })
+    }
+
+    fn timeline_grid(
+        &self,
+        scale: Scale,
+        blocks: Vec<Block<'_>>,
+        minute: Option<f32>,
+        column_width: f32,
+        p: Palette,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        let fit = scale.fit;
+        let dragging_task = cx.has_active_drag()
+            && self
+                .task_drag
+                .as_ref()
+                .and_then(WeakEntity::upgrade)
+                .is_some();
+        let timed = self.external.events(self.selected);
+        let show_conflicts =
+            timed.iter().any(|e| !e.all_day && e.busy) && regular_day(self.selected);
+        let hours = scale.start / 60..scale.end / 60;
+        let grid = div()
+            .relative()
+            .flex_shrink_0()
+            .when(fit, |s| {
+                s.flex()
+                    .flex_col()
+                    .flex_grow(1.)
+                    // Ignore content height, so drag labels cannot resize the grid.
+                    .flex_basis(px(0.))
+                    .min_h(px(FIT_HOUR * f32::from(hours.end - hours.start)))
+            })
+            .children(hours.map(|h| {
+                div()
+                    .flex()
+                    .map(|s| {
+                        if fit {
+                            s.flex_1().min_h_0()
+                        } else {
+                            s.h(px(HOUR)).flex_shrink_0()
+                        }
+                    })
+                    .child(
+                        div()
+                            .w(px(TIME_RULER_WIDTH))
+                            .relative()
+                            .text_xs()
+                            .text_color(p.muted)
+                            .child(
+                                div()
+                                    .absolute()
+                                    .top_0()
+                                    .left_0()
+                                    .line_height(px(13.))
+                                    .debug_selector(|| format!("hour-label-{h}"))
+                                    .child(clock(h * 60)),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .min_h_0()
+                            .flex_1()
+                            .child(self.slot(h * 60, p, cx))
+                            .child(self.slot(h * 60 + 30, p, cx)),
+                    )
+            }))
+            .when(fit, |s| {
+                s.child(
+                    div()
+                        .absolute()
+                        .left_0()
+                        .bottom_0()
+                        .text_xs()
+                        .line_height(px(13.))
+                        .text_color(p.muted)
+                        .child(clock(scale.end)),
+                )
+            })
+            // Paint the time marker behind cards so it cannot strike through titles.
+            .when_some(
+                minute.filter(|minute| {
+                    *minute >= f32::from(scale.start) && *minute < f32::from(scale.end)
+                }),
+                |s, minute| {
+                    s.child(
+                        div()
+                            .absolute()
+                            .left(px(TIME_RULER_WIDTH - 5.))
+                            .right_0()
+                            .map(|s| {
+                                if fit {
+                                    s.top(relative(scale.fraction(minute)))
+                                } else {
+                                    s.top(px(HOUR * minute / 60.))
+                                }
+                            })
+                            .h(px(1.))
+                            .bg(p.accent.opacity(0.65))
+                            .child(
+                                div()
+                                    .absolute()
+                                    .left(px(-3.))
+                                    .top(px(-3.))
+                                    .size(px(7.))
+                                    .rounded_full()
+                                    .bg(p.accent),
+                            ),
+                    )
+                },
+            )
+            .child(
+                div()
+                    .absolute()
+                    .left(px(TIME_RULER_WIDTH))
+                    .right_0()
+                    .top_0()
+                    .when(fit, |s| s.bottom_0())
+                    .children(blocks.into_iter().map(|b| {
+                        let frame = position(&b, scale);
+                        match b.key {
+                            Key::Task(id) => {
+                                let conflict = show_conflicts
+                                    && timed.iter().any(|e| {
+                                        !e.all_day
+                                            && e.busy
+                                            && overlaps((e.start, e.end), (b.start, b.end))
+                                    });
+                                let width = column_width / b.width as f32;
+                                frame.child(self.task_block(id, b, conflict, width, p, cx))
+                            }
+                            // Task drops pass through calendar events to the half-hour slot.
+                            Key::Event(event) => frame
+                                .when(dragging_task, |s| {
+                                    s.child(div().size_full().rounded_md().bg(p.wash))
+                                })
+                                .when(!dragging_task, |s| {
+                                    s.child(self.event_card(event, fit, p, cx).size_full())
+                                }),
+                        }
+                    })),
+            );
+        div()
+            .id("hours")
+            .debug_selector(|| "day-timeline".into())
+            .track_scroll(&self.timeline)
+            .overflow_y_scroll()
+            .flex()
+            .flex_col()
+            .flex_1()
+            .min_h_0()
+            .min_w_0()
+            .child(grid)
     }
 
     pub(super) fn hours_page(&self, p: Palette, w: &Window, cx: &mut Context<Self>) -> Div {
@@ -499,32 +954,32 @@ impl Board {
             .events(self.selected)
             .iter()
             .partition(|e| e.all_day);
-        let blocks = layout(
-            items
-                .clone()
-                .filter_map(|i| i.schedule.block.map(|(a, b)| (Key::Task(i.id), a, b)))
-                .chain(timed.iter().map(|e| (Key::Event(e), e.start, e.end)))
-                .collect(),
-        );
-        let empty_timeline = blocks.is_empty();
-        let show_conflicts = !timed.is_empty() && regular_day(self.selected);
-        let dragging_task = cx.has_active_drag()
-            && self
-                .task_drag
-                .as_ref()
-                .and_then(WeakEntity::upgrade)
-                .is_some();
+        let entries = items
+            .clone()
+            .filter_map(|i| i.schedule.block.map(|(a, b)| (Key::Task(i.id), a, b)))
+            .chain(timed.iter().map(|e| (Key::Event(e), e.start, e.end)))
+            .collect::<Vec<_>>();
+        let empty_timeline = entries.is_empty();
         let untimed = items.filter(|i| i.schedule.block.is_none());
         let width = content_width(w, self.sidebar);
         let compact = width < 720.;
-        // Page padding, hour labels, and the wide untimed list plus its gap.
-        let timeline_width = width - 24. - 55. - if compact { 0. } else { 240. + 12. };
+        let fit = !self.timeline_detail;
+        let short_fit = fit && workspace_size(w).height < px(520.);
+        let inline_list = compact;
+        let timeline_width =
+            width - 24. - TIME_RULER_WIDTH - if inline_list { 0. } else { 240. + 12. };
         let now = local_time();
+        let minute = (self.selected == now.date())
+            .then_some(now.time().num_seconds_from_midnight() as f32 / 60.);
         let count = untimed.clone().count();
         let preview = preview_rows(f32::from(workspace_size(w).height));
-        let collapsed = compact && self.any_time == AnyTime::Collapsed;
+        let collapsed = inline_list && self.any_time == AnyTime::Collapsed;
         let expanded = self.any_time == AnyTime::Expanded;
-        let limit = if compact && !expanded { preview } else { count };
+        let limit = if inline_list && !expanded {
+            preview
+        } else {
+            count
+        };
         let heading = format!("Any time · {count}");
         let add = |cx: &mut Context<Self>| {
             div()
@@ -548,13 +1003,17 @@ impl Board {
             .items_center()
             .flex_shrink_0()
             .text_color(p.ink)
-            .when(!compact, |s| {
+            .when(!inline_list, |s| {
                 s.child(div().py_1().px_2().child(heading.clone()))
             })
-            .when(compact, |s| {
+            .when(inline_list, |s| {
                 s.child(
                     div()
                         .id("toggle-untimed")
+                        .role(Role::Button)
+                        .aria_label(heading.clone())
+                        .aria_expanded(!collapsed)
+                        .map(|s| ui::keyboard_control(s, p))
                         .debug_selector(|| "toggle-untimed".into())
                         .flex()
                         .items_center()
@@ -584,7 +1043,7 @@ impl Board {
                 )
                 .child(div().flex_1())
             })
-            .when(compact && !collapsed && count > preview, |s| {
+            .when(inline_list && !collapsed && count > preview, |s| {
                 s.child(
                     div()
                         .id("more-untimed")
@@ -610,7 +1069,7 @@ impl Board {
                         })),
                 )
             })
-            .when(compact, |s| s.child(add(cx)));
+            .when(inline_list, |s| s.child(add(cx)));
         let list = div()
             .id("untimed")
             .email_drop(Destination::Hour(self.selected, None), p, cx)
@@ -622,12 +1081,18 @@ impl Board {
             .flex_col()
             .min_h_0()
             .flex_shrink_0()
-            .when(compact, |s| {
-                s.max_h(relative(if expanded { 0.62 } else { 0.48 }))
+            .when(inline_list, |s| {
+                let limit = match (short_fit, expanded) {
+                    (true, true) => 0.5,
+                    (true, false) => 0.38,
+                    (false, true) => 0.62,
+                    (false, false) => 0.48,
+                };
+                s.max_h(relative(limit))
             })
-            .when(!compact, |s| s.w(px(240.)))
+            .when(!inline_list, |s| s.w(px(240.)))
             .drag_over::<Dragged>(move |s, _, _, _| s.bg(p.line))
-            .on_drop(cx.listener(|this, d: &Dragged, _, cx| this.set_hour(d.0, None, cx)))
+            .on_drop(cx.listener(|this, d: &Dragged, w, cx| this.set_hour(d.0, None, w, cx)))
             .child(header)
             .when(!collapsed, |s| {
                 s.child(
@@ -648,82 +1113,11 @@ impl Board {
                             )
                         })
                         .children(untimed.take(limit).map(|i| self.row(i, p, cx)))
-                        .when(!compact, |s| s.child(add(cx))),
+                        .when(!inline_list, |s| s.child(add(cx))),
                 )
             });
-        let grid = div()
-            .id("hours")
-            .debug_selector(|| "day-timeline".into())
-            .track_scroll(&self.timeline)
-            .overflow_y_scroll()
-            .flex_1()
-            .min_h_0()
-            .min_w_0()
-            .relative()
-            .children((0..24u16).map(|h| {
-                div()
-                    .flex()
-                    .h(px(HOUR))
-                    .child(
-                        div()
-                            .w(px(55.))
-                            .text_xs()
-                            .text_color(p.muted)
-                            .child(clock(h * 60)),
-                    )
-                    .child(
-                        div()
-                            .flex_1()
-                            .child(self.slot(h * 60, p, cx))
-                            .child(self.slot(h * 60 + 30, p, cx)),
-                    )
-            }))
-            // Paint the time marker behind cards so it cannot strike through titles.
-            .when(self.selected == now.date(), |s| {
-                s.child(
-                    div()
-                        .absolute()
-                        .left(px(50.))
-                        .right_0()
-                        .top(px(
-                            HOUR * now.time().num_seconds_from_midnight() as f32 / 3600.
-                        ))
-                        .h(px(1.))
-                        .bg(p.accent.opacity(0.65))
-                        .child(
-                            div()
-                                .absolute()
-                                .left(px(-3.))
-                                .top(px(-3.))
-                                .size(px(7.))
-                                .rounded_full()
-                                .bg(p.accent),
-                        ),
-                )
-            })
-            .child(div().absolute().left(px(55.)).right_0().top_0().children(
-                blocks.into_iter().map(|b| {
-                    match b.key {
-                        Key::Task(id) => {
-                            let conflict = show_conflicts
-                                && timed.iter().any(|e| {
-                                    e.busy && overlaps((e.start, e.end), (b.start, b.end))
-                                });
-                            let column_width = timeline_width / b.width as f32;
-                            self.task_block(id, b, conflict, column_width, p, cx)
-                        }
-                        // Remove only event hitboxes during task drags. The half-hour slots
-                        // beneath them then receive the drop without changing any geometry.
-                        Key::Event(event) => position(&b)
-                            .when(dragging_task, |s| {
-                                s.child(div().size_full().rounded_md().bg(p.wash))
-                            })
-                            .when(!dragging_task, |s| {
-                                s.child(self.event_card(event, p, cx).size_full())
-                            }),
-                    }
-                }),
-            ));
+        let scale = self.day_scale();
+        let grid = self.timeline_grid(scale, scale.layout(entries), minute, timeline_width, p, cx);
         div()
             .flex()
             .flex_col()
@@ -735,7 +1129,7 @@ impl Board {
                     .flex()
                     .items_center()
                     .justify_between()
-                    .h(px(54.))
+                    .h(px(if short_fit { 44. } else { 54. }))
                     .flex_shrink_0()
                     .child(self.period_heading(
                         planning::day_label(self.selected, today_date()),
@@ -745,24 +1139,49 @@ impl Board {
                         cx,
                     ))
                     .child(
-                        ui::secondary(
-                            "manage-calendars",
-                            if compact {
-                                "Calendars…"
-                            } else {
-                                "Manage calendars…"
-                            },
-                            p,
-                        )
-                        .role(Role::Button)
-                        .aria_label("Manage calendars")
-                        .debug_selector(|| "calendar-manage".into())
-                        .bg(p.wash)
-                        .text_xs()
-                        .on_click(cx.listener(|b, _, w, cx| b.open_calendar_settings(w, cx))),
+                        div()
+                            .flex()
+                            .items_center()
+                            .flex_shrink_0()
+                            .gap_1()
+                            .child(
+                                ui::secondary(
+                                    "day-scale",
+                                    if fit { "Zoom in" } else { "Fit day" },
+                                    p,
+                                )
+                                .debug_selector(|| "day-scale".into())
+                                .text_xs()
+                                .on_click(cx.listener(
+                                    |b, _, _, cx| {
+                                        b.timeline_detail = !b.timeline_detail;
+                                        b.reveal_hours();
+                                        cx.notify();
+                                    },
+                                )),
+                            )
+                            .child(
+                                ui::secondary(
+                                    "manage-calendars",
+                                    if compact {
+                                        "Calendars…"
+                                    } else {
+                                        "Manage calendars…"
+                                    },
+                                    p,
+                                )
+                                .role(Role::Button)
+                                .aria_label("Manage calendars")
+                                .debug_selector(|| "calendar-manage".into())
+                                .bg(p.wash)
+                                .text_xs()
+                                .on_click(
+                                    cx.listener(|b, _, w, cx| b.open_calendar_settings(w, cx)),
+                                ),
+                            ),
                     ),
             )
-            .when(empty_timeline, |s| {
+            .when(empty_timeline && !short_fit, |s| {
                 s.child(
                     div()
                         .debug_selector(|| "empty-timeline-hint".into())
@@ -791,9 +1210,14 @@ impl Board {
                     .flex_1()
                     .min_h_0()
                     .gap_3()
-                    .when(compact, |s| s.flex_col())
-                    .child(list)
-                    .child(grid),
+                    .when(inline_list, |s| s.flex_col())
+                    .map(|s| {
+                        if fit && compact {
+                            s.child(grid).child(list)
+                        } else {
+                            s.child(list).child(grid)
+                        }
+                    }),
             )
     }
 }
@@ -812,18 +1236,47 @@ fn time_and_overlap() {
     for bad in ["12:60-13:00", "9:30-8:00", "10:00-10:00", "23:15-24:01"] {
         assert!(parse_range(bad).is_err())
     }
-    let blocks = layout(vec![
-        (Key::Task(1), 60, 120),
-        (Key::Task(2), 90, 150),
-        (Key::Task(3), 120, 210),
-        (Key::Task(4), 210, 240),
-    ]);
+    let blocks = layout(
+        vec![
+            (Key::Task(1), 60, 120),
+            (Key::Task(2), 90, 150),
+            (Key::Task(3), 120, 210),
+            (Key::Task(4), 210, 240),
+        ],
+        20,
+        |start| start,
+    );
     assert_eq!(
         blocks
             .iter()
             .map(|b| (b.column, b.width))
             .collect::<Vec<_>>(),
         [(0, 2), (1, 2), (0, 2), (0, 1)]
+    );
+}
+
+#[core::prelude::v1::test]
+fn fit_day_covers_working_hours_and_stretches_for_the_rest() {
+    let hours = |spans: &[(u16, u16)]| {
+        let scale = Scale::fitted(spans.iter().copied());
+        (scale.start, scale.end)
+    };
+    assert_eq!(hours(&[]), (DAY_START, DAY_END));
+    assert_eq!(hours(&[(540, 600)]), (DAY_START, DAY_END));
+    assert_eq!(hours(&[(345, 375), (1350, 1395)]), (300, 1440));
+    assert_eq!(hours(&[(1440, 1440)]), (DAY_START, MIDNIGHT));
+}
+
+#[core::prelude::v1::test]
+fn a_short_block_at_the_end_of_the_fitted_day_does_not_cover_the_one_before() {
+    let blocks = Scale::fitted(std::iter::empty())
+        .layout(vec![(Key::Task(1), 1260, 1305), (Key::Task(2), 1305, 1320)]);
+    assert_eq!(
+        blocks
+            .iter()
+            .map(|b| (b.column, b.width))
+            .collect::<Vec<_>>(),
+        vec![(0, 2), (1, 2)]
     );
 }
 
@@ -843,11 +1296,15 @@ fn short_events_do_not_extend_busy_intervals() {
         all_day: false,
         time: "09:00–09:05".into(),
     };
-    let blocks = layout(vec![
-        (Key::Event(&event), 540, 545),
-        (Key::Task(1), 550, 570),
-        (Key::Task(2), 570, 630),
-    ]);
+    let blocks = layout(
+        vec![
+            (Key::Event(&event), 540, 545),
+            (Key::Task(1), 550, 570),
+            (Key::Task(2), 570, 630),
+        ],
+        20,
+        |start| start,
+    );
     assert!(matches!(blocks[0].key, Key::Event(_)));
     assert_eq!(blocks[0].width, 2);
     assert_eq!(blocks[1].width, 2);
@@ -1002,6 +1459,8 @@ fn compact_day_can_expand_collapse_and_add_without_losing_the_timeline() {
     cx.simulate_resize(size(px(480.), px(440.)));
     draw(cx);
     assert!(cx.debug_bounds("calendar-manage").is_some());
+    assert!(cx.debug_bounds("more-untimed").is_none());
+    click(cx, "toggle-untimed");
     click(cx, "more-untimed");
     cx.update(|_, cx| assert!(board.read(cx).any_time == AnyTime::Expanded));
     let expanded = cx.debug_bounds("day-timeline").unwrap();
@@ -1018,6 +1477,205 @@ fn compact_day_can_expand_collapse_and_add_without_losing_the_timeline() {
     cx.update(|_, cx| assert!(matches!(board.read(cx).editors.panel, Some(Panel::Task(_)))));
 }
 
+#[cfg(all(test, debug_assertions, target_os = "macos", feature = "preview"))]
+#[::core::prelude::v1::test]
+fn day_timeline_shows_working_hours_in_one_column_and_can_zoom() {
+    let root = tempfile::tempdir().unwrap();
+    // Another day, so the current time does not stretch the range.
+    let day = "2028-02-29".parse().unwrap();
+    let db = Workspace::open(root.path(), false, day).unwrap();
+    let mut app = TestAppContext::single();
+    app.update(gpui_kit::init);
+    let (board, cx) = app.add_window_view(|w, cx| {
+        let mut board = Board::new(db, vec![], vec![], true, w, cx);
+        board.page = Page::Day;
+        board.selected = day;
+        board
+    });
+    let draw = |cx: &mut VisualTestContext| cx.update(|w, cx| w.draw(cx).clear(cx));
+    let click = |cx: &mut VisualTestContext, selector: &'static str| {
+        let position = cx.debug_bounds(selector).unwrap().center();
+        cx.simulate_click(position, Modifiers::default());
+        draw(cx);
+    };
+
+    cx.simulate_resize(size(px(1180.), px(760.)));
+    draw(cx);
+    let view = cx.debug_bounds("day-timeline").unwrap();
+    let first = cx.debug_bounds("hour-slot-420").unwrap();
+    let last = cx.debug_bounds("hour-slot-1290").unwrap();
+    assert!(cx.debug_bounds("hour-slot-390").is_none());
+    assert!(cx.debug_bounds("hour-slot-1320").is_none());
+    assert!((first.top() - view.top()).abs() <= px(1.));
+    assert!((last.bottom() - view.bottom()).abs() <= px(1.));
+    assert!(first.size.height >= px(FIT_HOUR / 2.));
+    // A wide window keeps untimed tasks beside the timeline.
+    assert!(cx.debug_bounds("toggle-untimed").is_none());
+    assert!(cx.debug_bounds("add-untimed").unwrap().right() < view.left());
+
+    // A short window scrolls instead of squeezing the hours.
+    cx.simulate_resize(size(px(480.), px(440.)));
+    draw(cx);
+    assert!(cx.debug_bounds("toggle-untimed").is_some());
+    let slot = cx.debug_bounds("hour-slot-420").unwrap().size.height;
+    assert!((slot - px(FIT_HOUR / 2.)).abs() <= px(1.), "{slot:?}");
+    assert!(board.read_with(cx, |b, _| b.timeline.max_offset().y > px(0.)));
+    let scale = cx.debug_bounds("day-scale").unwrap();
+    assert!(scale.right() <= cx.debug_bounds("calendar-manage").unwrap().left());
+
+    cx.simulate_resize(size(px(1180.), px(760.)));
+    draw(cx);
+    click(cx, "day-scale");
+    board.update(cx, |b, _| assert!(b.timeline_detail));
+    assert_eq!(
+        cx.debug_bounds("hour-slot-0").unwrap().size.height,
+        px(HOUR / 2.)
+    );
+    click(cx, "day-scale");
+    click(cx, "hour-slot-1290");
+    cx.update(|_, cx| {
+        let Some(Panel::Task(task)) = &board.read(cx).editors.panel else {
+            panic!("the last half-hour should open the task editor");
+        };
+        assert_eq!(task.plan.start.read(cx).value().as_ref(), "21:30");
+        assert_eq!(task.plan.end.read(cx).value().as_ref(), "22:30");
+    });
+}
+
+#[cfg(all(test, debug_assertions, target_os = "macos", feature = "preview"))]
+#[::core::prelude::v1::test]
+fn fitted_blocks_keep_the_title_and_checkbox_when_short_or_narrow() {
+    let root = tempfile::tempdir().unwrap();
+    // Another day, so the current time does not stretch the range.
+    let day: NaiveDate = "2028-02-29".parse().unwrap();
+    let db = Workspace::open(root.path(), false, day).unwrap();
+    db.commit(Change::Create {
+        title: "Review the notes".into(),
+        place: Placement::new(Horizon::Today, day),
+        parent: None,
+        schedule: Schedule {
+            block: Some((540, 555)),
+            ..Default::default()
+        },
+        project: None,
+    })
+    .unwrap();
+    let items = db.load().unwrap();
+    let task = items[0].id;
+    let mut app = TestAppContext::single();
+    app.update(gpui_kit::init);
+    let (board, cx) = app.add_window_view(|w, cx| {
+        let mut board = Board::new(db, items, vec![], false, w, cx);
+        board.page = Page::Day;
+        board.selected = day;
+        board
+    });
+    let draw = |cx: &mut VisualTestContext| cx.update(|w, cx| w.draw(cx).clear(cx));
+
+    // A quarter-hour block and three overlapping ones, at the smallest window too.
+    for (width, height) in [(1180., 880.), (480., 440.)] {
+        cx.simulate_resize(size(px(width), px(height)));
+        draw(cx);
+        let card = cx.debug_bounds("hour-task").unwrap();
+        let title = cx.debug_bounds("fit-timeline-title").unwrap();
+        let tick = cx.debug_bounds("hour-tick").unwrap();
+        assert!(title.size.width > px(0.), "{title:?}");
+        for part in [title, tick] {
+            assert!(part.top() >= card.top() && part.bottom() <= card.bottom());
+        }
+        if let Some(time) = cx.debug_bounds("fit-timeline-time") {
+            // One line, below or beside the title.
+            assert!(time.size.height <= FIT_LINE_HEIGHT, "{time:?}");
+        }
+    }
+
+    for _ in 0..32 {
+        cx.simulate_keystrokes("tab");
+        draw(cx);
+        if cx.debug_bounds("fit-timeline-hint").is_some() {
+            break;
+        }
+    }
+    assert!(cx.debug_bounds("fit-timeline-hint").is_some());
+    cx.simulate_keystrokes("enter");
+    cx.update(|w, cx| {
+        w.dispatch_event(
+            PlatformInput::KeyUp(KeyUpEvent {
+                keystroke: Keystroke::parse("enter").unwrap(),
+            }),
+            cx,
+        );
+    });
+    draw(cx);
+    cx.update(|_, cx| {
+        assert!(matches!(board.read(cx).editors.panel, Some(Panel::Inspect(id, _)) if id == task));
+    });
+    cx.simulate_keystrokes("escape");
+    draw(cx);
+
+    let tick = cx.debug_bounds("hour-tick").unwrap().center();
+    cx.simulate_click(tick, Modifiers::default());
+    draw(cx);
+    cx.update(|_, cx| {
+        let board = board.read(cx);
+        assert!(board.item(task).done);
+        assert!(board.editors.panel.is_none());
+    });
+}
+
+#[cfg(all(test, debug_assertions, target_os = "macos", feature = "preview"))]
+#[::core::prelude::v1::test]
+fn late_early_events_do_not_move_the_fitted_view() {
+    let root = tempfile::tempdir().unwrap();
+    let day: NaiveDate = "2028-02-29".parse().unwrap();
+    let db = Workspace::open(root.path(), false, day).unwrap();
+    let mut app = TestAppContext::single();
+    app.update(gpui_kit::init);
+    let (board, cx) = app.add_window_view(|w, cx| {
+        let mut b = Board::new(db, vec![], vec![], true, w, cx);
+        b.page = Page::Day;
+        b.selected = day;
+        b
+    });
+    let draw = |cx: &mut VisualTestContext| {
+        cx.run_until_parked();
+        cx.update(|w, cx| w.draw(cx).clear(cx));
+    };
+    cx.simulate_resize(size(px(480.), px(440.)));
+    draw(cx);
+    // 09:00 at the top of a grid that starts at 07:00.
+    board.update(cx, |b, cx| {
+        b.timeline.set_offset(point(px(0.), px(-2. * FIT_HOUR)));
+        cx.notify();
+    });
+    draw(cx);
+    board.update(cx, |b, cx| {
+        let mut data = crate::external::demo(day);
+        data.events = vec![Event {
+            id: "early".into(),
+            day,
+            title: None,
+            source: "sample-work".into(),
+            start: 300,
+            end: 360,
+            busy: true,
+            all_day: false,
+            time: "05:00–06:00".into(),
+        }];
+        b.external.visible = true;
+        b.external.selected = vec!["sample-work".into()];
+        let ticket = b.external.begin(day);
+        b.external.apply(ticket, Ok(data));
+        cx.notify();
+    });
+    draw(cx);
+    // Two more hours above, so 09:00 is now four hours down.
+    board.read_with(cx, |b, _| {
+        assert_eq!(b.timeline_start, 300);
+        assert_eq!(b.timeline.offset().y, px(-4. * FIT_HOUR));
+    });
+}
+
 #[cfg(all(test, target_os = "macos", feature = "preview"))]
 #[::core::prelude::v1::test]
 fn initial_calendar_events_reveal_once_and_respect_manual_scrolling() {
@@ -1032,6 +1690,7 @@ fn initial_calendar_events_reveal_once_and_respect_manual_scrolling() {
     board.update_in(cx, |b, w, cx| {
         b.external.visible = true;
         b.external.selected = vec!["sample-home".into()];
+        b.timeline_detail = true;
         b.open_planner(Page::Day, day, w, cx);
         assert_eq!(b.timeline.offset().y, px(-7. * HOUR));
     });
@@ -1066,4 +1725,111 @@ fn initial_calendar_events_reveal_once_and_respect_manual_scrolling() {
         );
         assert!(b.pending_timeline.is_none());
     });
+}
+
+#[cfg(all(test, debug_assertions, target_os = "macos", feature = "preview"))]
+#[::core::prelude::v1::test]
+fn early_blocks_stretch_the_day_and_reschedule_without_splitting() {
+    let root = tempfile::tempdir().unwrap();
+    let day = today_date();
+    let db = Workspace::open(root.path(), false, day).unwrap();
+    db.commit(Change::Create {
+        title: "Early start".into(),
+        place: Placement::new(Horizon::Today, day),
+        parent: None,
+        schedule: Schedule {
+            block: Some((330, 390)),
+            ..Default::default()
+        },
+        project: None,
+    })
+    .unwrap();
+    let items = db.load().unwrap();
+    let id = items[0].id;
+    let mut app = TestAppContext::single();
+    app.update(gpui_kit::init);
+    let (board, cx) = app.add_window_view(|w, cx| {
+        let mut b = Board::new(db.clone(), items, vec![], true, w, cx);
+        b.page = Page::Day;
+        let mut data = crate::external::demo(day);
+        data.events = vec![Event {
+            id: "late-meeting".into(),
+            day,
+            title: Some("Late meeting".into()),
+            source: "sample-work".into(),
+            start: 1350,
+            end: 1380,
+            busy: false,
+            all_day: false,
+            time: "22:30–23:00".into(),
+        }];
+        b.external.visible = true;
+        b.external.selected = vec!["sample-work".into()];
+        let ticket = b.external.begin(day);
+        b.external.apply(ticket, Ok(data));
+        b
+    });
+    let draw = |cx: &mut VisualTestContext| {
+        cx.run_until_parked();
+        cx.update(|w, cx| w.draw(cx).clear(cx));
+    };
+    let click = |cx: &mut VisualTestContext, selector: &'static str| {
+        let at = cx.debug_bounds(selector).unwrap().center();
+        cx.simulate_click(at, Modifiers::default());
+        draw(cx);
+    };
+    cx.simulate_resize(size(px(1180.), px(880.)));
+    draw(cx);
+
+    // Scroll to the top; today opens near the current time.
+    board.update(cx, |b, cx| {
+        b.timeline.set_offset(point(px(0.), px(0.)));
+        cx.notify();
+    });
+    draw(cx);
+    assert!(cx.debug_bounds("hour-slot-300").is_some());
+    assert!(cx.debug_bounds("hour-slot-1350").is_some());
+
+    board.update(cx, |b, cx| {
+        b.inspect_event("late-meeting".into(), cx);
+    });
+    cx.update(|_, cx| {
+        assert_eq!(
+            board.read(cx).external.detail.as_deref(),
+            Some("late-meeting")
+        )
+    });
+    cx.simulate_keystrokes("escape");
+    draw(cx);
+
+    click(cx, "hour-task");
+    cx.update(|_, cx| {
+        assert!(
+            matches!(board.read(cx).editors.panel, Some(Panel::Inspect(open, _)) if open == id)
+        );
+    });
+    cx.simulate_keystrokes("escape");
+    draw(cx);
+
+    let from = cx.debug_bounds("hour-task").unwrap().center();
+    let target = cx.debug_bounds("hour-slot-990").unwrap().center();
+    cx.simulate_mouse_down(from, MouseButton::Left, Modifiers::default());
+    cx.simulate_mouse_move(
+        from + point(px(12.), px(0.)),
+        MouseButton::Left,
+        Modifiers::default(),
+    );
+    draw(cx);
+    cx.simulate_mouse_move(target, MouseButton::Left, Modifiers::default());
+    draw(cx);
+    cx.simulate_mouse_up(target, MouseButton::Left, Modifiers::default());
+    draw(cx);
+    let tasks = db.load().unwrap();
+    assert_eq!(tasks.len(), 1);
+    assert_eq!(tasks[0].id, id);
+    assert_eq!(tasks[0].schedule.block, Some((990, 1050)));
+
+    cx.simulate_keystrokes("cmd-z");
+    draw(cx);
+    assert_eq!(db.load().unwrap()[0].schedule.block, Some((330, 390)));
 }

@@ -312,6 +312,9 @@ pub struct Board {
     horizon_lists: std::collections::HashSet<i64>,
     drafts: drafts::CaptureDrafts,
     timeline: ScrollHandle,
+    timeline_detail: bool,
+    // The first minute of the grid that the scroll offset refers to.
+    timeline_start: u16,
     pending_timeline: Option<(NaiveDate, Pixels)>,
     any_time: hours::AnyTime,
     day_attention_expanded: bool,
@@ -463,6 +466,8 @@ impl Board {
             horizon_lists: Default::default(),
             drafts: Default::default(),
             timeline: ScrollHandle::new(),
+            timeline_detail: false,
+            timeline_start: 0,
             pending_timeline: None,
             any_time: Default::default(),
             day_attention_expanded: false,
