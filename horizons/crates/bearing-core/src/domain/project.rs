@@ -11,7 +11,7 @@ pub struct Column {
 pub fn workflow(style: usize) -> Vec<Column> {
     let names: &[&str] = match style {
         1 => &["Ideas", "Experiments", "Writing", "Review", "Published"],
-        2 => &["Backlog", "In progress", "Review", "Done"],
+        2 => &["To do", "In progress", "Review", "Done"],
         3 => &["Resources", "Studying", "Practising", "Mastered"],
         4 => &["Someday", "Next", "Doing", "Done"],
         5 => &["Wishlist", "Planning", "Booked", "Ready"],

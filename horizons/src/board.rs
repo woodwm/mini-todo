@@ -9,6 +9,8 @@ use chrono::{Datelike, Duration, Local, Months, NaiveDate};
 mod actions;
 #[path = "agenda.rs"]
 mod agenda;
+#[path = "backlog.rs"]
+mod backlog;
 #[path = "calendar.rs"]
 mod calendar;
 #[cfg(target_os = "macos")]
@@ -74,7 +76,6 @@ fn workspace_size(w: &Window) -> Size<Pixels> {
 enum Page {
     Trash,
     Settings,
-    Review,
     Agenda,
     Completed,
     Inbox,
@@ -134,8 +135,7 @@ impl Page {
     }
     fn title(self) -> &'static str {
         match self {
-            Self::Inbox => "Inbox",
-            Self::Review => "Plan & review",
+            Self::Inbox => "Backlog",
             Self::Agenda => "Agenda",
             Self::Completed => "Completed",
             Self::Trash => "Trash",
@@ -259,6 +259,7 @@ enum Panel {
     ConfirmMove(i64, Placement),
     Pages,
     Earlier(Horizon),
+    Choose(backlog::Choose),
     List(Placement),
     Inspect(i64, Option<Box<details::Editor>>),
     InspectMenu(i64, FocusHandle),
@@ -330,6 +331,9 @@ pub struct Board {
     page: Page,
     capture: Entity<InputState>,
     show_completed: bool,
+    backlog_expanded: bool,
+    // Room for a third row action without squeezing titles.
+    backlog_wide: bool,
     #[cfg(target_os = "macos")]
     menu_state: Option<menu::MenuState>,
     #[cfg(windows_menu)]
@@ -474,6 +478,8 @@ impl Board {
             page,
             capture,
             show_completed: false,
+            backlog_expanded: false,
+            backlog_wide: true,
             #[cfg(target_os = "macos")]
             menu_state: None,
             #[cfg(windows_menu)]
@@ -547,7 +553,7 @@ impl Board {
         };
         let date = if self.page == Page::Agenda {
             today_date() + Duration::days(1)
-        } else if lane.undated() || matches!(self.page, Page::Review | Page::Completed) {
+        } else if lane.undated() || self.page == Page::Completed {
             today_date()
         } else if matches!(self.page, Page::CalendarGrid | Page::Day) || self.page.is_planner() {
             self.selected

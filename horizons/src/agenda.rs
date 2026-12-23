@@ -1,6 +1,6 @@
 use super::*;
 
-pub(super) use bearing_core::service::agenda::{next_date, today_workload, upcoming_date};
+pub(super) use bearing_core::service::agenda::{next_date, plan_workload, upcoming_date};
 
 type Groups<'a> = std::collections::BTreeMap<(usize, Option<NaiveDate>), Vec<&'a Item>>;
 fn undated_goals(
@@ -24,10 +24,8 @@ fn undated_goals(
 }
 
 // The timeline already renders every scheduled task, including continuations.
-fn needs_attention(item: &Item, date: NaiveDate, today: NaiveDate) -> bool {
-    !item.done
-        && !item.scheduled_on(date)
-        && (item.deadline == Some(date) || (date == today && item.overdue(today)))
+fn needs_attention(item: &Item, date: NaiveDate) -> bool {
+    !item.done && !item.scheduled_on(date) && item.deadline == Some(date)
 }
 
 impl Board {
@@ -37,9 +35,14 @@ impl Board {
         let tasks = self
             .items
             .iter()
-            .filter(|i| needs_attention(i, self.selected, today));
+            .filter(|i| needs_attention(i, self.selected));
         let count = tasks.clone().count();
-        if !current && count == 0 {
+        let waiting = if self.selected < today {
+            0
+        } else {
+            self.backlog_count()
+        };
+        if !current && count == 0 && waiting == 0 {
             return div();
         }
         let expanded = self.day_attention_expanded;
@@ -51,7 +54,7 @@ impl Board {
             .text_xs()
             .text_color(p.muted);
         if current {
-            let stats = today_workload(&self.items, today);
+            let stats = plan_workload(&self.items, today);
             let mut workload = format!(
                 "{} of {} done",
                 stats.progress.completed, stats.progress.total
@@ -68,16 +71,7 @@ impl Board {
             bar = bar.child(workload);
         }
         if count > 0 {
-            let overdue = if current {
-                tasks.clone().filter(|i| i.overdue(today)).count()
-            } else {
-                0
-            };
-            let label = match (overdue, count - overdue) {
-                (0, n) => format!("Deadlines ({n})"),
-                (n, 0) => format!("Overdue ({n})"),
-                (n, m) => format!("{n} overdue · {m} due today"),
-            };
+            let label = format!("Deadlines ({count})");
             bar = bar.child(
                 ui::keyboard_control(div().id("day-attention"), p)
                     .debug_selector(|| "day-attention".into())
@@ -110,14 +104,14 @@ impl Board {
                     })),
             );
         }
-        if current {
-            bar = bar.child(div().flex_1()).child(
-                self.action("Plan & review", p, cx, |b, w, cx| {
-                    b.navigate_to(Page::Review, w, cx)
-                })
-                .debug_selector(|| "day-review".into())
-                .text_color(p.accent),
-            );
+        if waiting > 0 {
+            bar = bar.child(div().flex_1()).child(self.choose_link(
+                self.selected,
+                format!("Choose from Backlog ({waiting})"),
+                None,
+                p,
+                cx,
+            ));
         }
         div().child(bar).when(expanded, |s| {
             s.children(tasks.map(|i| self.agenda_row(i, p, cx)))
@@ -126,23 +120,6 @@ impl Board {
 
     pub(super) fn groups(&self, today: NaiveDate) -> Groups<'_> {
         let page = self.page;
-        if page == Page::Review {
-            let mut groups = Groups::new();
-            let week = Horizon::Week.start(today);
-            for i in self.items.iter().filter(|i| !i.done) {
-                let index = if i.overdue(today) {
-                    0
-                } else if i.lane == Horizon::Inbox {
-                    1
-                } else if i.lane == Horizon::Week && i.period <= week {
-                    2
-                } else {
-                    continue;
-                };
-                groups.entry((index, None)).or_default().push(i);
-            }
-            return groups;
-        }
         let mut groups = Groups::new();
         for item in &self.items {
             let date = if page == Page::Agenda {
@@ -171,7 +148,7 @@ impl Board {
                     .map(|(index, _)| Some(index)),
             );
             let empty = rows.len() == 1; // Only the heading remains.
-            let list = self.task_rows(rows, p, cx, move |_, _| {
+            let list = self.task_rows(rows, p, cx, move |_, _, _| {
                 let title = div()
                     .font_family("Georgia")
                     .text_size(px(28.))
@@ -220,21 +197,9 @@ impl Board {
                             .font_family("Georgia")
                             .text_size(px(28.))
                             .line_height(px(36.))
-                            .child(if page == Page::Review { "Plan & review" } else { "Agenda" }),
+                            .child("Agenda"),
                     )
-                    .when(page == Page::Review, |s| {
-                        s.child(
-                            self.action("Back to Day", p, cx, |b, w, cx| b.open_planner(Page::Day, today_date(), w, cx))
-                            .debug_selector(|| "review-back".into())
-                            .text_sm()
-                            .text_color(p.accent),
-                        )
-                    }),
             )
-            .when(page == Page::Review, |s| {
-                s.child(div().text_sm().text_color(p.muted)
-                    .child("Reschedule unfinished tasks, sort Inbox and review weekly goals. Deadlines stay fixed when you change the plan."))
-            })
             .when(page == Page::Agenda, |s| {
                 s.child(
                     div()
@@ -251,23 +216,15 @@ impl Board {
                         .p_4()
                         .mt_3()
                         .text_color(p.muted)
-                        .child(match page {
-                            Page::Review => "All caught up. No overdue tasks, Inbox items or unfinished goals through this week.",
-                            _ => "Nothing scheduled after today. Add a task or set a future deadline.",
-                        })
+                        .child("Nothing scheduled after today. Add a task or set a future deadline.")
                         .when(page==Page::Agenda,|s|s.child(div().mt_2().flex().child(self.action("Add for tomorrow",p,cx,move|b,w,cx| {
                             b.add_at(Placement::new(Horizon::Today,today+Duration::days(1)),point(px(240.),px(100.)),w,cx)
                         }).text_color(p.accent)))),
                 )
             });
-        for ((section, date), items) in groups {
-            let title = match page {
-                Page::Agenda => planning::day_label(date.unwrap(), today),
-                Page::Review => {
-                    ["Overdue", "Inbox", "Open goals through this week"][section].into()
-                }
-                _ => unreachable!(),
-            };
+        for ((_, date), items) in groups {
+            // Only Agenda has groups here, one for each date.
+            let title = planning::day_label(date.unwrap(), today);
             body = body
                 .child(
                     div()
@@ -275,16 +232,10 @@ impl Board {
                         .mb_1()
                         .text_sm()
                         .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(if page == Page::Review && section == 0 {
-                            p.accent
-                        } else {
-                            p.muted
-                        })
-                        .child(if page == Page::Agenda {
+                        .text_color(p.muted)
+                        .child({
                             let noun = if items.len() == 1 { "task" } else { "tasks" };
                             format!("{title}  ·  {} {noun}", items.len())
-                        } else {
-                            format!("{title}   {}", items.len())
                         }),
                 )
                 .children(items.into_iter().map(|i| self.agenda_row(i, p, cx)));
@@ -371,9 +322,53 @@ impl Board {
             }))
     }
 
+    // Backlog rows stay quiet until pointed at, focused or selected.
+    fn row_action(&self, el: Stateful<Div>, id: i64, p: Palette) -> Stateful<Div> {
+        let selected = self.selection.ids.contains(&id);
+        el.when(!selected, |s| {
+            s.opacity(0.)
+                .group_hover("list-row", |s| s.opacity(1.))
+                // This replaces the shared focus style, so it restates it.
+                .focus_visible(move |s| {
+                    s.opacity(1.)
+                        .bg(p.accent)
+                        .text_color(p.paper)
+                        .border_1()
+                        .border_color(p.ink)
+                })
+        })
+    }
+
+    fn quick_plan(
+        &self,
+        item: &Item,
+        key: &'static str,
+        label: &'static str,
+        date: NaiveDate,
+        p: Palette,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        let id = item.id;
+        ui::keyboard_control(div().id((key, id as u64)), p)
+            .debug_selector(move || format!("backlog-{key}-{id}"))
+            .role(Role::Button)
+            .aria_label(format!("Plan {} for {}", item.title, label.to_lowercase()))
+            .flex_shrink_0()
+            .cursor_pointer()
+            .text_sm()
+            .text_color(p.accent)
+            .p_2()
+            .rounded_md()
+            .hover(move |s| s.bg(p.wash))
+            .child(label)
+            .on_click(cx.listener(move |b, _, _, cx| b.plan_from_backlog(id, date, cx)))
+            .map(|el| self.row_action(el, id, p))
+    }
+
     pub(super) fn agenda_row(&self, item: &Item, p: Palette, cx: &mut Context<Self>) -> Div {
         let id = item.id;
         div()
+            .group("list-row")
             .relative()
             .when(self.selection.ids.contains(&id), |s| {
                 s.bg(p.wash).border_l_2().border_color(p.accent)
@@ -388,80 +383,38 @@ impl Board {
             .border_color(p.line)
             .py_1()
             .child(div().flex_1().min_w_0().child(self.row(item, p, cx)))
-            .when(
-                self.page == Page::Review && item.lane != Horizon::Inbox,
-                |s| {
-                    let weekly = item.lane == Horizon::Week;
-                    let label = if weekly { "Next week" } else { "Tomorrow" };
-                    s.child(
-                        ui::keyboard_control(div().id(("postpone", id as u64)), p)
-                            .role(Role::Button)
-                            .aria_label(format!("Move {} to {label}", item.title))
-                            .text_sm()
-                            .cursor_pointer()
-                            .text_color(p.muted)
-                            .rounded_md()
-                            .p_1()
-                            .hover(move |s| s.bg(p.wash).text_color(p.accent))
-                            .child(label)
-                            .on_click(cx.listener(move |b, _, _, cx| {
-                                let today = today_date();
-                                let place = if weekly {
-                                    Placement::new(Horizon::Week, today + Duration::weeks(1))
-                                        .period_start()
-                                } else {
-                                    Placement::new(Horizon::Today, today + Duration::days(1))
-                                };
-                                b.move_task(id, place, cx)
-                            })),
-                    )
-                },
-            )
-            .when(
-                !item.done
-                    && (self.page == Page::Inbox
-                        || (self.page == Page::Review && item.lane == Horizon::Inbox)),
-                |s| {
-                    s.child(
-                        div()
-                            .id(("today", id as u64))
-                            .role(Role::Button)
-                            .map(|el| ui::keyboard_control(el, p))
-                            .aria_label(format!("Do today: {}", item.title))
-                            .flex_shrink_0()
-                            .cursor_pointer()
-                            .text_sm()
-                            .text_color(p.accent)
-                            .p_2()
-                            .rounded_md()
-                            .hover(move |s| s.bg(p.wash).text_color(p.accent))
-                            .child("Do today")
-                            .tooltip(planning::hint("Move to Today"))
-                            .on_click(cx.listener(move |b, _, _, cx| {
-                                b.move_task(id, Placement::new(Horizon::Today, today_date()), cx)
-                            })),
-                    )
-                },
-            )
+            .when(!item.done && self.page == Page::Inbox, |s| {
+                let today = today_date();
+                s.child(self.quick_plan(item, "today", "Today", today, p, cx))
+                    .when(self.backlog_wide, |s| {
+                        s.child(self.quick_plan(
+                            item,
+                            "tomorrow",
+                            "Tomorrow",
+                            today + Duration::days(1),
+                            p,
+                            cx,
+                        ))
+                    })
+            })
             .when(!item.done, |s| {
                 s.child(
                     div()
                         .id(("plan-agenda", id as u64))
                         .role(Role::Button)
                         .map(|el| ui::keyboard_control(el, p))
+                        .when(self.page == Page::Inbox, |s| self.row_action(s, id, p))
                         .aria_label(format!("When to schedule {}", item.title))
                         .rounded_md()
                         .flex_shrink_0()
                         .hover(move |s| s.bg(p.wash).text_color(p.accent))
                         .cursor_pointer()
                         .p_2()
-                        .text_color(
-                            if matches!(self.page, Page::Inbox | Page::Review | Page::Agenda) {
-                                p.muted
-                            } else {
-                                p.accent
-                            },
-                        )
+                        .text_color(if matches!(self.page, Page::Inbox | Page::Agenda) {
+                            p.muted
+                        } else {
+                            p.accent
+                        })
                         .text_sm()
                         .tooltip(planning::hint("Choose a day or longer period"))
                         .child("When…")
@@ -621,7 +574,7 @@ fn agenda_shortcuts_open_current_planners() {
 }
 
 #[::core::prelude::v1::test]
-fn day_attention_adds_only_missing_deadlines_and_overdue_work() {
+fn day_attention_adds_only_missing_deadlines() {
     let dir = tempfile::tempdir().unwrap();
     let today = NaiveDate::from_ymd_opt(2028, 2, 29).unwrap();
     let yesterday = today.pred_opt().unwrap();
@@ -633,28 +586,29 @@ fn day_attention_adds_only_missing_deadlines_and_overdue_work() {
     item.done = false;
     item.schedule = Schedule::default();
     item.deadline = Some(tomorrow);
-    assert!(!needs_attention(&item, today, today));
-    assert!(needs_attention(&item, tomorrow, today));
+    assert!(!needs_attention(&item, today));
+    assert!(needs_attention(&item, tomorrow));
     item.deadline = Some(today);
-    assert!(needs_attention(&item, today, today));
+    assert!(needs_attention(&item, today));
     item.done = true;
-    assert!(!needs_attention(&item, today, today));
+    assert!(!needs_attention(&item, today));
     item.done = false;
     item.lane = Horizon::Today;
     item.period = Some(today);
-    assert!(!needs_attention(&item, today, today));
+    assert!(!needs_attention(&item, today));
     item.period = Some(yesterday);
     item.schedule.extra_days = 1;
-    assert!(!needs_attention(&item, today, today));
+    assert!(!needs_attention(&item, today));
+    // A slipped day waits in Backlog instead.
     item.schedule.extra_days = 0;
     item.deadline = None;
-    assert!(needs_attention(&item, today, today));
-    assert!(!needs_attention(&item, tomorrow, today));
+    assert!(!needs_attention(&item, today));
+    assert!(!needs_attention(&item, tomorrow));
 }
 
 #[cfg(all(test, debug_assertions, target_os = "macos", feature = "preview"))]
 #[::core::prelude::v1::test]
-fn day_review_round_trip_and_attention_toggle() {
+fn day_backlog_list_and_attention_toggle() {
     let dir = tempfile::tempdir().unwrap();
     let today = today_date();
     let db = Workspace::open(dir.path(), true, today).unwrap();
@@ -685,17 +639,21 @@ fn day_review_round_trip_and_attention_toggle() {
         draw(cx);
         cx.update(|_, cx| assert_eq!(board.read(cx).day_attention_expanded, expanded));
     }
-    let review = cx.debug_bounds("day-review").unwrap();
-    assert!(review.right() <= px(480.));
-    cx.simulate_click(review.center(), Modifiers::default());
+    let choose = cx.debug_bounds("choose-backlog").unwrap();
+    assert!(choose.right() <= px(480.));
+    cx.simulate_click(choose.center(), Modifiers::default());
     draw(cx);
-    cx.update(|_, cx| assert!(board.read(cx).page == Page::Review));
-    let back = cx.debug_bounds("review-back").unwrap();
-    cx.simulate_click(back.center(), Modifiers::default());
+    cx.update(|_, cx| {
+        assert!(
+            matches!(&board.read(cx).editors.panel, Some(Panel::Choose(list)) if list.date == today)
+        );
+    });
+    let done = cx.debug_bounds("choose-done").unwrap();
+    cx.simulate_click(done.center(), Modifiers::default());
     draw(cx);
     cx.update(|_, cx| {
         let b = board.read(cx);
-        assert!(b.page == Page::Day);
+        assert!(b.page == Page::Day && b.editors.panel.is_none());
         assert_eq!(b.selected, today);
     });
 }

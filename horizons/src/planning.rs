@@ -222,7 +222,7 @@ pub(super) fn item_when(item: &Item, today: NaiveDate) -> String {
 
 pub(super) fn when_label(lane: Horizon, date: Option<NaiveDate>, today: NaiveDate) -> String {
     match (lane, date) {
-        (Horizon::Inbox, _) => "Inbox · Unscheduled".into(),
+        (Horizon::Inbox, _) => "No date".into(),
         (Horizon::Lifetime, _) => "Lifetime · Anytime".into(),
         (_, None) => "Choose a date".into(),
         (Horizon::Today, Some(d)) => day_label(d, today),
@@ -265,7 +265,12 @@ impl Board {
                 i.project == Some(id) && target.project == Some(id) && i.column == target.column
             }
             Page::Agenda => agenda::next_date(i) == agenda::next_date(target),
-            Page::Review => false,
+            Page::Inbox => {
+                let today = today_date();
+                [i, target].iter().all(|item| {
+                    item.lane == Horizon::Inbox && item.in_backlog(today) && !item.overdue(today)
+                })
+            }
             _ => i.lane == target.lane && i.period == target.period,
         }
     }

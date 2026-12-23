@@ -89,7 +89,7 @@ ICO in the desktop executable. Linux packages install the PNGs under the
 
 ## Reproduce the GUI previews
 
-On macOS, `cargo run --locked --features preview -- --demo --preview` renders the current demo board to `target/preview.png` and exits. Add `--calendar` for the calendar and `--narrow` for a compact preview. With the preview feature and a demo profile, `--review` opens **Plan & review** and `--find` opens search. Always include `--demo` or `--board-demo` for sample data.
+On macOS, `cargo run --locked --features preview -- --demo --preview` renders the current demo board to `target/preview.png` and exits. Add `--calendar` for the calendar and `--narrow` for a compact preview. With the preview feature and a demo profile, `--review` opens **Backlog** and `--find` opens search. Always include `--demo` or `--board-demo` for sample data.
 
 To capture the full set of views on macOS, run both commands from `horizons/`.
 

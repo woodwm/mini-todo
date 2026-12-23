@@ -76,77 +76,78 @@ impl Board {
                 .text_color(p.muted)
                 .child(label)
         };
-        let card = div()
-            .id("shortcut-help")
-            .debug_selector(|| "shortcut-help".into())
-            .absolute()
-            .right(px(16.))
-            .bottom(px(44.))
-            .w(px(336.).min(size.width - px(32.)))
-            .max_h(size.height - px(56.))
-            .overflow_y_scroll()
-            .occlude()
-            .bg(p.paper)
-            .rounded_lg()
-            .border_1()
-            .border_color(p.line)
-            .shadow_lg()
-            .p_4()
-            .text_sm()
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .justify_between()
-                    .child(
-                        div()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .child("Keyboard shortcuts"),
-                    )
-                    .child(
-                        self.action("×", p, cx, |b, _, cx| b.dismiss_shortcuts(cx))
-                            .text_lg()
-                            .tooltip(planning::hint("Close shortcuts · Esc")),
-                    ),
-            )
-            .child(heading("General"))
-            .child(row("New task", &[cmd, "N"]))
-            .child(row("New Inbox task", &[cmd, "Shift", "I"]))
-            .child(row("Search", &[cmd, "F"]))
-            .child(row("Review drafts", &[cmd, "Shift", "D"]))
-            .child(row("Undo", &[cmd, "Z"]))
-            .child(row("Toggle sidebar", &[cmd, "B"]))
-            .child(row("Toggle shortcuts", &["?"]))
-            .when(
-                cfg!(any(target_os = "macos", target_os = "windows")),
-                |card| {
-                    card.child(row("Settings", &[cmd, ","]))
-                        .child(heading("Navigation"))
-                        .child(row(Page::Inbox.title(), &[cmd, "1"]))
-                        .child(row(Page::Day.title(), &[cmd, "2"]))
-                        .child(row(Page::Horizons.title(), &[cmd, "3"]))
-                        .child(row(Page::CalendarGrid.title(), &[cmd, "4"]))
-                        .child(row(Page::Completed.title(), &[cmd, "5"]))
-                        .child(row("Go to Today", &[cmd, "T"]))
-                },
-            )
-            .when(cfg!(target_os = "windows"), |card| {
-                card.child(row("File, Edit, View, Help", &["Alt", "F / E / V / H"]))
-            })
-            .child(heading("Task lists"))
-            .child(div().text_xs().text_color(p.muted).mb_1().child(
-                "Inbox, Plan & review, Agenda and Completed. Press Esc to leave the input field first.",
-            ))
-            .child(row("Navigate", &["↑", "↓"]))
-            .child(row("Open task", &["Enter"]))
-            .child(row("Toggle completion", &["Space"]))
-            .child(row("Toggle priority", &["P"]))
-            .child(row("Schedule", &["S"]))
-            .child(row("Task menu", &["M"]))
-            .child(row("Move to column", &["C"]))
-            .child(row("Reorder", &["Alt", "↑ / ↓"]))
-            .child(row("Select multiple", &[cmd, "Click"]))
-            .child(row("Select range", &["Shift", "Click"]));
+        let card =
+            div()
+                .id("shortcut-help")
+                .debug_selector(|| "shortcut-help".into())
+                .absolute()
+                .right(px(16.))
+                .bottom(px(44.))
+                .w(px(336.).min(size.width - px(32.)))
+                .max_h(size.height - px(56.))
+                .overflow_y_scroll()
+                .occlude()
+                .bg(p.paper)
+                .rounded_lg()
+                .border_1()
+                .border_color(p.line)
+                .shadow_lg()
+                .p_4()
+                .text_sm()
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .justify_between()
+                        .child(
+                            div()
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .child("Keyboard shortcuts"),
+                        )
+                        .child(
+                            self.action("×", p, cx, |b, _, cx| b.dismiss_shortcuts(cx))
+                                .text_lg()
+                                .tooltip(planning::hint("Close shortcuts · Esc")),
+                        ),
+                )
+                .child(heading("General"))
+                .child(row("New task", &[cmd, "N"]))
+                .child(row("New Backlog task", &[cmd, "Shift", "I"]))
+                .child(row("Search", &[cmd, "F"]))
+                .child(row("Review drafts", &[cmd, "Shift", "D"]))
+                .child(row("Undo", &[cmd, "Z"]))
+                .child(row("Toggle sidebar", &[cmd, "B"]))
+                .child(row("Toggle shortcuts", &["?"]))
+                .when(
+                    cfg!(any(target_os = "macos", target_os = "windows")),
+                    |card| {
+                        card.child(row("Settings", &[cmd, ","]))
+                            .child(heading("Navigation"))
+                            .child(row(Page::Inbox.title(), &[cmd, "1"]))
+                            .child(row(Page::Day.title(), &[cmd, "2"]))
+                            .child(row(Page::Horizons.title(), &[cmd, "3"]))
+                            .child(row(Page::CalendarGrid.title(), &[cmd, "4"]))
+                            .child(row(Page::Completed.title(), &[cmd, "5"]))
+                            .child(row("Go to Today", &[cmd, "T"]))
+                    },
+                )
+                .when(cfg!(target_os = "windows"), |card| {
+                    card.child(row("File, Edit, View, Help", &["Alt", "F / E / V / H"]))
+                })
+                .child(heading("Task lists"))
+                .child(div().text_xs().text_color(p.muted).mb_1().child(
+                    "Backlog, Agenda and Completed. Press Esc to leave the input field first.",
+                ))
+                .child(row("Navigate", &["↑", "↓"]))
+                .child(row("Open task", &["Enter"]))
+                .child(row("Toggle completion", &["Space"]))
+                .child(row("Toggle priority", &["P"]))
+                .child(row("Schedule", &["S"]))
+                .child(row("Task menu", &["M"]))
+                .child(row("Move to column", &["C"]))
+                .child(row("Reorder", &["Alt", "↑ / ↓"]))
+                .child(row("Select multiple", &[cmd, "Click"]))
+                .child(row("Select range", &["Shift", "Click"]));
         div()
             .absolute()
             .inset_0()

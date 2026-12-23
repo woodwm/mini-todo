@@ -145,7 +145,7 @@ impl Board {
         let text = self.capture.read(cx).value();
         if let Some(draft) = self.drafts.switch(target, &text) {
             let placeholder = match target.map(|key| key.page) {
-                Some(Page::Inbox) => "Add to Inbox…",
+                Some(Page::Inbox) => "Add to Backlog…",
                 _ => "Add a task or idea…",
             };
             self.capture.update(cx, |field, cx| {
@@ -189,7 +189,7 @@ impl Board {
                 }
                 Some(board.name.clone())
             }
-            Page::Inbox => Some("Inbox".into()),
+            Page::Inbox => Some("Backlog".into()),
             _ => Some(format!(
                 "{} · {} {}",
                 page.title(),
@@ -230,7 +230,7 @@ impl Board {
         } = if self.destination(key).is_none() {
             if self.drafts.pending.contains_key(&INBOX) {
                 self.error = Some(
-                    "Finish the existing Inbox draft before moving another draft there.".into(),
+                    "Finish the existing Backlog draft before moving another draft there.".into(),
                 );
                 cx.notify();
                 return;
@@ -310,7 +310,7 @@ impl Board {
                     let action = if label.is_some() {
                         "Resume"
                     } else {
-                        "Move to Inbox"
+                        "Move to Backlog"
                     };
                     div()
                         .flex()

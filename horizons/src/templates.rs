@@ -606,7 +606,7 @@ impl Board {
                             .child(div().min_w_0().truncate().child(caption))
                             .when(!saving && total > 0 && !draft.dated, |s| {
                                 s.child(div().flex_1())
-                                    .child(div().flex_shrink_0().child("Unscheduled in Inbox"))
+                                    .child(div().flex_shrink_0().child("No dates yet"))
                             }),
                     )
                     .child(self.board_preview(draft, &columns, width - layout.padding * 2., p))

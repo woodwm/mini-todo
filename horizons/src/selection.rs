@@ -88,7 +88,7 @@ impl Board {
         rows: Vec<Option<usize>>,
         p: Palette,
         cx: &mut Context<Self>,
-        heading: impl Fn(&Self, &mut Context<Self>) -> AnyElement + 'static,
+        heading: impl Fn(&Self, usize, &mut Context<Self>) -> AnyElement + 'static,
     ) -> List {
         let ids = rows
             .iter()
@@ -109,7 +109,7 @@ impl Board {
                         .agenda_row(&board.items[i], p, cx)
                         .w_full()
                         .into_any_element(),
-                    None => heading(board, cx),
+                    None => heading(board, index, cx),
                 }
             }),
         )
@@ -121,17 +121,8 @@ impl Board {
     pub(super) fn list_ids(&self) -> Vec<i64> {
         let today = today_date();
         match self.page {
-            Page::Inbox => {
-                let mut rows: Vec<_> = self
-                    .items
-                    .iter()
-                    .rev()
-                    .filter(|i| i.lane == Horizon::Inbox && (!i.done || self.show_completed))
-                    .collect();
-                rows.sort_by_key(|i| i.done);
-                rows.into_iter().map(|i| i.id).collect()
-            }
-            Page::Agenda | Page::Review | Page::Completed => self
+            Page::Inbox => self.backlog_ids(),
+            Page::Agenda | Page::Completed => self
                 .groups(today)
                 .into_values()
                 .flatten()
@@ -363,7 +354,7 @@ fn range_completion_and_undo_include_generated_occurrences() {
         db.commit(Change::Edit(
             i.id,
             i.title.clone(),
-            i.placement(day),
+            Placement::new(Horizon::Today, day - Duration::days(1)),
             Schedule {
                 repeat: Repeat::Weekly,
                 ..Default::default()
@@ -376,7 +367,7 @@ fn range_completion_and_undo_include_generated_occurrences() {
     let win =
         app.add_window(|w, cx| Board::new(db.clone(), db.load().unwrap(), vec![], true, w, cx));
     win.update(&mut app, |b, w, cx| {
-        b.page = Page::Review;
+        b.page = Page::Inbox;
         b.list_keys("down", w, cx);
         b.select_row(ids[1], true, w, cx);
         assert_eq!(b.selection.ids, ids[..2]);
@@ -421,9 +412,9 @@ fn virtual_lists_reveal_ranges_and_preserve_the_top_task() {
     cx.update(|w, cx| {
         board.update(cx, |b, cx| {
             let rows = b.selection.rows.as_ref().unwrap();
-            assert_eq!(rows.ids.len(), 250);
+            assert_eq!(rows.ids.len(), 251);
             assert!(rows.state.bounds_for_item(0).unwrap().size.height > px(0.));
-            assert!(rows.state.bounds_for_item(100).is_none());
+            assert!(rows.state.bounds_for_item(101).is_none());
             b.selection.ids = vec![151];
             assert!(b.list_keys("down", w, cx));
             assert_eq!(b.selection.ids, [150]);
@@ -433,10 +424,10 @@ fn virtual_lists_reveal_ranges_and_preserve_the_top_task() {
     cx.update(|w, cx| {
         board.update(cx, |b, cx| {
             let rows = b.selection.rows.as_ref().unwrap();
-            assert_eq!(rows.state.logical_scroll_top().item_ix, 100);
+            assert_eq!(rows.state.logical_scroll_top().item_ix, 101);
             assert!(
-                rows.state.bounds_for_item(100).unwrap().size.height
-                    > rows.state.bounds_for_item(101).unwrap().size.height
+                rows.state.bounds_for_item(101).unwrap().size.height
+                    > rows.state.bounds_for_item(102).unwrap().size.height
             );
             assert!(b.select_row(145, true, w, cx));
             assert_eq!(b.selection.ids, [150, 149, 148, 147, 146, 145]);

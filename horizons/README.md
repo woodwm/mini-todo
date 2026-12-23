@@ -1,6 +1,6 @@
 # Bearing
 
-Bearing is a local-first desktop planner for macOS, Windows and Linux. Capture tasks in **Inbox**, plan longer-term goals in **Horizons**, and schedule work in **Calendar**.
+Bearing is a local-first desktop planner for macOS, Windows and Linux. Capture tasks in **Backlog**, plan longer-term goals in **Horizons**, and schedule work in **Calendar**.
 
 ## Try the demo
 
@@ -22,8 +22,8 @@ On macOS, the databases are `Demo/data.db` and `Personal/data.db` under `~/Libra
 
 | Task | Guide |
 | --- | --- |
-| Capture and organise work | [Inbox and tasks](docs/tasks.md) · [Search](docs/tasks.md#search) · [Project boards](docs/tasks.md#project-boards) |
-| Plan my time | [Calendar and scheduling](docs/calendar.md) · [Plan and review](docs/calendar.md#plan-and-review) · [Calendar access](docs/calendar.md#calendar-availability-in-day-view) |
+| Capture and organise work | [Backlog and tasks](docs/tasks.md) · [Search](docs/tasks.md#search) · [Project boards](docs/tasks.md#project-boards) |
+| Plan my time | [Calendar and scheduling](docs/calendar.md) · [Choosing from Backlog](docs/tasks.md#backlog) · [Calendar access](docs/calendar.md#calendar-availability-in-day-view) |
 | Recover work | [Pending drafts](docs/tasks.md#pending-drafts) · [Undo](docs/tasks.md#undo-history) · [Trash and backups](docs/settings.md) |
 | Configure Bearing | [Reminders](docs/settings.md#task-reminders) · [Updates](docs/settings.md#checking-for-updates) |
 | Use the terminal | [Commands](crates/bearing-cli/README.md#commands) · [macOS setup](crates/bearing-cli/README.md#terminal-access-on-macos) · [Preview a change](crates/bearing-cli/README.md#review-a-plan-before-committing) |

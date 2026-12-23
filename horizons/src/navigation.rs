@@ -445,12 +445,12 @@ impl Board {
                         .child(div().size(px(7.)).rounded_full().bg(p.accent))
                 },
             )
-            .when(page == Page::Inbox && self.inbox_count() > 0, |s| {
+            .when(page == Page::Inbox && self.backlog_count() > 0, |s| {
                 s.child(div().flex_1()).child(
                     div()
                         .text_xs()
                         .text_color(p.muted)
-                        .child(self.inbox_count().to_string()),
+                        .child(self.backlog_count().to_string()),
                 )
             })
             .on_click(cx.listener(move |this, _, w, cx| this.navigate_to(page, w, cx)))
@@ -671,7 +671,7 @@ fn calendar_disclosure_survives_reopening_the_board() {
 fn navigation_groups_planning_scales_and_secondary_views() {
     assert_eq!(
         Page::PRIMARY.map(Page::title),
-        ["Inbox", "Horizons", "Calendar"]
+        ["Backlog", "Horizons", "Calendar"]
     );
     assert_eq!(
         Page::CALENDAR.map(Page::title),
@@ -682,7 +682,6 @@ fn navigation_groups_planning_scales_and_secondary_views() {
             .iter()
             .all(|page| page.parent() == Page::CalendarGrid)
     );
-    assert!(!Page::PRIMARY.contains(&Page::Review));
     assert!(Page::Trash.parent() == Page::Settings);
     assert_eq!(Page::UTILITIES.map(Page::title), ["Completed", "Settings"]);
 }

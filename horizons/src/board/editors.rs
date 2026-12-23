@@ -63,6 +63,7 @@ impl Editors {
             None | Some(
                 Panel::Pages
                     | Panel::Earlier(_)
+                    | Panel::Choose(_)
                     | Panel::List(_)
                     | Panel::Browse(_)
                     | Panel::DatePicker

@@ -11,15 +11,15 @@ Select **Calendar** or launch with `--calendar`. A filled date marks today. An o
 - Click an empty day, week or month area to create an item there. Click a date or **+N more** to see its full list. Use the arrow keys and Return to browse days. Escape closes a popover or cancels a drag.
 - Drag a visible task title to a day, week or month to reschedule it. To keep a goal in place and schedule one step, use **Add subtask** or **Add subgoal** instead.
 - In **When**, choose Day, Week, Month or Year. Select a week row, a month or a year directly. Weeks start on Monday. Scheduling leaves deadlines unchanged.
-- On Horizons, browse each column independently. When the five columns do not fit, select Day, Week, Month, Year or Lifetime above the board to bring that column into view. The underline tracks the visible columns as you scroll horizontally. Resizing keeps the chosen column in view. **Expand ↗** opens Day with an expandable overdue count. **Review earlier** lists unfinished goals for the longer periods. Reschedule them with **When**.
+- On Horizons, browse each column independently. When the five columns do not fit, select Day, Week, Month, Year or Lifetime above the board to bring that column into view. The underline tracks the visible columns as you scroll horizontally. Resizing keeps the chosen column in view. **Expand ↗** opens today in Day. **Choose from Backlog** under today lists work waiting for a day. **Review earlier** lists unfinished goals for the longer periods. Reschedule them with **When**.
 - Use **Undo** or Cmd/Ctrl+Z outside a text field to reverse changes in the current session. The app saves locally after each change.
 
 ## Choosing a view
 
 | View | What it shows |
 | --- | --- |
-| [Inbox](tasks.md#inbox) | Tasks you haven’t planned yet. |
-| Day | The selected date’s timeline and untimed tasks. Expand the deadline or overdue count for tasks missing from the schedule. Overdue work appears on today’s date. |
+| [Backlog](tasks.md#backlog) | Tasks with no date, and tasks whose day has passed. |
+| Day | The selected date’s timeline and untimed tasks. Expand the deadline count for tasks due that day but not scheduled on it. |
 | Agenda | Future tasks grouped by the earlier of the planned day and deadline. Follow the links below the list to see undated goals for this week, month or year. |
 | Completed | Finished tasks across boards. Select a checkmark to reopen a task. |
 
@@ -33,17 +33,15 @@ In **When**, select **Day** and type start and end times or use the arrows for 1
 
 **Repeat on completion** supports daily, weekly, monthly and yearly intervals. Each completion creates one next occurrence based on the planned date, retaining title, time, parent, board and column. Deadlines apply only to the current occurrence. Month-end schedules return to the original day when possible. Undo removes the new occurrence and reopens the old one. Reopening and completing an older occurrence again does not duplicate its successor. To stop a series, set **Off** on the latest pending occurrence.
 
-## Plan and review
-
-Open **Calendar → Day → Plan & review** on today’s date for overdue tasks, Inbox items and unfinished weekly goals through the current week. Choose a suggested date or **When**. Moving a weekly goal to next week keeps it a weekly goal. Scheduling it for a day turns it into a day task. Changing the plan leaves deadlines unchanged, so an overdue deadline can keep a rescheduled task in the review.
+## Workload
 
 Today's workload adds the lengths of open time blocks scheduled for today. Overlapping blocks count separately.
 
 ## Plan and prioritise
 
-Open **When** in task details or the task menu. Choose Day, Week, Month, Year, Lifetime or Inbox. Day tasks can repeat on completion. **Apply** saves the date, time and repetition together. Escape discards the draft. New tasks use the same controls under **When** and save with the title. Date fields accept today, tomorrow, weekend, next week and weekday names. To remove an independent deadline, choose **Deadline → Clear deadline → Apply**.
+Open **When** in task details or the task menu. Choose Day, Week, Month, Year, Lifetime or Backlog. Day tasks can repeat on completion. **Apply** saves the date, time and repetition together. Escape discards the draft. New tasks use the same controls under **When** and save with the title. Date fields accept today, tomorrow, weekend, next week and weekday names. To remove an independent deadline, choose **Deadline → Clear deadline → Apply**.
 
-Today counts open overdue tasks and keeps them in progress when you finish them that day.
+Today’s progress counts the tasks planned or due today. Unfinished tasks from earlier days wait in [Backlog](tasks.md#backlog).
 
 Choose **Mark priority** in task details or the task menu. Only priority tasks show a star after the title. Hover over a row and drag its dotted handle onto a task title to reorder within a list or period. Scheduled times still determine chronological order. Drag the title itself to reschedule.
 

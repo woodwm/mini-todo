@@ -2,33 +2,33 @@
 
 [Bearing guide](../README.md) · [Capture](#quick-capture) · [Search](#search) · [Boards](#project-boards) · [Windows shortcuts](#windows-menus) · [macOS shortcuts](#macos-menus)
 
-## Inbox
+## Backlog
 
-Open **Inbox** or launch with `--inbox`. Type a task and press Return to save it without a date. Cmd/Ctrl+Shift+I opens a new Inbox item from any page when no popover is open. Unscheduled items stay separate from Lifetime goals.
+**Backlog** holds open work with no current plan: tasks with no date, and tasks whose day has passed. Open it from the sidebar or launch with `--inbox`. Type a task and press Return to save it without a date. Cmd/Ctrl+Shift+I adds a Backlog task from any page when no popover is open. Undated tasks stay separate from Lifetime goals. A week, month, year or Lifetime goal joins Backlog only if it misses a deadline, and a week, month or year goal only after its period has ended. A card on a project board stays on its board until you schedule it, and joins Backlog only if it misses a deadline.
 
-Choose **Do today** to move an item out of Inbox and onto today’s plan, or **When** to choose another date. To move a day task back, right-click it and choose **When → Inbox → Apply**. A warning appears if the move will clear a time block or repeat rule. Completed Inbox tasks appear under **Completed**. The sidebar count includes only open Inbox items.
+**Overdue** lists missed deadlines first, then unfinished days. It shows the first five until you choose **Show more**. **No date** keeps the order you give it. Point at a row and choose **Today** or **Tomorrow**, or choose **When** for another date. Tomorrow is hidden in a narrow window. To move a day task back, right-click it and choose **When → Backlog → Apply**. A warning appears if the move will clear a time block or repeat rule. Nothing moves on its own: a task you do not finish waits in Backlog and keeps its date.
 
-On Horizons, **Expand ↗** opens today in [Day](calendar.md#day-and-recurring-tasks). Choose **Plan from Inbox** below today’s tasks to review unplanned items. Return to Horizons from the sidebar or compact view switcher.
+To plan a day without leaving it, choose **Choose from Backlog** under today on Horizons or in Day. It also appears under an open **＋ Add** field for today or a later day, and in the panel opened by clicking a calendar day. Search the list, or switch between **Overdue** and **No date**, then click tasks to plan them for that day. Added rows stay in place until you choose **Done**. ↑, ↓ and Return work from the search field, and **Undo** reverses the last choice. A task chosen this way loses its old time block.
 
 ## Quick capture
 
-On macOS, press **Option+Space** from any app while Bearing is running, or choose **Bearing → Quick Capture…**. Type a title and press Return to save to Inbox. Optionally pick a board to also put the task in its first column. Escape discards the draft. The floating panel uses the open Bearing profile and leaves your current editor and inline drafts in place.
+On macOS, press **Option+Space** from any app while Bearing is running, or choose **Bearing → Quick Capture…**. Type a title and press Return to save to Backlog. Pick a board instead to put the task in that board’s first column. Escape discards the draft. The floating panel uses the open Bearing profile and leaves your current editor and inline drafts in place.
 
 Choose **Bearing → Settings…** (⌘,) and look under **Quick Capture** to switch to Control+Option+Space or turn the shortcut off. If another app owns the shortcut, the menu shows it as unavailable.
 
-Choose **＋ Add** in a Horizons, Week, Month or Year column and press Return to save a title in that period. Keep typing to add more. Escape closes the inline field. Inbox and the project List view have a permanent entry field. In Board view use **＋ Add card** in the target column. Unsubmitted inline drafts stay separate by board or period during the session.
+Choose **＋ Add** in a Horizons, Week, Month or Year column and press Return to save a title in that period. Keep typing to add more. Escape closes the inline field. Backlog and the project List view have a permanent entry field. In Board view use **＋ Add card** in the target column. Unsubmitted inline drafts stay separate by board or period during the session.
 
 **New task** in the toolbar or Cmd/Ctrl+N opens a compact editor using the active view. Select **When** to change the period, date, time or repetition. Selecting a time slot in Calendar → Day opens the expanded editor.
 
 ## Pending drafts
 
-The footer shows **Drafts** and a count when you have unsubmitted inline text. Navigating away or pressing Escape preserves that text for this session. Open **Drafts** or press **Cmd/Ctrl+Shift+D** on the board to review each destination. Use ↑ and ↓ to select a draft, Return to resume, Delete to discard or Escape to cancel. If the destination has disappeared, choose **Move to Inbox**. Finish any existing Inbox draft first.
+The footer shows **Drafts** and a count when you have unsubmitted inline text. Navigating away or pressing Escape preserves that text for this session. Open **Drafts** or press **Cmd/Ctrl+Shift+D** on the board to review each destination. Use ↑ and ↓ to select a draft, Return to resume, Delete to discard or Escape to cancel. If the destination has disappeared, choose **Move to Backlog**. Finish any existing Backlog draft first.
 
 Before quitting or restoring a backup, resume and save any drafts you need. To proceed without them, choose **Discard all and quit** or **Discard all and restore**. A rejected restore keeps your drafts. Quick Capture is separate and Escape discards its text.
 
 ## Create a task from email
 
-Drag one message from Outlook for Mac onto Inbox, a planning column, a calendar date, an hour slot or a board column. Drop on a board name to use its first column. If Outlook does not offer a file, drag the message to Finder first, then drop the resulting `.eml` file into Bearing.
+Drag one message from Outlook for Mac onto Backlog, a planning column, a calendar date, an hour slot or a board column. Drop on a board name to use its first column. If Outlook does not offer a file, drag the message to Finder first, then drop the resulting `.eml` file into Bearing.
 
 The subject becomes the title. The sender, sent date and message become one editable Markdown note. Import uses the HTML body when available and falls back to plain text. Headings, lists, emphasis, quotations and web links are supported. Complex layouts are simplified. Scripts, remote images and attachments are skipped. Import is local and leaves the original email alone. A second drop creates another task. The limits are 25 MiB per message, 128 KiB of notes and 2 KiB for the title.
 
@@ -54,7 +54,7 @@ In the demo, open **Write introduction** to add a subtask or **Submit manuscript
 
 ## Search
 
-Press **Cmd/Ctrl+F** or choose **Search** to find titles, notes and tags across all periods, including completed items and Inbox. Select one of up to 100 matches to open its details.
+Press **Cmd/Ctrl+F** or choose **Search** to find titles, notes and tags across all periods, including completed items and Backlog. Select one of up to 100 matches to open its details.
 
 Clear the query and select a tag in Search to search for it. Each word can match a different part of the task. For example, `report review #work` finds a task titled “Report” with “review” in its notes and a saved or inline `#work` tag. Tag matching ignores case and distinguishes `#work` from `#workshop`. Escape closes search.
 
@@ -64,7 +64,7 @@ Choose **Save search** to keep the query in this profile. Clear the search field
 
 ## Task lists and bulk actions
 
-In Inbox, Plan & review, Agenda and Completed, press Escape to leave an input field before using list shortcuts. Use ↑ and ↓ to select a task, Return to open it, Space to toggle completion, P to toggle priority or S to open **When**. M opens the task menu. Use C on a board task to move it to another column. Use Alt+↑ or Alt+↓ to reorder open tasks where the list supports reordering.
+In Backlog, Agenda and Completed, press Escape to leave an input field before using list shortcuts. Use ↑ and ↓ to select a task, Return to open it, Space to toggle completion, P to toggle priority or S to open **When**. M opens the task menu. Use C on a board task to move it to another column. Use Alt+↑ or Alt+↓ to reorder open tasks where the list supports reordering.
 
 Cmd-click task titles to select several tasks. Shift-click to select a range in the displayed order. The toolbar lets you schedule tasks for a day, complete open tasks, add comma-separated tags or move tasks to Trash. Escape clears the selection. One Undo reverses the entire action, including follow-up tasks created by repeating schedules.
 
@@ -76,7 +76,7 @@ On the board, **Cmd/Ctrl+Z** still undoes just the latest change. In a text fiel
 
 ## Project boards
 
-Choose **Boards ＋** in the sidebar or **Boards… → New board** in the compact page menu. Enter a unique name and choose Blank, Research, Launch, Learning, Personal or Travel. The large, read-only preview shows the columns, cards and linked steps as they will appear. Scroll sideways to see more columns or vertically within a column to see more cards. Toggle **Use current periods** to preview planned dates before creating the board. Tasks start in Inbox unless you select **Use current periods** to place dated steps in the current day, week, month or year.
+Choose **Boards ＋** in the sidebar or **Boards… → New board** in the compact page menu. Enter a unique name and choose Blank, Research, Launch, Learning, Personal or Travel. The large, read-only preview shows the columns, cards and linked steps as they will appear. Scroll sideways to see more columns or vertically within a column to see more cards. Toggle **Use current periods** to preview planned dates before creating the board. Tasks start without a date unless you select **Use current periods** to place dated steps in the current day, week, month or year.
 
 From `horizons/`, try `cargo run --locked -- --board-demo` for a sample Manuscript board. Its database is stored in `Bearing/BoardDemo`, separate from the standard demo and personal profile. Changes persist between launches.
 
@@ -102,10 +102,10 @@ From `horizons/`, try `cargo run --locked -- --board-demo` for a sample Manuscri
 
 The title bar contains **File**, **Edit**, **View** and **Help**. Press **Alt+F**, **Alt+E**, **Alt+V** or **Alt+H** to open one directly. **F10** opens File. Use the arrow keys to move through commands, Enter to choose and Esc to dismiss. The menu preserves the focused text field.
 
-**Ctrl+1** through **Ctrl+5** open Inbox, Day, Horizons, Calendar and Completed. **Ctrl+T** returns the current planning scale to today. **Ctrl+B** toggles the sidebar in a wide window. **File → Settings** opens with **Ctrl+,**. Use **Ctrl+N** for a task in the current view, **Ctrl+Shift+I** for an Inbox task and **Ctrl+F** to search.
+**Ctrl+1** through **Ctrl+5** open Backlog, Day, Horizons, Calendar and Completed. **Ctrl+T** returns the current planning scale to today. **Ctrl+B** toggles the sidebar in a wide window. **File → Settings** opens with **Ctrl+,**. Use **Ctrl+N** for a task in the current view, **Ctrl+Shift+I** for a Backlog task and **Ctrl+F** to search.
 
 ## macOS menus
 
-Press **⌘1–5** to open Inbox, Day, Horizons, Calendar or Completed, in that order. **View → Calendar View** opens Day, Week, Month, Year or Agenda. **Go to Today** (⌘T) returns a dated calendar to today at the same scale. In Horizons it resets the columns to the current periods. Use **⌘B** to hide or show the sidebar in a wide window.
+Press **⌘1–5** to open Backlog, Day, Horizons, Calendar or Completed, in that order. **View → Calendar View** opens Day, Week, Month, Year or Agenda. **Go to Today** (⌘T) returns a dated calendar to today at the same scale. In Horizons it resets the columns to the current periods. Use **⌘B** to hide or show the sidebar in a wide window.
 
-**File** creates a task in the current view (⌘N), an Inbox task (⇧⌘I) or a board. **Edit → Search Tasks** (⌘F) searches across views. Finish editing or dismiss an open panel to use board navigation again. **Help** reopens the shortcut list or the getting started guide.
+**File** creates a task in the current view (⌘N), a Backlog task (⇧⌘I) or a board. **Edit → Search Tasks** (⌘F) searches across views. Finish editing or dismiss an open panel to use board navigation again. **Help** reopens the shortcut list or the getting started guide.

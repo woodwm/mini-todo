@@ -242,7 +242,15 @@ fn schedule_draft_applies_and_undoes_as_one_change() {
         .iter()
         .find(|i| i.lane == Horizon::Today && !i.done && i.period == Some(today))
         .unwrap();
-    // A past deadline puts the scheduled task in Plan & review.
+    // A passed day puts the task in Backlog.
+    let yesterday = today - Duration::days(1);
+    db.commit(Change::Edit(
+        item.id,
+        item.title.clone(),
+        Placement::new(Horizon::Today, yesterday),
+        item.schedule,
+    ))
+    .unwrap();
     let (id, title, original, deadline) = (
         item.id,
         item.title.clone(),
@@ -257,7 +265,8 @@ fn schedule_draft_applies_and_undoes_as_one_change() {
     let at = point(px(10.), px(10.));
     let tomorrow = today + Duration::days(1);
     win.update(&mut app, |b, w, cx| {
-        b.page = Page::Review;
+        b.page = Page::Inbox;
+        b.backlog_expanded = true;
         b.show_completed = true;
         b.selection.ids = vec![id];
         assert!(b.list_keys("s", w, cx));
@@ -273,7 +282,7 @@ fn schedule_draft_applies_and_undoes_as_one_change() {
     app.simulate_keystrokes(win.into(), "escape");
     win.update(&mut app, |b, w, cx| {
         assert!(b.editors.panel.is_none());
-        assert_eq!(b.item(id).period, Some(today));
+        assert_eq!(b.item(id).period, Some(yesterday));
         assert_eq!(b.item(id).schedule, original);
         assert!(!b.commands.can_undo());
         b.open(Panel::Inspect(id, None), at, cx);
@@ -317,7 +326,7 @@ fn schedule_draft_applies_and_undoes_as_one_change() {
     app.run_until_parked();
     win.update(&mut app, |b, _, _| {
         assert_eq!(b.item(id).title, title);
-        assert_eq!(b.item(id).period, Some(today));
+        assert_eq!(b.item(id).period, Some(yesterday));
         assert_eq!(b.item(id).schedule, original);
     })
     .unwrap();

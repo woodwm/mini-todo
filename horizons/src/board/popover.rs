@@ -72,6 +72,8 @@ impl Board {
                 | Panel::BatchSchedule
         ) {
             max_width.min(380.)
+        } else if matches!(panel, Panel::Choose(_)) {
+            max_width.min(340.)
         } else {
             max_width.min(320.)
         };
@@ -214,6 +216,9 @@ impl Board {
             Panel::Browse(lane) => {
                 content = content.child(self.picker(Some(self.periods[lane as usize]), p, cx));
             }
+            Panel::Choose(ref list) => {
+                content = content.child(self.choose_list(list, p, cx));
+            }
             Panel::Earlier(lane) => {
                 content = content.child("Earlier unfinished items").child(
                     div()
@@ -346,6 +351,16 @@ impl Board {
                     .child(div().font_weight(FontWeight::SEMIBOLD).child(title))
                     .child(ui::field(&task.title, self.busy(), p))
                     .child(self.task_plan(task, p, cx))
+                    .when_some(self.choose_instead(task, cx), |s, date| {
+                        // Sharing the form's position keeps the list where it was.
+                        s.child(div().flex().child(self.choose_link(
+                            date,
+                            "Choose from Backlog".into(),
+                            Some(self.position),
+                            p,
+                            cx,
+                        )))
+                    })
                     .when_some(self.error.clone(), |s, e| {
                         s.child(div().text_color(p.accent).text_xs().child(e))
                     })

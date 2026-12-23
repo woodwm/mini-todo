@@ -125,7 +125,7 @@ void hz_capture_begin(bool demo) {
     panel.boards.lastItem.tag = 0;
     panel.status.toolTip = nil;
     panel.status.textColor = NSColor.secondaryLabelColor;
-    panel.status.stringValue = @"Save to Inbox  ·  Return to add  ·  Esc to cancel";
+    panel.status.stringValue = @"No board saves to Backlog  ·  Return to add  ·  Esc to cancel";
 }
 
 void hz_capture_board(int64_t identifier, const char *name) {

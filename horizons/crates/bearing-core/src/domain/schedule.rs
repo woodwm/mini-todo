@@ -41,7 +41,7 @@ impl Horizon {
             Self::Month => "This month",
             Self::Year => "This year",
             Self::Lifetime => "Lifetime",
-            Self::Inbox => "Inbox",
+            Self::Inbox => "Backlog",
         }
     }
 
@@ -71,7 +71,7 @@ impl Horizon {
             Self::Month => date.format("%B %Y").to_string(),
             Self::Year => date.year().to_string(),
             Self::Lifetime => "Anytime".into(),
-            Self::Inbox => "Inbox".into(),
+            Self::Inbox => "No date".into(),
         }
     }
 }

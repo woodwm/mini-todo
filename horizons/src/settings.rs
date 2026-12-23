@@ -107,13 +107,13 @@ impl Board {
     pub(super) fn start_guide(&self, p: Palette, cx: &mut Context<Self>) -> Div {
         let tip = match self.page {
             Page::Inbox => {
-                "Type a task and press Return. Choose Do today when you’re ready to work on it."
+                "Type a task and press Return. Choose Today when you’re ready to work on it."
             }
             Page::Day => "Drag a task onto the timeline to schedule it.",
             Page::Horizons => {
-                "Add goals by day, week or month. Use Inbox for ideas without a date."
+                "Add goals by day, week or month. Use Backlog for ideas without a date."
             }
-            _ => "Capture ideas in Inbox, then expand Today in Horizons to review your day.",
+            _ => "Capture ideas in Backlog, then expand Today in Horizons to review your day.",
         };
         #[cfg(target_os = "macos")]
         let keys = format!(
@@ -157,7 +157,7 @@ impl Board {
                     .flex_wrap()
                     .items_center()
                     .text_color(p.accent)
-                    .child(self.action("Add to Inbox", p, cx, Self::open_inbox))
+                    .child(self.action("Add to Backlog", p, cx, Self::open_inbox))
                     .child(self.action("Expand Today", p, cx, Self::view_today))
                     .child(self.action("Explore Horizons", p, cx, |b, w, cx| {
                         b.page = Page::Horizons;
@@ -797,7 +797,11 @@ impl Board {
             let daily = self.tools.daily;
             let startup = ui::segments(p).w_full().max_w(px(320.)).children(
                 ["Horizons", "Today", "Inbox"].into_iter().map(|name| {
-                    let label = if name == "Today" { "Day" } else { name };
+                    let label = match name {
+                        "Today" => "Day",
+                        "Inbox" => "Backlog",
+                        other => other,
+                    };
                     setting_choice("Startup", label, self.tools.startup == name, p)
                         .on_click(cx.listener(move |b, _, _, cx| b.preference("startup", name, cx)))
                 }),

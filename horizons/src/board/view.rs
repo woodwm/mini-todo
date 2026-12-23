@@ -126,48 +126,47 @@ impl Render for Board {
         }
         let lane_count = visible_lanes(width);
         let compact_board = lane_count < Horizon::BOARD.len();
-        let summary =
-            if self.page == Page::Review || (self.page == Page::Day && self.selected == day) {
-                String::new()
-            } else if self.page == Page::Inbox {
-                match self.inbox_count() {
-                    1 => "1 unplanned task".to_owned(),
-                    n => format!("{n} unplanned tasks"),
-                }
-            } else if matches!(self.page, Page::Settings | Page::Trash) {
-                if self.demo {
-                    "Demo profile".to_string()
-                } else {
-                    "Personal profile".to_string()
-                }
-            } else if let Page::Project(id) = self.page {
-                let open = self
-                    .items
-                    .iter()
-                    .filter(|i| i.project == Some(id) && !i.done)
-                    .count();
-                format!("{open} open on this board")
-            } else if self.page == Page::Agenda {
-                let count = self
-                    .items
-                    .iter()
-                    .filter(|i| agenda::upcoming_date(i, day).is_some())
-                    .count();
-                if count == 1 {
-                    "1 upcoming task".into()
-                } else {
-                    format!("{count} upcoming tasks")
-                }
-            } else if self.page == Page::Completed {
-                format!("{} completed", self.items.iter().filter(|i| i.done).count())
+        let summary = if self.page == Page::Day && self.selected == day {
+            String::new()
+        } else if self.page == Page::Inbox {
+            match self.backlog_count() {
+                1 => "1 task in Backlog".to_owned(),
+                n => format!("{n} tasks in Backlog"),
+            }
+        } else if matches!(self.page, Page::Settings | Page::Trash) {
+            if self.demo {
+                "Demo profile".to_string()
             } else {
-                let progress = agenda::today_workload(&self.items, day).progress;
-                let done = progress.completed;
-                match progress.total {
-                    0 => "No tasks due today".to_string(),
-                    total => format!("{done} of {total} done today"),
-                }
-            };
+                "Personal profile".to_string()
+            }
+        } else if let Page::Project(id) = self.page {
+            let open = self
+                .items
+                .iter()
+                .filter(|i| i.project == Some(id) && !i.done)
+                .count();
+            format!("{open} open on this board")
+        } else if self.page == Page::Agenda {
+            let count = self
+                .items
+                .iter()
+                .filter(|i| agenda::upcoming_date(i, day).is_some())
+                .count();
+            if count == 1 {
+                "1 upcoming task".into()
+            } else {
+                format!("{count} upcoming tasks")
+            }
+        } else if self.page == Page::Completed {
+            format!("{} completed", self.items.iter().filter(|i| i.done).count())
+        } else {
+            let progress = agenda::plan_workload(&self.items, day).progress;
+            let done = progress.completed;
+            match progress.total {
+                0 => "Nothing planned today".to_string(),
+                total => format!("{done} of {total} done today"),
+            }
+        };
         let root = div();
         #[cfg(any(target_os = "windows", target_os = "macos"))]
         let root = self.with_menu(root, window, cx);
@@ -319,7 +318,7 @@ impl Render for Board {
                     .when(sidebar_visible, |s| s.child(self.sidebar(p, cx)))
                     .child(div().flex().flex_col().flex_1().min_w_0().min_h_0().child(
                         div().flex().flex_1().min_h_0().min_w_0().map(|s| {
-                            if matches!(self.page, Page::Review | Page::Agenda | Page::Completed) {
+                            if matches!(self.page, Page::Agenda | Page::Completed) {
                                 s.child(self.daily_page(p, cx))
                             } else if matches!(self.page, Page::Settings | Page::Trash) {
                                 s.child(self.tools_page(p, cx))
@@ -328,7 +327,7 @@ impl Render for Board {
                             } else if self.page == Page::Day {
                                 s.child(self.hours_page(p, window, cx))
                             } else if self.page == Page::Inbox {
-                                s.child(self.inbox_page(p, window, cx))
+                                s.child(self.backlog_page(p, window, cx))
                             } else if self.page == Page::Year {
                                 s.child(self.months_page(p, window, cx))
                             } else if self.page.is_planner() {
@@ -422,15 +421,16 @@ impl Render for Board {
                     ),
             )
             .when(
-                self.page == Page::Horizons
-                    && self.editors.panel.is_none()
-                    && self.editors.full.is_none()
-                    && !self.busy(),
+                self.editors.panel.is_none() && self.editors.full.is_none() && !self.busy(),
                 |s| {
                     s.when_some(self.move_notice.as_ref(), |s, (id, _)| {
                         let id = *id;
                         let item = self.item(id);
-                        let label = planning::item_when(item, day);
+                        let label = if item.in_backlog(day) {
+                            "Backlog".into()
+                        } else {
+                            planning::item_when(item, day)
+                        };
                         s.child(
                             div()
                                 .absolute()

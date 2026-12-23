@@ -1,12 +1,5 @@
 use super::*;
 impl Board {
-    pub(super) fn inbox_count(&self) -> usize {
-        self.items
-            .iter()
-            .filter(|i| i.lane == Horizon::Inbox && !i.done)
-            .count()
-    }
-
     pub(super) fn open_inbox(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         if self.busy() {
             return;
@@ -114,6 +107,16 @@ impl Board {
                 }))
                 .py_1()
                 .child(ui::field(&self.capture, false, p))
+                // Inside this element, so choosing does not count as clicking away.
+                .when_some(self.choose_under(place), |s, date| {
+                    s.child(div().flex().child(self.choose_link(
+                        date,
+                        "Choose from Backlog".into(),
+                        None,
+                        p,
+                        cx,
+                    )))
+                })
                 .into_any_element();
         }
         self.inline_button(place, key, false, p, cx)
@@ -164,106 +167,6 @@ impl Board {
             }))
             .into_any_element()
     }
-
-    pub(super) fn inbox_page(
-        &mut self,
-        p: Palette,
-        w: &Window,
-        cx: &mut Context<Self>,
-    ) -> Stateful<Div> {
-        let items = self
-            .items
-            .iter()
-            .enumerate()
-            .rev()
-            .filter(|(_, i)| i.lane == Horizon::Inbox);
-        let mut rows: Vec<_> = items
-            .clone()
-            .filter(|(_, i)| !i.done)
-            .map(|(index, _)| Some(index))
-            .collect();
-        let empty = rows.is_empty();
-        let done = items.filter(|(_, i)| i.done);
-        let completed = done.clone().count();
-        if empty || completed > 0 {
-            rows.push(None);
-        }
-        if self.show_completed {
-            rows.extend(done.map(|(index, _)| Some(index)));
-        }
-        let heading = div().flex().items_center().justify_between().mb_1().child(
-            div()
-                .font_family("Georgia")
-                .text_size(px(28.))
-                .line_height(px(36.))
-                .child("Inbox"),
-        );
-        let capture = self.capture_bar(p, cx);
-        let list = self
-            .task_rows(rows, p, cx, move |board, cx| {
-                div()
-                    .flex()
-                    .flex_col()
-                    .when(empty, |s| {
-                        let message =
-                            "Your inbox is clear. Type above or drop an email here to add a task.";
-                        s.child(
-                            div()
-                                .rounded_lg()
-                                .bg(p.wash)
-                                .p_4()
-                                .mt_3()
-                                .text_color(p.muted)
-                                .child(message),
-                        )
-                    })
-                    .when(completed > 0, |s| {
-                        s.child(board.completed_toggle("completed", completed, p, cx))
-                    })
-                    .into_any_element()
-            })
-            .pb_4();
-        div()
-            .id("email-inbox")
-            .email_drop(Destination::Inbox, p, cx)
-            .flex()
-            .flex_col()
-            .flex_1()
-            .min_w_0()
-            .items_center()
-            .px_5()
-            .child(
-                div()
-                    .w_full()
-                    .max_w(px(740.))
-                    .flex()
-                    .flex_col()
-                    .flex_1()
-                    .min_h_0()
-                    .pt(if workspace_size(w).height > px(550.) {
-                        px(24.)
-                    } else {
-                        px(12.)
-                    })
-                    .child(heading)
-                    .child(
-                        div()
-                            .text_sm()
-                            .text_color(p.muted)
-                            .mb_4()
-                            .child("Capture ideas here and decide when to work on them later."),
-                    )
-                    .child(capture)
-                    .child(list)
-                    .child(div().py_3().text_xs().text_color(p.muted).child(
-                        if cfg!(target_os = "macos") {
-                            "Add to Inbox from any view   ⌘⇧I"
-                        } else {
-                            "Add to Inbox from any view   Ctrl+Shift+I"
-                        },
-                    )),
-            )
-    }
 }
 
 #[cfg(all(test, target_os = "macos", feature = "preview"))]
@@ -288,7 +191,7 @@ fn planning_from_inbox_keeps_one_task_and_protects_schedules() {
     let inbox = Placement::new(Horizon::Inbox, today);
     let id = win
         .update(&mut app, |b, _, cx| {
-            assert_eq!(b.inbox_count(), 1);
+            assert_eq!(b.backlog_count(), 1);
             assert!(inbox.matches(&b.items[0]));
             let id = b.items[0].id;
             b.move_task(id, day, cx);
@@ -297,7 +200,7 @@ fn planning_from_inbox_keeps_one_task_and_protects_schedules() {
         .unwrap();
     app.run_until_parked();
     win.update(&mut app, |b, w, cx| {
-        assert_eq!(b.inbox_count(), 0);
+        assert_eq!(b.backlog_count(), 0);
         assert_eq!(b.items.len(), 1);
         assert!(day.matches(b.item(id)));
         b.view_today(w, cx);
@@ -314,7 +217,7 @@ fn planning_from_inbox_keeps_one_task_and_protects_schedules() {
         anchor: None,
     };
     win.update(&mut app, |b, _, cx| {
-        assert_eq!(b.inbox_count(), 1);
+        assert_eq!(b.backlog_count(), 1);
         assert!(inbox.matches(b.item(id)));
         b.write(b.item(id).edit("Review notes".into(), day, schedule), cx);
     })
@@ -432,7 +335,7 @@ fn measure_list_draws() {
 
 #[cfg(all(test, debug_assertions, target_os = "macos", feature = "preview"))]
 #[::core::prelude::v1::test]
-fn inbox_review_keyboard_actions_and_inline_drafts_follow_the_destination() {
+fn backlog_keyboard_actions_and_inline_drafts_follow_the_destination() {
     fn draw(cx: &mut VisualTestContext) {
         cx.run_until_parked();
         cx.update(|w, cx| w.draw(cx).clear(cx));
@@ -479,7 +382,7 @@ fn inbox_review_keyboard_actions_and_inline_drafts_follow_the_destination() {
         b.page = Page::Inbox;
         b
     });
-    cx.simulate_resize(size(px(560.), px(680.)));
+    cx.simulate_resize(size(px(760.), px(680.)));
     draw(cx);
     // With the completed list closed, its toggle immediately precedes the footer.
     cx.update(|w, cx| board.read(cx).focus.clone().focus(w, cx));
@@ -492,23 +395,32 @@ fn inbox_review_keyboard_actions_and_inline_drafts_follow_the_destination() {
     cx.update(|_, cx| assert!(board.read(cx).show_completed));
     activate(cx, "enter");
     cx.update(|_, cx| assert!(!board.read(cx).show_completed));
-    // Work from the last review row upwards as each move removes its row.
-    cx.update(|w, cx| board.update(cx, |b, cx| b.navigate_to(Page::Review, w, cx)));
-    for (id, destination) in [
-        (
-            goal,
-            Placement::new(Horizon::Week, today + Duration::weeks(1)),
-        ),
-        (inbox, Placement::new(Horizon::Today, today)),
+    // A current goal has a plan, so only the two waiting tasks are listed.
+    cx.update(|_, cx| {
+        let ids = board.read(cx).list_ids();
+        assert_eq!(ids, [overdue, inbox]);
+        assert!(!ids.contains(&goal));
+    });
+    // Work from the last row upwards as each move removes its row.
+    for (id, destination, stops) in [
+        // Footer, Completed and When come before Tomorrow, then Today.
+        (inbox, Placement::new(Horizon::Today, today), 5),
         (
             overdue,
             Placement::new(Horizon::Today, today + Duration::days(1)),
+            4,
         ),
     ] {
-        cx.update(|w, cx| board.read(cx).focus.clone().focus(w, cx));
+        // The notice from the last move would add two more stops.
+        cx.update(|w, cx| {
+            board.update(cx, |b, cx| {
+                b.move_notice = None;
+                cx.notify()
+            });
+            board.read(cx).focus.clone().focus(w, cx)
+        });
         draw(cx);
-        // Skip the footer and When to reach the quick action.
-        for _ in 0..3 {
+        for _ in 0..stops {
             cx.simulate_keystrokes("shift-tab");
             draw(cx);
         }

@@ -99,7 +99,9 @@ impl Board {
     fn task_row(&self, item: &Item, p: Palette, cx: Option<&Context<Self>>) -> Div {
         let (id, lane) = (item.id, item.lane);
         let (done, total) = item.progress;
-        let focus_list = matches!(self.page, Page::Inbox | Page::Review);
+        let focus_list = self.page == Page::Inbox;
+        // A waiting task reads on one line: title, board, then why it waits.
+        let waiting = focus_list && !item.done;
         let count_only = focus_list || matches!(self.page, Page::Project(_));
         let grouped_deadline = self.page == Page::Agenda
             && item.deadline.is_some()
@@ -139,7 +141,8 @@ impl Board {
             })
             .when(show_reorder, |row| {
                 // Keep the handle inside the gutter, without an extra flex gap.
-                row.pl_4().when(!item.done, |row| {
+                let sorted = self.page == Page::Inbox && item.overdue(today_date());
+                row.pl_4().when(!item.done && !sorted, |row| {
                     if let Some((layout, cx)) = controls {
                         self.reorder_row(row, id, p, layout, cx)
                     } else {
@@ -157,8 +160,38 @@ impl Board {
                     .min_w_0()
                     .py(px(3.))
                     .rounded_md()
-                    .child(ui::task_title(item, p))
-                    .when_some(item.deadline, |s, day| {
+                    .map(|s| {
+                        if !waiting {
+                            return s.child(ui::task_title(item, p));
+                        }
+                        let (when, missed) = backlog::waiting_since(item, today_date());
+                        s.child(
+                            div()
+                                .flex()
+                                .items_baseline()
+                                .gap_3()
+                                .child(div().min_w_0().child(ui::task_title(item, p)))
+                                .when_some(project, |s, name| {
+                                    s.child(
+                                        div()
+                                            .text_xs()
+                                            .text_color(p.muted)
+                                            .truncate()
+                                            .child(name.to_string()),
+                                    )
+                                })
+                                .when(!when.is_empty(), |s| {
+                                    s.child(
+                                        div()
+                                            .flex_shrink_0()
+                                            .text_xs()
+                                            .text_color(if missed { p.accent } else { p.muted })
+                                            .child(when),
+                                    )
+                                }),
+                        )
+                    })
+                    .when_some(item.deadline.filter(|_| !waiting), |s, day| {
                         s.child(
                             div()
                                 .text_xs()
@@ -178,7 +211,7 @@ impl Board {
                                 }),
                         )
                     })
-                    .when(item.schedule != Schedule::default(), |s| {
+                    .when(!waiting && item.schedule != Schedule::default(), |s| {
                         s.child(
                             div()
                                 .text_xs()
@@ -186,8 +219,7 @@ impl Board {
                                     if matches!(
                                         self.page,
                                         Page::Week | Page::Horizons | Page::CalendarGrid
-                                    ) || (focus_list && !item.overdue(today_date()))
-                                    {
+                                    ) {
                                         p.muted
                                     } else {
                                         p.accent
@@ -201,7 +233,8 @@ impl Board {
                         )
                     })
                     .when(
-                        item.schedule.extra_days == 0
+                        !waiting
+                            && item.schedule.extra_days == 0
                             && !(self.page == Page::CalendarGrid && self.editors.panel.is_none())
                             && ((self.page != Page::Horizons
                                 && !self.page.is_planner()
@@ -214,29 +247,24 @@ impl Board {
                                 || (matches!(self.page, Page::Project(_))
                                     && item.period.is_some())),
                         |s| {
+                            let label = planning::when_label(item.lane, item.period, today_date());
+                            s.child(div().text_xs().text_color(p.muted).child(label))
+                        },
+                    )
+                    .when_some(
+                        project.filter(|_| !grouped_deadline && !waiting),
+                        |s, name| {
                             s.child(
                                 div()
                                     .text_xs()
                                     .text_color(p.muted)
-                                    .child(planning::when_label(
-                                        item.lane,
-                                        item.period,
-                                        today_date(),
-                                    )),
+                                    .truncate()
+                                    .child(name.to_string()),
                             )
                         },
                     )
-                    .when_some(project.filter(|_| !grouped_deadline), |s, name| {
-                        s.child(
-                            div()
-                                .text_xs()
-                                .text_color(p.muted)
-                                .truncate()
-                                .child(name.to_string()),
-                        )
-                    })
                     .when_some(
-                        item.parent.filter(|_| self.page == Page::Review),
+                        item.parent.filter(|_| focus_list && !waiting),
                         |s, parent| {
                             let link = div()
                                 .text_xs()
@@ -343,7 +371,7 @@ impl Board {
             .into_iter()
             .any(|unit| self.has_note(Placement::new(unit, self.periods[unit as usize])));
         let current_day = today && date == today_date();
-        let inbox_count = if current_day { self.inbox_count() } else { 0 };
+        let waiting = if current_day { self.backlog_count() } else { 0 };
         let earlier = self
             .items
             .iter()
@@ -473,19 +501,6 @@ impl Board {
                     .on_drop(cx.listener(move |this, d: &calendar::Dragged, _, cx| {
                         this.move_task(d.0, place, cx)
                     }))
-                    .when(current_day, |s| {
-                        let overdue = self.items.iter().filter(|i| i.overdue(date)).count();
-                        s.when(overdue > 0, |s| {
-                            s.child(
-                                div()
-                                    .text_xs()
-                                    .text_color(p.muted)
-                                    .ml_2()
-                                    .mb_1()
-                                    .child(format!("{overdue} overdue")),
-                            )
-                        })
-                    })
                     .when(
                         !today && earlier > 0 && lane.start(date) == lane.start(today_date()),
                         |s| {
@@ -514,19 +529,14 @@ impl Board {
                             .map(|i| self.row(i, p, cx).ml(px(-12.))),
                     )
                     .child(self.inline_add(place, lane as usize, p, cx))
-                    .when(inbox_count > 0, |s| {
-                        s.child(
-                            div()
-                                .id("review-inbox")
-                                .cursor_pointer()
-                                .p_2()
-                                .text_xs()
-                                .text_color(p.accent)
-                                .rounded_md()
-                                .hover(move |s| s.bg(p.wash))
-                                .child(format!("Plan from Inbox ({inbox_count})"))
-                                .on_click(cx.listener(|this, _, w, cx| this.open_inbox(w, cx))),
-                        )
+                    .when(waiting > 0, |s| {
+                        s.child(div().flex().child(self.choose_link(
+                            date,
+                            format!("Choose from Backlog ({waiting})"),
+                            None,
+                            p,
+                            cx,
+                        )))
                     }),
             )
     }

@@ -51,7 +51,7 @@ impl Board {
 
     pub(super) fn undo_last(&mut self, cx: &mut Context<Self>) {
         if !self.busy()
-            && self.editors.panel.is_none()
+            && matches!(self.editors.panel, None | Some(Panel::Choose(_)))
             && let Some(command) = self.commands.undo()
         {
             self.dispatch(command, None, cx);
@@ -145,14 +145,18 @@ impl Board {
 
     fn save_effects(&self, command: &PreparedCommand, cx: &App) -> SaveEffects {
         let change = command.change();
+        // Say where a task went when it leaves view, or leaves Backlog.
         let moved = match change {
             Change::Edit(id, _, place, _)
                 if !command.is_undo()
-                    && self.page == Page::Horizons
+                    // The open list marks the row and has its own Undo.
+                    && !matches!(self.editors.panel, Some(Panel::Choose(_)))
                     && !place.matches(self.item(*id))
-                    && (place.lane == Horizon::Inbox
-                        || place.lane.start(place.date)
-                            != place.lane.start(self.periods[place.lane as usize])) =>
+                    && (self.item(*id).in_backlog(today_date())
+                        || self.page == Page::Horizons
+                            && (place.lane == Horizon::Inbox
+                                || place.lane.start(place.date)
+                                    != place.lane.start(self.periods[place.lane as usize]))) =>
             {
                 Some(*id)
             }
@@ -169,6 +173,7 @@ impl Board {
             _ => None,
         };
         let keep_panel = match change {
+            _ if matches!(self.editors.panel, Some(Panel::Choose(_))) => true,
             Change::Complete(..) => !matches!(self.editors.panel, Some(Panel::Menu(_))),
             Change::Priority(id, _) | Change::Deadline(id, _) => {
                 matches!(&self.editors.panel, Some(Panel::Inspect(open, _)) if open == id)

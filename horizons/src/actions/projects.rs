@@ -21,7 +21,13 @@ fn list_groups<'a>(
             .filter_map(|lane| {
                 let mut group = groups.remove(&Some(lane as i64))?;
                 group.sort_by_key(|item| (item.done, item.period, item.schedule.block));
-                Some((calendar::name(lane).to_owned(), group))
+                // Undated cards stay on the board; they are not in Backlog.
+                let label = if lane == Horizon::Inbox {
+                    "No date"
+                } else {
+                    calendar::name(lane)
+                };
+                Some((label.to_owned(), group))
             })
             .collect();
     }
@@ -298,27 +304,32 @@ impl Board {
             .overflow_y_scroll()
             .when(groups.is_empty(), |s| {
                 s.child(div().py_3().text_color(p.muted).child(
-                    "Add your first task above. It will appear here and in Inbox until you schedule it.",
+                    "Add your first task above. It stays on this board until you schedule it.",
                 ))
             })
-            .children(groups.into_iter().enumerate().map(|(index, (label, rows))| {
-                div()
-                    .id(("board-group", index))
-                    .role(Role::List)
-                    .aria_label(label.clone())
-                    .py_2()
-                    .border_t_1()
-                    .border_color(p.line)
-                    .child(
+            .children(
+                groups
+                    .into_iter()
+                    .enumerate()
+                    .map(|(index, (label, rows))| {
                         div()
-                            .id(("board-group-name", index))
-                            .role(Role::Heading)
+                            .id(("board-group", index))
+                            .role(Role::List)
                             .aria_label(label.clone())
-                            .text_color(p.accent)
-                            .child(label),
-                    )
-                    .children(rows.into_iter().map(|i| self.row(i, p, cx)))
-            }));
+                            .py_2()
+                            .border_t_1()
+                            .border_color(p.line)
+                            .child(
+                                div()
+                                    .id(("board-group-name", index))
+                                    .role(Role::Heading)
+                                    .aria_label(label.clone())
+                                    .text_color(p.accent)
+                                    .child(label),
+                            )
+                            .children(rows.into_iter().map(|i| self.row(i, p, cx)))
+                    }),
+            );
         page.child(capture).child(list)
     }
 }
@@ -353,6 +364,8 @@ fn board_list_groups_match_board_order_or_planning_horizons() {
         items.len()
     );
     for (label, rows) in horizons {
-        assert!(rows.iter().all(|task| calendar::name(task.lane) == label));
+        assert!(rows.iter().all(|task| {
+            calendar::name(task.lane) == label || task.lane == Horizon::Inbox && label == "No date"
+        }));
     }
 }

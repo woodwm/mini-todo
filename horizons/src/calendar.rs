@@ -12,7 +12,7 @@ mod compact_tests;
 mod day_list;
 
 pub(super) fn name(lane: Horizon) -> &'static str {
-    ["Day", "Week", "Month", "Year", "Lifetime", "Inbox"][lane as usize]
+    ["Day", "Week", "Month", "Year", "Lifetime", "Backlog"][lane as usize]
 }
 
 pub(super) fn shift(date: NaiveDate, lane: Horizon, n: i32) -> NaiveDate {

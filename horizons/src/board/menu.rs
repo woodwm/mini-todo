@@ -149,7 +149,7 @@ impl MenuState {
         [
             Menu::new("File").items([
                 M::action("New Task…", NewTask),
-                M::action("New Inbox Task…", NewInboxTask),
+                M::action("New Backlog Task…", NewInboxTask),
                 M::Separator,
                 M::action("New Board…", NewBoard),
             ]),
@@ -167,7 +167,7 @@ impl MenuState {
             Menu::new("View").items([
                 M::action(self.sidebar_title(), ToggleSidebar),
                 M::Separator,
-                view(Page::Inbox, M::action("Inbox", Inbox)),
+                view(Page::Inbox, M::action("Backlog", Inbox)),
                 view(Page::Horizons, M::action("Horizons", Horizons)),
                 view(Page::CalendarGrid, M::action("Calendar", Calendar)),
                 view(Page::Completed, M::action("Completed", Completed)),

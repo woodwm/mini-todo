@@ -199,7 +199,7 @@ pub(super) fn segments(p: Palette) -> Div {
 
 pub(super) fn segment(
     id: impl Into<ElementId>,
-    label: &'static str,
+    label: impl IntoElement,
     active: bool,
     p: Palette,
 ) -> Stateful<Div> {

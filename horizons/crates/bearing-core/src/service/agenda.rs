@@ -47,6 +47,22 @@ impl Workload {
     }
 }
 
+/// Desktop progress for what is planned on a day. Unlike `today_workload`,
+/// slipped work waits in Backlog and is only counted once it is finished.
+pub fn plan_workload(items: &[Item], day: NaiveDate) -> Workload {
+    let mut workload = Workload::default();
+    for item in items.iter().filter(|item| {
+        if item.done {
+            counts_today(item, day)
+        } else {
+            item.scheduled_on(day) || item.deadline == Some(day)
+        }
+    }) {
+        workload.record(item, day);
+    }
+    workload
+}
+
 /// Use the rows visible to this caller, preserving desktop and agent policies.
 pub fn today_workload(items: &[Item], day: NaiveDate) -> Workload {
     let mut workload = Workload::default();
