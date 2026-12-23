@@ -59,7 +59,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libx11-xcb-dev \
             libxcb1-dev libvulkan-dev libfontconfig-dev libfreetype-dev libssl-dev libzstd-dev \
-            libasound2-dev libpipewire-0.3-dev pkg-config clang cmake dpkg-dev rpm desktop-file-utils
+            libasound2-dev libpipewire-0.3-dev pkg-config clang cmake dpkg-dev rpm desktop-file-utils xvfb xauth
 
       - name: Install Rust stable
         uses: dtolnay/rust-toolchain@stable
@@ -111,6 +111,11 @@ jobs:
         run: >-
           cargo test --workspace --locked --no-fail-fast
           --exclude bearing-core --exclude bearing-cli --exclude bearing-ipc
+
+      # A virtual server, so the test can grab keys and press them.
+      - name: Test the X11 Quick Capture shortcut
+        if: runner.os == 'Linux'
+        run: xvfb-run -a cargo test --locked -p bearing x11 -- --ignored
 
       - name: Desktop and calendar interaction tests
         if: runner.os == 'macOS'

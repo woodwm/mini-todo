@@ -12,9 +12,23 @@ To plan a day without leaving it, choose **Choose from Backlog** under today on 
 
 ## Quick capture
 
-On macOS, press **Option+Space** from any app while Bearing is running, or choose **Bearing → Quick Capture…**. Type a title and press Return to save to Backlog. Pick a board instead to put the task in that board’s first column. Escape discards the draft. The floating panel uses the open Bearing profile and leaves your current editor and inline drafts in place.
+Quick Capture adds a task without switching to the planner. Type a title and press Return to save to Backlog. Pick a board instead to put the task in that board’s first column. Escape discards the draft. It uses the open Bearing profile and leaves your current editor and inline drafts in place.
 
-Choose **Bearing → Settings…** (⌘,) and look under **Quick Capture** to switch to Control+Option+Space or turn the shortcut off. If another app owns the shortcut, the menu shows it as unavailable.
+| Platform | Open from Bearing | Global shortcut | Other choice |
+| --- | --- | --- | --- |
+| macOS | **Bearing → Quick Capture…** | Option+Space | Control+Option+Space |
+| Windows | **File → Quick Capture…** or **Quick Capture** in the sidebar | Ctrl+Alt+Space | Ctrl+Shift+Space |
+| Linux | **Quick Capture** in the sidebar | Ctrl+Alt+Space | Ctrl+Shift+Space |
+
+The global shortcut works from any app while Bearing is running. In a narrow window, open the view switcher to find **Quick Capture**. Open **Settings** and look under **Quick Capture** to change the shortcut or turn it off. The choice applies to all profiles. Only one app can hold a combination. If another has it, Settings says it is unavailable, any shortcut that was already working stays, and the menu shows **Unavailable** when none is.
+
+On Windows and Linux, Quick Capture is a small window. Press ↑ or ↓ in the title field to choose a board. The window stays above other apps on Windows. On Windows keyboards with AltGr, AltGr+Space may also count as Ctrl+Alt+Space.
+
+Linux limitations:
+
+- **X11:** the shortcut works as above.
+- **Wayland:** the shortcut needs a desktop that provides the GlobalShortcuts portal, such as recent GNOME or KDE Plasma. The desktop may ask you to approve it and may assign different keys, which Bearing shows in Settings. Without the portal the shortcut shows as unavailable, and you open Quick Capture from the sidebar.
+- Your desktop decides whether the new window takes focus. If it opens behind other windows, click it.
 
 Choose **＋ Add** in a Horizons, Week, Month or Year column and press Return to save a title in that period. Keep typing to add more. Escape closes the inline field. Backlog and the project List view have a permanent entry field. In Board view use **＋ Add card** in the target column. Unsubmitted inline drafts stay separate by board or period during the session.
 

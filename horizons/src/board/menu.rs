@@ -211,8 +211,12 @@ impl MenuState {
             }
         }
         let [mut file, edit, view, mut help] = self.common_menus();
-        file.items
-            .extend([M::Separator, M::action("Settings…", Settings)]);
+        file.items.extend([
+            M::Separator,
+            M::action("Quick Capture…", capture::QuickCapture),
+            M::Separator,
+            M::action("Settings…", Settings),
+        ]);
         help.items
             .extend([M::Separator, M::action("About Bearing", About)]);
         let mut menus = vec![file, edit, view, help];
