@@ -293,7 +293,8 @@ impl Board {
 
     fn toggle_calendar(&mut self, cx: &mut Context<Self>) {
         let value = if self.calendar_expanded { "off" } else { "on" };
-        match self.db.set("calendar_expanded", value) {
+        let saved = self.db.set("calendar_expanded", value);
+        match self.noted(crate::report::Operation::Preference, saved) {
             Ok(()) => self.calendar_expanded = !self.calendar_expanded,
             Err(e) => self.error = Some(e.to_string()),
         }
@@ -357,17 +358,45 @@ impl Board {
             })
     }
 
-    pub(super) fn utilities(&self, p: Palette, cx: &mut Context<Self>) -> Div {
+    // Linux has no menu bar, so the sidebar and view switcher offer Quick Capture.
+    #[cfg(any(windows_menu, not(target_os = "macos")))]
+    fn capture_link(&self, p: Palette, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         div()
-            .mt_2()
-            .pt_2()
-            .border_t_1()
-            .border_color(p.line)
-            .children(
-                Page::UTILITIES
-                    .into_iter()
-                    .map(|page| self.page_button(page, true, p, cx)),
-            )
+            .id("sidebar-quick-capture")
+            .debug_selector(|| "sidebar-quick-capture".into())
+            .role(Role::Button)
+            .map(|el| ui::keyboard_control(el, p))
+            .aria_label("Quick Capture")
+            .flex()
+            .items_center()
+            .gap_2()
+            .px_2()
+            .py(px(7.))
+            .mb_1()
+            .rounded_md()
+            .cursor_pointer()
+            .hover(move |s| s.bg(p.line))
+            .child(icon("plus", p.muted))
+            .child("Quick Capture")
+            .on_click(cx.listener(|b, _, w, cx| {
+                if matches!(b.editors.panel, Some(Panel::Pages)) {
+                    b.editors.panel = None;
+                    b.focus.focus(w, cx);
+                    cx.notify();
+                }
+                w.dispatch_action(Box::new(capture::QuickCapture), cx);
+            }))
+    }
+
+    pub(super) fn utilities(&self, p: Palette, cx: &mut Context<Self>) -> Div {
+        let links = div().mt_2().pt_2().border_t_1().border_color(p.line);
+        #[cfg(any(windows_menu, not(target_os = "macos")))]
+        let links = links.child(self.capture_link(p, cx));
+        links.children(
+            Page::UTILITIES
+                .into_iter()
+                .map(|page| self.page_button(page, true, p, cx)),
+        )
     }
 
     pub(super) fn sidebar(&self, p: Palette, cx: &mut Context<Self>) -> impl IntoElement + use<> {

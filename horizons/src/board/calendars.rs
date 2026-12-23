@@ -177,7 +177,10 @@ impl Board {
                         b.calendar_reader.accounts.push(account);
                         b.connect_calendars(false, cx);
                     }
-                    Err(e) => b.calendar_reader.login_error = Some(e),
+                    Err(e) => {
+                        b.record_problem(crate::report::Operation::CalendarSignIn, None);
+                        b.calendar_reader.login_error = Some(e);
+                    }
                 }
                 cx.notify();
             });
@@ -272,6 +275,8 @@ impl Board {
             state.authorized |= response.apple_authorized;
             self.external.apply(ticket, Ok(response.data));
             if !response.errors.is_empty() {
+                self.problem_report
+                    .record(crate::report::Operation::Calendar, None);
                 self.external.error = Some(response.errors.join(" · "));
             }
         }

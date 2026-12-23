@@ -4,7 +4,7 @@ pub(crate) mod github;
 mod preferences;
 mod verify;
 
-use crate::board::Board;
+use crate::{board::Board, report::Operation};
 use gpui_kit::Context;
 use preferences::Preferences;
 use std::sync::{
@@ -117,6 +117,9 @@ impl Board {
         cx.spawn(async move |this, cx| {
             let result = task.await;
             let _ = this.update(cx, |board, cx| {
+                if result.is_err() {
+                    board.record_problem(Operation::UpdateCheck, None);
+                }
                 board.updates.finish(result, manual);
                 cx.notify();
             });
@@ -225,6 +228,10 @@ impl Board {
             }
             let result = task.await;
             let _ = this.update(cx, |board, cx| {
+                // Cancelling is not a fault.
+                if result.is_err() && !matches!(board.updates.download, Download::Cancelling) {
+                    board.record_problem(Operation::UpdateDownload, None);
+                }
                 board.updates.download.finish(result);
                 cx.notify();
             });

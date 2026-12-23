@@ -10,6 +10,7 @@ mod board_tests;
 #[cfg(test)]
 mod tests;
 
+pub use migrations::VERSION as SCHEMA_VERSION;
 pub use profile::{ProfileError, open_existing_profile, open_profile};
 
 pub use mutations::{Saved, autosave, commit};

@@ -9,7 +9,6 @@ mod actions;
 mod agenda;
 mod backlog;
 mod calendar;
-#[cfg(target_os = "macos")]
 pub(crate) mod capture;
 mod days;
 mod details;
@@ -17,6 +16,7 @@ mod email_drop;
 mod hours;
 mod inbox;
 mod planning;
+mod problem_report;
 mod selection;
 mod settings;
 mod shortcuts;
@@ -285,6 +285,7 @@ pub struct Board {
     guide: bool,
     tools: settings::Tools,
     reminders: reminders::State,
+    problem_report: problem_report::State,
     pub(crate) updates: crate::updates::Updates,
     ipc_listener: Option<bearing_ipc::Listener>,
     db: Workspace,
@@ -431,6 +432,7 @@ impl Board {
         }
         let startup = db.preference("startup");
         let page = launch.initial_page(&projects, startup.as_deref());
+        let problem_report = problem_report::State::new(&db);
         let mut board = Self {
             window: window.window_handle(),
             operations: Default::default(),
@@ -446,6 +448,7 @@ impl Board {
             guide: false,
             tools: Default::default(),
             reminders: Default::default(),
+            problem_report,
             updates: Default::default(),
             db,
             projects,

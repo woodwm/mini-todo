@@ -5,7 +5,7 @@ use mini_todo_core::Database;
 use rusqlite::{Connection, OpenFlags, Result, Transaction};
 use std::path::Path;
 
-const VERSION: i64 = 9;
+pub const VERSION: i64 = 9;
 
 pub(super) fn profile_version(path: &Path) -> std::result::Result<i64, String> {
     let c = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)
