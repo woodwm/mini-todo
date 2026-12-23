@@ -51,7 +51,9 @@ impl Board {
             "tab" => {
                 let mut stops: Vec<_> = title.into_iter().collect();
                 stops.push(plan.rows[Section::Date as usize].clone());
-                if plan.lane == Horizon::Today && plan.section == Some(Section::Date) {
+                if matches!(plan.lane, Horizon::Today | Horizon::Inbox)
+                    && plan.section == Some(Section::Date)
+                {
                     stops.push(plan.date.focus_handle(cx));
                 }
                 if plan.can_clear() {

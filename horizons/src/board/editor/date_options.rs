@@ -127,6 +127,8 @@ impl Board {
     pub(super) fn clear_date(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         if let Some(plan) = self.plan_mut() {
             plan.lane = Horizon::Inbox;
+            // Drops typed text, which would otherwise outlive the date.
+            plan.set_day(plan.picked, w, cx);
             plan.collapse();
             plan.rows[Section::Date as usize].focus(w, cx);
             self.editors.picker = None;
@@ -206,6 +208,23 @@ fn clear_date_is_a_draft_until_applied() {
     open(cx);
     assert!(cx.debug_bounds("clear-date").is_none());
     assert!(cx.debug_bounds("schedule-calendar").is_some());
+
+    // The row is typable from the start, and erasing the text leaves no date.
+    let lane = |cx: &mut VisualTestContext| {
+        cx.update(|_, cx| {
+            let Some(Panel::When(_, plan)) = &board.read(cx).editors.panel else {
+                panic!()
+            };
+            plan.lane
+        })
+    };
+    click("schedule-date", cx);
+    cx.simulate_input("tomorrow");
+    draw(cx);
+    assert_eq!(lane(cx), Horizon::Today);
+    cx.simulate_keystrokes("cmd-a backspace");
+    draw(cx);
+    assert_eq!(lane(cx), Horizon::Inbox);
     let cell: &'static str = Box::leak(format!("pick-{today}").into_boxed_str());
     click(cell, cx);
     cx.update(|_, cx| board.update(cx, |b, cx| b.save(cx)));

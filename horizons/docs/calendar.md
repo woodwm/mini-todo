@@ -41,7 +41,7 @@ Today's workload adds the lengths of open time blocks scheduled for today. Overl
 
 ## Plan and prioritise
 
-Open **When** in task details or the task menu. Choose Day, Week, Month, Year or Lifetime, or choose **Clear date** to leave the task without one. A task with no date opens on the Day calendar, so choosing a day schedules it. On Day, you can also type over the date in the open **When** row and press Return. Day tasks can repeat on completion. **Apply** saves the date, time and repetition together. Escape discards the draft. New tasks use the same controls under **When** and save with the title. Date fields accept today, tomorrow, weekend, next week and weekday names. To remove an independent deadline, choose **Deadline → Clear deadline → Apply**.
+Open **When** in task details or the task menu. Choose Day, Week, Month, Year or Lifetime, or choose **Clear date** to leave the task without one. A task with no date opens on the Day calendar, so choosing or typing a day schedules it. On Day, you can also type over the date in the open **When** row and press Return. Day tasks can repeat on completion. **Apply** saves the date, time and repetition together. Escape discards the draft. New tasks use the same controls under **When** and save with the title. Date fields accept today, tomorrow, weekend, next week and weekday names. To remove an independent deadline, choose **Deadline → Clear deadline → Apply**.
 
 Today’s progress counts the tasks planned or due today. Unfinished tasks from earlier days wait in [Backlog](tasks.md#backlog).
 

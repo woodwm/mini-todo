@@ -87,8 +87,9 @@ impl Board {
             ),
             Section::Repeat => ("Repeat", icon("refresh-cw", color)),
         };
-        // The open Day row is where a date is typed.
-        let field = (section == Section::Date && open && plan.lane == Horizon::Today).then(|| {
+        // The open row is where a date is typed, also for a task with none yet.
+        let typable = matches!(plan.lane, Horizon::Today | Horizon::Inbox);
+        let field = (section == Section::Date && open && typable).then(|| {
             ui::inline_field(&plan.date, self.busy(), p)
                 .w(px(if plan.extra_days > 0 { 210. } else { 130. }))
                 // A click in the field must not close the row around it.

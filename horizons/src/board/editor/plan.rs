@@ -22,6 +22,8 @@ pub(in crate::board) struct Plan {
     /// The day chosen so far. Text in `date` overrides it.
     pub(in crate::board) picked: NaiveDate,
     pub date: Entity<InputState>,
+    /// Typing gave a task with no date its day, so erasing the text undoes it.
+    dated_by_typing: bool,
     pub(in crate::board) extra_days: u32,
     pub(in crate::board) picking_end: bool,
     pub start: Entity<InputState>,
@@ -48,6 +50,7 @@ impl Plan {
             picking_end: false,
             picked: place.date,
             date: input(String::new(), "", w, cx),
+            dated_by_typing: false,
             start: input(start, "Start", w, cx),
             end: input(end, "End", w, cx),
             repeat: schedule.repeat,
@@ -64,9 +67,12 @@ impl Plan {
 
     /// The empty date field reads as the chosen date, ready to type over.
     pub(in crate::board) fn show_day(&self, w: &mut Window, cx: &mut Context<Board>) {
-        let label = match self.extra_days {
-            0 => planning::when_label(Horizon::Today, Some(self.picked), today_date()),
-            days => planning::range_label(self.picked, self.picked + Duration::days(days.into())),
+        let label = match (self.lane, self.extra_days) {
+            (Horizon::Inbox, _) => "No date".into(),
+            (_, 0) => planning::when_label(Horizon::Today, Some(self.picked), today_date()),
+            (_, days) => {
+                planning::range_label(self.picked, self.picked + Duration::days(days.into()))
+            }
         };
         self.date
             .update(cx, |f, cx| f.set_placeholder(label, w, cx));
@@ -90,14 +96,29 @@ impl Plan {
         cx: &mut Context<Board>,
     ) {
         self.picked = day;
+        self.dated_by_typing = false;
         self.date.update(cx, |f, cx| f.set_value("", w, cx));
         self.show_day(w, cx);
     }
 
     /// Only the Day tab shows the typed field, so leaving it settles the text.
     pub(super) fn set_lane(&mut self, lane: Horizon, w: &mut Window, cx: &mut Context<Board>) {
-        self.set_day(self.day(cx).unwrap_or(self.picked), w, cx);
+        let day = self.day(cx).unwrap_or(self.picked);
         self.lane = lane;
+        self.set_day(day, w, cx);
+        self.picking_end = false;
+    }
+
+    /// Keeps the rest of the draft in step with what is typed in the date field.
+    pub(super) fn follow_typing(&mut self, cx: &App) {
+        let erased = self.date.read(cx).value().trim().is_empty();
+        if self.lane == Horizon::Inbox && !erased {
+            self.lane = Horizon::Today;
+            self.dated_by_typing = true;
+        } else if self.dated_by_typing && erased {
+            self.lane = Horizon::Inbox;
+            self.dated_by_typing = false;
+        }
         self.picking_end = false;
     }
 

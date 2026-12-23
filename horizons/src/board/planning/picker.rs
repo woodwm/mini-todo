@@ -36,10 +36,11 @@ impl Board {
                     plan.extra_days = (date - start).num_days() as u32;
                     plan.set_day(start, w, cx);
                 } else {
-                    plan.set_day(date, w, cx);
+                    // Before the day is set, so the field reads as a date again.
                     if plan.lane == Horizon::Inbox {
                         plan.lane = Horizon::Today;
                     }
+                    plan.set_day(date, w, cx);
                 }
                 plan.collapse();
                 // Picking a day closes the field, which must not keep the keyboard.
