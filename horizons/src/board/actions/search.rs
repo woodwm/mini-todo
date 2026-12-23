@@ -282,10 +282,9 @@ impl Board {
                             } else {
                                 list.insert(0, current.clone())
                             }
-                            match b
-                                .db
-                                .set("saved_searches", &serde_json::to_string(&list).unwrap())
-                            {
+                            let saved =
+                                b.db.set("saved_searches", &serde_json::to_string(&list).unwrap());
+                            match b.noted(crate::report::Operation::Preference, saved) {
                                 Ok(()) => b.saved_searches = list,
                                 Err(e) => b.error = Some(e.to_string()),
                             }

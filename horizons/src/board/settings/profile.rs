@@ -6,7 +6,10 @@ impl Board {
         self.period_notes.clear();
         match self.db.load_period_notes() {
             Ok(notes) => self.period_notes = notes,
-            Err(e) => self.error = Some(format!("Could not load period notes: {e}")),
+            Err(e) => {
+                self.record_problem(crate::report::Operation::LoadData, Some(e.kind()));
+                self.error = Some(format!("Could not load period notes: {e}"));
+            }
         }
         self.calendar_expanded = self.db.preference("calendar_expanded").as_deref() != Some("off");
         self.guide = self.items.is_empty()

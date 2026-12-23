@@ -674,6 +674,7 @@ checksum = "ac07cdecf99051d9a5238b80f35af32cdeba5b336e55d957b318b50137e18da5"
 name = "bearing"
 version = "0.1.0"
 dependencies = [
+ "ashpd 0.13.13",
  "async-channel",
  "base64 0.22.1",
  "bearing-core",
@@ -682,7 +683,9 @@ dependencies = [
  "chrono",
  "dirs 5.0.1",
  "embed-resource",
+ "futures-util",
  "gpui-kit",
+ "gpui_platform_apple",
  "gpui_platform_macos",
  "gpui_platform_windows",
  "hex",
@@ -701,6 +704,8 @@ dependencies = [
  "tempfile",
  "url",
  "windows-sys 0.61.2",
+ "windows-version",
+ "x11rb",
 ]
 
 [[package]]

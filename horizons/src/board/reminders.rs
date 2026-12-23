@@ -1,6 +1,7 @@
 use super::*;
 #[cfg(target_os = "macos")]
 use crate::notifications;
+use crate::report::Operation;
 use bearing_core::reminders::{Alert, Reminders};
 
 #[derive(Default)]
@@ -90,11 +91,13 @@ impl Board {
         edit(&mut rules);
         let activating = rules.enabled && !self.reminders.rules.enabled;
         if activating && let Err(error) = rules.inherit(&self.db) {
+            self.record_problem(Operation::Reminders, None);
             self.error = Some(error);
             cx.notify();
             return;
         }
         if let Err(error) = rules.save(&self.db) {
+            self.record_problem(Operation::Reminders, None);
             self.error = Some(format!("Could not save reminders: {error}"));
         } else {
             let switching = rules.system && !self.reminders.rules.system;
@@ -155,7 +158,10 @@ impl Board {
         }
         match self.reminders.rules.inherit(&self.db) {
             Ok(true) => self.persist_receipts(),
-            Err(e) => self.error = Some(format!("Could not refresh reminders: {e}")),
+            Err(e) => {
+                self.record_problem(Operation::Reminders, None);
+                self.error = Some(format!("Could not refresh reminders: {e}"));
+            }
             _ => {}
         }
         self.sync_reminders(cx);
@@ -163,6 +169,7 @@ impl Board {
 
     fn persist_receipts(&mut self) {
         if let Err(e) = self.reminders.rules.save(&self.db) {
+            self.record_problem(Operation::Reminders, None);
             self.error = Some(format!("Could not save reminders: {e}"));
         }
     }

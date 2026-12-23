@@ -173,6 +173,7 @@ impl Board {
             .flex_col()
             .when(!details, |s| s.overflow_y_scroll().p_4().gap_3())
             .when(panel.has_tight_rows(), |s| s.gap_2())
+            .when(panel.has_narrow_margin(), |s| s.p_2())
             .bg(p.paper)
             .border_1()
             .border_color(p.line)

@@ -4,6 +4,9 @@ use crate::domain::Column;
 use calendar::Dragged;
 use std::collections::HashMap;
 
+mod scrollbar;
+pub(super) use scrollbar::Pointer;
+
 // Borrow this render's rows. Child links can cross boards, and the first
 // two previews must follow the same order as the complete task list.
 struct Cards<'a> {
@@ -297,6 +300,8 @@ impl Board {
                 let index = columns.iter().position(|c| c.id == col).unwrap();
                 body.child(
                     div()
+                        .debug_selector(|| "menu-heading".into())
+                        .px_2()
                         .font_weight(FontWeight::SEMIBOLD)
                         .truncate()
                         .child(columns[index].name.clone()),
@@ -309,6 +314,7 @@ impl Board {
                         .children(COLORS.into_iter().enumerate().map(|(i, tint)| {
                             div()
                                 .id(("tint", i))
+                                .debug_selector(move || format!("tint-{i}"))
                                 .role(Role::Button)
                                 .map(|el| ui::keyboard_control(el, p))
                                 .aria_label(["Blue", "Green", "Gold", "Violet", "Teal", "Coral"][i])
@@ -788,6 +794,9 @@ impl Board {
         let stride = MIN_WIDTH + COLUMN_GAP;
         let total = stride * project.columns.len() as f32 - COLUMN_GAP;
         let overflow = total > visible;
+        if !overflow {
+            self.selection.bar.forget();
+        }
         let stacks = project
             .columns
             .iter()
@@ -857,24 +866,7 @@ impl Board {
                         .items_center()
                         .flex_shrink_0()
                         .child(arrow("Previous column", "chevron-left", prev, cx))
-                        .child(
-                            div()
-                                .relative()
-                                .h(px(3.))
-                                .flex_1()
-                                .rounded_full()
-                                .bg(p.line)
-                                .child(
-                                    div()
-                                        .absolute()
-                                        .debug_selector(|| "board-visible-columns".into())
-                                        .left(relative(offset / total))
-                                        .w(relative(visible / total))
-                                        .h_full()
-                                        .rounded_full()
-                                        .bg(p.muted),
-                                ),
-                        )
+                        .child(self.board_scrollbar(id, total, visible, p))
                         .child(arrow("Next column", "chevron-right", next, cx)),
                 )
             })

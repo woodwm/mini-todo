@@ -1,129 +1,48 @@
-//! The native panel can open over other apps. Keep its draft separate from the
-//! board's inline fields, popovers and full-window document.
+//! Quick Capture saves a task without touching the board's inline fields, popovers or
+//! full-window document. macOS shows a native panel. Windows and Linux open a small window.
 use super::*;
-use std::ffi::{CStr, CString, c_char};
-use std::sync::OnceLock;
 
 actions!(horizons, [QuickCapture]);
 
-pub(super) const SHORTCUTS: [&str; 3] = ["⌥Space", "⌃⌥Space", "Off"];
+/// Reports the result of a save to whichever capture surface asked for it.
+pub(super) type Finish = Box<dyn FnOnce(Option<&str>, &mut App)>;
 
-thread_local! {
-    static ACTIVE: std::cell::Cell<i32> = const { std::cell::Cell::new(-1) };
-}
+// Tests on macOS also build the Windows and Linux window and its shortcut settings.
+#[cfg(any(not(target_os = "macos"), all(test, feature = "preview")))]
+mod global;
+#[cfg(target_os = "macos")]
+mod native;
+#[cfg(any(target_os = "linux", target_os = "freebsd"))]
+mod wayland;
+#[cfg(target_os = "windows")]
+mod win32;
+#[cfg(any(not(target_os = "macos"), all(test, feature = "preview")))]
+mod window;
+#[cfg(any(target_os = "linux", target_os = "freebsd"))]
+mod x11;
 
-pub(super) fn shortcut_label() -> &'static str {
-    SHORTCUTS
-        .get(ACTIVE.get() as usize)
-        .copied()
-        .unwrap_or("Unavailable")
-}
-
-pub(super) fn set_shortcut(choice: i32) {
-    // AppKit registration runs on the main thread and retains the old
-    // shortcut if another app owns the requested combination.
-    ACTIVE.set(unsafe { hz_shortcut(choice) });
-}
-
-enum Event {
-    Open,
-    Save(String, Option<i64>),
-}
-
-static EVENTS: OnceLock<async_channel::Sender<Event>> = OnceLock::new();
-
-unsafe extern "C" {
-    fn hz_shortcut(choice: i32) -> i32;
-    fn hz_capture_begin(demo: bool);
-    fn hz_capture_stop();
-    fn hz_capture_board(id: i64, name: *const c_char);
-    fn hz_capture_show();
-    fn hz_capture_finish(error: *const c_char);
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn hz_request_capture() {
-    if let Some(events) = EVENTS.get() {
-        let _ = events.try_send(Event::Open);
-    }
-}
-
-#[unsafe(no_mangle)]
-unsafe extern "C" fn hz_capture_save(title: *const c_char, board: i64) {
-    // AppKit owns this UTF-8 buffer for the duration of the callback.
-    let title = unsafe { CStr::from_ptr(title) }
-        .to_string_lossy()
-        .trim()
-        .to_owned();
-    if let Some(events) = EVENTS.get() {
-        let _ = events.try_send(Event::Save(title, (board != 0).then_some(board)));
-    }
-}
-
-pub(crate) fn install(cx: &mut App, board: WeakEntity<Board>) {
-    let (tx, rx) = async_channel::unbounded();
-    EVENTS.set(tx).expect("one Bearing window");
-    set_shortcut(-1);
-    cx.on_app_quit(|_| {
-        if let Some(events) = EVENTS.get() {
-            events.close();
-        }
-        // GPUI invokes the observer on the app thread before awaiting the future.
-        unsafe { hz_capture_stop() };
-        std::future::ready(())
-    })
-    .detach();
-    cx.on_action(|_: &QuickCapture, _| hz_request_capture());
-    cx.spawn(async move |cx| {
-        while let Ok(event) = rx.recv().await {
-            if rx.is_closed() {
-                break;
-            }
-            if board
-                .update(cx, |board, cx| match event {
-                    Event::Open if board.operations.recovery().is_some() => {}
-                    Event::Open => {
-                        // AppKit copies each name before returning.
-                        unsafe {
-                            hz_capture_begin(board.demo);
-                            for project in board
-                                .projects
-                                .iter()
-                                .filter(|p| !p.archived && p.template.is_none())
-                            {
-                                if let Ok(name) = CString::new(project.name.as_str()) {
-                                    hz_capture_board(project.id, name.as_ptr());
-                                }
-                            }
-                            hz_capture_show();
-                        }
-                    }
-                    Event::Save(title, project) => {
-                        if let Err(error) = board.quick_capture(title, project, cx) {
-                            finish(Some(error));
-                        }
-                    }
-                })
-                .is_err()
-            {
-                break;
-            }
-        }
-    })
-    .detach();
-}
-
-fn finish(error: Option<&str>) {
-    let message = error.map(|s| CString::new(s).unwrap_or_default());
-    // The panel copies the error before dispatching its UI update.
-    unsafe { hz_capture_finish(message.as_ref().map_or(std::ptr::null(), |s| s.as_ptr())) };
-}
+#[cfg(not(target_os = "macos"))]
+pub(crate) use global::install;
+#[cfg(not(target_os = "macos"))]
+pub(super) use global::{SHORTCUTS, active_choice, hint, set_shortcut, shortcut_label};
+#[cfg(target_os = "macos")]
+pub(crate) use native::install;
+#[cfg(target_os = "macos")]
+pub(super) use native::{SHORTCUTS, active_choice, hint, set_shortcut, shortcut_label};
 
 impl Board {
+    /// The boards Quick Capture offers. Archived boards and templates are left out.
+    fn capture_boards(&self) -> impl Iterator<Item = &Project> {
+        self.projects
+            .iter()
+            .filter(|p| !p.archived && p.template.is_none())
+    }
+
     fn quick_capture(
         &mut self,
         title: String,
         project: Option<i64>,
+        finish: Finish,
         cx: &mut Context<Self>,
     ) -> Result<(), &'static str> {
         let title = crate::application::document::task_title(&title)?.to_owned();
@@ -131,10 +50,7 @@ impl Board {
             return Err("Bearing is saving. Try again in a moment.");
         }
         if let Some(id) = project
-            && !self
-                .projects
-                .iter()
-                .any(|p| p.id == id && !p.archived && p.template.is_none())
+            && !self.capture_boards().any(|p| p.id == id)
         {
             return Err("That board is unavailable. Choose another board.");
         }
@@ -159,7 +75,7 @@ impl Board {
     }
 }
 
-#[cfg(all(test, feature = "preview"))]
+#[cfg(all(test, any(windows_menu, all(target_os = "macos", feature = "preview"))))]
 #[::core::prelude::v1::test]
 fn capture_preserves_drafts_and_can_be_undone() {
     let mut app = TestAppContext::single();
@@ -170,16 +86,23 @@ fn capture_preserves_drafts_and_can_be_undone() {
         .unwrap();
     app.update(gpui_kit::init);
     let win = app.add_window(|w, cx| Board::new(db.clone(), vec![], saved.projects, false, w, cx));
+    let ignore = || -> Finish { Box::new(|_, _| {}) };
     win.update(&mut app, |b, w, cx| {
         b.capture.update(cx, |f, cx| f.set_value("Draft", w, cx));
         b.search(None, point(px(50.), px(50.)), w, cx);
         for invalid in ["", "　 ", "a\0b"] {
-            assert!(b.quick_capture(invalid.into(), None, cx).is_err());
+            assert!(b.quick_capture(invalid.into(), None, ignore(), cx).is_err());
         }
-        assert!(b.quick_capture("Task".into(), Some(88), cx).is_err());
-        b.quick_capture("　Report 日本語　".into(), Some(42), cx)
+        assert!(
+            b.quick_capture("Task".into(), Some(88), ignore(), cx)
+                .is_err()
+        );
+        b.quick_capture("　Report 日本語　".into(), Some(42), ignore(), cx)
             .unwrap();
-        assert!(b.quick_capture("Duplicate".into(), None, cx).is_err());
+        assert!(
+            b.quick_capture("Duplicate".into(), None, ignore(), cx)
+                .is_err()
+        );
     })
     .unwrap();
     app.run_until_parked();

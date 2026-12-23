@@ -1,6 +1,7 @@
 use super::*;
+use crate::report::Operation;
 
-pub(super) enum Job {
+pub(in crate::board) enum Job {
     Retry(Recovery),
     Backup,
     Export,
@@ -8,7 +9,7 @@ pub(super) enum Job {
 }
 
 impl Board {
-    pub(super) fn run_job(&mut self, job: Job, cx: &mut Context<Self>) {
+    pub(in crate::board) fn run_job(&mut self, job: Job, cx: &mut Context<Self>) {
         if matches!(job, Job::Retry(_)) {
             if !self.operations.can_retry() {
                 return;
@@ -44,6 +45,12 @@ impl Board {
         if self.tools.export_status {
             self.tools.reveal.set(Some(Reveal::Export));
         }
+        let operation = match job {
+            Job::Retry(_) => Operation::Reload,
+            Job::Backup => Operation::Backup,
+            Job::Export => Operation::Export,
+            Job::Restore(_) => Operation::Restore,
+        };
         let db = self.db.clone();
         #[cfg(test)]
         let fail_reload = std::mem::take(&mut self.tools.fail_reload);
@@ -103,6 +110,7 @@ impl Board {
                                     b.reload_reminders(cx);
                                 }
                                 Err(error) => {
+                                    b.record_problem(Operation::Reload, Some(error.kind()));
                                     b.tools.note = error.to_string();
                                     cx.notify();
                                     return;
@@ -111,7 +119,10 @@ impl Board {
                         }
                         b.tools.note = message;
                     }
-                    Err(e) => b.tools.note = format!("Could not complete operation. {e}"),
+                    Err(e) => {
+                        b.record_problem(operation, Some(e.kind()));
+                        b.tools.note = format!("Could not complete operation. {e}");
+                    }
                 }
                 b.refresh_tools(cx);
                 if b.tools.export_status && b.page == Page::Settings {
