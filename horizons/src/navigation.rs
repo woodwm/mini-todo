@@ -38,17 +38,34 @@ impl Board {
         if self.busy() || !self.page.can_go_to_today() {
             return;
         }
+        if self.page == Page::Horizons {
+            self.reveal_lane(Horizon::Today);
+        }
+        self.go_to_date(today_date(), w, cx);
+    }
+
+    /// Moves the calendar views and every Horizons column to `date`. Pages
+    /// without dates open Day.
+    pub(super) fn go_to_date(&mut self, date: NaiveDate, w: &mut Window, cx: &mut Context<Self>) {
+        if self.busy() {
+            return;
+        }
+        if !self.flush_before(cx, move |b, w, cx| b.go_to_date(date, w, cx)) {
+            return;
+        }
         self.selection.help = false;
         self.drafts.inline = None;
-        let today = today_date();
-        if self.page == Page::Horizons {
-            self.periods.fill(today);
-            self.reveal_lane(Horizon::Today);
-            self.focus.focus(w, cx);
-            cx.notify();
-        } else {
-            self.selected = today;
-            self.navigate_to(self.page, w, cx);
+        self.periods.fill(date);
+        self.selected = date;
+        match self.page {
+            Page::Horizons => {
+                self.editors.panel = None;
+                self.focus.focus(w, cx);
+                cx.notify();
+            }
+            Page::Day | Page::CalendarGrid => self.open_planner(self.page, date, w, cx),
+            page if page.is_planner() => self.open_planner(page, date, w, cx),
+            _ => self.open_planner(Page::Day, date, w, cx),
         }
     }
 
@@ -688,7 +705,7 @@ fn navigation_groups_planning_scales_and_secondary_views() {
 
 #[cfg(all(test, target_os = "macos", feature = "preview"))]
 #[core::prelude::v1::test]
-fn go_to_today_preserves_scale_and_only_moves_the_active_view() {
+fn go_to_today_preserves_scale_and_moves_every_view() {
     let dir = tempfile::tempdir().unwrap();
     let today = today_date();
     let other = today - Duration::days(400);
@@ -706,23 +723,26 @@ fn go_to_today_preserves_scale_and_only_moves_the_active_view() {
             Page::Year,
         ] {
             b.selected = other;
+            b.periods.fill(other);
             b.navigate_to(page, w, cx);
             b.go_to_today(w, cx);
             assert!(b.page == page);
             assert_eq!(b.selected, today);
-            assert_eq!(b.periods, [other; 5]);
+            assert_eq!(b.periods, [today; 5]);
         }
         b.selected = other;
+        b.periods.fill(other);
         b.navigate_to(Page::Agenda, w, cx);
         b.go_to_today(w, cx);
         assert!(b.page == Page::Agenda);
         assert_eq!(b.selected, other);
+        assert_eq!(b.periods, [other; 5]);
 
         b.navigate_to(Page::Horizons, w, cx);
         b.go_to_today(w, cx);
         assert!(b.page == Page::Horizons);
         assert_eq!(b.periods, [today; 5]);
-        assert_eq!(b.selected, other);
+        assert_eq!(b.selected, today);
     })
     .unwrap();
 }
@@ -774,15 +794,15 @@ fn toolbar_and_sidebar_skip_unavailable_actions() {
         });
         draw(cx);
     };
-    // From either toolbar, the third stop follows Search.
+    // From either toolbar, Go to date and Search come before New task.
     for width in [560., 1180.] {
         cx.simulate_resize(size(px(width), px(680.)));
         reset(cx);
-        activate(cx, 3, "enter");
+        activate(cx, 4, "enter");
         cx.update(|_, cx| assert!(matches!(board.read(cx).editors.panel, Some(Panel::Task(_)))));
     }
     // The sidebar follows the toolbar, primary links and calendar disclosure.
-    let create = 3 + Page::PRIMARY.len() + 2;
+    let create = 4 + Page::PRIMARY.len() + 2;
     reset(cx);
     activate(cx, create, "enter");
     cx.update(|_, cx| {
@@ -802,11 +822,154 @@ fn toolbar_and_sidebar_skip_unavailable_actions() {
     reset(cx);
     board.update(cx, |b, cx| b.write(Change::Complete(task, true), cx));
     draw(cx);
-    activate(cx, 3, "enter");
+    activate(cx, 4, "enter");
     cx.update(|_, cx| {
         assert!(matches!(
             board.read(cx).editors.panel,
             Some(Panel::UndoHistory(_))
         ))
+    });
+}
+
+#[cfg(all(test, debug_assertions, target_os = "macos", feature = "preview"))]
+#[core::prelude::v1::test]
+fn go_to_date_moves_every_view_and_opens_day_from_undated_pages() {
+    let root = tempfile::tempdir().unwrap();
+    let db = Workspace::open(root.path(), true, today_date()).unwrap();
+    let (items, projects) = db.read_snapshot(true).unwrap();
+    let project = projects[0].id;
+    let mut app = TestAppContext::single();
+    app.update(gpui_kit::init);
+    let (board, cx) = app.add_window_view(|w, cx| Board::new(db, items, projects, true, w, cx));
+    let date = today_date() + Duration::days(40);
+    for (from, to) in [
+        (Page::Horizons, Page::Horizons),
+        (Page::Day, Page::Day),
+        (Page::Week, Page::Week),
+        (Page::Month, Page::Month),
+        (Page::Year, Page::Year),
+        (Page::CalendarGrid, Page::CalendarGrid),
+        (Page::Agenda, Page::Day),
+        (Page::Inbox, Page::Day),
+        (Page::Completed, Page::Day),
+        (Page::Project(project), Page::Day),
+    ] {
+        board.update_in(cx, |b, w, cx| {
+            b.page = from;
+            b.selected = today_date();
+            b.periods.fill(today_date());
+            b.go_to_date(date, w, cx);
+            assert!(b.page == to, "{}", from.title());
+            assert_eq!(b.selected, date);
+            assert_eq!(b.periods, [date; 5]);
+        });
+    }
+}
+
+#[cfg(all(test, debug_assertions, target_os = "macos", feature = "preview"))]
+#[core::prelude::v1::test]
+fn header_button_picks_a_date_for_every_view() {
+    let root = tempfile::tempdir().unwrap();
+    let db = Workspace::open(root.path(), false, today_date()).unwrap();
+    let mut app = TestAppContext::single();
+    app.update(gpui_kit::init);
+    let (board, cx) = app.add_window_view(|w, cx| Board::new(db, vec![], vec![], false, w, cx));
+    let draw = |cx: &mut VisualTestContext| {
+        cx.run_until_parked();
+        cx.update(|w, cx| w.draw(cx).clear(cx));
+    };
+    let click = |cx: &mut VisualTestContext, id: &'static str| {
+        let target = cx.debug_bounds(id).unwrap();
+        cx.simulate_click(target.center(), Modifiers::default());
+        draw(cx);
+    };
+    let old = NaiveDate::from_ymd_opt(2026, 9, 15).unwrap();
+    let picked = NaiveDate::from_ymd_opt(2026, 9, 20).unwrap();
+    board.update(cx, |b, cx| {
+        b.guide = false;
+        b.sidebar = false;
+        b.page = Page::Horizons;
+        b.periods[Horizon::Today as usize] = old;
+        cx.notify();
+    });
+    for (width, height) in [(480., 440.), (1440., 900.)] {
+        cx.simulate_resize(size(px(width), px(height)));
+        draw(cx);
+        let button = cx.debug_bounds("go-to-date").unwrap();
+        assert!(button.left() >= px(0.) && button.right() <= px(width));
+        assert!(cx.debug_bounds("header-new-task").unwrap().right() <= px(width));
+    }
+
+    // A column that has ended names the period on its Add button.
+    assert!(cx.debug_bounds("inline-add-ended-Today").is_some());
+
+    click(cx, "go-to-date");
+    let panel = cx.debug_bounds("property-panel").unwrap();
+    assert!(panel.top() > cx.debug_bounds("go-to-date").unwrap().bottom());
+    click(cx, "pick-2026-09-20");
+    board.update(cx, |b, cx| {
+        assert!(b.page == Page::Horizons && b.editors.panel.is_none());
+        assert_eq!(b.periods, [picked; 5]);
+        assert_eq!(b.selected, picked);
+        // Moving one column afterwards leaves the others alone.
+        b.periods[Horizon::Week as usize] = picked + Duration::weeks(1);
+        cx.notify();
+    });
+    draw(cx);
+    click(cx, "go-to-date");
+    click(cx, "date-shortcut-Today");
+    board.update(cx, |b, _| assert_eq!(b.periods, [today_date(); 5]));
+    assert!(cx.debug_bounds("inline-add-ended-Today").is_none());
+
+    // Unsaved text in an inline field is kept as a draft.
+    click(cx, "inline-add-Today-0");
+    cx.simulate_input("Half typed");
+    draw(cx);
+    board.update_in(cx, |b, w, cx| b.go_to_date(picked, w, cx));
+    draw(cx);
+    board.update(cx, |b, cx| assert_eq!(b.draft_count(cx), 1));
+
+    board.update_in(cx, |b, w, cx| b.navigate_to(Page::Inbox, w, cx));
+    draw(cx);
+    click(cx, "go-to-date");
+    click(cx, "date-shortcut-Today");
+    board.update(cx, |b, _| assert!(b.page == Page::Day));
+
+    board.update_in(cx, |b, w, cx| b.navigate_to(Page::Settings, w, cx));
+    draw(cx);
+    assert!(cx.debug_bounds("go-to-date").is_none());
+}
+
+#[cfg(all(test, debug_assertions, target_os = "macos", feature = "preview"))]
+#[core::prelude::v1::test]
+fn columns_follow_midnight_from_any_day_of_the_current_period() {
+    let root = tempfile::tempdir().unwrap();
+    let db = Workspace::open(root.path(), false, today_date()).unwrap();
+    let mut app = TestAppContext::single();
+    app.update(gpui_kit::init);
+    let (board, cx) = app.add_window_view(|w, cx| Board::new(db, vec![], vec![], false, w, cx));
+    let today = today_date();
+    // Pretend the window was last drawn 40 days ago, after a jump to the
+    // day before that.
+    let last = today - Duration::days(40);
+    let jumped = last - Duration::days(1);
+    board.update(cx, |b, cx| {
+        b.last_day = last;
+        b.periods.fill(jumped);
+        b.selected = jumped;
+        cx.notify();
+    });
+    cx.update(|w, cx| w.draw(cx).clear(cx));
+    board.update(cx, |b, _| {
+        for lane in [Horizon::Week, Horizon::Month, Horizon::Year] {
+            let expected = if lane.start(jumped) == lane.start(last) {
+                today
+            } else {
+                jumped
+            };
+            assert_eq!(b.periods[lane as usize], expected, "{}", lane.title());
+        }
+        assert_eq!(b.periods[Horizon::Today as usize], jumped);
+        assert_eq!(b.selected, jumped);
     });
 }

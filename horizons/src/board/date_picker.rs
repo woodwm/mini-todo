@@ -13,6 +13,51 @@ impl Page {
 }
 
 impl Board {
+    /// The header control that moves every dated view.
+    pub(super) fn go_to_date_button(&self, p: Palette, w: &Window, cx: &mut Context<Self>) -> Div {
+        let compact = w.viewport_size().width < px(580.);
+        div()
+            .relative()
+            .flex_shrink_0()
+            .child(
+                div()
+                    .id("go-to-date")
+                    .debug_selector(|| "go-to-date".into())
+                    .role(Role::Button)
+                    .map(|s| ui::keyboard_control(s, p))
+                    .aria_label("Go to date")
+                    .aria_expanded(matches!(self.editors.panel, Some(Panel::GoToDate)))
+                    .when(compact, |s| s.tooltip(planning::hint("Go to date")))
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .px_2()
+                    .py_1()
+                    .rounded_md()
+                    .cursor_pointer()
+                    .text_color(p.muted)
+                    .hover(move |s| s.bg(p.wash))
+                    .child(icon("calendar", p.muted))
+                    .when(!compact, |s| s.child("Go to date"))
+                    .on_click(cx.listener(|b, e: &ClickEvent, _, cx| {
+                        b.open(Panel::GoToDate, e.position(), cx)
+                    })),
+            )
+            .map(|s| {
+                if let Some(panel @ Panel::GoToDate) = &self.editors.panel {
+                    s.child(
+                        div()
+                            .absolute()
+                            .left_0()
+                            .top(relative(1.))
+                            .child(self.popover(panel, p, w, cx)),
+                    )
+                } else {
+                    s
+                }
+            })
+    }
+
     pub(super) fn period_heading(
         &self,
         label: String,
@@ -68,7 +113,7 @@ impl Board {
                     .border_1()
                     .border_color(p.field_border)
                     .text_color(p.ink)
-                    .on_click(cx.listener(|b, _, w, cx| b.select_period(today_date(), w, cx))),
+                    .on_click(cx.listener(|b, _, w, cx| b.go_to_date(today_date(), w, cx))),
             )
             .child(prev)
             .child(next)
@@ -155,6 +200,7 @@ fn heading_picker_selects_dates_across_months_and_scales() {
             assert!(b.page == page);
             assert_eq!(format!("pick-{}", b.selected), target);
             assert!(b.editors.panel.is_none());
+            assert_eq!(b.periods, [b.selected; 5]);
         });
         assert_eq!(cx.debug_bounds("period-heading").unwrap(), heading);
         assert_eq!(cx.debug_bounds("period-current").unwrap(), current);
@@ -162,6 +208,7 @@ fn heading_picker_selects_dates_across_months_and_scales() {
         draw(cx);
         board.update(cx, |b, _| {
             assert_eq!(b.selected, today_date());
+            assert_eq!(b.periods, [today_date(); 5]);
         });
     }
     // Six calendar rows must fit below the trigger, including the Windows title bar.

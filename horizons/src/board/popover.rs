@@ -216,6 +216,16 @@ impl Board {
             Panel::Browse(lane) => {
                 content = content.child(self.picker(Some(self.periods[lane as usize]), p, cx));
             }
+            Panel::GoToDate => {
+                let shown = match self.page {
+                    Page::Horizons => Some(self.periods[Horizon::Today as usize]),
+                    Page::Day | Page::Week | Page::Month | Page::Year | Page::CalendarGrid => {
+                        Some(self.selected)
+                    }
+                    _ => None,
+                };
+                content = content.child(self.picker(shown, p, cx));
+            }
             Panel::Choose(ref list) => {
                 content = content.child(self.choose_list(list, p, cx));
             }
@@ -464,7 +474,7 @@ impl Board {
         }
         let anchor = match panel {
             Panel::DatePicker | Panel::Browse(_) => anchored().offset(point(px(0.), px(6.))),
-            Panel::Pages => anchored().offset(point(px(0.), px(14.))),
+            Panel::Pages | Panel::GoToDate => anchored().offset(point(px(0.), px(14.))),
             Panel::Search(None, _) => anchored()
                 .anchor(Anchor::TopRight)
                 .offset(point(px(0.), px(14.))),

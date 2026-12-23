@@ -67,6 +67,7 @@ impl Editors {
                     | Panel::List(_)
                     | Panel::Browse(_)
                     | Panel::DatePicker
+                    | Panel::GoToDate
                     | Panel::Search(None, _)
                     | Panel::Boards(None)
                     | Panel::Menu(_)

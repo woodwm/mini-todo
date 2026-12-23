@@ -245,6 +245,7 @@ enum Panel {
     When(i64, editor::Plan),
     Browse(Horizon),
     DatePicker,
+    GoToDate,
     Menu(i64),
     BoardMenu(i64),
     MoveCard(i64, i64),

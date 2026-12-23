@@ -73,14 +73,16 @@ impl Board {
         }
         let day = today_date();
         if self.last_day != day {
-            for date in self
-                .periods
-                .iter_mut()
-                .chain(std::iter::once(&mut self.selected))
-            {
-                if *date == self.last_day {
+            // A column showing yesterday's period follows today, whichever
+            // of its days was picked.
+            for lane in Horizon::BOARD {
+                let date = &mut self.periods[lane as usize];
+                if lane.start(*date) == lane.start(self.last_day) {
                     *date = day
                 }
+            }
+            if self.selected == self.last_day {
+                self.selected = day
             }
             self.last_day = day;
         }
@@ -238,6 +240,9 @@ impl Render for Board {
                                 .truncate()
                                 .child(self.page_label()),
                         )
+                    })
+                    .when(!matches!(self.page, Page::Settings | Page::Trash), |s| {
+                        s.child(self.go_to_date_button(p, window, cx))
                     })
                     .when(self.demo, |s| {
                         s.child(
@@ -487,7 +492,11 @@ impl Render for Board {
             .when_some(self.editors.panel.as_ref(), |s, panel| {
                 if matches!(
                     panel,
-                    Panel::Pages | Panel::Search(None, _) | Panel::DatePicker | Panel::Browse(_)
+                    Panel::Pages
+                        | Panel::Search(None, _)
+                        | Panel::DatePicker
+                        | Panel::GoToDate
+                        | Panel::Browse(_)
                 ) || self.detail_picker(window).is_some()
                 {
                     // These menus render at their controls.

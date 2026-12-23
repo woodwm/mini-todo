@@ -102,10 +102,10 @@ From `horizons/`, try `cargo run --locked -- --board-demo` for a sample Manuscri
 
 The title bar contains **File**, **Edit**, **View** and **Help**. Press **Alt+F**, **Alt+E**, **Alt+V** or **Alt+H** to open one directly. **F10** opens File. Use the arrow keys to move through commands, Enter to choose and Esc to dismiss. The menu preserves the focused text field.
 
-**Ctrl+1** through **Ctrl+5** open Backlog, Day, Horizons, Calendar and Completed. **Ctrl+T** returns the current planning scale to today. **Ctrl+B** toggles the sidebar in a wide window. **File → Settings** opens with **Ctrl+,**. Use **Ctrl+N** for a task in the current view, **Ctrl+Shift+I** for a Backlog task and **Ctrl+F** to search.
+**Ctrl+1** through **Ctrl+5** open Backlog, Day, Horizons, Calendar and Completed. **Ctrl+T** returns every calendar view and Horizons column to today. **Ctrl+B** toggles the sidebar in a wide window. **File → Settings** opens with **Ctrl+,**. Use **Ctrl+N** for a task in the current view, **Ctrl+Shift+I** for a Backlog task and **Ctrl+F** to search.
 
 ## macOS menus
 
-Press **⌘1–5** to open Backlog, Day, Horizons, Calendar or Completed, in that order. **View → Calendar View** opens Day, Week, Month, Year or Agenda. **Go to Today** (⌘T) returns a dated calendar to today at the same scale. In Horizons it resets the columns to the current periods. Use **⌘B** to hide or show the sidebar in a wide window.
+Press **⌘1–5** to open Backlog, Day, Horizons, Calendar or Completed, in that order. **View → Calendar View** opens Day, Week, Month, Year or Agenda. **Go to Today** (⌘T) returns every calendar view and Horizons column to today. It is available on Horizons and the calendar pages. Use **⌘B** to hide or show the sidebar in a wide window.
 
 **File** creates a task in the current view (⌘N), a Backlog task (⇧⌘I) or a board. **Edit → Search Tasks** (⌘F) searches across views. Finish editing or dismiss an open panel to use board navigation again. **Help** reopens the shortcut list or the getting started guide.

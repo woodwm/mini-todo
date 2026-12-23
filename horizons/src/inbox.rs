@@ -131,7 +131,14 @@ impl Board {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let planner = self.page.is_planner();
-        let label = if self.page == Page::Year {
+        let today = today_date();
+        // A column can be moved into the past, so name the period it adds to.
+        let ended =
+            self.page == Page::Horizons && place.lane.start(place.date) < place.lane.start(today);
+        let label = if ended {
+            let period = planning::when_label(place.lane, Some(place.date), today);
+            format!("Add to {period}")
+        } else if self.page == Page::Year {
             format!("Add goal for {}", place.date.format("%B %Y"))
         } else if self.page == Page::Month {
             format!("Add goal for week {}", place.date.iso_week().week())
@@ -139,6 +146,11 @@ impl Board {
             format!("Add to {}", planning::day_label(place.date, today_date()))
         } else {
             format!("Add to {}", calendar::name(place.lane))
+        };
+        let text = match (icon_only, ended) {
+            (true, _) => "＋".to_owned(),
+            (false, true) => format!("＋ {label}"),
+            (false, false) => "＋ Add".to_owned(),
         };
         div()
             .id(("inline", key))
@@ -153,7 +165,10 @@ impl Board {
             .text_color(p.muted)
             .hover(move |s| s.bg(p.wash).text_color(p.accent))
             .when(planner, |s| s.text_sm().text_color(p.muted.opacity(0.93)))
-            .child(if icon_only { "＋" } else { "＋ Add" })
+            .child(text)
+            .when(ended, |s| {
+                s.child(div().debug_selector(move || format!("inline-add-ended-{:?}", place.lane)))
+            })
             .on_click(cx.listener(move |this, _, w, cx| {
                 if this.busy() {
                     return;

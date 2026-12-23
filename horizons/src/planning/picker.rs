@@ -13,7 +13,7 @@ impl Board {
         self.editors.picker = None;
         self.error = None;
         match &mut self.editors.panel {
-            Some(Panel::DatePicker) => return self.select_period(date, w, cx),
+            Some(Panel::DatePicker | Panel::GoToDate) => return self.go_to_date(date, w, cx),
             Some(Panel::BatchSchedule) => self.batch(
                 |i| Some(i.move_to(Placement::new(Horizon::Today, date))),
                 cx,
@@ -55,7 +55,10 @@ impl Board {
     ) -> Div {
         let today = today_date();
         let month = self.editors.picker.or(selected).unwrap_or(today);
-        let navigating = matches!(self.editors.panel, Some(Panel::DatePicker));
+        let navigating = matches!(
+            self.editors.panel,
+            Some(Panel::DatePicker | Panel::GoToDate)
+        );
         let browsing = matches!(self.editors.panel, Some(Panel::Browse(_)));
         let lane = match &self.editors.panel {
             Some(Panel::DatePicker) => self.page.calendar_scale(),

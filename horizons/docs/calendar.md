@@ -6,12 +6,14 @@
 
 Click the heading at the top left to choose a date in Day or Week, a month in Calendar or Month, or a year in Year. The arrows move one period at a time. Escape closes the picker without changing the selection.
 
+Picking a date from a calendar heading or from **Go to date** in the header moves every calendar view and every column on Horizons to it. **Today** does the same for the current date. **Go to date** on Backlog, a board, Agenda or Completed opens **Day** on that date. The arrows stay local: a column’s arrows and date label move only that column, and the heading arrows move only the calendar views. When a Horizons column shows a period that has ended, its **Add** button names that period.
+
 Select **Calendar** or launch with `--calendar`. A filled date marks today. An outline marks the selected day, even when you hover over another date. Select the arrow beside Calendar to show or hide Day, Week, Month, Year and Agenda. Each profile remembers this choice. Select Calendar itself to open the grid. All pages share the same tasks. Use the sidebar or the compact view switch at the top of a smaller window. Cmd/Ctrl+B toggles the sidebar on wide windows.
 
 - Click an empty day, week or month area to create an item there. Click a date or **+N more** to see its full list. Use the arrow keys and Return to browse days. Escape closes a popover or cancels a drag.
 - Drag a visible task title to a day, week or month to reschedule it. To keep a goal in place and schedule one step, use **Add subtask** or **Add subgoal** instead.
 - In **When**, choose Day, Week, Month or Year. Select a week row, a month or a year directly. Weeks start on Monday. Scheduling leaves deadlines unchanged.
-- On Horizons, browse each column independently. When the five columns do not fit, select Day, Week, Month, Year or Lifetime above the board to bring that column into view. The underline tracks the visible columns as you scroll horizontally. Resizing keeps the chosen column in view. **Expand ↗** opens today in Day. **Choose from Backlog** under today lists work waiting for a day. **Review earlier** lists unfinished goals for the longer periods. Reschedule them with **When**.
+- On Horizons, you can also browse each column independently. When the five columns do not fit, select Day, Week, Month, Year or Lifetime above the board to bring that column into view. The underline tracks the visible columns as you scroll horizontally. Resizing keeps the chosen column in view. **Expand ↗** opens today in Day. **Choose from Backlog** under today lists work waiting for a day. **Review earlier** lists unfinished goals for the longer periods. Reschedule them with **When**.
 - Use **Undo** or Cmd/Ctrl+Z outside a text field to reverse changes in the current session. The app saves locally after each change.
 
 ## Choosing a view
