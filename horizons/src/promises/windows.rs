@@ -235,7 +235,7 @@ impl Medium {
 
     fn memory(&self) -> Option<HGLOBAL> {
         self.is(TYMED_HGLOBAL)
-            .then(|| unsafe { self.0.u.hGlobal })
+            .then_some(unsafe { self.0.u.hGlobal })
             .filter(|memory| !memory.is_invalid())
     }
 
