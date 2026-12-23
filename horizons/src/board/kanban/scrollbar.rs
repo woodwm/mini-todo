@@ -187,10 +187,12 @@ mod interaction {
     use super::*;
     use gpui_kit::{Modifiers, TestAppContext, VisualTestContext, size};
 
-    fn open(cx: &mut TestAppContext) -> (Entity<Board>, &mut VisualTestContext, Workspace) {
-        let root = tempfile::tempdir().unwrap().keep();
+    fn open<'a>(
+        cx: &'a mut TestAppContext,
+        root: &std::path::Path,
+    ) -> (Entity<Board>, &'a mut VisualTestContext, Workspace) {
         let today = today_date();
-        let db = Workspace::open(&root, false, today).unwrap();
+        let db = Workspace::open(root, false, today).unwrap();
         seed_board_demo(&db, today).unwrap();
         let (items, projects) = db.read_snapshot(true).unwrap();
         let saved = db.clone();
@@ -244,8 +246,9 @@ mod interaction {
 
     #[::core::prelude::v1::test]
     fn dragging_the_thumb_scrolls_the_board_until_release() {
+        let root = tempfile::tempdir().unwrap();
         let mut app = TestAppContext::single();
-        let (board, cx, db) = open(&mut app);
+        let (board, cx, db) = open(&mut app, root.path());
         let saved = db.load().unwrap();
         let track = bounds(cx, "board-scrollbar");
         let thumb = bounds(cx, "board-visible-columns");
@@ -318,8 +321,9 @@ mod interaction {
 
     #[::core::prelude::v1::test]
     fn pressing_the_track_centres_the_view_there_and_only_for_the_left_button() {
+        let root = tempfile::tempdir().unwrap();
         let mut app = TestAppContext::single();
-        let (board, cx, _) = open(&mut app);
+        let (board, cx, _) = open(&mut app, root.path());
         let track = bounds(cx, "board-scrollbar");
         let thumb = bounds(cx, "board-visible-columns");
         let end = end(&board, cx);
@@ -354,8 +358,9 @@ mod interaction {
 
     #[::core::prelude::v1::test]
     fn arrows_and_the_wheel_carry_on_from_where_a_drag_stopped() {
+        let root = tempfile::tempdir().unwrap();
         let mut app = TestAppContext::single();
-        let (board, cx, _) = open(&mut app);
+        let (board, cx, _) = open(&mut app, root.path());
         let stop_at = |cx: &mut VisualTestContext, delta: f32| {
             let start = bounds(cx, "board-visible-columns").center();
             down(cx, start);
@@ -391,8 +396,9 @@ mod interaction {
 
     #[::core::prelude::v1::test]
     fn the_offset_stays_in_range_as_the_board_and_window_change() {
+        let root = tempfile::tempdir().unwrap();
         let mut app = TestAppContext::single();
-        let (board, cx, _) = open(&mut app);
+        let (board, cx, _) = open(&mut app, root.path());
         let start = bounds(cx, "board-visible-columns").center();
         down(cx, start);
         drag(cx, start + point(px(1000.), px(0.)));
@@ -428,8 +434,9 @@ mod interaction {
 
     #[::core::prelude::v1::test]
     fn pressing_the_bar_leaves_typing_and_open_panels_alone() {
+        let root = tempfile::tempdir().unwrap();
         let mut app = TestAppContext::single();
-        let (board, cx, db) = open(&mut app);
+        let (board, cx, db) = open(&mut app, root.path());
         let saved = db.load().unwrap();
         let project = board.read_with(cx, |b, _| b.projects[0].clone());
         let column = project.columns[0].id;
