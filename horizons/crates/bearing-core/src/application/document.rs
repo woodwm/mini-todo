@@ -1,5 +1,6 @@
 use super::Commands;
 use crate::{domain::Item, store};
+use chrono::NaiveDateTime;
 use mini_todo_core::Database;
 use std::sync::Arc;
 
@@ -140,6 +141,7 @@ impl DocumentSession {
         db: &Database,
         commands: &mut Commands,
         items: &mut [Item],
+        at: NaiveDateTime,
     ) -> Result<(), String> {
         let outcome = save.persist_once(db);
         outcome.status.as_ref().map_err(Clone::clone)?;
@@ -150,7 +152,7 @@ impl DocumentSession {
         // A second writer can already have committed these values. Bring the
         // editor up to date without adding an inverse for someone else's edit.
         if outcome.changed {
-            self.undo_slot = Some(commands.record_document(item, self.undo_slot));
+            self.undo_slot = Some(commands.record_document(item, self.undo_slot, at));
         }
         item.title.clone_from(&save.title);
         item.notes.clone_from(&save.notes);
@@ -163,6 +165,13 @@ impl DocumentSession {
 mod tests {
     use super::*;
     use chrono::NaiveDate;
+
+    fn at(hour: u32) -> NaiveDateTime {
+        NaiveDate::from_ymd_opt(2026, 1, 5)
+            .unwrap()
+            .and_hms_opt(hour, 0, 0)
+            .unwrap()
+    }
 
     #[test]
     fn editing_notes_preserves_legacy_title_and_tags() {
@@ -225,7 +234,7 @@ mod tests {
         first.persist(&db).as_ref().unwrap();
         let pending = session.take_pending().unwrap();
         session
-            .finish(&pending, &db, &mut commands, &mut items)
+            .finish(&pending, &db, &mut commands, &mut items, at(9))
             .unwrap();
         assert!(
             DocumentSave::snapshot(&items[0], "Draft", "", "#Work, Work")
@@ -246,8 +255,16 @@ mod tests {
         assert!(session.consume(&latest));
         assert!(!session.consume(&latest));
         session
-            .finish(&latest, &db, &mut commands, &mut items)
+            .finish(&latest, &db, &mut commands, &mut items, at(10))
             .unwrap();
+        // The merged entry shows when the latest save happened.
+        assert_eq!(
+            commands
+                .timed_labels()
+                .map(|(_, at)| at)
+                .collect::<Vec<_>>(),
+            [at(10)]
+        );
         first.persist(&db).as_ref().unwrap();
         assert_eq!(store::load(&db).unwrap()[0].title, "Latest");
         let undone = commands.undo().unwrap().execute(&db).unwrap();
@@ -279,7 +296,7 @@ mod tests {
         let before = revision();
         let mut commands = Commands::default();
         DocumentSession::default()
-            .finish(&save, &db, &mut commands, &mut items)
+            .finish(&save, &db, &mut commands, &mut items, at(9))
             .unwrap();
         assert!(!commands.can_undo());
         assert_eq!(revision(), before);
@@ -317,7 +334,7 @@ mod tests {
         assert!(session.consume(&failed));
         assert!(
             session
-                .finish(&failed, &db, &mut commands, &mut items)
+                .finish(&failed, &db, &mut commands, &mut items, at(9))
                 .is_err()
         );
         assert_eq!(items[0].title, original);
@@ -328,7 +345,7 @@ mod tests {
             .unwrap();
         let retry = snapshot(&items[0]);
         session
-            .finish(&retry, &db, &mut commands, &mut items)
+            .finish(&retry, &db, &mut commands, &mut items, at(9))
             .unwrap();
         assert_eq!(items[0].title, "Revised");
         assert_eq!(store::load(&db).unwrap()[0].notes, "Note");

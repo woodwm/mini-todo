@@ -104,8 +104,12 @@ impl Board {
                 this.operations.finish();
                 match result {
                     Ok(committed) => {
-                        this.commands
-                            .apply(committed, &mut this.items, &mut this.projects);
+                        this.commands.apply_at(
+                            committed,
+                            local_time(),
+                            &mut this.items,
+                            &mut this.projects,
+                        );
                         for (place, text) in notes {
                             if text.is_empty() {
                                 this.period_notes.remove(&place);

@@ -100,7 +100,8 @@ impl Board {
                                     return;
                                 }
                             };
-                            b.commands.apply(saved, &mut b.items, &mut b.projects);
+                            b.commands
+                                .apply_at(saved, local_time(), &mut b.items, &mut b.projects);
                             if text.is_empty() {
                                 b.period_notes.remove(&key);
                             } else {

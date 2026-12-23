@@ -711,6 +711,7 @@ impl Board {
                 save,
                 &mut self.commands,
                 &mut self.items,
+                local_time(),
             )
             .err()
             .map(|e| e.to_string());

@@ -1,11 +1,13 @@
 use crate::domain::{Change, Item, Project};
 use crate::store;
-use chrono::NaiveDate;
+use chrono::{NaiveDate, NaiveDateTime};
 use rusqlite::{Connection, Error, Result, Transaction};
 
 pub(super) struct Entry {
     pub label: String,
     pub inverse: Change,
+    /// Local time the change was made, or last saved for merged text edits.
+    pub at: NaiveDateTime,
 }
 
 pub(super) enum Pending {
@@ -16,7 +18,7 @@ pub(super) enum Pending {
 
 pub(super) enum Update {
     Pop(usize),
-    Push(Entry),
+    Push { label: String, inverse: Change },
     Unchanged,
 }
 
@@ -76,7 +78,7 @@ impl Pending {
         } else {
             resolved.pop().ok_or(Error::InvalidQuery)?
         };
-        Ok((saved, Update::Push(Entry { label, inverse })))
+        Ok((saved, Update::Push { label, inverse }))
     }
 }
 

@@ -1,5 +1,15 @@
 use super::*;
 
+/// The time of a change, with its date once that day has passed.
+pub(super) fn change_time(at: chrono::NaiveDateTime, today: NaiveDate) -> String {
+    let time = at.format("%H:%M");
+    if at.date() == today {
+        time.to_string()
+    } else {
+        format!("{} {time}", planning::day_label(at.date(), today))
+    }
+}
+
 impl Board {
     pub(super) fn show_history(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         if self.busy()
@@ -39,44 +49,60 @@ impl Board {
         } else {
             format!("Undo {count} changes")
         };
-        let rows = self.commands.labels().enumerate().map(|(i, label)| {
-            let selected = i < count;
-            div()
-                .id(("undo-row", i))
-                .role(Role::Button)
-                .map(|el| ui::keyboard_control(el, p))
-                .aria_label(format!(
-                    "Select through {label}, {}",
-                    if selected { "selected" } else { "not selected" }
-                ))
-                .debug_selector(move || format!("undo-row-{i}"))
-                .flex()
-                .items_center()
-                .gap_2()
-                .h(px(34.))
-                .px_2()
-                .rounded_md()
-                .cursor_pointer()
-                .when(selected, |s| s.bg(p.today))
-                .when(i + 1 == count, |s| {
-                    s.bg(p.wash)
-                        .text_color(p.accent)
-                        .font_weight(FontWeight::SEMIBOLD)
-                })
-                .hover(move |s| s.bg(p.line))
-                .child(div().w(px(18.)).text_color(p.accent).child(if selected {
-                    "✓"
-                } else {
-                    ""
-                }))
-                .child(div().flex_1().min_w_0().truncate().child(label.to_owned()))
-                .on_click(cx.listener(move |b, _, _, cx| {
-                    if !b.busy() {
-                        b.editors.panel = Some(Panel::UndoHistory(i + 1));
-                        cx.notify();
-                    }
-                }))
-        });
+        let today = today_date();
+        let rows = self
+            .commands
+            .timed_labels()
+            .enumerate()
+            .map(|(i, (label, at))| {
+                let selected = i < count;
+                let time = change_time(at, today);
+                div()
+                    .id(("undo-row", i))
+                    .role(Role::Button)
+                    .map(|el| ui::keyboard_control(el, p))
+                    .aria_label(format!(
+                        "Select through {label}, {time}, {}",
+                        if selected { "selected" } else { "not selected" }
+                    ))
+                    .debug_selector(move || format!("undo-row-{i}"))
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .h(px(34.))
+                    .px_2()
+                    .rounded_md()
+                    .cursor_pointer()
+                    .when(selected, |s| s.bg(p.today))
+                    .when(i + 1 == count, |s| {
+                        s.bg(p.wash)
+                            .text_color(p.accent)
+                            .font_weight(FontWeight::SEMIBOLD)
+                    })
+                    .hover(move |s| s.bg(p.line))
+                    .child(div().w(px(18.)).text_color(p.accent).child(if selected {
+                        "✓"
+                    } else {
+                        ""
+                    }))
+                    .child(div().flex_1().min_w_0().truncate().child(label.to_owned()))
+                    .child(
+                        div()
+                            .debug_selector(move || format!("undo-time-{i}"))
+                            .flex_none()
+                            .whitespace_nowrap()
+                            .text_xs()
+                            .font_weight(FontWeight::NORMAL)
+                            .text_color(p.muted)
+                            .child(time),
+                    )
+                    .on_click(cx.listener(move |b, _, _, cx| {
+                        if !b.busy() {
+                            b.editors.panel = Some(Panel::UndoHistory(i + 1));
+                            cx.notify();
+                        }
+                    }))
+            });
         div()
             .flex()
             .flex_col()
@@ -129,5 +155,22 @@ impl Board {
                             .on_click(cx.listener(|b, _, _, cx| b.confirm_history(cx))),
                     ),
             )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[::core::prelude::v1::test]
+    fn change_time_adds_the_date_once_the_day_has_passed() {
+        let day = |d| NaiveDate::from_ymd_opt(2026, 12, d).unwrap();
+        let at = day(22).and_hms_opt(9, 5, 59).unwrap();
+        assert_eq!(change_time(at, day(22)), "09:05");
+        assert_eq!(change_time(at, day(23)), "Tue 22 Dec 09:05");
+        assert_eq!(
+            change_time(at, NaiveDate::from_ymd_opt(2027, 1, 1).unwrap()),
+            "Tue 22 Dec 2026 09:05"
+        );
     }
 }

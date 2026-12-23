@@ -1,8 +1,17 @@
 use super::*;
 use crate::domain::{Horizon, Placement, Repeat, Schedule};
+use chrono::NaiveDateTime;
 
 fn day() -> NaiveDate {
     NaiveDate::from_ymd_opt(2026, 1, 5).unwrap()
+}
+
+fn at(hour: u32, minute: u32) -> NaiveDateTime {
+    day().and_hms_opt(hour, minute, 0).unwrap()
+}
+
+fn times(commands: &Commands) -> Vec<NaiveDateTime> {
+    commands.timed_labels().map(|(_, at)| at).collect()
 }
 
 fn create(title: &str) -> Change {
@@ -95,9 +104,10 @@ fn document_saves_share_the_original_inverse_until_another_command() {
     let mut items = store::commit(&db, create("Original")).unwrap().items;
     let mut commands = Commands::default();
     let item = &mut items[0];
-    let slot = commands.record_document(item, None);
+    let slot = commands.record_document(item, None, at(9, 0));
     item.title = "Draft".into();
-    assert_eq!(commands.record_document(item, Some(slot)), slot);
+    assert_eq!(commands.record_document(item, Some(slot), at(9, 5)), slot);
+    assert_eq!(times(&commands), [at(9, 5)]);
     assert!(
         matches!(commands.undo().unwrap().change(), Change::Details(_, title, ..) if title == "Original")
     );
@@ -106,7 +116,10 @@ fn document_saves_share_the_original_inverse_until_another_command() {
         .execute(&db)
         .unwrap();
     commands.apply(saved, &mut items, &mut vec![]);
-    assert_eq!(commands.record_document(&items[0], Some(slot)), slot + 2);
+    assert_eq!(
+        commands.record_document(&items[0], Some(slot), at(9, 10)),
+        slot + 2
+    );
     commands.clear_history();
     assert!(commands.undo().is_none());
 }
@@ -320,4 +333,29 @@ fn missing_targets_fail_without_writes_and_noops_skip_history() {
     }
     assert!(!commands.can_undo());
     assert_eq!(store::load(&db).unwrap().len(), 1);
+}
+
+#[test]
+fn entries_keep_their_own_time_through_undo() {
+    let root = tempfile::tempdir().unwrap();
+    let db = store::open(root.path(), false, day()).unwrap();
+    let mut commands = Commands::default();
+    let (mut items, mut projects) = (vec![], vec![]);
+    for (title, made) in [("A", at(9, 0)), ("A", at(10, 30)), ("B", at(11, 45))] {
+        let saved = PreparedCommand::new(create(title), &items, &projects, day())
+            .execute(&db)
+            .unwrap();
+        commands.apply_at(saved, made, &mut items, &mut projects);
+    }
+    assert_eq!(
+        commands.timed_labels().collect::<Vec<_>>(),
+        [
+            ("Created · B", at(11, 45)),
+            ("Created · A", at(10, 30)),
+            ("Created · A", at(9, 0)),
+        ]
+    );
+    let undo = commands.undo().unwrap().execute(&db).unwrap();
+    commands.apply_at(undo, at(12, 0), &mut items, &mut projects);
+    assert_eq!(times(&commands), [at(10, 30), at(9, 0)]);
 }

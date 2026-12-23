@@ -6,7 +6,7 @@ mod tests;
 
 use crate::domain::{Change, Item, Project};
 use crate::store;
-use chrono::NaiveDate;
+use chrono::{Local, NaiveDate, NaiveDateTime};
 use history::{Pending, Snapshot, Update};
 use mini_todo_core::Database;
 
@@ -88,6 +88,14 @@ impl Commands {
         self.history.iter().rev().map(|entry| entry.label.as_str())
     }
 
+    /// Labels with the time of each change, newest first.
+    pub fn timed_labels(&self) -> impl ExactSizeIterator<Item = (&str, NaiveDateTime)> {
+        self.history
+            .iter()
+            .rev()
+            .map(|entry| (entry.label.as_str(), entry.at))
+    }
+
     pub fn undo_count(&self, count: usize) -> Option<PreparedCommand> {
         if count == 0 || count > self.history.len() {
             return None;
@@ -117,21 +125,39 @@ impl Commands {
         items: &mut Vec<Item>,
         projects: &mut Vec<Project>,
     ) {
+        self.apply_at(committed, Local::now().naive_local(), items, projects);
+    }
+
+    /// Like [`Self::apply`], for a host that has its own clock.
+    pub fn apply_at(
+        &mut self,
+        committed: Committed,
+        at: NaiveDateTime,
+        items: &mut Vec<Item>,
+        projects: &mut Vec<Project>,
+    ) {
         let Committed { update, saved } = committed;
         match update {
             Update::Pop(count) => self
                 .history
                 .truncate(self.history.len().saturating_sub(count)),
-            Update::Push(entry) => self.history.push(entry),
+            Update::Push { label, inverse } => {
+                self.history.push(history::Entry { label, inverse, at })
+            }
             Update::Unchanged => {}
         }
         saved.update(items, projects);
     }
 
     // Called after a successful autosave, before replacing the displayed values.
-    // Consecutive saves in one editor session share the first inverse.
-    fn record_document(&mut self, item: &Item, slot: Option<usize>) -> usize {
-        if slot != Some(self.history.len()) {
+    // Consecutive saves in one editor session share the first inverse and show
+    // the time of the latest one.
+    fn record_document(&mut self, item: &Item, slot: Option<usize>, at: NaiveDateTime) -> usize {
+        if slot == Some(self.history.len())
+            && let Some(entry) = self.history.last_mut()
+        {
+            entry.at = at;
+        } else {
             self.history.push(history::Entry {
                 label: format!("Edited · {}", item.title),
                 inverse: Change::Details(
@@ -140,6 +166,7 @@ impl Commands {
                     item.notes.clone(),
                     item.tags.clone(),
                 ),
+                at,
             });
         }
         self.history.len()

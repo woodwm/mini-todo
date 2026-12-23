@@ -190,3 +190,48 @@ fn picker_previews_cancels_and_confirms_a_range() {
         assert!(b.db.load_period_notes().unwrap().is_empty());
     });
 }
+
+#[core::prelude::v1::test]
+fn times_stay_inside_a_narrow_panel_beside_long_titles() {
+    let dir = tempfile::tempdir().unwrap();
+    let day = today_date();
+    let db = Workspace::open(dir.path(), true, day).unwrap();
+    let items = db.load().unwrap();
+    let mut app = TestAppContext::single();
+    app.update(gpui_kit::init);
+    let (board, cx) = app.add_window_view(|w, cx| Board::new(db, items, vec![], true, w, cx));
+    cx.simulate_resize(size(px(480.), px(440.)));
+    board.update(cx, |b, _| {
+        let long = Change::Create {
+            title: "A very long title that cannot fit ".repeat(8),
+            place: Placement::new(Horizon::Today, day),
+            parent: None,
+            schedule: Schedule::default(),
+            project: None,
+        };
+        // The second change is from today and the first from the day before.
+        for (change, date) in [(long.clone(), day - Duration::days(1)), (long, day)] {
+            let op = PreparedCommand::new(change, &b.items, &b.projects, day);
+            let at = date.and_hms_opt(14, 32, 0).unwrap();
+            b.commands
+                .apply_at(b.db.execute(op).unwrap(), at, &mut b.items, &mut b.projects);
+        }
+    });
+    let draw = |cx: &mut VisualTestContext| cx.update(|w, cx| w.draw(cx).clear(cx));
+    draw(cx);
+    let button = cx.debug_bounds("undo-history").unwrap().center();
+    cx.simulate_click(button, Modifiers::default());
+    draw(cx);
+    let panel = cx.debug_bounds("property-panel").unwrap();
+    assert!(panel.left() >= px(0.) && panel.right() <= px(480.));
+    let rows = ["undo-row-0", "undo-row-1"].map(|id| cx.debug_bounds(id).unwrap());
+    let times = ["undo-time-0", "undo-time-1"].map(|id| cx.debug_bounds(id).unwrap());
+    for (row, time) in rows.into_iter().zip(times) {
+        assert!(time.size.width > px(0.) && time.size.height > px(0.));
+        assert!(time.left() > row.left() && time.right() <= row.right());
+        assert!(row.right() <= panel.right());
+    }
+    // Times share a right edge, and the dated one is wider.
+    assert_eq!(times[0].right(), times[1].right());
+    assert!(times[1].size.width > times[0].size.width);
+}

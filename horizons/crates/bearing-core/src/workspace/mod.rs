@@ -106,9 +106,10 @@ impl Workspace {
         save: &DocumentSave,
         commands: &mut Commands,
         items: &mut [Item],
+        at: chrono::NaiveDateTime,
     ) -> Result<()> {
         session
-            .finish(save, &self.db, commands, items)
+            .finish(save, &self.db, commands, items, at)
             .map_err(WorkspaceError::storage)
     }
     // Include trashed tasks so restore retains their reminders.

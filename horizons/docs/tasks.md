@@ -72,7 +72,7 @@ Cmd-click task titles to select several tasks. Shift-click to select a range in 
 
 ## Undo history
 
-Click **Undo** in the toolbar to see this session’s changes, newest first. Select a row to highlight that change and everything newer. Check the count, then confirm to undo the highlighted changes together. Use ↑ and ↓ to select, Return to confirm or Escape to cancel. A bulk action counts as one change. Restoring a backup or quitting clears history.
+Click **Undo** in the toolbar to see this session’s changes, newest first. Each row shows when you made the change, with the date if it was an earlier day. Typing in one task is a single change and shows its latest save. Select a row to highlight that change and everything newer. Check the count, then confirm to undo the highlighted changes together. Use ↑ and ↓ to select, Return to confirm or Escape to cancel. A bulk action counts as one change. Restoring a backup or quitting clears history.
 
 On the board, **Cmd/Ctrl+Z** still undoes just the latest change. In a text field it edits the field’s own history.
 
