@@ -67,7 +67,8 @@ impl Board {
         cx: &mut Context<Self>,
     ) -> Div {
         let scale = self.page.calendar_scale();
-        // Reserve space for the longest labels, including cross-year week ranges.
+        // Reserve space for the longest labels, including cross-year week ranges. This is
+        // only a floor: a label that needs more gets it while the header has room.
         let label_width = font_size
             * match scale {
                 Horizon::Today => 8.5,
@@ -129,10 +130,9 @@ impl Board {
                     ))
                     .aria_expanded(matches!(self.editors.panel, Some(Panel::DatePicker)))
                     .flex()
-                    .items_center()
+                    .flex_col()
+                    .justify_center()
                     .min_w_0()
-                    .w(px(label_width))
-                    .gap_1()
                     .px_1()
                     .h(px(font_size + 10.))
                     .rounded_md()
@@ -140,14 +140,24 @@ impl Board {
                     .hover(move |s| s.bg(p.wash))
                     .child(
                         div()
-                            .font_family("Georgia")
-                            .text_size(px(font_size))
-                            .line_height(px(font_size + 6.))
+                            .flex()
+                            .items_center()
                             .min_w_0()
-                            .truncate()
-                            .child(label),
+                            .gap_1()
+                            .child(
+                                div()
+                                    .debug_selector(|| "period-heading-label".into())
+                                    .font_family("Georgia")
+                                    .text_size(px(font_size))
+                                    .line_height(px(font_size + 6.))
+                                    .min_w_0()
+                                    .truncate()
+                                    .child(label),
+                            )
+                            .child(icon("chevron-down", p.muted).size(px(12.))),
                     )
-                    .child(icon("chevron-down", p.muted).size(px(12.)))
+                    // Holds the reserved width, less the padding, and gives way when narrow.
+                    .child(div().w(px(label_width - 8.)).max_w_full())
                     .on_click(cx.listener(|b, e: &ClickEvent, _, cx| {
                         b.open(Panel::DatePicker, e.position(), cx)
                     })),
@@ -202,7 +212,12 @@ fn heading_picker_selects_dates_across_months_and_scales() {
             assert!(b.editors.panel.is_none());
             assert_eq!(b.periods, [b.selected; 5]);
         });
-        assert_eq!(cx.debug_bounds("period-heading").unwrap(), heading);
+        // A longer label may widen the heading, but must not move it.
+        let moved = cx.debug_bounds("period-heading").unwrap();
+        assert_eq!(
+            (moved.origin, moved.size.height),
+            (heading.origin, heading.size.height)
+        );
         assert_eq!(cx.debug_bounds("period-current").unwrap(), current);
         cx.simulate_click(current.center(), Modifiers::default());
         draw(cx);
@@ -237,4 +252,56 @@ fn heading_picker_selects_dates_across_months_and_scales() {
         assert_eq!(b.selected, start);
         assert!(b.editors.panel.is_none());
     });
+}
+
+#[cfg(all(test, debug_assertions, target_os = "macos", feature = "preview"))]
+#[::core::prelude::v1::test]
+fn headings_show_in_full_when_there_is_room_and_shrink_when_there_is_not() {
+    let root = tempfile::tempdir().unwrap();
+    let db = Workspace::open(root.path(), true, today_date()).unwrap();
+    let (items, projects) = db.read_snapshot(true).unwrap();
+    let mut app = TestAppContext::single();
+    app.update(gpui_kit::init);
+    let (board, cx) = app.add_window_view(|w, cx| Board::new(db, items, projects, true, w, cx));
+    // Another year, so that day and week labels spell it out, and a week that crosses years.
+    let date = NaiveDate::from_ymd_opt(2031, 1, 1).unwrap();
+    let pages = [
+        (Page::Day, planning::day_label(date, today_date())),
+        (Page::Week, "30 Dec 2030 – 5 Jan 2031".into()),
+        (Page::CalendarGrid, date.format("%b %Y").to_string()),
+        (Page::Month, date.format("%B %Y").to_string()),
+        (Page::Year, "2031".into()),
+    ];
+    // The label's laid-out and natural widths, and the right edge of the whole button.
+    let mut measure = |page, label: &str, width| {
+        cx.simulate_resize(size(px(width), px(680.)));
+        board.update(cx, |b, cx| {
+            b.page = page;
+            b.selected = date;
+            cx.notify();
+        });
+        cx.update(|w, cx| w.draw(cx).clear(cx));
+        let shown = cx.debug_bounds("period-heading-label").unwrap().size;
+        let natural = cx.update(|w, _| {
+            let run = w.text_style().to_run(label.len());
+            let font_size = shown.height - px(6.);
+            let label = label.to_owned().into();
+            w.text_system()
+                .shape_line(label, font_size, &[run], None)
+                .width
+        });
+        let right = cx.debug_bounds("period-heading").unwrap().right();
+        (shown.width, natural, right)
+    };
+    for (page, label) in &pages {
+        for width in [1180., 560.] {
+            let (shown, natural, _) = measure(*page, label, width);
+            assert!(
+                shown >= natural,
+                "{label} at {width}: {shown:?} < {natural:?}"
+            );
+        }
+    }
+    let (shown, natural, right) = measure(Page::Week, &pages[1].1, 400.);
+    assert!(shown < natural && right <= px(400.), "{shown:?} {right:?}");
 }
