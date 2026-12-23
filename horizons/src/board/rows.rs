@@ -1,5 +1,8 @@
 use super::*;
 
+mod content;
+use content::{RowContent, Waiting, row_content};
+
 pub(super) fn subtask_progress(done: usize, total: usize) -> String {
     let noun = if total == 1 { "subtask" } else { "subtasks" };
     format!("{done} of {total} {noun}")
@@ -97,27 +100,28 @@ impl Board {
     }
 
     fn task_row(&self, item: &Item, p: Palette, cx: Option<&Context<Self>>) -> Div {
-        let (id, lane) = (item.id, item.lane);
-        let (done, total) = item.progress;
-        let focus_list = self.page == Page::Inbox;
-        // A waiting task reads on one line: title, board, then why it waits.
-        let waiting = focus_list && !item.done;
-        let count_only = focus_list || matches!(self.page, Page::Project(_));
-        let grouped_deadline = self.page == Page::Agenda
-            && item.deadline.is_some()
-            && item.deadline == agenda::next_date(item);
-        let project = item
-            .project
-            .filter(|_| !matches!(self.page, Page::Project(_)))
-            .map(|id| self.project_name(id))
-            .filter(|name| !name.is_empty());
-        let current = lane.start(today_date());
+        let id = item.id;
+        let RowContent {
+            waiting,
+            deadline,
+            schedule,
+            period,
+            project,
+            parent,
+            subtasks,
+            gutter,
+            sortable,
+            handle,
+            flush_right,
+        } = row_content(
+            item,
+            self.page,
+            today_date(),
+            item.project.map(|id| self.project_name(id)),
+            self.editors.panel.is_some(),
+        );
         let selected = cx.is_some()
             && matches!(self.editors.inspector.as_ref().or(self.editors.panel.as_ref()), Some(Panel::Inspect(i, _)) if *i == id);
-        let show_reorder = matches!(
-            self.page,
-            Page::Agenda | Page::Inbox | Page::Project(_) | Page::Horizons
-        );
         let layout = cx.map(|_| planning::RowDragLayout::default());
         let controls = layout.as_ref().zip(cx);
         div()
@@ -129,22 +133,15 @@ impl Board {
             .gap_1()
             .py_1()
             .px_1()
-            .when(self.page == Page::Horizons, |s| s.pr_0())
+            .when(flush_right, |s| s.pr_0())
             .rounded_md()
             .when(selected, |s| s.bg(p.wash))
             .when_some(controls, |row, (layout, cx)| {
-                row.child(Self::measure_drag_row(
-                    id,
-                    layout,
-                    show_reorder && !item.done,
-                    cx,
-                ))
+                row.child(Self::measure_drag_row(id, layout, sortable, cx))
             })
-            .when(show_reorder, |row| {
+            .when(gutter, |row| {
                 // Keep the handle inside the gutter, without an extra flex gap.
-                let sorted = (self.page == Page::Inbox && item.overdue(today_date()))
-                    || (self.page == Page::Horizons && item.schedule.block.is_some());
-                row.pl_4().when(!item.done && !sorted, |row| {
+                row.pl_4().when(handle, |row| {
                     if let Some((layout, cx)) = controls {
                         self.reorder_row(row, id, p, layout, cx)
                     } else {
@@ -163,10 +160,9 @@ impl Board {
                     .py(px(3.))
                     .rounded_md()
                     .map(|s| {
-                        if !waiting {
+                        let Some(Waiting { project, since }) = waiting else {
                             return s.child(ui::task_title(item, p));
-                        }
-                        let (when, missed) = backlog::waiting_since(item, today_date());
+                        };
                         s.child(
                             div()
                                 .flex()
@@ -182,7 +178,7 @@ impl Board {
                                             .child(name.to_string()),
                                     )
                                 })
-                                .when(!when.is_empty(), |s| {
+                                .when_some(since, |s, (when, missed)| {
                                     s.child(
                                         div()
                                             .flex_shrink_0()
@@ -193,99 +189,53 @@ impl Board {
                                 }),
                         )
                     })
-                    .when_some(item.deadline.filter(|_| !waiting), |s, day| {
+                    .when_some(deadline, |s, line| {
                         s.child(
                             div()
                                 .text_xs()
-                                .text_color(if day <= today_date() {
-                                    p.accent
-                                } else {
-                                    p.muted
-                                })
-                                .when(grouped_deadline, |s| s.truncate())
-                                .child(if grouped_deadline {
-                                    project.map_or_else(
-                                        || "Deadline".to_string(),
-                                        |name| format!("Deadline  ·  {name}"),
-                                    )
-                                } else {
-                                    format!("Due: {}", planning::day_label(day, today_date()))
-                                }),
+                                .text_color(if line.urgent { p.accent } else { p.muted })
+                                .when(line.truncate, |s| s.truncate())
+                                .child(line.text),
                         )
                     })
-                    .when(!waiting && item.schedule != Schedule::default(), |s| {
+                    .when_some(schedule, |s, line| {
                         s.child(
                             div()
                                 .text_xs()
-                                .text_color(
-                                    if matches!(
-                                        self.page,
-                                        Page::Week | Page::Horizons | Page::CalendarGrid
-                                    ) {
-                                        p.muted
-                                    } else {
-                                        p.accent
-                                    },
-                                )
-                                .child(if item.schedule.extra_days > 0 {
-                                    planning::item_when(item, today_date())
-                                } else {
-                                    hours::summary(item.schedule)
-                                }),
+                                .text_color(if line.emphasized { p.accent } else { p.muted })
+                                .child(line.text),
                         )
                     })
-                    .when(
-                        !waiting
-                            && item.schedule.extra_days == 0
-                            && !(self.page == Page::CalendarGrid && self.editors.panel.is_none())
-                            && ((self.page != Page::Horizons
-                                && !self.page.is_planner()
-                                && item.period != current
-                                && !(self.page == Page::Agenda
-                                    && item.lane == Horizon::Today
-                                    && item
-                                        .deadline
-                                        .is_none_or(|deadline| item.period <= Some(deadline))))
-                                || (matches!(self.page, Page::Project(_))
-                                    && item.period.is_some())),
-                        |s| {
-                            let label = planning::when_label(item.lane, item.period, today_date());
-                            s.child(div().text_xs().text_color(p.muted).child(label))
-                        },
-                    )
-                    .when_some(
-                        project.filter(|_| !grouped_deadline && !waiting),
-                        |s, name| {
-                            s.child(
-                                div()
-                                    .text_xs()
-                                    .text_color(p.muted)
-                                    .truncate()
-                                    .child(name.to_string()),
-                            )
-                        },
-                    )
-                    .when_some(
-                        item.parent.filter(|_| focus_list && !waiting),
-                        |s, parent| {
-                            let link = div()
+                    .when_some(period, |s, label| {
+                        s.child(div().text_xs().text_color(p.muted).child(label))
+                    })
+                    .when_some(project, |s, name| {
+                        s.child(
+                            div()
                                 .text_xs()
-                                .text_color(p.accent)
+                                .text_color(p.muted)
                                 .truncate()
-                                .child(format!("↗ {}", self.item(parent).title));
-                            s.child(match cx {
-                                Some(cx) => link
-                                    .id(("goal", id as u64))
-                                    .on_click(cx.listener(move |b, e: &ClickEvent, _, cx| {
-                                        cx.stop_propagation();
-                                        b.open(Panel::Inspect(parent, None), e.position(), cx)
-                                    }))
-                                    .into_any_element(),
-                                None => link.into_any_element(),
-                            })
-                        },
-                    )
-                    .when(total > 0, |s| {
+                                .child(name.to_string()),
+                        )
+                    })
+                    .when_some(parent, |s, parent| {
+                        let link = div()
+                            .text_xs()
+                            .text_color(p.accent)
+                            .truncate()
+                            .child(format!("↗ {}", self.item(parent).title));
+                        s.child(match cx {
+                            Some(cx) => link
+                                .id(("goal", id as u64))
+                                .on_click(cx.listener(move |b, e: &ClickEvent, _, cx| {
+                                    cx.stop_propagation();
+                                    b.open(Panel::Inspect(parent, None), e.position(), cx)
+                                }))
+                                .into_any_element(),
+                            None => link.into_any_element(),
+                        })
+                    })
+                    .when_some(subtasks, |s, subtasks| {
                         s.child(
                             div()
                                 .flex()
@@ -294,37 +244,18 @@ impl Board {
                                 .mt_1()
                                 .text_size(px(11.))
                                 .text_color(p.muted)
-                                .when(
-                                    !count_only
-                                        && !matches!(
-                                            (self.page, lane),
-                                            (Page::Horizons, _)
-                                                | (Page::Week, Horizon::Week)
-                                                | (Page::Month, Horizon::Month | Horizon::Week)
-                                                | (Page::Year, Horizon::Year | Horizon::Month)
-                                        ),
-                                    |s| {
-                                        s.child(
+                                .when_some(subtasks.bar, |s, share| {
+                                    s.child(
+                                        div().w(px(40.)).h(px(4.)).rounded_full().bg(p.line).child(
                                             div()
-                                                .w(px(40.))
-                                                .h(px(4.))
+                                                .h_full()
                                                 .rounded_full()
-                                                .bg(p.line)
-                                                .child(
-                                                    div()
-                                                        .h_full()
-                                                        .rounded_full()
-                                                        .bg(p.accent)
-                                                        .w(relative(done as f32 / total as f32)),
-                                                ),
-                                        )
-                                    },
-                                )
-                                .child(if count_only {
-                                    subtask_progress(done, total)
-                                } else {
-                                    format!("{done} of {total}")
-                                }),
+                                                .bg(p.accent)
+                                                .w(relative(share)),
+                                        ),
+                                    )
+                                })
+                                .child(subtasks.label),
                         )
                     })
                     .map(|body| {
