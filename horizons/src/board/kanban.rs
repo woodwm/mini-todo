@@ -230,7 +230,7 @@ impl Board {
                 let body = if deadline {
                     body.child(self.deadline_editor(field, p, cx))
                 } else {
-                    body.child(ui::field(field, self.busy(), p))
+                    body.child(ui::named_field(field, "Column name", self.busy(), p))
                 }
                 .when_some(self.error.clone(), |s, e| {
                     let line = div().text_detail().text_color(p.accent);
@@ -715,7 +715,7 @@ impl Board {
         let add = if self.active_column(board) == Some(ColumnId(col)) {
             div()
                 .mb_2()
-                .child(ui::field(&self.capture, self.busy(), p))
+                .child(ui::named_field(&self.capture, "Task title", self.busy(), p))
                 .into_any_element()
         } else {
             div()

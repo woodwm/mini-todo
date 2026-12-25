@@ -565,7 +565,8 @@ impl Board {
                     ),
             )
             .child(
-                ui::field(&list.query, false, p).capture_key_down(cx.listener(Self::choose_keys)),
+                ui::named_field(&list.query, "Search Backlog", false, p)
+                    .capture_key_down(cx.listener(Self::choose_keys)),
             )
             .child(
                 ui::segments(p)

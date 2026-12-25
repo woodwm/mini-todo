@@ -53,12 +53,12 @@ impl Board {
             .items_center()
             .gap_2()
             .mb_3()
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .child(ui::field(&self.capture, false, p)),
-            )
+            .child(div().flex_1().min_w_0().child(ui::named_field(
+                &self.capture,
+                "Task title",
+                false,
+                p,
+            )))
             .child(
                 ui::secondary("capture", "Add", p)
                     .bg(p.wash)
@@ -110,7 +110,7 @@ impl Board {
                     });
                 }))
                 .py_1()
-                .child(ui::field(&self.capture, false, p))
+                .child(ui::named_field(&self.capture, "Task title", false, p))
                 // Inside this element, so choosing does not count as clicking away.
                 .when_some(self.choose_under(place), |s, date| {
                     s.child(div().flex().child(self.choose_link(
