@@ -588,6 +588,8 @@ impl Board {
             .child(
                 div()
                     .id("board-chooser")
+                    .role(Role::Dialog)
+                    .aria_label(heading)
                     .w(width)
                     .h(layout.height)
                     .debug_selector(|| "board-chooser".into())

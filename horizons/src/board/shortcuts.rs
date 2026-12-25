@@ -79,6 +79,8 @@ impl Board {
         let card =
             div()
                 .id("shortcut-help")
+                .role(Role::Dialog)
+                .aria_label("Keyboard shortcuts")
                 .debug_selector(|| "shortcut-help".into())
                 .absolute()
                 .right(px(16.))
