@@ -14,6 +14,12 @@ export function element(name, className, ...content) {
   return node;
 }
 
+/** A state such as aria-current, which an empty value leaves off. A false `value` removes it. */
+export function mark(node, name, value) {
+  if (value) node.setAttribute(name, value);
+  else node.removeAttribute(name);
+}
+
 export function button(className, label, action) {
   const node = element("button", className, label);
   node.type = "button";

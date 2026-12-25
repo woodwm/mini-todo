@@ -3,7 +3,7 @@
 import { all, project } from "./model.js";
 import { markEnds, movers, nameMovers, placed, sortable } from "./drag.js";
 import { edit, state } from "./store.js";
-import { $, act, ask, button, element, go, iconButton, toast } from "./ui.js";
+import { $, act, ask, button, element, go, iconButton, mark, toast } from "./ui.js";
 
 // Column::color is an index into these. Any other index means no colour.
 const NAMES = ["Slate", "Gold", "Violet", "Blue", "Green", "Coral"];
@@ -41,7 +41,7 @@ function textField(id, text) {
     complain(sentence) {
       problem.textContent = sentence;
       problem.hidden = !sentence;
-      input.toggleAttribute("aria-invalid", Boolean(sentence));
+      mark(input, "aria-invalid", sentence && "true");
     },
   };
 }

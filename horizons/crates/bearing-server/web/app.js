@@ -17,7 +17,7 @@ import { askToSignOut, keepFiles, showConnection } from "./offline.js";
 import { search } from "./search.js";
 import { connection, edit, isLoaded, refresh, signIn, state, subscribe } from "./store.js";
 import { task } from "./task.js";
-import { $, element, replace, showCapture, toast } from "./ui.js";
+import { $, element, mark, replace, showCapture, toast } from "./ui.js";
 
 const VIEWS = { day, backlog: later, horizons, calendar, boards, search, task };
 const REFRESH = 30_000;
@@ -63,7 +63,7 @@ function show() {
   for (const tool of tools) tool.dataset.key ??= tool.getAttribute("aria-label") ?? tool.textContent;
   replace($("tools"), ...tools);
   for (const link of document.querySelectorAll("#tabs a")) {
-    link.toggleAttribute("aria-current", link.dataset.view === name);
+    mark(link, "aria-current", link.dataset.view === name && "page");
   }
   $("backlog-count").textContent = backlog(state()).length || "";
   showCapture(view.capture?.(params) ?? null);

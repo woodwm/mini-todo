@@ -6,7 +6,7 @@ import { all, inline, named, project, short } from "./model.js";
 import { markEnds, movers, placed, sortable } from "./drag.js";
 import { period } from "./periods.js";
 import { state } from "./store.js";
-import { $, act, button, checkbox, element, go, icon, iconButton, keepFocus, place as putTask, replace, showCapture } from "./ui.js";
+import { $, act, button, checkbox, element, go, icon, iconButton, keepFocus, mark, place as putTask, replace, showCapture } from "./ui.js";
 
 // COLORS in kanban.rs. Any other index means no colour.
 const COLORS = ["#8492a6", "#b69a6b", "#9c8dad", "#7797a9", "#769989", "#b88376"];
@@ -263,7 +263,7 @@ function one(container, id) {
     for (const jump of jumps.children) {
       const here = jump.dataset.column === current;
       if (here === jump.hasAttribute("aria-current")) continue;
-      jump.toggleAttribute("aria-current", here);
+      mark(jump, "aria-current", here && "true");
       if (here) jumps.scrollLeft = jump.offsetLeft - (jumps.clientWidth - jump.offsetWidth) / 2;
     }
     // app.js only sets this when the planner or the page changes.
