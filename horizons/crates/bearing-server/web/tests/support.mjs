@@ -1,6 +1,6 @@
 // A server, a network and a browser to try the page's outbox with.
 import { createHash } from "node:crypto";
-import { apply, Refused } from "../edits.js";
+import { apply, Refused, reordered, withColumns } from "../edits.js";
 import { empty } from "../model.js";
 import { createOutbox } from "../outbox.js";
 import { memory } from "../storage.js";
@@ -37,7 +37,10 @@ const FIELDS = {
   assign_task: ["board"],
   set_parent: ["parent"],
   create_task: ["title"],
+  order_tasks: ["order"],
+  delete_task: ["removed"],
 };
+const BOARD_FIELDS = { create_project: ["name", "columns"], rename_project: ["name"], delete_project: ["name"], set_columns: ["columns"] };
 
 class Refusal extends Error {
   constructor(status, code) {
@@ -80,8 +83,20 @@ export class Server {
       for (const field of fields) times[field] = at;
       this.times.set(id, times);
     }
-    const projects = next.projects.map((board) => (boards.has(board.id) ? { ...board, revision } : board));
+    for (const [id, old] of before.tasks) if (!next.tasks.has(id)) boards.add(old.project_id);
+    const projects = next.projects.map((board) => {
+      const old = before.projects.find(({ id }) => id === board.id);
+      const edited = !old || JSON.stringify({ ...old, revision: "" }) !== JSON.stringify({ ...board, revision: "" });
+      return edited || boards.has(board.id) ? { ...board, revision } : board;
+    });
     this.planner = { ...next, projects };
+  }
+
+  /** Note when a board was edited, like `adopt` does for tasks. */
+  edited(id, op, at) {
+    const times = this.times.get(`board ${id}`) ?? {};
+    for (const field of BOARD_FIELDS[op]) times[field] = at;
+    this.times.set(`board ${id}`, times);
   }
 
   board(id, columns = ["0", "1"]) {
@@ -93,6 +108,13 @@ export class Server {
   elsewhere(change, id, at = this.time()) {
     const edit = { id, change, base: { notes: this.planner.tasks.get(id)?.notes }, day: day(at), next: this.occurrence(id) };
     this.adopt(apply(this.planner, edit), at, FIELDS[change.op]);
+  }
+
+  /** What another device did to a board. */
+  board_elsewhere(change, id, at = this.time()) {
+    const op = change.op.endsWith("_project") ? change.op : "set_columns";
+    this.adopt(apply(this.planner, { id, board: true, change }), at, []);
+    this.edited(id, op, at);
   }
 
   remove(id) {
@@ -133,7 +155,7 @@ export class Server {
     if (session.key !== this.key) throw new Refusal(401);
     const routes = {
       "/api/planner": () => this.answer(url.searchParams),
-      "/api/edited": () => this.times.get(url.searchParams.get("task")) ?? {},
+      "/api/edited": () => this.times.get(url.searchParams.get("task") ?? `board ${url.searchParams.get("project")}`) ?? {},
       "/api/apply": () => this.apply(body),
       "/api/undo": () => this.undo(body.change),
     };
@@ -168,41 +190,67 @@ export class Server {
       if (receipt.request !== JSON.stringify(request)) throw new Refusal(409, "idempotency_conflict");
       return { ...receipt.result, status: receipt.undone ? "undone" : "already_applied", replayed: true };
     }
-    const [{ target, parent, project, ...change }] = request.operations;
-    for (const wanted of [target, parent].filter(Boolean)) {
-      const task = this.planner.tasks.get(wanted.id);
-      if (!task) throw new Refusal(410, "task_not_found");
-      if (task.revision !== wanted.expected_revision) throw new Refusal(409, "revision_conflict");
+    for (const { target, parent, project } of request.operations) {
+      for (const wanted of [target, parent].filter(Boolean)) {
+        const task = this.planner.tasks.get(wanted.id);
+        if (!task) throw new Refusal(410, "task_not_found");
+        if (task.revision !== wanted.expected_revision) throw new Refusal(409, "revision_conflict");
+      }
+      if (project) {
+        const board = this.planner.projects.find(({ id }) => id === project.id);
+        if (!board) throw new Refusal(410, "project_not_found");
+        if (board.revision !== project.expected_revision) throw new Refusal(409, "revision_conflict");
+      }
     }
-    if (project) {
-      const board = this.planner.projects.find(({ id }) => id === project.id);
-      if (!board) throw new Refusal(410, "project_not_found");
-      if (board.revision !== project.expected_revision) throw new Refusal(409, "revision_conflict");
-    }
-    if (parent !== undefined) change.parent = parent && parent.id;
-    if (project !== undefined) change.project = project && { id: project.id, column: project.column_id };
-    const id = target?.id ?? origin.id;
-    if (!target && this.planner.tasks.has(id)) throw new Refusal(422, "invalid_id");
-    const next = this.occurrence(id);
+    if (request.operations.length > 2) throw new Refusal(422, "batch_limit_exceeded");
     const before = this.planner;
-    let after;
-    try {
-      const base = { notes: before.tasks.get(id)?.notes };
-      after = apply(before, { id, change, base, day: origin.day < day(this.time()) ? origin.day : day(this.time()), next });
-    } catch (error) {
-      if (error instanceof Refused) throw new Refusal(422, error.code);
-      throw error;
-    }
-    const changed = after !== before && JSON.stringify(after.tasks.get(id)) !== JSON.stringify(before.tasks.get(id));
-    const change_set = { id: hex(request.request_id), operations: [{ task_id: id, changed }] };
+    const at = Math.min(origin.at, this.time());
+    const operations = request.operations.map((operation) => this.perform(operation, origin, at));
+    const change_set = { id: hex(request.request_id), operations };
+    const changed = operations.some((operation) => operation.changed);
     if (changed) {
-      this.adopt(after, Math.min(origin.at, this.time()), FIELDS[change.op]);
       this.history.push({ id: change_set.id, before, after: this.planner, receipt: request.request_id });
-      this.applied.push(change);
+      this.applied.push(request.operations[0]);
     }
     const result = { status: changed ? "applied" : "unchanged", change_set };
     this.receipts.set(request.request_id, { request: JSON.stringify(request), result });
     return result;
+  }
+
+  perform({ target, parent, project, ...change }, origin, at) {
+    const before = this.planner;
+    const { op } = change;
+    if (op in BOARD_FIELDS) {
+      const id = project?.id ?? origin.id;
+      if (op === "create_project" && before.projects.some((board) => board.id === id)) throw new Refusal(422, "invalid_id");
+      const after = op === "set_columns" ? withColumns(before, id, change.columns) : apply(before, { id, board: true, change });
+      const changed = JSON.stringify(after.projects) !== JSON.stringify(before.projects);
+      if (changed) {
+        this.adopt(after, at, []);
+        this.edited(id, op, at);
+      }
+      return { project_id: id, changed };
+    }
+    if (parent !== undefined) change.parent = parent && parent.id;
+    if (project !== undefined) change.project = project && { id: project.id, column: project.column_id };
+    const id = target?.id ?? origin.id;
+    if (!target && before.tasks.has(id)) throw new Refusal(422, "invalid_id");
+    const now = day(this.time());
+    let after;
+    try {
+      const base = { notes: before.tasks.get(id)?.notes };
+      if (op === "order_tasks") {
+        if (change.tasks.some((other) => !before.tasks.has(other))) throw new Refusal(410, "task_not_found");
+        after = { ...before, order: reordered(before.order, change.tasks) };
+      } else after = apply(before, { id, change, base, day: origin.day < now ? origin.day : now, next: this.occurrence(id) });
+    } catch (error) {
+      if (error instanceof Refused) throw new Refusal(422, error.code);
+      throw error;
+    }
+    const seen = ({ tasks, order }) => JSON.stringify([tasks.get(id), order]);
+    const changed = seen(after) !== seen(before);
+    if (changed) this.adopt({ ...after, tasks: new Map(after.tasks) }, at, FIELDS[op]);
+    return { task_id: id, changed };
   }
 
   undo(change) {
@@ -310,4 +358,4 @@ export const create = (title, more = {}) => ({ op: "create_task", title, ...more
 export const content = (planner) => planner.order.map((id) => {
   const { revision, ...task } = planner.tasks.get(id);
   return task;
-});
+}).concat(planner.projects.map(({ id, name, columns }) => ({ id, name, columns })));

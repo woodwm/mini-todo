@@ -76,6 +76,13 @@ export function inBacklog(task, today) {
   }
 }
 
+/**
+ * The open tasks of a list that `task` can change places with. A list by time
+ * keeps timed and starred tasks together, so there it is only those like it.
+ */
+export const peers = (tasks, task, timed = true) => tasks.filter((other) => !other.completed
+  && (!timed || (other.block?.start === task.block?.start && other.priority === task.priority)));
+
 const nextDate = (task) => [task.scheduled_start, task.deadline].filter(Boolean).sort()[0] ?? null;
 
 /** agenda::counts_today for a completed task. */

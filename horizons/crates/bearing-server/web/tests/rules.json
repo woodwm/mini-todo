@@ -1,6 +1,14 @@
 {
   "about": "Where a task belongs on some day. Checked by tests/rules.test.mjs and by src/tests/rules.rs.",
   "today": "2026-12-23",
+  "layouts": [
+    [["To do", 0]],
+    [["Ideas", 0], ["Experiments", 1], ["Writing", 2], ["Review", 3], ["Published", 4]],
+    [["To do", 0], ["In progress", 1], ["Review", 2], ["Done", 4]],
+    [["Resources", 0], ["Studying", 1], ["Practising", 2], ["Mastered", 4]],
+    [["Someday", 0], ["Next", 1], ["Doing", 2], ["Done", 4]],
+    [["Wishlist", 0], ["Planning", 1], ["Booked", 2], ["Ready", 4]]
+  ],
   "defaults": {
     "horizon": "inbox", "period_start": null, "scheduled_start": null, "scheduled_end": null,
     "deadline": null, "project_id": null, "completed": false, "completed_on": null

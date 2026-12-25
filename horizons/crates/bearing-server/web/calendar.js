@@ -1,5 +1,5 @@
 // A month of days, and the tasks of the chosen day.
-import { all, between, doneOn, inline, long, named, parse, planned, scheduledOn, shift, startOf } from "./model.js";
+import { all, between, doneOn, inline, long, named, parse, peers, planned, scheduledOn, shift, startOf } from "./model.js";
 import { isDay, shiftMonths } from "./periods.js";
 import { state } from "./store.js";
 import { button, element, iconButton, list, replace } from "./ui.js";
@@ -163,7 +163,7 @@ export const calendar = {
         near.textContent = Math.abs(between(today, date)) <= 1 ? named(date, today) : "";
         back.hidden = date === today;
         const planning = planned(state(), date);
-        replace(open, planning.length ? list(planning) : element("p", "muted empty", "Nothing planned."));
+        replace(open, planning.length ? list(planning, { among: (task) => peers(planned(state(), date), task) }) : element("p", "muted empty", "Nothing planned."));
         const completed = finished(state(), date);
         done.hidden = !completed.length;
         done.firstChild.textContent = `Completed (${completed.length})`;

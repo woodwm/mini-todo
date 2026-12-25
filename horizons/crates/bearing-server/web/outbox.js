@@ -7,8 +7,8 @@
 // - Its request is stored before it is sent and repeated unchanged until the
 //   server answers. The server recognises a repeated request for 30 days.
 // - After that, or after the server was restored, the edit is compared with a
-//   new copy. The page chose the ID of a new task, so it can tell whether the
-//   task is there, and every other edit sets a value that can be compared.
+//   new copy. The page chose the ID of a new task or board, so it can tell
+//   whether it is there, and every other edit sets a value that can be compared.
 // - Two tabs may send the same edit at once. They share the stored request.
 //
 // The environment is replaceable, for tests. See store.js for the real one.
@@ -20,7 +20,7 @@
 //   exclusive(work)   runs in one tab at a time if it can
 //   announce(), listen(call)  tell the other tabs that the storage changed
 //   later(work, ms)   setTimeout
-import { draft, occurrenceId, overlay, prepare, Refused, refersTo } from "./edits.js";
+import { draft, occurrenceId, overlay, prepare, Refused, refersTo, touches } from "./edits.js";
 import { empty, merge } from "./model.js";
 import { isHeld } from "./storage.js";
 import { explain, report, UNKNOWN } from "./words.js";
@@ -42,6 +42,7 @@ class Failure extends Error {
   }
 }
 
+const CREATES = ["create_task", "create_project"];
 const isWaiting = (edit) => !edit.problem && !edit.cancelled;
 
 export function createOutbox(environment) {
@@ -203,13 +204,13 @@ export function createOutbox(environment) {
       return setAside(edit, error.code);
     }
     if (!prepared) return drop(edit);
-    const { operation, contested, lost } = prepared;
+    const { operations, contested, lost } = prepared;
     if (contested) {
-      const times = await call(`/api/edited?${new URLSearchParams({ task: edit.id })}`);
-      if ((times?.[contested] ?? 0) > edit.at) return yieldTo(edit);
+      const times = await call(`/api/edited?${new URLSearchParams({ [edit.board ? "project" : "task"]: edit.id })}`);
+      if (contested.some((field) => (times?.[field] ?? 0) > edit.at)) return yieldTo(edit);
     }
     const { at, day } = edit;
-    const id = edit.change.op === "create_task" ? edit.id : null;
+    const id = CREATES.includes(edit.change.op) ? edit.id : null;
     const request = {
       offset: environment.offset(),
       origin: { at, day, id },
@@ -218,7 +219,7 @@ export function createOutbox(environment) {
         // The server's time, because the server refuses one that is ahead.
         request_id: `${meta.now}-${environment.random()}`,
         generation: copy.generation,
-        operations: [operation],
+        operations,
       },
     };
     return save((stored) => {
@@ -247,16 +248,16 @@ export function createOutbox(environment) {
       if (!(error instanceof Failure) || !error.refused) throw error;
       return answerRefusal(edit, error, attempts);
     }
-    const [done] = result?.change_set?.operations ?? [];
-    if (!done) throw new Failure(0);
-    const undoable = done.changed && result.status !== "undone";
+    const done = result?.change_set?.operations ?? [];
+    if (!done.length) throw new Failure(0);
+    const undoable = done.some(({ changed }) => changed) && result.status !== "undone";
     const sent = { change: undoable ? result.change_set.id : null, offset: edit.request.offset };
     return save((stored) => {
       const current = find(stored, edit);
       if (!current) return {};
-      const { key, id, next } = edit;
+      const { key, id, board, next } = edit;
       // Undo is only possible for the latest edits.
-      const kept = [...stored.meta.sent.filter((other) => other.key !== key), { ...sent, key, id, next }].slice(-20);
+      const kept = [...stored.meta.sent.filter((other) => other.key !== key), { ...sent, key, id, board, next }].slice(-20);
       return { put: [{ ...current, sent }], meta: { ...stored.meta, sent: kept } };
     });
   }
@@ -395,10 +396,11 @@ export function createOutbox(environment) {
     try {
       const at = stamp();
       const made = { at, day: environment.day(at), key: environment.random() };
-      if (change.op === "create_task") made.id = newId(at);
+      if (CREATES.includes(change.op)) made.id = newId(at);
+      if (change.op === "add_column") change = { ...change, column: newId(at) };
       if (change.op === "set_completion" && change.completed) made.next = await occurrenceId(change.task, environment.digest);
       edit = draft(shown, change, made);
-      if (!edit) return { ok: true, id: change.task, undo: null };
+      if (!edit) return { ok: true, id: change.task ?? change.board, undo: null };
     } catch (error) {
       if (!(error instanceof Refused)) throw error;
       return { ok: false, problem: explain(error.code) };
@@ -426,9 +428,10 @@ export function createOutbox(environment) {
    *   task: ID of the task to change
    *   parent: ID or null
    *   project: { id, column } or null
+   *   board: ID of the board to change, instead of `task`
    *   base: { title, notes } when an editor was opened, if it stayed open for a
    *         while. Without it, text that arrived in the meantime is replaced.
-   * Returns { ok, id, undo, problem }. `id` is the changed or created task,
+   * Returns { ok, id, undo, problem }. `id` is the changed or created task or board,
    * `undo` can be passed to `undo()`, and `problem` is a sentence to show.
    */
   function edit(change) {
@@ -448,7 +451,7 @@ export function createOutbox(environment) {
       const edit = stored.edits.find((edit) => edit.key === key);
       sent = edit ? null : stored.meta.sent.find((edit) => edit.key === key);
       const own = edit ?? sent;
-      const ids = own ? [own.id, own.next].filter(Boolean) : [];
+      const ids = own ? touches(own) : [];
       const later = (other) => isWaiting(other) && other.key !== key && (!edit || other.seq > edit.seq);
       refused = !own || (sent && !sent.change) || stored.edits.some((other) => later(other) && refersTo(other).some((id) => ids.includes(id)));
       if (refused || !edit) return {};

@@ -1,10 +1,11 @@
 // The boards, and one board with its columns side by side. The rules follow
 // kanban.rs: completed cards stay in place, and a subtask on the same board is
-// a card of its own. Boards and columns themselves can only be changed on the desktop.
+// a card of its own. boardform.js changes boards and their columns.
+import { boardForm, newBoard } from "./boardform.js";
 import { all, inline, named, project, short } from "./model.js";
 import { period } from "./periods.js";
 import { state } from "./store.js";
-import { $, act, button, checkbox, element, go, icon, iconButton, replace, showCapture } from "./ui.js";
+import { $, act, button, checkbox, element, go, icon, iconButton, positions, replace, showCapture } from "./ui.js";
 
 // COLORS in kanban.rs. Any other index means no colour.
 const COLORS = ["#8492a6", "#b69a6b", "#9c8dad", "#7797a9", "#769989", "#b88376"];
@@ -62,6 +63,17 @@ export function inView(columns, left, width, current) {
     if (!best || shown(column) > shown(best) + 1) best = column;
   }
   return best?.id ?? null;
+}
+
+/**
+ * The order of a column after dropping `card` at a height. `cards` are the
+ * others in the column, from the top: { id, top, height }.
+ */
+export function dropped(cards, card, y) {
+  const at = cards.findIndex(({ top, height }) => y < top + height / 2);
+  const order = cards.map(({ id }) => id);
+  order.splice(at < 0 ? order.length : at, 0, card);
+  return order;
 }
 
 /** Everything a card shows, so that an unchanged card can stay as it is. */
@@ -132,7 +144,7 @@ function overview(container) {
       });
       replace(container, rows.length
         ? element("ul", "all", ...rows)
-        : element("p", "muted empty", "No boards yet. You can make one in the desktop app."));
+        : element("p", "muted empty", "No boards yet."));
     },
   };
 }
@@ -173,6 +185,19 @@ function one(container, id) {
     await act({ op: "assign_task", task: card, project: { id, column } }, `Moved “${task.title}” to ${to.name}`);
   }
 
+  const cardsOf = (column) => layout(board(), all(state())).columns.find((other) => other.id === column)?.cards ?? [];
+
+  /** Put a card where it was dropped. */
+  async function drop(card, column, order) {
+    const task = state().tasks.get(card);
+    const to = board()?.columns.find((other) => other.id === column);
+    if (!task || !to) return;
+    const here = task.column_id === column;
+    if (here && cardsOf(column).map(({ id: other }) => other).join() === order.join()) return;
+    await act({ op: "place_task", task: card, order, ...(!here && { project: { id, column } }) },
+      `Moved “${task.title}” to ${here ? `position ${order.indexOf(card) + 1}` : to.name}`);
+  }
+
   function openSheet(card) {
     const task = state().tasks.get(card);
     if (!task || !board()) return;
@@ -193,9 +218,9 @@ function one(container, id) {
     });
     sheet.replaceChildren(
       title,
-      element("p", "muted", "Move to…"),
-      element("div", "moves", ...choices),
-      button("quiet close", "Cancel", () => sheet.close()),
+      positions(card, () => (board() ? cardsOf(state().tasks.get(card)?.column_id) : [])),
+      ...(choices.length > 1 || task.column_id === null ? [element("p", "muted", "Move to…"), element("div", "moves", ...choices)] : []),
+      button("quiet close", "Close", () => sheet.close()),
     );
     sheet.showModal();
   }
@@ -214,9 +239,10 @@ function one(container, id) {
         element("span", "name", step.title)));
     }
     const node = element("li", about.completed ? "card finished" : "card", checkbox(task), body);
+    node.dataset.card = card;
     if (about.priority) node.append(icon("star", "star"));
     if (movable) {
-      const move = iconButton("column", `Move ${about.title} to another column`, () => openSheet(card), "square plain");
+      const move = iconButton("column", `Move ${about.title}`, () => openSheet(card), "square plain");
       move.dataset.key = `move ${card}`;
       node.append(move);
     }
@@ -245,20 +271,35 @@ function one(container, id) {
       add.append("Add card");
       add.dataset.key = `add ${column}`;
       scroll.append(add);
-      const accepts = () => dragged !== null && state().tasks.get(dragged)?.column_id !== column;
+      const order = (event) => {
+        const others = [...list.children].map((node) => ({ id: node.dataset.card, node })).filter((other) => other.id !== dragged);
+        const boxes = others.map(({ id: other, node }) => ({ id: other, top: node.getBoundingClientRect().top, height: node.offsetHeight }));
+        return { ids: dropped(boxes, dragged, event.clientY), others };
+      };
+      const clear = () => {
+        section.classList.remove("over");
+        for (const node of list.children) node.classList.remove("before", "after");
+      };
       section.addEventListener("dragover", (event) => {
-        if (!accepts()) return;
+        if (dragged === null) return;
         event.preventDefault();
-        section.classList.add("over");
+        clear();
+        section.classList.toggle("over", state().tasks.get(dragged)?.column_id !== column);
+        // A line shows where the card will be.
+        const { ids, others } = order(event);
+        const at = ids.indexOf(dragged);
+        if (others[at]) others[at].node.classList.add("before");
+        else others.at(-1)?.node.classList.add("after");
       });
       section.addEventListener("dragleave", (event) => {
-        if (!section.contains(event.relatedTarget)) section.classList.remove("over");
+        if (!section.contains(event.relatedTarget)) clear();
       });
+      section.addEventListener("dragend", clear);
       section.addEventListener("drop", (event) => {
-        section.classList.remove("over");
-        if (!accepts()) return;
+        clear();
+        if (dragged === null) return;
         event.preventDefault();
-        moveTo(dragged, column);
+        drop(dragged, column, order(event).ids);
       });
     }
     return { section, heading, scroll, list };
@@ -353,7 +394,7 @@ function one(container, id) {
       arrange(list, column.cards.map((task) => {
         seen.add(task.id);
         const about = face(task, steps.get(task.id), today);
-        const movable = current.columns.length > 1 || column.id === null;
+        const movable = current.columns.length > 1 || column.id === null || column.cards.length > 1;
         const key = JSON.stringify([about, movable]);
         const old = cards.get(task.id);
         if (old?.key === key) return old.node;
@@ -403,13 +444,26 @@ function one(container, id) {
   };
 }
 
+const editing = (params) => params[1] === "edit";
 const chosen = (params) => (params[0] ? project(state(), params[0]) : undefined);
 
 export const boards = {
   pages: true,
-  title: (params) => chosen(params)?.name ?? "Boards",
-  subtitle: (params) => (chosen(params) ? done(tally(state().tasks.values()).get(params[0])) : ""),
-  tools: (params) => (params[0] ? [iconButton("back", "All boards", () => go("boards"))] : []),
-  capture: (params) => (chosen(params) ? capture(chosen(params)) : null),
-  mount: (container, params) => (params[0] ? one(container, params[0]) : overview(container)),
+  title: (params) => (editing(params) ? "Edit board" : chosen(params)?.name ?? "Boards"),
+  subtitle: (params) => (chosen(params) && !editing(params) ? done(tally(state().tasks.values()).get(params[0])) : ""),
+  tools(params) {
+    if (!params[0]) return [button("quiet", "New board", newBoard)];
+    if (editing(params)) return [button("quiet", "Done", () => go(chosen(params) ? `boards/${params[0]}` : "boards"))];
+    return [
+      chosen(params) ? iconButton("edit", "Edit board", () => go(`boards/${params[0]}/edit`)) : null,
+      iconButton("back", "All boards", () => go("boards")),
+    ];
+  },
+  capture: (params) => (chosen(params) && !editing(params) ? capture(chosen(params)) : null),
+  mount(container, params) {
+    if (!params[0]) return overview(container);
+    if (!editing(params)) return one(container, params[0]);
+    const { update, unmount } = boardForm(container, params[0]);
+    return { update: () => update(tint), unmount };
+  },
 };

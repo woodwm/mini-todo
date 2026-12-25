@@ -33,12 +33,37 @@ async function run(seed) {
   };
 
   const someone = (planner) => (planner.order.length ? pick(planner.order) : null);
+  const shuffled = (order, task) => {
+    const some = order.filter((id) => id !== task && chance(0.5));
+    some.splice(below(some.length + 1), 0, task);
+    return some;
+  };
+  async function actOnBoard(page, name) {
+    const board = pick(page.state().projects);
+    const column = board && pick(board.columns);
+    const result = await page.edit(!board ? { op: "create_project", name, style: 0, columns: [{ id: "0", name: "To do", color: 0 }] } : pick([
+      () => ({ op: "create_project", name, style: 0, columns: [{ id: "0", name: "To do", color: 0 }] }),
+      () => ({ op: "rename_project", board: board.id, name }),
+      () => ({ op: "delete_project", board: board.id }),
+      () => ({ op: "add_column", board: board.id, name, color: below(6) }),
+      () => ({ op: "rename_column", board: board.id, column: column.id, name }),
+      () => ({ op: "color_column", board: board.id, column: column.id, color: below(6) }),
+      () => ({ op: "move_column", board: board.id, column: column.id, order: shuffled(board.columns.map(({ id }) => id), column.id) }),
+      () => ({ op: "remove_column", board: board.id, column: column.id }),
+    ])());
+    assert.ok(result.ok || result.problem === "A board needs at least one column." || !page.state().projects.includes(board), result.problem);
+    if (result.ok && result.undo && chance(0.2)) await page.undo(result.undo);
+  }
   async function act(tab) {
     const page = tab.outbox;
     const task = someone(page.state());
     const name = `m${++mark}`;
     if (!task) return page.edit(create("Something"));
+    if (chance(0.2)) return actOnBoard(page, name);
     const change = pick([
+      () => ({ op: "delete_task", task }),
+      () => ({ op: "place_task", task, order: shuffled(page.state().order, task) }),
+      () => ({ op: "place_task", task, order: shuffled(page.state().order, task), project: { id: "9", column: pick(["0", "1"]) } }),
       () => create(name, {
         ...(chance(0.4) && { parent: task }),
         ...(chance(0.3) && { project: { id: "9", column: pick(["0", "1", null]) } }),
@@ -59,7 +84,7 @@ async function run(seed) {
     const result = await page.edit(change);
     if (!result.ok) {
       // A task cannot be its own parent, and the task may just have disappeared.
-      assert.ok(change.op === "set_parent" || !page.state().tasks.has(task), result.problem);
+      assert.ok(change.op === "set_parent" || change.project || !page.state().tasks.has(task), result.problem);
       return;
     }
     if (chance(0.15) && result.undo) {
@@ -67,11 +92,20 @@ async function run(seed) {
       // Whether it was in time or not, the page said so.
       if (undone.ok) return;
     }
+    if (change.op === "delete_task") removed.add(task);
     if (change.op === "create_task") created.set(name, result.id);
     if (change.add_tags) tags.set(name, result.id);
     if (change.notes !== undefined) texts.set(name, result.id);
   }
   function elsewhere() {
+    const board = server.planner.projects.length && pick(server.planner.projects);
+    if (board && chance(0.2)) {
+      return pick([
+        () => server.board_elsewhere({ op: "rename_project", name: `d${++mark}` }, board.id),
+        () => server.board_elsewhere({ op: "rename_column", column: board.columns[0].id, name: `d${++mark}` }, board.id),
+        () => server.board_elsewhere({ op: "delete_project" }, board.id),
+      ])();
+    }
     const task = someone(server.planner);
     if (!task) return;
     if (chance(0.1)) {

@@ -27,6 +27,9 @@ const ICONS = {
   plus: "M12 5v14M5 12h14",
   close: "M6 6l12 12M18 6L6 18",
   star: "M12 3l2.8 5.7 6.2.9-4.5 4.4 1 6.2L12 17.3 6.5 20.2l1-6.2L3 9.6l6.2-.9z",
+  up: "M5 15l7-7 7 7",
+  down: "M5 9l7 7 7-7",
+  edit: "M4 20l1-4L16.5 4.5l3 3L8 19z",
   column: "M5 5v14M9 12h11M15 7l5 5-5 5",
   move: "M4 6h16v14H4zM4 10h16M8 3v4M16 3v4",
 };
@@ -113,7 +116,78 @@ export function details(task, { dated = false, board = true } = {}) {
   return parts.join(" · ");
 }
 
-/** A task in a list. Pressing it opens the task. `periods` are more places to offer for moving it. */
+/**
+ * Buttons that change a task's place among others. They stay in the sheet, so
+ * that several steps are easy. `among` returns the tasks as they are now.
+ */
+export function positions(id, among) {
+  const where = element("p", "muted");
+  where.setAttribute("role", "status");
+  let queue = Promise.resolve();
+  const place = () => {
+    const order = among().map((task) => task.id);
+    return { order, at: order.indexOf(id) };
+  };
+  const move = (to) => {
+    queue = queue.then(async () => {
+      const { order, at } = place();
+      const next = Math.min(Math.max(to(at, order.length - 1), 0), order.length - 1);
+      if (at < 0 || next === at) return;
+      order.splice(next, 0, ...order.splice(at, 1));
+      const { title } = state().tasks.get(id);
+      await act({ op: "place_task", task: id, order }, `Moved “${title}” to position ${next + 1}`);
+      show();
+    });
+  };
+  const steps = [
+    ["Top", "Move to the top", () => 0], ["Up", "Move up", (at) => at - 1],
+    ["Down", "Move down", (at) => at + 1], ["Bottom", "Move to the bottom", (at, last) => last],
+  ].map(([label, name, to]) => {
+    const step = button("", label, () => move(to));
+    step.setAttribute("aria-label", name);
+    return step;
+  });
+  const node = element("div", "order", where, element("div", "steps", ...steps));
+  function show() {
+    const { order, at } = place();
+    node.hidden = at < 0 || order.length < 2;
+    where.textContent = `Position ${at + 1} of ${order.length}`;
+    // Disabling them for real would drop the keyboard's focus.
+    steps.forEach((step, index) => step.setAttribute("aria-disabled", String(index < 2 ? at === 0 : at === order.length - 1)));
+  }
+  show();
+  return node;
+}
+
+/** Ask before something is deleted. Resolves to whether to go on. */
+export function ask({ title, text, action }) {
+  return new Promise((resolve) => {
+    const dialog = element("dialog", "ask");
+    const heading = element("h2", "", title);
+    heading.id = "ask-title";
+    const about = element("p", "muted", text);
+    about.id = "ask-text";
+    dialog.setAttribute("aria-labelledby", heading.id);
+    dialog.setAttribute("aria-describedby", about.id);
+    const answer = (sure) => () => {
+      resolve(sure);
+      dialog.close();
+    };
+    dialog.append(heading, about, element("div", "answers",
+      button("quiet", "Cancel", answer(false)), button("danger", action, answer(true))));
+    dialog.addEventListener("close", () => {
+      resolve(false);
+      dialog.remove();
+    });
+    document.body.append(dialog);
+    dialog.showModal();
+  });
+}
+
+/**
+ * A task in a list. Pressing it opens the task. `periods` are more places to
+ * offer for moving it, and `among` returns the tasks it can change places with.
+ */
 export function row(task, options = {}) {
   const body = button("body", element("span", "name", task.title), () => go(`task/${task.id}`));
   body.dataset.key = `body ${task.id}`;
@@ -127,7 +201,7 @@ export function row(task, options = {}) {
   const item = element("li", task.completed ? "task finished" : "task", checkbox(task), body);
   if (task.priority) item.append(icon("star", "star"));
   if (!task.completed) {
-    const move = iconButton("move", `Move ${task.title}`, () => openMove(task, options.periods), "square plain");
+    const move = iconButton("move", `Move ${task.title}`, () => openMove(task, options), "square plain");
     move.dataset.key = `move ${task.id}`;
     item.append(move);
   }
@@ -151,8 +225,8 @@ async function move(task, plan, where) {
   await act({ op: "set_schedule", task: task.id, schedule: plan }, `Moved “${task.title}” to ${where}`);
 }
 
-/** Ask for another day, week, month or year. `periods` adds others than the current ones, by level. */
-export function openMove(task, periods = {}) {
+/** Ask for another day, week, month or year. The options are those of `row`. */
+export function openMove(task, { periods = {}, among } = {}) {
   const { today } = state();
   $("sheet-title").textContent = task.title;
   $("sheet-detail").textContent = details(task, { dated: true });
@@ -173,6 +247,7 @@ export function openMove(task, periods = {}) {
     choices.push(button("", lasting("Backlog"), () => move(task, { horizon: "inbox" }, "Backlog")));
   }
   $("sheet-moves").replaceChildren(...choices);
+  $("sheet-order").replaceChildren(...(among ? [positions(task.id, () => among(state().tasks.get(task.id) ?? task))] : []));
   $("pick-date").value = task.scheduled_start ?? "";
   // Some phones report a change for every turn of the wheel, so wait for the button.
   $("pick").onsubmit = (event) => {

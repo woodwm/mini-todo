@@ -2,10 +2,10 @@
 //
 // Buttons and lists save at once. Anything typed is a draft until the server
 // has it. Drafts outlive this page, a lost connection and a reload.
-import { between, children, inline, parse, project, shift, startOf } from "./model.js";
+import { between, children, inline, parse, peers, project, shift, startOf } from "./model.js";
 import { step } from "./periods.js";
 import { connection, edit, state, subscribe } from "./store.js";
-import { act, button, details, element, go, icon, iconButton, list, movedTo, replace, toast } from "./ui.js";
+import { act, ask, button, details, element, go, icon, iconButton, list, movedTo, replace, toast } from "./ui.js";
 
 // ---- Rules, following bearing-core ----
 
@@ -455,6 +455,26 @@ function mount(container, [id]) {
     save((task) => ({ op: "set_schedule", schedule: build(task) }), message);
   }
 
+  async function remove() {
+    const { title } = find([id]);
+    const steps = children(state(), id).length;
+    const sure = await ask({
+      title: `Delete “${title}”?`,
+      text: `It moves to the Trash of the desktop app.${steps ? " Linked steps will keep their dates and become independent." : ""}`,
+      action: "Delete task",
+    });
+    if (!sure) return;
+    // Save what was typed first, so that bringing the task back brings it too.
+    flush();
+    await enqueue(async () => {
+      if (!find([id])) return;
+      const result = await act({ op: "delete_task", task: id }, `Deleted “${title}”`);
+      if (!result.ok) return;
+      for (const name of [...Object.keys(FIELDS), "tag"]) drop(slot(id, name));
+      if (redraw === update) back();
+    });
+  }
+
   const parent = element("a", "parent");
 
   // Title, completion and star
@@ -628,7 +648,8 @@ function mount(container, [id]) {
       element("div", "line", labelled("board", "Board", board.select), columnField)),
     element("section", "", labelled("tag", "Tags", tag), known, tags),
     element("section", "", element("h2", "", "Subtasks ", count), steps),
-    element("section", "", element("h2", "", notesLabel), notes.box, typing.notes.trouble));
+    element("section", "", element("h2", "", notesLabel), notes.box, typing.notes.trouble),
+    button("danger", "Delete task", remove));
   const gone = element("div", "gone");
   container.append(page, gone);
 
@@ -724,7 +745,7 @@ function mount(container, [id]) {
 
     const below = children(state(), id);
     count.textContent = below.length ? `${below.filter((one) => one.completed).length} of ${below.length}` : "";
-    replace(steps, below.length ? list(below, { dated: true, board: false }) : element("p", "muted", "No subtasks yet."));
+    replace(steps, below.length ? list(below, { dated: true, board: false, among: (task) => peers(children(state(), id), task, false) }) : element("p", "muted", "No subtasks yet."));
 
     for (const field of Object.values(typing)) field.update(task);
   }

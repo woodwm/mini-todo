@@ -22,13 +22,16 @@
 .view.boards .columns { position: relative; flex: 1; min-height: 0; display: flex; gap: .75rem; margin: 0 -1rem; padding: 0 1rem; overflow-x: auto; overscroll-behavior-x: contain; scroll-snap-type: x mandatory; }
 .view.boards .column { flex: 0 0 calc(100% - 1.5rem); min-width: 0; display: flex; flex-direction: column; border-radius: .75rem; background: var(--wash); scroll-snap-align: center; }
 .view.boards .column.over { background: var(--line); }
-.view.boards .column h2 { flex: none; display: flex; align-items: center; gap: .5rem; padding: .75rem .75rem .5rem; font: 600 1rem/1.4 system-ui, sans-serif; }
+.view.boards .column h2 { flex: none; display: flex; align-items: center; gap: .5rem; padding: .75rem .75rem .25rem; font: 600 1rem/1.4 system-ui, sans-serif; }
 .view.boards .count { color: var(--muted); font-size: .875rem; font-weight: 400; }
-.view.boards .cards { position: relative; flex: 1; min-height: 0; padding: 0 .5rem .5rem; overflow-y: auto; }
+.view.boards .cards { position: relative; flex: 1; min-height: 0; padding: .25rem .5rem .5rem; overflow-y: auto; }
 .view.boards .cards ul { list-style: none; }
 
 /* Cards out of sight cost no layout, so a long column stays smooth. */
 .view.boards .card { display: flex; align-items: flex-start; margin-bottom: .5rem; border: 1px solid var(--line); border-radius: .5rem; background: var(--paper); content-visibility: auto; contain-intrinsic-size: auto 5rem; }
+/* Where a dragged card will be. A shadow, because anything else would be cut off. */
+.view.boards .card.before { box-shadow: 0 -.3rem 0 -.1rem var(--accent); }
+.view.boards .card.after { box-shadow: 0 .3rem 0 -.1rem var(--accent); }
 .view.boards .card :focus-visible { outline-offset: -2px; }
 .view.boards .card .star { align-self: flex-start; margin: .95rem .25rem 0 0; }
 .view.boards .card .square { flex: none; height: 3rem; }
@@ -43,6 +46,20 @@
 .view.boards dialog .moves button { text-align: left; }
 .view.boards dialog .choice .name { flex: 1; min-width: 0; }
 .view.boards dialog .close { width: 100%; }
+
+.view.boards .form { max-width: 32rem; display: grid; gap: 1.5rem; }
+.view.boards .form .danger { justify-self: start; }
+.view.boards .form input { flex: 1; min-width: 0; }
+.view.boards .form select { flex: 1; min-width: 0; min-height: 2.75rem; padding: 0 .5rem; border: 1px solid var(--field); border-radius: .5rem; background: var(--paper); color: inherit; font: inherit; }
+.view.boards .field { display: grid; gap: .25rem; }
+.view.boards .field label, .view.boards .adder label { color: var(--muted); font-size: .875rem; }
+.view.boards .lanes { list-style: none; margin: .5rem 0 1rem; border-top: 1px solid var(--line); }
+.view.boards .lanes li { position: relative; display: grid; gap: .25rem; padding: .75rem 0; border-bottom: 1px solid var(--line); }
+.view.boards .line { display: flex; align-items: center; gap: .5rem; }
+.view.boards .tone { padding-left: 1.1rem; }
+.view.boards .line .square { flex: none; }
+.view.boards .adder { display: flex; flex-wrap: wrap; gap: .25rem .5rem; }
+.view.boards .adder label, .view.boards .adder p { flex-basis: 100%; }
 
 @media (min-width: 40rem) {
   .view.boards .columns { scroll-snap-type: x proximity; }

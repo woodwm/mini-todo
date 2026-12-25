@@ -1,5 +1,5 @@
 // One day, and the backlog.
-import { backlog, finished, inline, long, named, planned, shift } from "./model.js";
+import { backlog, finished, inline, long, named, peers, planned, shift } from "./model.js";
 import { state } from "./store.js";
 import { button, element, go, iconButton, list, replace } from "./ui.js";
 
@@ -33,7 +33,7 @@ export const day = {
       update(params) {
         const date = chosen(params);
         const tasks = planned(state(), date);
-        replace(open, tasks.length ? list(tasks) : element("p", "muted empty", "Nothing planned."));
+        replace(open, tasks.length ? list(tasks, { among: (task) => peers(planned(state(), date), task) }) : element("p", "muted empty", "Nothing planned."));
         const completed = finished(state(), date);
         done.hidden = !completed.length;
         done.firstChild.textContent = `Completed (${completed.length})`;
@@ -51,7 +51,7 @@ export const later = {
     return {
       update() {
         const tasks = backlog(state());
-        replace(container, tasks.length ? list(tasks, { dated: true }) : element("p", "muted empty", "The backlog is empty."));
+        replace(container, tasks.length ? list(tasks, { dated: true, among: (task) => peers(backlog(state()), task, false) }) : element("p", "muted empty", "The backlog is empty."));
       },
     };
   },

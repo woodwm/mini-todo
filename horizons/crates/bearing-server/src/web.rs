@@ -19,7 +19,8 @@ use bearing_core::{
         Actor, ActorKind, Clock, Code, ExecutionContext, MutationPolicy, MutationRequest,
         MutationResult, MutationService, Origin,
     },
-    service::{AccessPolicy, Held, PlannerCopy, QueryContext, TaskId},
+    service::{AccessPolicy, Held, PlannerCopy, ProjectId, QueryContext, TaskId},
+    sync::Kind,
 };
 use chrono::{DateTime, FixedOffset, Utc};
 use serde::{Deserialize, Serialize};
@@ -50,6 +51,7 @@ const FILES: &[(&str, &[u8])] = &[
     ("/calendar.js", include_bytes!("../web/calendar.js")),
     ("/calendar.css", include_bytes!("../web/calendar.css")),
     ("/boards.js", include_bytes!("../web/boards.js")),
+    ("/boardform.js", include_bytes!("../web/boardform.js")),
     ("/boards.css", include_bytes!("../web/boards.css")),
     ("/search.js", include_bytes!("../web/search.js")),
     ("/search.css", include_bytes!("../web/search.css")),
@@ -295,7 +297,13 @@ impl Editors {
                     kind: ActorKind::WebUser,
                 },
                 // Completing a repeating subtask creates one under its parent.
+                // Moving a card and placing it in its new column is one request.
                 policy: MutationPolicy {
+                    allow_batch: true,
+                    max_batch_size: 2,
+                    allow_delete: true,
+                    allow_order: true,
+                    allow_boards: true,
                     allow_reparent: true,
                     allow_note_writes: true,
                     allow_undo: true,
@@ -381,18 +389,23 @@ async fn apply(
 
 #[derive(Deserialize)]
 struct Edited {
-    task: TaskId,
+    task: Option<TaskId>,
+    project: Option<ProjectId>,
 }
 
-/// When each field of a task was last edited. The page asks if a field is not
-/// what the person saw, because the later edit wins.
+/// When each field of a task or board was last edited. The page asks if a field
+/// is not what the person saw, because the later edit wins.
 async fn edited(
     State(planner): Shared,
     Query(query): Query<Edited>,
 ) -> Result<Json<BTreeMap<String, i64>>, Failure> {
     run(planner, move |p| {
-        p.db.sync_edited(query.task.0)
-            .map_err(|_| Code::StorageError)
+        let (kind, id) = match (query.task, query.project) {
+            (Some(TaskId(id)), None) => (Kind::Task, id),
+            (None, Some(ProjectId(id))) => (Kind::Board, id),
+            _ => return Err(Code::InvalidOperation),
+        };
+        p.db.sync_edited(kind, id).map_err(|_| Code::StorageError)
     })
     .await
 }

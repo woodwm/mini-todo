@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { done, face, inView, layout, tally, tint } from "../boards.js";
+import { done, face, inView, layout, tally, tint, dropped } from "../boards.js";
 import { period } from "../periods.js";
 
 const task = (id, fields) => ({
@@ -73,4 +73,12 @@ test("only open cards are late", () => {
   assert.equal(face(task("1", due), undefined, "2027-01-15").late, true);
   assert.equal(face(task("1", { ...due, completed: true }), undefined, "2027-01-15").late, false);
   assert.equal(face(task("1", due), undefined, "2027-01-15").due, "Due yesterday");
+});
+
+test("a dropped card goes before the first one whose middle is lower", () => {
+  const cards = [{ id: "1", top: 0, height: 100 }, { id: "2", top: 110, height: 40 }];
+  assert.deepEqual(dropped(cards, "x", 49), ["x", "1", "2"]);
+  assert.deepEqual(dropped(cards, "x", 51), ["1", "x", "2"]);
+  assert.deepEqual(dropped(cards, "x", 131), ["1", "2", "x"]);
+  assert.deepEqual(dropped([], "x", 5), ["x"]);
 });

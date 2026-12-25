@@ -1,17 +1,18 @@
 // The five levels of the plan: a day, a week, a month, a year and a lifetime.
 // A phone shows one level at a time and a wide window shows all of them.
 // The level marked under the lists is the one the capture bar adds to.
-import { all, backlog, overdue, scheduledOn, startOf } from "./model.js";
+import { all, backlog, overdue, peers, scheduledOn, startOf } from "./model.js";
 import { LEVELS, NAMES, NEAR, dates, heading, inSentence, isDay, schedule, step } from "./periods.js";
 import { state } from "./store.js";
 import { $, button, element, icon, iconButton, list, replace, showCapture } from "./ui.js";
+
+const time = (task) => (task.block ? task.block.start + task.block.end : "99");
 
 /** Placement::shows: what a column of the desktop's overview holds, finished
  *  tasks included. A deadline alone does not put a task in a column. */
 export function tasksOf(state, level, start) {
   if (level !== "day") return all(state).filter((task) => task.horizon === level && task.period_start === start);
   // Timed tasks follow the clock. The others keep their order.
-  const time = (task) => (task.block ? task.block.start + task.block.end : "99");
   return all(state).filter((task) => scheduledOn(task, start)).sort((a, b) => time(a).localeCompare(time(b)));
 }
 
@@ -38,8 +39,12 @@ function read([level, date]) {
   }
 }
 
-function rows(tasks, about = null) {
-  const items = list(tasks, { periods: shown });
+/** The tasks of the same list that `task` can change places with. */
+const near = (level, start) => (task) => tasksOf(state(), level, start)
+  .filter((other) => !other.completed && (level !== "day" || time(other) === time(task)));
+
+function rows(tasks, among, about = null) {
+  const items = list(tasks, { periods: shown, among });
   if (about) [...items.children].forEach((item, index) => item.querySelector(".body").append(element("span", "detail", about(tasks[index]))));
   return items;
 }
@@ -89,11 +94,11 @@ function column(level, { choose, add }) {
 
       const old = current ? earlier(planner, level) : [];
       past.firstChild.textContent = `Review earlier (${old.length})`;
-      replace(past.lastChild, rows(old, (task) => dates(level, task.period_start, today)));
+      replace(past.lastChild, rows(old, (task) => peers(earlier(state(), level), task, false), (task) => dates(level, task.period_start, today)));
       past.hidden = !old.length;
 
       const held = tasksOf(planner, level, start);
-      replace(tasks, held.length ? rows(held) : element("p", "muted empty", "Nothing planned."));
+      replace(tasks, held.length ? rows(held, near(level, start)) : element("p", "muted empty", "Nothing planned."));
       more.setAttribute("aria-label", `Add to ${inSentence(level, start, today)}`);
 
       const undone = level === "day" && current ? backlog(planner) : [];

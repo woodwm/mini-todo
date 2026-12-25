@@ -4,6 +4,9 @@
 const REASONS = {
   task_not_found: "The task is no longer in the planner.",
   project_not_found: "The board is no longer in the planner.",
+  column_not_found: "The column is no longer on the board.",
+  last_column: "A board needs at least one column.",
+  name_taken: "That name is already in use.",
   superseded: "It was changed later on another device, and that change was kept.",
   invalid_parent: "A task cannot be a step of itself.",
   invalid_schedule: "That date or time is not possible.",
@@ -25,6 +28,19 @@ const PARTS = {
   set_priority: "The star",
   assign_task: "The new board",
   set_parent: "The new parent",
+  place_task: "The new place",
+  rename_project: "The new name",
+  rename_column: "The new name",
+  color_column: "The new colour",
+  move_column: "The new place",
+};
+const FAILED = {
+  create_task: "added",
+  create_project: "created",
+  add_column: "added",
+  delete_task: "deleted",
+  delete_project: "deleted",
+  remove_column: "deleted",
 };
 
 function part(change) {
@@ -46,7 +62,7 @@ export function report({ key, title, change, problem }) {
   if (problem === "undo_conflict") sentence = `${name} was already saved and could not be undone.`;
   else if (problem === "lost_parent") sentence = `${name} was added on its own. The task it belonged to is no longer in the planner.`;
   else if (problem === "lost_board") sentence = `${name} was added without a board. The board is no longer in the planner.`;
-  else if (change.op === "create_task") sentence = `${name} was not added. ${reason}`;
+  else if (change.op in FAILED) sentence = `${name} was not ${FAILED[change.op]}. ${reason}`;
   else if (change.op === "set_completion") sentence = `${name} was not ${change.completed ? "completed" : "reopened"}. ${reason}`;
   else sentence = `${part(change)} ${name} ${change.notes !== undefined || change.add_tags ? "were" : "was"} not saved. ${reason}`;
   return { key, sentence, text };

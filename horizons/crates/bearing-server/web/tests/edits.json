@@ -1,5 +1,5 @@
 {
-  "about": "Edits in order and what each does to the planner. Checked by tests/rules.test.mjs with edits.js and by src/tests/rules.rs with the server. `also` is another task that the edit changes.",
+  "about": "Edits in order and what each does to the planner. Checked by tests/rules.test.mjs with edits.js and by src/tests/rules.rs with the server. `also` is another task that the edit changes, `gone` one that is no longer there, `order` how some tasks follow each other, and `boards` every board with its columns. `sent` is what the page sends if that is not the change itself. Revisions are left out.",
   "board": { "id": "50", "columns": ["0", "7"] },
   "steps": [
     { "id": "101", "change": { "op": "create_task", "title": "  Plan trip " },
@@ -45,6 +45,35 @@
     { "id": "102", "change": { "op": "update_task", "title": "   " }, "refused": "invalid_patch" },
     { "id": "102", "change": { "op": "update_task", "add_tags": ["a,b"] }, "refused": "invalid_patch" },
     { "id": "102", "change": { "op": "update_task", "add_tags": ["x"], "remove_tags": ["#X"] }, "refused": "invalid_patch" },
-    { "id": "102", "change": { "op": "set_deadline", "deadline": null }, "task": { "deadline": null } }
+    { "id": "102", "change": { "op": "set_deadline", "deadline": null }, "task": { "deadline": null } },
+    { "id": "104", "change": { "op": "create_task", "title": "Passport", "project": { "id": "50", "column": "0" } }, "task": { "column_id": "0" }, "order": ["102", "103", "104"] },
+    { "id": "105", "change": { "op": "create_task", "title": "Visa", "project": { "id": "50", "column": "7" } }, "task": { "column_id": "7" }, "order": ["104", "105"] },
+    { "id": "105", "change": { "op": "place_task", "order": ["105", "102", "103"] },
+      "sent": [{ "op": "order_tasks", "target": { "id": "105" }, "tasks": ["105", "102", "103"] }], "task": { "column_id": "7" }, "order": ["105", "102", "104", "103"] },
+    { "id": "104", "why": "Tasks in between keep their places.", "change": { "op": "place_task", "order": ["104", "105"], "project": { "id": "50", "column": "7" } },
+      "sent": [{ "op": "assign_task", "target": { "id": "104" }, "project": { "id": "50", "column_id": "7" } }, { "op": "order_tasks", "target": { "id": "104" }, "tasks": ["104", "105"] }],
+      "task": { "column_id": "7" }, "order": ["104", "102", "105", "103"] },
+    { "id": "102", "change": { "op": "place_task", "order": ["102"], "project": { "id": "50", "column": "7" } },
+      "sent": [{ "op": "assign_task", "target": { "id": "102" }, "project": { "id": "50", "column_id": "7" } }], "task": { "column_id": "7" }, "order": ["104", "102", "105", "103"] },
+    { "id": "101", "change": { "op": "delete_task" }, "sent": [{ "op": "delete_task", "target": { "id": "101" } }], "gone": "101", "also": { "id": "102", "parent_id": null } },
+    { "id": "77", "board": true, "change": { "op": "create_project", "name": " Kyoto ", "style": 5, "columns": [{ "id": "0", "name": "To do", "color": 0 }, { "id": "1", "name": "Done", "color": 4 }] },
+      "sent": [{ "op": "create_project", "name": "Kyoto", "style": 5, "columns": [{ "id": "0", "name": "To do", "color": 0 }, { "id": "1", "name": "Done", "color": 4 }] }],
+      "boards": [["Board", ["0", "7"]], ["Kyoto", ["To do", "Done"]]] },
+    { "id": "77", "board": true, "change": { "op": "rename_project", "name": "Athens" }, "sent": [{ "op": "rename_project", "project": { "id": "77" }, "name": "Athens" }],
+      "boards": [["Athens", ["To do", "Done"]], ["Board", ["0", "7"]]] },
+    { "id": "50", "board": true, "change": { "op": "add_column", "column": "9", "name": "Later", "color": 3 },
+      "sent": [{ "op": "set_columns", "project": { "id": "50" }, "columns": [{ "id": "0", "name": "0", "color": 0 }, { "id": "7", "name": "7", "color": 0 }, { "id": "9", "name": "Later", "color": 3 }] }],
+      "boards": [["Athens", ["To do", "Done"]], ["Board", ["0", "7", "Later"]]] },
+    { "id": "50", "board": true, "change": { "op": "move_column", "column": "9", "order": ["9", "0", "7"] },
+      "sent": [{ "op": "set_columns", "project": { "id": "50" }, "columns": [{ "id": "9", "name": "Later", "color": 3 }, { "id": "0", "name": "0", "color": 0 }, { "id": "7", "name": "7", "color": 0 }] }],
+      "boards": [["Athens", ["To do", "Done"]], ["Board", ["Later", "0", "7"]]] },
+    { "id": "50", "board": true, "change": { "op": "rename_column", "column": "0", "name": "Now" },
+      "sent": [{ "op": "set_columns", "project": { "id": "50" }, "columns": [{ "id": "9", "name": "Later", "color": 3 }, { "id": "0", "name": "Now", "color": 0 }, { "id": "7", "name": "7", "color": 0 }] }],
+      "boards": [["Athens", ["To do", "Done"]], ["Board", ["Later", "Now", "7"]]] },
+    { "id": "50", "board": true, "why": "Its cards move to the first column.", "change": { "op": "remove_column", "column": "7" },
+      "sent": [{ "op": "set_columns", "project": { "id": "50" }, "columns": [{ "id": "9", "name": "Later", "color": 3 }, { "id": "0", "name": "Now", "color": 0 }] }],
+      "boards": [["Athens", ["To do", "Done"]], ["Board", ["Later", "Now"]]], "also": { "id": "105", "project_id": "50", "column_id": "9" } },
+    { "id": "50", "board": true, "change": { "op": "delete_project" }, "sent": [{ "op": "delete_project", "project": { "id": "50" } }],
+      "boards": [["Athens", ["To do", "Done"]]], "also": { "id": "105", "project_id": null, "column_id": null } }
   ]
 }

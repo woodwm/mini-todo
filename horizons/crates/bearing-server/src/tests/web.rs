@@ -255,9 +255,12 @@ fn a_page_cannot_do_more_than_it_offers() {
     let plan = browser.plan("offset=0");
     let create = json!({ "op": "create_task", "title": "One" });
     let mut two = browser.edit(&plan, "a", create.clone());
-    two["request"]["operations"] = json!([create, create]);
+    two["request"]["operations"] = json!([create, create, create]);
     let (status, error) = browser.apply(&two);
-    assert_eq!((status, &error["code"]), (422, &json!("permission_denied")));
+    assert_eq!(
+        (status, &error["code"]),
+        (422, &json!("batch_limit_exceeded"))
+    );
     let mut old = browser.edit(&plan, "b", create.clone());
     old["request"]["generation"] = json!("0".repeat(32));
     assert_eq!(browser.apply(&old).0, 409);

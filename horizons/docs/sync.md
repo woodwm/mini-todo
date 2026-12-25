@@ -28,7 +28,9 @@ Anyone with the key can read and change the whole planner. The server stores the
 
 Open the server’s address in a browser and enter the key. The page has a view for one day, the Backlog, Horizons, a month, your boards and search, and works in a narrow or a wide window. You can add tasks, complete them, move them and undo what you just did. Select a task to edit its title, notes, dates, time, repetition, board, tags and subtasks. Edits reach each desktop at its next sync.
 
-Use the desktop to delete tasks, to reorder them, and to add or change boards and columns. The page does not show calendar events, templates or period notes.
+To change a task’s place in a list or column, press its **Move** button and use **Top**, **Up**, **Down** or **Bottom**. With a mouse you can also drag cards on a board. Tasks with a time stay in order of time. **Delete task** is at the bottom of a task’s page, and the task goes to the desktop’s Trash. **New board** is on the Boards page, and the pencil on a board changes its name and columns or deletes it.
+
+Use the desktop for the Trash, and to archive boards or mark them as favourites. The page does not show calendar events, templates or period notes.
 
 After you have signed in once, the page also opens and works without a connection. It shows the planner as it last was, with today’s date, and keeps your edits in the browser until the server can be reached. A line at the top says how many are waiting. They are sent in order when the page is open and the server answers, however long that takes. An edit that no longer fits, for example because the task was deleted elsewhere, is shown at the top with its text until you dismiss it.
 
@@ -59,7 +61,8 @@ Local edits are sent within a few seconds. Changes from other devices are fetche
 | The same repeating task completed twice | One next task |
 | Links that form a parent loop | The later link wins |
 | Two boards with the same name | One gets “ (2)” |
-| A task removed on one device and edited later on another | The task is kept |
+| A task deleted on one device and edited later on another | The task is kept, or comes back from Trash. Its steps may stay independent |
+| A board deleted on one device and renamed later on another | The board is kept |
 
 Preferences, saved searches and calendar connections stay on each device. Tags count as one field.
 
