@@ -521,40 +521,41 @@ impl Board {
                             .flex()
                             .items_center()
                             .justify_between()
-                            .child(
-                                div()
+                            .child({
+                                let title = calendar::relative_title(lane, date, today_date());
+                                let heading = div()
                                     .id(("lane-heading", lane as usize))
                                     .role(Role::Heading)
-                                    .aria_label(calendar::relative_title(lane, date, today_date()))
+                                    .aria_label(title)
                                     .flex_1()
-                                    .when(
-                                        matches!(
-                                            lane,
-                                            Horizon::Today
-                                                | Horizon::Week
-                                                | Horizon::Month
-                                                | Horizon::Year
-                                        ),
-                                        |s| {
-                                            ui::keyboard_control(s, p)
-                                                .cursor_pointer()
-                                                .hover(move |s| s.text_color(p.accent))
-                                                .on_click(cx.listener(move |this, _, w, cx| {
-                                                    let page = match lane {
-                                                        Horizon::Today => Page::Day,
-                                                        Horizon::Year => Page::Year,
-                                                        Horizon::Month => Page::Month,
-                                                        _ => Page::Week,
-                                                    };
-                                                    this.open_planner(page, date, w, cx)
-                                                }))
-                                        },
-                                    )
                                     .serif()
                                     .text_display()
-                                    .when(current_day, |s| s.text_color(p.accent))
-                                    .child(calendar::relative_title(lane, date, today_date())),
-                            )
+                                    .when(current_day, |s| s.text_color(p.accent));
+                                let page = match lane {
+                                    Horizon::Today => Some(Page::Day),
+                                    Horizon::Week => Some(Page::Week),
+                                    Horizon::Month => Some(Page::Month),
+                                    Horizon::Year => Some(Page::Year),
+                                    _ => None,
+                                };
+                                // The heading holds a button, so that it is read as both.
+                                match page {
+                                    Some(page) => heading.child(
+                                        div()
+                                            .id(("lane-open", lane as usize))
+                                            .role(Role::Button)
+                                            .map(|el| ui::keyboard_control(el, p))
+                                            .aria_label(format!("{title}, open"))
+                                            .cursor_pointer()
+                                            .hover(move |s| s.text_color(p.accent))
+                                            .child(title)
+                                            .on_click(cx.listener(move |this, _, w, cx| {
+                                                this.open_planner(page, date, w, cx)
+                                            })),
+                                    ),
+                                    None => heading.child(title),
+                                }
+                            })
                             .when(current_day, |s| {
                                 s.child(
                                     self.action("Expand ↗", p, cx, Self::view_today)
