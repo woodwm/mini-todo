@@ -135,16 +135,10 @@ impl Board {
 
     /// What a screen reader calls the panel.
     fn panel_name(&self, panel: &Panel) -> String {
-        let task = |id: i64| {
-            self.items
-                .iter()
-                .find(|i| i.id == id)
-                .map_or("", |i| i.title.as_str())
-        };
+        let task = |id: i64| self.planner.item(id).map_or("", |i| i.title.as_str());
         let column = |board: i64, id: i64| {
-            self.projects
-                .iter()
-                .find(|p| p.id == board)
+            self.planner
+                .project(board)
                 .and_then(|p| p.columns.iter().find(|c| c.id == id))
                 .map_or("", |c| c.name.as_str())
         };

@@ -101,7 +101,7 @@ impl Board {
     fn finish_ipc(&mut self, snapshot: Option<Snapshot>, cx: &mut Context<Self>) {
         // A rejected, replayed or no-op write leaves local undo intact.
         if let Some(snapshot) = snapshot {
-            self.commands.clear_history();
+            self.planner.clear_history();
             match snapshot {
                 Ok((items, projects)) => self.adopt(items, projects, cx),
                 // The commit is durable. Block edits against the old view but allow quit.
@@ -123,9 +123,8 @@ impl Board {
         cx: &mut Context<Self>,
     ) {
         self.move_notice = None;
-        self.items = items;
+        self.planner.replace(items, projects);
         self.reminder_items_changed(cx);
-        self.projects = projects;
         self.ensure_valid_page();
         if matches!(self.page, Page::Settings | Page::Trash) {
             self.refresh_tools(cx);
@@ -134,7 +133,7 @@ impl Board {
             let visible: std::collections::HashSet<_> = self.list_ids().into_iter().collect();
             self.selection.ids.retain(|id| visible.contains(id));
         }
-        if !self.items.is_empty() {
+        if !self.planner.items().is_empty() {
             self.guide = false;
         }
     }
@@ -168,13 +167,13 @@ mod tests {
         app.run_until_parked();
         window
             .update(&mut app, |b, _, cx| {
-                let id = b.items[0].id;
+                let id = b.planner.items()[0].id;
                 b.selection.ids.push(id);
                 let date = b.selected;
                 assert_eq!(b.begin_ipc(true, cx), Ok(false));
                 assert!(!b.can_quit(cx));
                 b.finish_ipc(None, cx);
-                assert!(b.commands.can_undo());
+                assert!(b.planner.can_undo());
                 assert_eq!(b.begin_ipc(true, cx), Ok(false));
                 b.db.commit(Change::Priority(id, true)).unwrap();
                 b.finish_ipc(Some(b.db.read_snapshot(true)), cx);
@@ -182,7 +181,7 @@ mod tests {
                 assert!(b.page == Page::Inbox);
                 assert_eq!(b.selected, date);
                 assert_eq!(b.selection.ids, [id]);
-                assert!(!b.busy() && !b.commands.can_undo());
+                assert!(!b.busy() && !b.planner.can_undo());
                 b.show_completed = false;
                 assert_eq!(b.begin_ipc(true, cx), Ok(false));
                 b.db.commit(Change::Complete(id, true)).unwrap();
@@ -203,7 +202,7 @@ mod tests {
         let window = app.add_window(|w, cx| Board::new(db, items, vec![], true, w, cx));
         window
             .update(&mut app, |b, w, cx| {
-                let id = b.items[0].id;
+                let id = b.planner.items()[0].id;
                 b.open(Panel::Pages, point(px(20.), px(80.)), cx);
                 assert_eq!(b.begin_ipc(true, cx), Ok(false));
                 b.finish_ipc(None, cx);
@@ -304,7 +303,7 @@ mod tests {
         let request = drive_client(&mut app, client);
         window
             .update(&mut app, |b, w, cx| {
-                assert!(b.items.is_empty());
+                assert!(b.planner.items().is_empty());
                 b.page = Page::Inbox;
                 b.sync_capture(w, cx);
                 assert_eq!(b.capture.read(cx).value().as_ref(), "Private draft");
@@ -331,9 +330,9 @@ mod tests {
         drive_client(&mut app, client);
         window
             .update(&mut app, |b, _, cx| {
-                assert_eq!(b.items.len(), 1);
-                assert_eq!(b.items[0].title, "From CLI");
-                assert!(!b.commands.can_undo());
+                assert_eq!(b.planner.items().len(), 1);
+                assert_eq!(b.planner.items()[0].title, "From CLI");
+                assert!(!b.planner.can_undo());
                 assert!(b.can_quit(cx));
                 assert!(b.ipc_listener.is_none());
                 assert_eq!(b.begin_queued_ipc(true, cx), Err(Refusal::Busy));

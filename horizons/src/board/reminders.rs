@@ -210,9 +210,9 @@ impl Board {
         let now = Local::now().timestamp();
         let rules = &self.reminders.rules;
         self.reminders.cards.retain(cx, |key| {
-            rules.enabled && (key.is_empty() || rules.matches(&self.items, key).is_some())
+            rules.enabled && (key.is_empty() || rules.matches(self.planner.items(), key).is_some())
         });
-        let alerts = rules.plan(&self.items, now);
+        let alerts = rules.plan(self.planner.items(), now);
         self.reminders.next = alerts
             .iter()
             .find(|a| a.at > now)
@@ -224,7 +224,8 @@ impl Board {
                 if self.reminders.status == "Allowed" {
                     notifications::retain_tasks(
                         &self
-                            .items
+                            .planner
+                            .items()
                             .iter()
                             .filter(|item| !item.done)
                             .map(|item| item.id)
@@ -251,7 +252,7 @@ impl Board {
                 self.reminders.next = now + 3;
                 break;
             }
-            self.reminders.rules.mark(&self.items, &alert);
+            self.reminders.rules.mark(self.planner.items(), &alert);
             changed = true;
         }
         if changed {
@@ -296,7 +297,7 @@ impl Board {
             cx.notify();
             return;
         }
-        let Some(id) = self.reminders.rules.matches(&self.items, key) else {
+        let Some(id) = self.reminders.rules.matches(self.planner.items(), key) else {
             return;
         };
         match action {
@@ -329,13 +330,13 @@ impl Board {
                 let due = self
                     .reminders
                     .rules
-                    .plan(&self.items, now)
+                    .plan(self.planner.items(), now)
                     .into_iter()
                     .find(|a| a.key == key && a.at <= now);
                 if let Some(alert) = due
                     && (action == "delivered" || self.show_card(alert.clone(), cx))
                 {
-                    self.reminders.rules.mark(&self.items, &alert);
+                    self.reminders.rules.mark(self.planner.items(), &alert);
                     self.persist_receipts();
                 }
             }
@@ -428,18 +429,18 @@ fn reminder_delivery_snooze_and_completion_use_the_same_task() {
             assert_eq!(cx.windows().len(), 2);
             b.sync_reminders(cx);
             assert_eq!(cx.windows().len(), 2);
-            assert!(Reminders::load(&db).plan(&b.items, now).is_empty());
+            assert!(Reminders::load(&db).plan(b.planner.items(), now).is_empty());
             let mut saved = Reminders::default();
             saved.enabled = true;
             saved.set_custom(id, Some(now));
-            let alert = saved.plan(&b.items, now)[0].clone();
+            let alert = saved.plan(b.planner.items(), now)[0].clone();
             // A card that fails to open is due again.
             b.card_opened(false, &alert, cx);
-            assert_eq!(Reminders::load(&db).plan(&b.items, now).len(), 1);
+            assert_eq!(Reminders::load(&db).plan(b.planner.items(), now).len(), 1);
             let key = alert.key;
             b.reminder_action("snooze", &key, cx);
             b.reminder_action("delivered", &key, cx);
-            assert!(Reminders::load(&db).plan(&b.items, now)[0].at >= now + 600);
+            assert!(Reminders::load(&db).plan(b.planner.items(), now)[0].at >= now + 600);
             b.reminder_action("open", &key, cx);
             assert!(matches!(b.editors.panel, Some(Panel::Inspect(task,_)) if task==id));
             key

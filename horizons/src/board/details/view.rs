@@ -205,14 +205,15 @@ impl Board {
     fn show_board_property(&self, item: &Item) -> bool {
         item.project.is_some()
             || self
-                .projects
+                .planner
+                .projects()
                 .iter()
                 .any(|board| !board.archived && board.template.is_none())
     }
 
     fn task_column(&self, item: &Item) -> Option<(i64, &str)> {
         let (board, column) = item.project.zip(item.column)?;
-        let board = self.projects.iter().find(|project| project.id == board)?;
+        let board = self.planner.project(board)?;
         let column = board
             .columns
             .iter()
@@ -699,7 +700,7 @@ impl Board {
                         )
                     }),
             )
-            .children(children(&self.items, TaskId(id)).map(|child| {
+            .children(children(self.planner.items(), TaskId(id)).map(|child| {
                 let cid = child.id;
                 div()
                     .flex()

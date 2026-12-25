@@ -251,7 +251,7 @@ impl Board {
         })
         .when_some(
             item.project
-                .filter(|id| self.projects.iter().any(|b| b.id == *id)),
+                .filter(|id| self.planner.project(*id).is_some()),
             |s, board| {
                 s.child(self.action("Move to column…", p, cx, move |this, _, cx| {
                     this.open(Panel::MoveCard(board, id), this.position, cx)

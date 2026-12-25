@@ -152,7 +152,8 @@ impl Board {
                 .max_h(px(260.))
                 .overflow_y_scroll()
                 .children(
-                    self.items
+                    self.planner
+                        .items()
                         .iter()
                         .filter(|i| {
                             i.lane == lane && !i.done && i.period < lane.start(today_date())
@@ -181,7 +182,8 @@ impl Board {
                     .max_h(px(240.))
                     .overflow_y_scroll()
                     .children(
-                        self.items
+                        self.planner
+                            .items()
                             .iter()
                             .filter(|i| place.shows(i))
                             .map(|i| self.row(i, p, cx)),
@@ -258,38 +260,44 @@ impl Board {
             .flex_shrink_0()
             .max_h(px(150.))
             .overflow_y_scroll()
-            .children(self.items.iter().filter(|i| i.parent == Some(id)).map(|i| {
-                let child = i.id;
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_1()
-                    .py_1()
-                    .child(self.tick(i, p, cx))
-                    .child(
+            .children(
+                self.planner
+                    .items()
+                    .iter()
+                    .filter(|i| i.parent == Some(id))
+                    .map(|i| {
+                        let child = i.id;
                         div()
-                            .id(("inspect-child", child as u64))
-                            .debug_selector(move || format!("inspect-child-{child}"))
-                            .role(Role::Button)
-                            .aria_label(format!("Open subtask {}", i.title))
-                            .map(|s| ui::keyboard_control(s, p))
-                            .cursor_pointer()
-                            .hover(move |s| s.text_color(p.accent))
-                            .on_click(cx.listener(move |b, _, w, cx| {
-                                b.open_related_task(child, b.position, w, cx)
-                            }))
-                            .flex_1()
-                            .min_w_0()
-                            .when(i.done, |s| s.line_through().text_color(p.muted))
-                            .child(i.title.clone()),
-                    )
-                    .child(
-                        div()
-                            .text_detail()
-                            .text_color(p.muted)
-                            .child(i.lane.subtitle(i.period.unwrap_or_else(today_date))),
-                    )
-            }))
+                            .flex()
+                            .items_center()
+                            .gap_1()
+                            .py_1()
+                            .child(self.tick(i, p, cx))
+                            .child(
+                                div()
+                                    .id(("inspect-child", child as u64))
+                                    .debug_selector(move || format!("inspect-child-{child}"))
+                                    .role(Role::Button)
+                                    .aria_label(format!("Open subtask {}", i.title))
+                                    .map(|s| ui::keyboard_control(s, p))
+                                    .cursor_pointer()
+                                    .hover(move |s| s.text_color(p.accent))
+                                    .on_click(cx.listener(move |b, _, w, cx| {
+                                        b.open_related_task(child, b.position, w, cx)
+                                    }))
+                                    .flex_1()
+                                    .min_w_0()
+                                    .when(i.done, |s| s.line_through().text_color(p.muted))
+                                    .child(i.title.clone()),
+                            )
+                            .child(
+                                div()
+                                    .text_detail()
+                                    .text_color(p.muted)
+                                    .child(i.lane.subtitle(i.period.unwrap_or_else(today_date))),
+                            )
+                    }),
+            )
     }
 
     fn task_form(

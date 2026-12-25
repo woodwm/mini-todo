@@ -83,7 +83,7 @@ fn desktop_autosave_and_undo_invalidate_old_agent_revisions() {
         )
     });
     win.update(&mut app, |b, w, cx| {
-        assert!(!b.commands.can_undo());
+        assert!(!b.planner.can_undo());
         assert_eq!(b.item(id.0).project, Some(42));
         b.open(Panel::Inspect(id.0, None), point(px(20.), px(80.)), cx);
         b.prepare_details(w, cx);
@@ -105,7 +105,7 @@ fn desktop_autosave_and_undo_invalidate_old_agent_revisions() {
 
     win.update(&mut app, |b, _, cx| {
         b.save_details(cx);
-        assert_eq!(b.commands.labels().len(), 1);
+        assert_eq!(b.planner.labels().len(), 1);
         b.write(
             Change::Batch(vec![
                 Change::Priority(id.0, false),
@@ -117,9 +117,9 @@ fn desktop_autosave_and_undo_invalidate_old_agent_revisions() {
     .unwrap();
     app.run_until_parked();
     win.update(&mut app, |b, _, cx| {
-        assert_eq!(b.commands.labels().len(), 2);
-        assert_eq!(b.items.len(), 2);
-        let next = b.items.iter().find(|i| i.id != id.0).unwrap();
+        assert_eq!(b.planner.labels().len(), 2);
+        assert_eq!(b.planner.items().len(), 2);
+        let next = b.planner.items().iter().find(|i| i.id != id.0).unwrap();
         assert_eq!(next.project, Some(42));
         assert_eq!(next.title, "Edited");
         assert_eq!(next.period, Some(day + Duration::days(7)));
@@ -129,8 +129,8 @@ fn desktop_autosave_and_undo_invalidate_old_agent_revisions() {
     .unwrap();
     app.run_until_parked();
     win.update(&mut app, |b, _, _| {
-        assert!(!b.commands.can_undo());
-        assert_eq!(b.items.len(), 1);
+        assert!(!b.planner.can_undo());
+        assert_eq!(b.planner.items().len(), 1);
         assert_eq!(b.item(id.0).title, "Review");
         assert!(!b.item(id.0).done);
     })

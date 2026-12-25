@@ -149,7 +149,7 @@ impl<'a> Harness<'a> {
     fn undo_steps(&mut self) -> usize {
         let board = self.board.clone();
         self.cx
-            .update(|_, cx| board.read(cx).commands.labels().len())
+            .update(|_, cx| board.read(cx).planner.labels().len())
     }
 
     /// The task details, or the full editor, are still there under a closed picker.

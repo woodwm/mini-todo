@@ -1,4 +1,4 @@
-use crate::application::{Commands, PreparedCommand};
+use crate::application::PreparedCommand;
 use crate::domain::{Change, Horizon, Item, Placement, Project, Repeat, Schedule};
 use bearing_core::{
     Workspace,
@@ -17,6 +17,7 @@ mod details;
 mod email_drop;
 mod hours;
 mod inbox;
+mod planner;
 mod planning;
 mod problem_report;
 mod selection;
@@ -163,7 +164,6 @@ pub struct Board {
     editors: editors::Editors,
     external: crate::external::Calendar,
     calendar_reader: calendars::Reader,
-    period_notes: std::collections::HashMap<Placement, String>,
     saved_searches: Vec<String>,
     selection: selection::Selection,
     guide: bool,
@@ -173,8 +173,7 @@ pub struct Board {
     pub(crate) updates: crate::updates::Updates,
     ipc_listener: Option<bearing_ipc::Listener>,
     db: Workspace,
-    items: Vec<Item>,
-    projects: Vec<Project>,
+    planner: planner::Planner,
     lists: std::collections::HashSet<i64>,
     horizon_lists: std::collections::HashSet<i64>,
     /// Whether a board's List has room to line its details up in columns.
@@ -212,7 +211,6 @@ pub struct Board {
     last_day: NaiveDate,
     focus: FocusHandle,
     deadline_apply: FocusHandle,
-    commands: Commands,
     history_scroll: ScrollHandle,
     #[cfg(any(target_os = "macos", target_os = "windows"))]
     pub(crate) promised_email: Option<crate::promises::Delivery>,
@@ -312,7 +310,6 @@ impl Board {
             )),
             calendar_reader: Default::default(),
             calendar_expanded: true,
-            period_notes: Default::default(),
             saved_searches: vec![],
             selection: Default::default(),
             guide: false,
@@ -321,7 +318,7 @@ impl Board {
             problem_report,
             updates: Default::default(),
             db,
-            projects,
+            planner: planner::Planner::new(items, projects),
             lists: Default::default(),
             horizon_lists: Default::default(),
             list_aligned: Default::default(),
@@ -349,9 +346,7 @@ impl Board {
             last_day: now,
             focus,
             deadline_apply: cx.focus_handle(),
-            commands: Commands::default(),
             history_scroll: ScrollHandle::new(),
-            items,
             demo,
             #[cfg(windows_menu)]
             profile: launch.profile,
@@ -388,10 +383,7 @@ impl Board {
         board
     }
     fn item(&self, id: i64) -> &Item {
-        self.items
-            .iter()
-            .find(|i| i.id == id)
-            .expect("visible item")
+        self.planner.item(id).expect("visible item")
     }
     fn start_task(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         let lane = match self.page {

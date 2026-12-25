@@ -36,7 +36,8 @@ fn switch(board: Entity<Board>, window: &Window, step: usize) {
                 }
                 3 => {
                     let Some(project) = b
-                        .projects
+                        .planner
+                        .projects()
                         .iter()
                         .find(|p| !p.archived && p.template.is_none())
                     else {

@@ -88,9 +88,8 @@ impl Board {
                         b.require_reload(reason);
                         match result {
                             Ok(profile) => {
-                                b.items = profile.items;
-                                b.projects = profile.projects;
-                                b.period_notes = profile.period_notes;
+                                b.planner.replace(profile.items, profile.projects);
+                                b.planner.replace_notes(profile.period_notes);
                                 b.calendar_expanded = profile.calendar_expanded;
                                 b.guide = profile.guide;
                                 b.tools.startup = profile.startup;

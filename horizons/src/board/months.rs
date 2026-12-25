@@ -25,7 +25,12 @@ impl Board {
         let months = year_months(self.selected).map(|first| Placement::new(Horizon::Month, first));
         std::iter::once(year)
             .chain(months)
-            .flat_map(|place| self.items.iter().filter(move |i| place.matches(i)))
+            .flat_map(|place| {
+                self.planner
+                    .items()
+                    .iter()
+                    .filter(move |i| place.matches(i))
+            })
             .map(|i| i.id)
             .collect()
     }
@@ -44,7 +49,11 @@ impl Board {
         let current = Horizon::Month.start(today_date()) == Some(first);
         let target = if selected { self.selected } else { first };
         let place = Placement::new(Horizon::Month, target);
-        let items = self.items.iter().filter(|item| place.matches(item));
+        let items = self
+            .planner
+            .items()
+            .iter()
+            .filter(|item| place.matches(item));
         let count = items.clone().count();
         let done = items.clone().filter(|item| item.done).count();
         // Keep the editor below the heading when entering the first goal.

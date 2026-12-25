@@ -290,7 +290,7 @@ impl Board {
             return root;
         }
         let mut root = root.key_context("HorizonsBoard");
-        if self.commands.can_undo() && self.focus.is_focused(w) {
+        if self.planner.can_undo() && self.focus.is_focused(w) {
             root = root.on_action(cx.listener(|b, _: &input::Undo, _, cx| b.undo_last(cx)));
         }
         if self.page.can_go_to_today() {

@@ -683,7 +683,8 @@ impl Board {
     fn daily_entries(&self, p: Palette, cx: &mut Context<Self>) -> Stateful<Div> {
         let mut rows = Vec::new();
         for item in self
-            .items
+            .planner
+            .items()
             .iter()
             .filter(|item| item.scheduled_on(self.selected))
         {

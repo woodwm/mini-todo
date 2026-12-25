@@ -74,7 +74,8 @@ impl Board {
             return;
         }
         let Some(item) = self
-            .items
+            .planner
+            .items()
             .iter()
             .find(|i| i.id == drag.id && i.day_range() == Some((drag.start, drag.end)))
         else {
@@ -98,7 +99,8 @@ impl Board {
     pub(super) fn week_bars(&self, monday: NaiveDate) -> Vec<(NaiveDate, NaiveDate, &Item)> {
         let sunday = monday + Duration::days(6);
         let mut spans: Vec<_> = self
-            .items
+            .planner
+            .items()
             .iter()
             .filter_map(|i| {
                 let (a, b) = i.day_range()?;
@@ -384,7 +386,7 @@ fn schedule_and_resize_a_week_span() {
     }
     cx.update(|_, cx| {
         board.update(cx, |b, cx| {
-            b.items = db.load().unwrap();
+            *b.planner.items_mut() = db.load().unwrap();
             cx.notify()
         })
     });

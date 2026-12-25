@@ -102,7 +102,7 @@ impl TaskRowPreview {
             && let Some(board) = self.board.upgrade()
         {
             let board = board.read(cx);
-            if let Some(item) = board.items.iter().find(|item| item.id == self.task) {
+            if let Some(item) = board.planner.item(self.task) {
                 let p = self.palette;
                 let viewport = window.viewport_size();
                 let preview_size = size(
@@ -297,7 +297,8 @@ impl Board {
     pub(super) fn move_in_group(&mut self, id: i64, down: bool, cx: &mut Context<Self>) {
         let task = self.item(id);
         let mut group = self
-            .items
+            .planner
+            .items()
             .iter()
             .filter(|item| self.reorder_group(item, task));
         let next = if down != (self.page == Page::Inbox) {
@@ -328,7 +329,8 @@ impl Board {
         }
         let target = self.item(to);
         let ids = self
-            .items
+            .planner
+            .items()
             .iter()
             .filter(|i| self.reorder_group(i, target))
             .map(|i| i.id)
@@ -445,12 +447,14 @@ impl Board {
             return None;
         }
         let (from, source) = self
-            .items
+            .planner
+            .items()
             .iter()
             .enumerate()
             .find(|(_, item)| item.id == source)?;
         let (to, target) = self
-            .items
+            .planner
+            .items()
             .iter()
             .enumerate()
             .find(|(_, item)| item.id == target)?;

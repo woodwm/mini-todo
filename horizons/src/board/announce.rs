@@ -69,7 +69,7 @@ impl Board {
             return None;
         }
         let moving = self.announcer.moving.take();
-        let title = |id: i64| self.items.iter().find(|i| i.id == id).map(|i| &i.title);
+        let title = |id: i64| self.planner.item(id).map(|i| &i.title);
         Some(match command.change() {
             Change::Complete(id, done) => {
                 let verb = if *done { "Completed" } else { "Reopened" };
@@ -80,7 +80,7 @@ impl Board {
             Change::Assign(id, _) => Outcome::Assigned(*id),
             Change::Layout(board, columns, _) => {
                 let col = moving?;
-                let before = &self.projects.iter().find(|p| p.id == *board)?.columns;
+                let before = &self.planner.project(*board)?.columns;
                 let was = before.iter().position(|c| c.id == col)?;
                 if columns.iter().position(|c| c.id == col)? == was {
                     return None;
@@ -108,8 +108,12 @@ impl Board {
             Outcome::Placed(id) => self
                 .place_in_group(id)
                 .map(|(at, of)| format!("Moved to {at} of {of}")),
-            Outcome::Assigned(id) => self.items.iter().find(|i| i.id == id).and_then(|item| {
-                let board = self.projects.iter().find(|p| Some(p.id) == item.project)?;
+            Outcome::Assigned(id) => self.planner.item(id).and_then(|item| {
+                let board = self
+                    .planner
+                    .projects()
+                    .iter()
+                    .find(|p| Some(p.id) == item.project)?;
                 let column = board.columns.iter().find(|c| Some(c.id) == item.column);
                 Some(match (column, self.place_in_group(id)) {
                     (Some(column), Some((at, of))) => {
@@ -118,12 +122,10 @@ impl Board {
                     _ => format!("Moved to {}", board.name),
                 })
             }),
-            Outcome::Column(board, col) => {
-                self.projects.iter().find(|p| p.id == board).and_then(|p| {
-                    let at = p.columns.iter().position(|c| c.id == col)?;
-                    Some(format!("Moved to {} of {}", at + 1, p.columns.len()))
-                })
-            }
+            Outcome::Column(board, col) => self.planner.project(board).and_then(|p| {
+                let at = p.columns.iter().position(|c| c.id == col)?;
+                Some(format!("Moved to {} of {}", at + 1, p.columns.len()))
+            }),
         };
         if let Some(text) = text {
             self.announce(text, cx);
@@ -132,11 +134,12 @@ impl Board {
 
     /// Where a task stands among those it is ordered with, as the page lists them.
     pub(super) fn place_in_group(&self, id: i64) -> Option<(usize, usize)> {
-        let task = self.items.iter().find(|i| i.id == id)?;
+        let task = self.planner.item(id)?;
         // A board's cards include the completed ones; its List orders only the open ones.
         let cards = matches!(self.page, Page::Project(b) if !self.lists.contains(&b));
         let mut group: Vec<_> = self
-            .items
+            .planner
+            .items()
             .iter()
             .filter(|i| {
                 if cards {

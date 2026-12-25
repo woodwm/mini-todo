@@ -15,7 +15,7 @@ impl Board {
         if self.busy()
             || self.editors.panel.is_some()
             || self.editors.full.is_some()
-            || !self.commands.can_undo()
+            || !self.planner.can_undo()
             || !self.flush_before(cx, Self::show_history)
         {
             return;
@@ -28,7 +28,7 @@ impl Board {
     pub(super) fn confirm_history(&mut self, cx: &mut Context<Self>) {
         if !self.busy()
             && let Some(Panel::UndoHistory(count)) = self.editors.panel
-            && let Some(command) = self.commands.undo_count(count)
+            && let Some(command) = self.planner.undo_count(count)
         {
             self.dispatch(command, None, cx);
         }
@@ -51,7 +51,7 @@ impl Board {
         };
         let today = today_date();
         let rows = self
-            .commands
+            .planner
             .timed_labels()
             .enumerate()
             .map(|(i, (label, at))| {

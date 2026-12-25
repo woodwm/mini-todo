@@ -40,7 +40,8 @@ use shortcut::{Key, Mods, Shortcut};
 impl Board {
     /// The boards Quick Capture offers. Archived boards and templates are left out.
     fn capture_boards(&self) -> impl Iterator<Item = &Project> {
-        self.projects
+        self.planner
+            .projects()
             .iter()
             .filter(|p| !p.archived && p.template.is_none())
     }
@@ -116,12 +117,15 @@ fn capture_preserves_drafts_and_can_be_undone() {
     win.update(&mut app, |b, _, cx| {
         assert!(matches!(b.editors.panel, Some(Panel::Search(..))));
         assert_eq!(b.capture.read(cx).value().as_ref(), "Draft");
-        assert_eq!(b.items.len(), 1);
-        assert_eq!(b.items[0].title, "Report 日本語");
-        assert_eq!(b.items[0].project, Some(42));
-        assert_eq!(b.items[0].column, Some(b.projects[0].columns[0].id));
-        assert_eq!(b.items[0].lane, Horizon::Inbox);
-        assert_eq!(b.items[0].period, None);
+        assert_eq!(b.planner.items().len(), 1);
+        assert_eq!(b.planner.items()[0].title, "Report 日本語");
+        assert_eq!(b.planner.items()[0].project, Some(42));
+        assert_eq!(
+            b.planner.items()[0].column,
+            Some(b.planner.projects()[0].columns[0].id)
+        );
+        assert_eq!(b.planner.items()[0].lane, Horizon::Inbox);
+        assert_eq!(b.planner.items()[0].period, None);
         b.editors.panel = None;
         b.undo_last(cx);
     })

@@ -295,7 +295,8 @@ impl Board {
         let now = local_time();
         let minute = (now.time().num_seconds_from_midnight() / 60) as u16;
         Scale::fitted(
-            self.items
+            self.planner
+                .items()
                 .iter()
                 .filter(|i| place.shows(i))
                 .filter_map(|i| i.schedule.block)
@@ -317,7 +318,8 @@ impl Board {
         let start = if self.selected == now.date() {
             (now.time().num_seconds_from_midnight() as f32 / 3600. - 1.).max(0.)
         } else {
-            self.items
+            self.planner
+                .items()
                 .iter()
                 .filter(|i| place.matches(i))
                 .filter_map(|i| i.schedule.block.map(|b| b.0 as usize / 60))
@@ -862,7 +864,7 @@ impl Board {
     /// the timeline, which a narrow fitted day puts first.
     pub(super) fn day_ids(&self, w: &Window) -> Vec<i64> {
         let day = Placement::new(Horizon::Today, self.selected);
-        let items = self.items.iter().filter(|i| day.shows(i));
+        let items = self.planner.items().iter().filter(|i| day.shows(i));
         let mut timed: Vec<_> = items
             .clone()
             .filter_map(|i| Some((i.schedule.block?, i.id)))
@@ -881,7 +883,7 @@ impl Board {
 
     pub(super) fn hours_page(&self, p: Palette, w: &Window, cx: &mut Context<Self>) -> Div {
         let day = Placement::new(Horizon::Today, self.selected);
-        let items = self.items.iter().filter(|i| day.shows(i));
+        let items = self.planner.items().iter().filter(|i| day.shows(i));
         let (all_day, timed): (Vec<_>, Vec<_>) = self
             .external
             .events(self.selected)
@@ -1257,7 +1259,7 @@ fn full_width_meeting_inspects_and_accepts_only_explicit_slot_drop() {
     cx.update(|_, cx| {
         let b = board.read(cx);
         assert_eq!(b.external.detail.as_deref(), Some("only-meeting"));
-        assert!(b.editors.panel.is_none() && !b.commands.can_undo());
+        assert!(b.editors.panel.is_none() && !b.planner.can_undo());
     });
     cx.simulate_keystrokes("escape");
     draw(cx);

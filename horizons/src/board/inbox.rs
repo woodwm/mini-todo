@@ -214,8 +214,8 @@ fn planning_from_inbox_keeps_one_task_and_protects_schedules() {
     let id = win
         .update(&mut app, |b, _, cx| {
             assert_eq!(b.backlog_count(), 1);
-            assert!(inbox.matches(&b.items[0]));
-            let id = b.items[0].id;
+            assert!(inbox.matches(&b.planner.items()[0]));
+            let id = b.planner.items()[0].id;
             b.move_task(id, day, cx);
             id
         })
@@ -223,7 +223,7 @@ fn planning_from_inbox_keeps_one_task_and_protects_schedules() {
     app.run_until_parked();
     win.update(&mut app, |b, w, cx| {
         assert_eq!(b.backlog_count(), 0);
-        assert_eq!(b.items.len(), 1);
+        assert_eq!(b.planner.items().len(), 1);
         assert!(day.matches(b.item(id)));
         b.view_today(w, cx);
         assert!(b.page == Page::Day && b.selected == today);
@@ -297,7 +297,7 @@ fn clicking_away_dismisses_inline_add_and_preserves_the_draft() {
     open(today, cx);
     cx.update(|_, cx| {
         let b = board.read(cx);
-        assert_eq!(b.items.len(), count);
+        assert_eq!(b.planner.items().len(), count);
         assert_eq!(b.capture.read(cx).value().as_ref(), "abc");
     });
 }
@@ -323,7 +323,7 @@ fn measure_list_draws() {
             cx.update(|_, cx| {
                 board.update(cx, |b, cx| {
                     b.page = page;
-                    for item in &mut b.items {
+                    for item in b.planner.items_mut() {
                         item.done = page == Page::Completed;
                     }
                     cx.notify();

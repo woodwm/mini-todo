@@ -34,36 +34,42 @@ fn history_tracks_successful_saves_and_generated_ids() {
         )
     });
     step(&|b, cx| {
-        assert_eq!(b.commands.labels().len(), 1);
-        b.write(Change::Complete(b.items[0].id, true), cx);
+        assert_eq!(b.planner.labels().len(), 1);
+        b.write(Change::Complete(b.planner.items()[0].id, true), cx);
     });
     step(&|b, cx| {
-        assert_eq!(b.items.len(), 2);
-        assert_eq!(b.commands.labels().len(), 2);
+        assert_eq!(b.planner.items().len(), 2);
+        assert_eq!(b.planner.labels().len(), 2);
         // Invalid board assignment must not replace the undo for completion.
-        b.write(Change::Assign(b.items[0].id, Some((-1, None))), cx);
+        b.write(
+            Change::Assign(b.planner.items()[0].id, Some((-1, None))),
+            cx,
+        );
     });
     step(&|b, cx| {
         assert!(b.error.is_some());
-        assert_eq!(b.commands.labels().len(), 2);
+        assert_eq!(b.planner.labels().len(), 2);
         b.undo_last(cx);
     });
     step(&|b, cx| {
-        assert_eq!(b.items.len(), 1);
-        assert!(!b.items[0].done);
-        b.write(b.items[0].move_to(Placement::new(Horizon::Inbox, day)), cx);
+        assert_eq!(b.planner.items().len(), 1);
+        assert!(!b.planner.items()[0].done);
+        b.write(
+            b.planner.items()[0].move_to(Placement::new(Horizon::Inbox, day)),
+            cx,
+        );
     });
     step(&|b, cx| {
-        assert_eq!(b.items[0].schedule, Schedule::default());
+        assert_eq!(b.planner.items()[0].schedule, Schedule::default());
         b.undo_last(cx);
     });
     step(&|b, cx| {
-        assert_eq!(b.items[0].schedule, schedule);
-        assert_eq!(b.items[0].period, Some(day));
+        assert_eq!(b.planner.items()[0].schedule, schedule);
+        assert_eq!(b.planner.items()[0].period, Some(day));
         b.undo_last(cx);
     });
     step(&|b, cx| {
-        assert!(b.items.is_empty() && !b.commands.can_undo());
+        assert!(b.planner.items().is_empty() && !b.planner.can_undo());
         let board = Project {
             id: 10,
             name: "Work".into(),
@@ -82,12 +88,16 @@ fn history_tracks_successful_saves_and_generated_ids() {
         b.write(Change::Start(board, vec![card], day), cx);
     });
     step(&|b, cx| {
-        assert_eq!(b.projects.len(), 1);
-        assert_eq!(b.items.len(), 1);
+        assert_eq!(b.planner.projects().len(), 1);
+        assert_eq!(b.planner.items().len(), 1);
         b.undo_last(cx);
     });
     step(&|b, _| {
-        assert!(b.projects.is_empty() && b.items.is_empty() && !b.commands.can_undo());
+        assert!(
+            b.planner.projects().is_empty()
+                && b.planner.items().is_empty()
+                && !b.planner.can_undo()
+        );
     });
     app.quit();
 }
@@ -108,7 +118,7 @@ fn undo_reopen_preserves_history_without_firing_a_repeat() {
         let before = db.load().unwrap();
         let count = before.len();
         win.update(&mut app, |b, _, cx| {
-            b.items = before;
+            *b.planner.items_mut() = before;
             b.write(Change::Complete(id, false), cx);
         })
         .unwrap();
@@ -145,11 +155,12 @@ fn picker_previews_cancels_and_confirms_a_range() {
             Change::Complete(id, true),
         ] {
             let op = PreparedCommand::new(change, day);
-            if let Change::PeriodNote(key, _, text) = op.change() {
-                b.period_notes.insert(*key, text.clone());
-            }
-            b.commands
-                .apply(b.db.execute(op).unwrap(), &mut b.items, &mut b.projects);
+            let note = match op.change() {
+                Change::PeriodNote(key, _, text) => Some((*key, text.clone())),
+                _ => None,
+            };
+            b.planner
+                .saved(b.db.execute(op).unwrap(), note, Local::now().naive_local());
         }
     });
     let draw = |cx: &mut VisualTestContext| cx.update(|w, cx| w.draw(cx).clear(cx));
@@ -185,8 +196,8 @@ fn picker_previews_cancels_and_confirms_a_range() {
     cx.update(|_, cx| {
         let b = board.read(cx);
         assert!(b.editors.panel.is_none() && b.item(id).priority && !b.item(id).done);
-        assert_eq!(b.commands.labels().len(), 1);
-        assert!(!b.period_notes.contains_key(&place));
+        assert_eq!(b.planner.labels().len(), 1);
+        assert!(b.planner.note(&place).is_none());
         assert!(b.db.load_period_notes().unwrap().is_empty());
     });
 }
@@ -213,8 +224,7 @@ fn times_stay_inside_a_narrow_panel_beside_long_titles() {
         for (change, date) in [(long.clone(), day - Duration::days(1)), (long, day)] {
             let op = PreparedCommand::new(change, day);
             let at = date.and_hms_opt(14, 32, 0).unwrap();
-            b.commands
-                .apply_at(b.db.execute(op).unwrap(), at, &mut b.items, &mut b.projects);
+            b.planner.saved(b.db.execute(op).unwrap(), None, at);
         }
     });
     let draw = |cx: &mut VisualTestContext| cx.update(|w, cx| w.draw(cx).clear(cx));

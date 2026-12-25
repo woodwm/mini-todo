@@ -3,6 +3,7 @@
 use super::*;
 use bearing_core::{
     Workspace,
+    application::Commands,
     mutation::{Actor, ActorKind, Clock, Code, ExecutionContext, MutationPolicy, MutationRequest},
     service::{AccessPolicy, GetTaskRequest, HorizonsService, QueryContext, TaskId, TaskSummary},
 };

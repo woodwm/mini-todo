@@ -184,7 +184,10 @@ fn errors_keep_the_text_and_saving_ignores_more_input() {
     h.type_text(handle, "Keep me");
     h.keys(handle, "down");
     h.board.clone().update(&mut h.app, |b, _| {
-        b.projects.iter_mut().for_each(|p| p.archived = true);
+        b.planner
+            .projects_mut()
+            .iter_mut()
+            .for_each(|p| p.archived = true);
     });
     h.keys(handle, "enter");
     assert_eq!(h.windows(), 2);

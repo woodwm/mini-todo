@@ -1,15 +1,6 @@
 use super::*;
 
 impl Board {
-    /// Show the saved text of a period. Empty text removes the note.
-    pub(super) fn show_period_note(&mut self, period: Placement, text: String) {
-        if text.is_empty() {
-            self.period_notes.remove(&period);
-        } else {
-            self.period_notes.insert(period, text);
-        }
-    }
-
     fn editing_note(&self, place: Placement) -> Option<&Entity<InputState>> {
         self.editors
             .note_editor
@@ -19,7 +10,7 @@ impl Board {
     }
 
     pub(super) fn has_note(&self, place: Placement) -> bool {
-        self.editing_note(place).is_some() || self.period_notes.contains_key(&place.period_start())
+        self.editing_note(place).is_some() || self.planner.note(&place.period_start()).is_some()
     }
 
     fn edit_note(&mut self, place: Placement, w: &mut Window, cx: &mut Context<Self>) {
@@ -27,7 +18,7 @@ impl Board {
             return;
         }
         let place = place.period_start();
-        let text = self.period_notes.get(&place).cloned().unwrap_or_default();
+        let text = self.planner.note(&place).unwrap_or_default().to_owned();
         let field = cx.new(|cx| {
             InputState::new(w, cx)
                 .default_value(text)
@@ -136,7 +127,7 @@ impl Board {
                     ),
             );
         }
-        let Some(text) = self.period_notes.get(&place) else {
+        let Some(text) = self.planner.note(&place) else {
             return line;
         };
         line.child(
@@ -148,13 +139,13 @@ impl Board {
                 .debug_selector(|| format!("note-text-{:?}-{}", place.lane, place.date))
                 // Readable only: the pencil beside it edits the note.
                 .role(Role::Label)
-                .aria_label(text.clone())
-                .aria_value(text.clone())
+                .aria_label(text.to_owned())
+                .aria_value(text.to_owned())
                 .truncate()
                 .cursor_pointer()
                 .font_weight(FontWeight::MEDIUM)
                 .hover(move |s| s.text_color(p.accent))
-                .child(text.clone())
+                .child(text.to_owned())
                 .on_click(cx.listener(move |b, _, w, cx| {
                     cx.stop_propagation();
                     b.edit_note(place, w, cx);

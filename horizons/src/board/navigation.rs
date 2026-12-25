@@ -454,7 +454,7 @@ impl Board {
                             })),
                     )
                     .child(self.project_links(None, p, cx))
-                    .when(self.projects.iter().any(|b| b.archived), |s| {
+                    .when(self.planner.projects().iter().any(|b| b.archived), |s| {
                         s.child(
                             div()
                                 .id("archives")

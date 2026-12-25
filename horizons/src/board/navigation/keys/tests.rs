@@ -195,7 +195,7 @@ fn open_editors_and_popovers_keep_other_keys() {
 
     act(&board, cx, |b, w, cx| {
         b.cancel_plan(w, cx);
-        let id = b.items.iter().find(|i| !i.done).unwrap().id;
+        let id = b.planner.items().iter().find(|i| !i.done).unwrap().id;
         b.open(Panel::Inspect(id, None), point(px(10.), px(10.)), cx);
     });
     let expand = cx.debug_bounds("expand-document").unwrap().center();

@@ -101,7 +101,8 @@ fn press_enter(cx: &mut VisualTestContext) {
 fn project(cx: &mut VisualTestContext, board: &Entity<Board>) -> (i64, i64) {
     board.update(cx, |b, _| {
         let project = b
-            .projects
+            .planner
+            .projects()
             .iter()
             .find(|p| !p.archived && p.template.is_none() && !p.columns.is_empty())
             .unwrap();
@@ -266,7 +267,7 @@ fn time_slots_anchor_and_context_menus_stay_at_the_pointer() {
     resize(cx, 1180., 900.);
     show(cx, &board, Page::Project(id));
     steady(cx, "board-options");
-    let task = board.update(cx, |b, _| b.items[0].id);
+    let task = board.update(cx, |b, _| b.planner.items()[0].id);
     for at in [point(px(300.), px(300.)), point(px(420.), px(360.))] {
         cx.update(|_, cx| board.update(cx, |b, cx| b.open(Panel::Menu(task), at, cx)));
         draw(cx);
@@ -292,7 +293,7 @@ fn docked_details_and_batch_buttons_place_menus_by_their_control() {
     let mut app = TestAppContext::single();
     let (board, cx) = open_board(&mut app, root.path());
     resize(cx, 1180., 900.);
-    let task = board.update(cx, |b, _| b.items[0].id);
+    let task = board.update(cx, |b, _| b.planner.items()[0].id);
     cx.update(|w, cx| {
         board.update(cx, |b, cx| {
             b.open(Panel::Inspect(task, None), point(px(20.), px(90.)), cx);
@@ -395,26 +396,41 @@ fn command_menus_fit_their_content() {
     let (id, _) = project(cx, &board);
     let long = "A very long name that cannot fit on one line of any menu ".repeat(3);
     let (col, task, parent) = board.update(cx, |b, _| {
-        let project = b.projects.iter_mut().find(|p| p.id == id).unwrap();
+        let project = b
+            .planner
+            .projects_mut()
+            .iter_mut()
+            .find(|p| p.id == id)
+            .unwrap();
         project.columns[1].name = long.clone();
         let col = project.columns[1].id;
-        let (task, parent) = (b.items[0].id, b.items[1].id);
-        b.items[0].title = long.clone();
-        b.items[0].project = Some(id);
+        let (task, parent) = (b.planner.items()[0].id, b.planner.items()[1].id);
+        b.planner.items_mut()[0].title = long.clone();
+        b.planner.items_mut()[0].project = Some(id);
         (col, task, parent)
     });
     let column: &'static str = format!("column-options-{col}").leak();
 
     for other_labels in [false, true] {
         board.update(cx, |b, cx| {
-            let project = b.projects.iter_mut().find(|p| p.id == id).unwrap();
+            let project = b
+                .planner
+                .projects_mut()
+                .iter_mut()
+                .find(|p| p.id == id)
+                .unwrap();
             project.favourite = other_labels;
             project.archived = other_labels;
             if other_labels {
                 b.horizon_lists.insert(id);
                 project.columns[1].color = 255;
             }
-            let item = b.items.iter_mut().find(|i| i.id == task).unwrap();
+            let item = b
+                .planner
+                .items_mut()
+                .iter_mut()
+                .find(|i| i.id == task)
+                .unwrap();
             item.priority = other_labels;
             item.done = other_labels;
             item.parent = other_labels.then_some(parent);
