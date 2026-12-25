@@ -145,16 +145,11 @@ fn set_schedule(c: &Connection, id: i64, place: Placement, schedule: Schedule) -
         if !s.valid_span(place.date) {
             return Err(rusqlite::Error::InvalidQuery);
         }
-        c.execute_batch(
-            "CREATE TABLE IF NOT EXISTS task_spans(
-            task INTEGER PRIMARY KEY REFERENCES placements(item) ON DELETE CASCADE,
-            extra_days INTEGER NOT NULL CHECK(extra_days>0))",
-        )?;
         c.execute(
             "INSERT OR REPLACE INTO task_spans VALUES(?1,?2)",
             (id, s.extra_days),
         )?;
-    } else if super::queries::has_spans(c)? {
+    } else {
         c.execute("DELETE FROM task_spans WHERE task=?1", [id])?;
     }
     if s.block
@@ -204,7 +199,6 @@ fn complete(tx: &Connection, id: i64, done: bool, day: Option<NaiveDate>) -> Res
     if changed == 0 {
         return Ok(None);
     }
-    tx.execute_batch("CREATE TABLE IF NOT EXISTS completion_days(task INTEGER PRIMARY KEY REFERENCES todos(id) ON DELETE CASCADE, day TEXT NOT NULL)")?;
     if !done {
         tx.execute("DELETE FROM completion_days WHERE task=?1", [id])?;
         return Ok(None);
@@ -371,12 +365,6 @@ fn write_operations(
         match change {
             Change::Batch(_) => return Err(rusqlite::Error::InvalidQuery),
             Change::PeriodNote(place, _, text) => {
-                // Like completion_days, old snapshots have no table until first use.
-                tx.execute_batch(
-                    "CREATE TABLE IF NOT EXISTS period_notes(
-                    lane INTEGER NOT NULL CHECK(lane IN (1,2)),
-                    start TEXT NOT NULL, note TEXT NOT NULL, PRIMARY KEY(lane,start))",
-                )?;
                 let lane = place.lane as usize;
                 let start = place.period_start().date.to_string();
                 let text = text.trim();

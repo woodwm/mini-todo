@@ -34,7 +34,7 @@ pub(super) fn period_notes(c: &Connection) -> Result<HashMap<Placement, String>>
     .collect()
 }
 
-pub(super) fn has_spans(c: &Connection) -> Result<bool> {
+fn has_spans(c: &Connection) -> Result<bool> {
     c.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='task_spans'")?
         .exists([])
 }
