@@ -122,7 +122,10 @@ impl Board {
                         "Search all tasks"
                     }),
             )
-            .child(ui::field(query, false, p).capture_key_down(cx.listener(Self::search_keys)))
+            .child(
+                ui::named_field(query, "Search tasks", false, p)
+                    .capture_key_down(cx.listener(Self::search_keys)),
+            )
             .when(child.is_none(), |s| {
                 s.child(self.filter_controls(&raw, query, p, cx))
             })
@@ -134,15 +137,19 @@ impl Board {
                     .gap_1()
                     .text_detail()
                     .text_color(p.muted)
-                    .child(if count > 100 {
-                        format!("Showing 100 of {count} · refine your search")
-                    } else if count == 0 {
-                        "No matching tasks. Try a shorter search or remove a filter.".into()
-                    } else if count == 1 {
-                        "1 match".into()
-                    } else {
-                        format!("{count} matches")
-                    })
+                    .child(ui::readable(
+                        div(),
+                        "search-count",
+                        if count > 100 {
+                            format!("Showing 100 of {count} · refine your search")
+                        } else if count == 0 {
+                            "No matching tasks. Try a shorter search or remove a filter.".into()
+                        } else if count == 1 {
+                            "1 match".into()
+                        } else {
+                            format!("{count} matches")
+                        },
+                    ))
                     .when(count > 0, |s| {
                         s.child(if child.is_some() {
                             "↑ ↓ Select   ↵ Link"
@@ -216,20 +223,27 @@ impl Board {
             .child(
                 ui::segments(p).flex_wrap().children(
                     [
-                        ("Open", "is:open"),
-                        ("Done", "is:done"),
-                        ("★", "is:starred"),
-                        ("Today", "when:today"),
-                        ("Overdue", "when:overdue"),
-                        ("Upcoming", "when:upcoming"),
+                        ("Open", "Open tasks", "is:open"),
+                        ("Done", "Done tasks", "is:done"),
+                        ("★", "Starred tasks", "is:starred"),
+                        ("Today", "Planned today", "when:today"),
+                        ("Overdue", "Overdue tasks", "when:overdue"),
+                        ("Upcoming", "Upcoming tasks", "when:upcoming"),
                     ]
                     .into_iter()
-                    .map(|(label, token)| {
+                    .map(|(label, name, token)| {
                         let query = query.clone();
                         let active = raw
                             .split_whitespace()
                             .any(|v| v.eq_ignore_ascii_case(token));
-                        ui::segment(token, label, active, p)
+                        ui::keyboard_control(ui::segment(token, label, active, p), p)
+                            .role(Role::CheckBox)
+                            .aria_label(name)
+                            .aria_toggled(if active {
+                                Toggled::True
+                            } else {
+                                Toggled::False
+                            })
                             .flex_none()
                             .px_2()
                             .on_click(cx.listener(move |_, _, w, cx| {
@@ -317,6 +331,9 @@ impl Board {
                                     let query = query.clone();
                                     div()
                                         .id(("tag", idx))
+                                        .role(Role::Button)
+                                        .aria_label(format!("Search tag {tag}"))
+                                        .map(|s| ui::keyboard_control(s, p))
                                         .cursor_pointer()
                                         .rounded_md()
                                         .px_2()
@@ -348,6 +365,9 @@ impl Board {
                                 let name = name.clone();
                                 div()
                                     .id(("saved-search", idx))
+                                    .role(Role::Button)
+                                    .aria_label(format!("Saved search {name}"))
+                                    .map(|s| ui::keyboard_control(s, p))
                                     .cursor_pointer()
                                     .rounded_md()
                                     .p_1()
@@ -454,6 +474,60 @@ mod dialog_keyboard {
                 .parent,
             Some(parent)
         );
+    }
+
+    #[::core::prelude::v1::test]
+    fn enter_on_a_search_filter_tag_or_saved_search_runs_only_that_control() {
+        let root = tempfile::tempdir().unwrap();
+        let db = Workspace::open(root.path(), true, today_date()).unwrap();
+        db.set("saved_searches", r#"["is:starred"]"#).unwrap();
+        let mut items = db.load().unwrap();
+        items[0].tags = "work".into();
+        let mut app = TestAppContext::single();
+        app.update(gpui_kit::init);
+        let (board, cx) =
+            app.add_window_view(|w, cx| Board::new(db.clone(), items, vec![], true, w, cx));
+        cx.simulate_accessibility_activation();
+        draw(cx);
+        let label = |cx: &mut VisualTestContext| {
+            let json = cx.update(|w, _| w.debug_a11y_tree_json().unwrap());
+            let tree: serde_json::Value = serde_json::from_str(&json).unwrap();
+            let id = tree["gpui_focus"].as_str().unwrap_or("");
+            tree["nodes"][id]["aria"]["label"]
+                .as_str()
+                .unwrap_or("")
+                .to_owned()
+        };
+        for (control, value) in [
+            ("Done tasks", "is:done"),
+            ("Search tag #work", "#work"),
+            ("Saved search is:starred", "is:starred"),
+        ] {
+            cx.update(|w, cx| {
+                board.update(cx, |b, cx| b.search(None, point(px(60.), px(90.)), w, cx))
+            });
+            draw(cx);
+            press(cx, "down");
+            cx.update(|_, cx| assert!(board.read(cx).editors.search_selected.is_some()));
+            for _ in 0..30 {
+                if label(cx) == control {
+                    break;
+                }
+                press(cx, "tab");
+            }
+            assert_eq!(label(cx), control);
+            press(cx, "enter");
+            cx.update(|_, cx| {
+                // Still searching, with the control run once: a second run would
+                // have turned the filter off again.
+                let Some(Panel::Search(_, query)) = &board.read(cx).editors.panel else {
+                    panic!("Enter on {control} opened a result");
+                };
+                assert_eq!(query.read(cx).value().as_ref(), value);
+            });
+            cx.update(|w, cx| board.update(cx, |b, cx| b.cancel_plan(w, cx)));
+            draw(cx);
+        }
     }
 
     #[::core::prelude::v1::test]

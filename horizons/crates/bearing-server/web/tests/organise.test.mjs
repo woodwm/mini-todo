@@ -2,6 +2,8 @@
 // device works on the same planner.
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { movedCard } from "../boards.js";
+import { all } from "../model.js";
 import { calm, content, create, HOUR, setup, titles } from "./support.mjs";
 
 const three = (server) => {
@@ -132,4 +134,14 @@ test("an edit of a column that is gone is explained", async () => {
   await page.refresh();
   assert.deepEqual(sentences(page), ["The new colour of “1” was not saved. The column is no longer on the board."]);
   synced(page, server);
+});
+
+test("a card moved to another column is said with its place there, as saved", async () => {
+  const { browser, page } = await setup({ prepare: three });
+  browser.online = false;
+  await page.edit({ op: "assign_task", task: "2", project: { id: "9", column: "1" } });
+  await page.edit({ op: "assign_task", task: "1", project: { id: "9", column: "1" } });
+  const [board] = page.state().projects;
+  assert.equal(movedCard(board, all(page.state()), "1"), "Moved “A” to 1, 1 of 2");
+  assert.equal(movedCard(board, all(page.state()), "2"), "Moved “B” to 1, 2 of 2");
 });

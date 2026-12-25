@@ -155,6 +155,9 @@ impl Board {
     fn page_heading(&self, heading: &Heading, p: Palette, cx: &mut Context<Self>) -> AnyElement {
         let section = |name: &'static str, count: usize, color: Rgba| {
             div()
+                .id(name)
+                .role(Role::Heading)
+                .aria_label(format!("{name} ({count})"))
                 .flex()
                 .gap_2()
                 .pt_4()
@@ -195,14 +198,17 @@ impl Board {
                     }))
                     .into_any_element()
             }
-            Heading::Empty => div()
-                .rounded_lg()
-                .bg(p.wash)
-                .p_4()
-                .mt_3()
-                .text_color(p.muted)
-                .child("Nothing is waiting. Type above or drop an email here to add a task.")
-                .into_any_element(),
+            Heading::Empty => ui::readable(
+                div()
+                    .rounded_lg()
+                    .bg(p.wash)
+                    .p_4()
+                    .mt_3()
+                    .text_color(p.muted),
+                "backlog-empty",
+                "Nothing is waiting. Type above or drop an email here to add a task.",
+            )
+            .into_any_element(),
             Heading::Completed(count) => self
                 .completed_toggle("completed", count, p, cx)
                 .into_any_element(),
@@ -559,7 +565,8 @@ impl Board {
                     ),
             )
             .child(
-                ui::field(&list.query, false, p).capture_key_down(cx.listener(Self::choose_keys)),
+                ui::named_field(&list.query, "Search Backlog", false, p)
+                    .capture_key_down(cx.listener(Self::choose_keys)),
             )
             .child(
                 ui::segments(p)
@@ -587,7 +594,8 @@ impl Board {
                     .max_h(px(260.))
                     .overflow_y_scroll()
                     .when(rows.is_empty(), |s| {
-                        s.child(div().p_2().text_body().text_color(p.muted).child(empty))
+                        let line = div().p_2().text_body().text_color(p.muted);
+                        s.child(ui::readable(line, "choose-empty", empty))
                     })
                     .children(rows.into_iter().map(|(index, added)| {
                         let item = &self.items[index];

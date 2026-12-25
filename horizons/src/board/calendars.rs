@@ -451,15 +451,17 @@ impl Board {
             .bg(p.wash)
             .text_detail();
         if let Some(error) = &c.preference_error {
+            let line = div().text_color(p.accent);
             body = body
-                .child(div().text_color(p.accent).child(error.clone()))
+                .child(ui::readable(line, "preference-error", error.clone()))
                 .child(self.action("Retry saving", p, cx, |b, _, cx| {
                     b.save_calendar_selection();
                     cx.notify();
                 }));
         }
         if let Some(error) = &c.error {
-            body = body.child(div().text_color(p.accent).child(error.clone()));
+            let line = div().text_color(p.accent);
+            body = body.child(ui::readable(line, "calendar-error", error.clone()));
         }
         let disconnect = self
             .action("Disconnect", p, cx, |b, _, cx| {
@@ -510,7 +512,8 @@ impl Board {
                 );
             }
             if let Some(error) = &state.login_error {
-                body = body.child(div().text_color(p.accent).child(error.clone()));
+                let line = div().text_color(p.accent);
+                body = body.child(ui::readable(line, "login-error", error.clone()));
             }
             for (i, connection) in state.accounts.iter().enumerate() {
                 let prefix = connection.prefix.clone();
@@ -608,7 +611,7 @@ impl Board {
         } else {
             "Choose calendars to display. Only your selection is saved."
         };
-        body = body.child(status);
+        body = body.child(ui::readable(div(), "calendar-status", status));
         if c.error.is_some() {
             body = body.child(self.action("Retry", p, cx, |b, _, cx| {
                 b.connect_calendars(b.calendar_reader.apple, cx)
@@ -625,6 +628,14 @@ impl Board {
                         div()
                             .id(("source", i))
                             .debug_selector(|| format!("calendar-source-{i}"))
+                            .role(Role::CheckBox)
+                            .aria_label(s.name.clone())
+                            .aria_toggled(if c.selected.contains(&id) {
+                                Toggled::True
+                            } else {
+                                Toggled::False
+                            })
+                            .map(|el| crate::board::date_picker::quiet_focus(el, p))
                             .flex()
                             .items_center()
                             .gap_2()
@@ -680,14 +691,18 @@ impl Board {
                 continue;
             };
             let id = item.id;
+            let text = format!("{}   {}", hours::range((a, b)), item.title);
             rows.push((
                 a,
                 div()
                     .id(("calendar-list-task", id as u64))
+                    .role(Role::Button)
+                    .aria_label(text.clone())
+                    .map(|el| crate::board::date_picker::quiet_focus(el, p))
                     .py_1()
                     .cursor_pointer()
                     .hover(move |s| s.text_color(p.accent))
-                    .child(format!("{}   {}", hours::range((a, b)), item.title))
+                    .child(text)
                     .on_click(cx.listener(move |b, e: &ClickEvent, _, cx| {
                         b.open(Panel::Inspect(id, None), e.position(), cx)
                     })),
@@ -699,23 +714,27 @@ impl Board {
                 .external
                 .source(&event.source)
                 .map_or("Calendar", |s| s.name.as_str());
+            let text = format!(
+                "{}   {} · {}",
+                event.time,
+                name,
+                event
+                    .title
+                    .as_deref()
+                    .unwrap_or(if event.busy { "Busy" } else { "Event" })
+            );
             rows.push((
                 event.start,
                 div()
                     .id(("calendar-list-event", n))
+                    .role(Role::Button)
+                    .aria_label(text.clone())
+                    .map(|el| crate::board::date_picker::quiet_focus(el, p))
                     .py_1()
                     .cursor_pointer()
                     .text_color(p.muted)
                     .hover(move |s| s.text_color(p.accent))
-                    .child(format!(
-                        "{}   {} · {}",
-                        event.time,
-                        name,
-                        event
-                            .title
-                            .as_deref()
-                            .unwrap_or(if event.busy { "Busy" } else { "Event" })
-                    ))
+                    .child(text)
                     .on_click(cx.listener(move |b, _, _, cx| b.inspect_event(id.clone(), cx))),
             ));
         }
@@ -779,6 +798,8 @@ impl Board {
                     cx.notify();
                 },
             )
+            .aria_label("Calendars")
+            .aria_expanded(c.expanded)
             .debug_selector(|| "calendar-options".into())
             .text_color(p.muted)
         });
@@ -810,6 +831,11 @@ impl Board {
                                 cx.notify();
                             },
                         )
+                        .aria_label(if c.list_open {
+                            "Close event list"
+                        } else {
+                            "List events"
+                        })
                         .debug_selector(|| "calendar-event-list".into()),
                     )
                 })
@@ -829,12 +855,14 @@ impl Board {
                         b.hide_calendars(false);
                         cx.notify();
                     })
+                    .aria_label("Hide calendars")
                     .debug_selector(|| "calendar-hide".into()),
                 )
             })
             .when(!c.visible && !c.selected.is_empty(), |s| {
                 s.child(
                     self.action("Show", p, cx, |b, _, cx| b.connect_calendars(false, cx))
+                        .aria_label("Show calendars")
                         .debug_selector(|| "calendar-show".into()),
                 )
             });
@@ -849,7 +877,8 @@ impl Board {
             .text_detail()
             .child(header);
         if let Some(error) = &c.error {
-            controls = controls.child(div().text_color(p.accent).child(error.clone()));
+            let line = div().text_color(p.accent);
+            controls = controls.child(ui::readable(line, "agenda-calendar-error", error.clone()));
         }
         if missing > 0 {
             let message = if missing == 1 {
@@ -857,7 +886,8 @@ impl Board {
             } else {
                 format!("{missing} selected calendars are unavailable.")
             };
-            controls = controls.child(div().text_color(p.accent).child(message));
+            let line = div().text_color(p.accent);
+            controls = controls.child(ui::readable(line, "calendars-missing", message));
         }
         if c.expanded && can_filter {
             let sources = c.sources().iter().filter(|s| c.selected.contains(&s.id));
@@ -872,6 +902,14 @@ impl Board {
                             div()
                                 .id(("visibility", i))
                                 .debug_selector(move || format!("calendar-visibility-{i}"))
+                                .role(Role::CheckBox)
+                                .aria_label(format!("Show {}", source.name))
+                                .aria_toggled(if c.hidden.contains(&id) {
+                                    Toggled::False
+                                } else {
+                                    Toggled::True
+                                })
+                                .map(|el| crate::board::date_picker::quiet_focus(el, p))
                                 .flex()
                                 .items_center()
                                 .gap_2()
@@ -913,10 +951,13 @@ impl Board {
                         event.title.as_deref().unwrap_or(if event.busy { "Busy" } else { "Event" }),
                         event.time
                     )))
-                    .child(self.action("Close", p, cx, |b, _, cx| {
-                        b.external.detail = None;
-                        cx.notify();
-                    })),
+                    .child(
+                        self.action("Close", p, cx, |b, _, cx| {
+                            b.external.detail = None;
+                            cx.notify();
+                        })
+                        .aria_label("Close event details"),
+                    ),
             );
         }
         if c.list_open {

@@ -259,6 +259,7 @@ impl Board {
     ) -> Stateful<Div> {
         ui::primary_button("new", p)
             .debug_selector(|| "header-new-task".into())
+            .track_focus(&self.editors.focus.new_task(cx))
             .aria_label("New task")
             .tooltip(planning::hint(shortcuts::NEW_HINT))
             .when(compact, |s| s.px_2())
@@ -598,12 +599,10 @@ fn toolbar_and_sidebar_skip_unavailable_actions() {
         b
     });
     let reset = |cx: &mut VisualTestContext| {
-        cx.update(|w, cx| {
-            board.update(cx, |b, cx| {
-                b.editors.panel = None;
-                b.focus.focus(w, cx);
-            })
-        });
+        cx.update(|_, cx| board.update(cx, |b, _| b.editors.panel = None));
+        draw(cx);
+        // Closing the panel returns focus to its opener; start from the board.
+        cx.update(|w, cx| board.update(cx, |b, cx| b.focus.focus(w, cx)));
         draw(cx);
     };
     // From either toolbar, Go to date and Search come before New task.

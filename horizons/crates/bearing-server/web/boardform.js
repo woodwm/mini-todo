@@ -1,9 +1,9 @@
 // Making a board, and changing its name and columns. The rules follow kanban.rs:
 // a deleted column's cards move to the first one that remains.
 import { all, project } from "./model.js";
-import { sortable } from "./drag.js";
+import { markEnds, movers, nameMovers, placed, sortable } from "./drag.js";
 import { edit, state } from "./store.js";
-import { $, act, ask, button, element, go, iconButton, toast } from "./ui.js";
+import { $, act, ask, button, element, go, iconButton, mark, toast, unmarked } from "./ui.js";
 
 // Column::color is an index into these. Any other index means no colour.
 const NAMES = ["Slate", "Gold", "Violet", "Blue", "Green", "Coral"];
@@ -41,7 +41,7 @@ function textField(id, text) {
     complain(sentence) {
       problem.textContent = sentence;
       problem.hidden = !sentence;
-      input.toggleAttribute("aria-invalid", Boolean(sentence));
+      mark(input, "aria-invalid", sentence && "true");
     },
   };
 }
@@ -137,7 +137,7 @@ export function boardForm(container, id) {
   const name = nameField("board-name", "Name", () => board()?.name,
     (name) => ({ op: "rename_project", name }), (name) => `Renamed to “${name}”`);
   const rows = new Map(); // Column ID to { node, update, save }
-  const list = element("ul", "lanes");
+  const list = unmarked("lanes");
   const add = textField("new-column", "New column");
   const adder = element("form", "adder", add.label, add.input, element("button", "", "Add"), add.problem);
   adder.addEventListener("submit", async (event) => {
@@ -176,15 +176,19 @@ export function boardForm(container, id) {
       action: "Delete column",
     });
     if (!sure) return;
+    const at = columns.indexOf(current);
     await act({ op: "remove_column", board: id, column }, `Deleted “${current.name}”`);
-    $("title").focus({ preventScroll: true });
+    // On to the column that took its place, or the one before.
+    const left = board()?.columns ?? [];
+    const near = rows.get(left[Math.min(at, left.length - 1)]?.id)?.node;
+    (near?.querySelector('[data-key^="remove "]') ?? $("title")).focus({ preventScroll: true });
   }
 
   sortable(list, {
     targets: () => [{ key: null, zone: list, ids: board()?.columns.map((column) => column.id) ?? [] }],
     drop(column, _, order) {
       const { name: label } = board().columns.find((other) => other.id === column);
-      act({ op: "move_column", board: id, column, order }, `Moved “${label}”`);
+      act({ op: "move_column", board: id, column, order }, placed(label, order, column));
     },
   });
 
@@ -199,10 +203,13 @@ export function boardForm(container, id) {
       act({ op: "color_column", board: id, column, color: Number(color.value) }, `Changed the colour of “${read()?.name}”`));
     const grip = iconButton("grip", "", () => {}, "square plain grip");
     grip.dataset.grip = "";
+    grip.setAttribute("aria-keyshortcuts", "ArrowUp ArrowDown");
     const remove = iconButton("close", "", () => removeColumn(column), "square plain");
+    remove.dataset.key = `remove ${column}`;
+    const moves = movers(column, "");
     const dot = element("span", "dot");
     const node = element("li", "lane", field.label, element("div", "line", grip, dot, field.input, remove), field.problem,
-      element("div", "line tone", color));
+      element("div", "line tone", color), ...moves);
     node.dataset.drag = column;
     return {
       node,
@@ -218,6 +225,7 @@ export function boardForm(container, id) {
         grip.title = "Drag to move";
         remove.setAttribute("aria-label", `Delete ${label}`);
         remove.title = "Delete";
+        nameMovers(moves, label);
         // Disabling it for real would drop the keyboard's focus.
         remove.setAttribute("aria-disabled", String(columns.length === 1));
       },
@@ -251,6 +259,7 @@ export function boardForm(container, id) {
         if (list.children[index] !== node) list.insertBefore(node, list.children[index] ?? null);
       });
       for (const each of rows.values()) each.update(tint);
+      markEnds(list);
       // Moving a row in the page takes the focus away from it.
       if (list.contains(focused) && document.activeElement !== focused) focused.focus();
     },

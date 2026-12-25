@@ -7,6 +7,7 @@ use bearing_core::{
 use chrono::{Datelike, Duration, Local, Months, NaiveDate};
 mod actions;
 mod agenda;
+mod announce;
 mod backlog;
 mod calendar;
 pub(crate) mod capture;
@@ -256,6 +257,7 @@ mod effects;
 #[cfg(all(test, target_os = "macos", feature = "preview"))]
 mod external_tests;
 mod flush;
+mod focus;
 mod history;
 mod ipc;
 pub(crate) mod launch;
@@ -310,6 +312,7 @@ pub struct Board {
     demo: bool,
     sky: Arc<RenderImage>,
     move_notice: Option<(i64, Task<()>)>,
+    announcer: announce::Announcer,
     details_width: f32,
     position: Point<Pixels>,
     page: Page,
@@ -490,6 +493,7 @@ impl Board {
             profile: launch.profile,
             sky: landscape(),
             move_notice: None,
+            announcer: Default::default(),
             details_width: 440.,
             position: point(px(0.), px(0.)),
             #[cfg(any(target_os = "macos", target_os = "windows"))]

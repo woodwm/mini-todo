@@ -28,7 +28,7 @@ Anyone with the key can read and change the whole planner. The server stores the
 
 Open the server’s address in a browser and enter the key. The page has a view for one day, the Backlog, Horizons, a month, your boards and search, and works in a narrow or a wide window. You can add tasks, complete them, move them and undo what you just did. Select a task to edit its title, notes, dates, time, repetition, board, tags and subtasks. Edits reach each desktop at its next sync.
 
-To change a task’s place in a list or column, drag it. On a touch screen, hold it for a moment first. With a keyboard, press Alt with the up or down arrow. Tasks with a time stay in order of time, and starred tasks stay above the others in a day. **Delete task** is at the bottom of a task’s page, and the task goes to the desktop’s Trash. **New board** is on the Boards page, and the pencil on a board changes its name and columns or deletes it. Drag a column by the dots beside its name.
+To change a task’s place in a list or column, drag it. On a touch screen, hold it for a moment first. With a keyboard, press Alt with the up or down arrow. Tasks with a time stay in order of time, and starred tasks stay above the others in a day. **Delete task** is at the bottom of a task’s page, and the task goes to the desktop’s Trash. **New board** is on the Boards page, and the pencil on a board changes its name and columns or deletes it. Drag a column by the dots beside its name. Screen readers also find **Move up** and **Move down** buttons for tasks, cards and columns, which are not shown, and they say the new place after a move.
 
 Use the desktop for the Trash, and to archive boards or mark them as favourites. The page does not show calendar events, templates or period notes.
 

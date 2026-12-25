@@ -414,15 +414,18 @@ impl Board {
                             .text_detail()
                             .text_color(p.muted)
                             .child("Tags · separate with commas")
-                            .child(self.action("Hide", p, cx, |this, w, cx| {
-                                if let Some(d) = this.active_editor() {
-                                    d.editing_tags = false;
-                                    this.focus.focus(w, cx);
-                                    cx.notify();
-                                }
-                            })),
+                            .child(
+                                self.action("Hide", p, cx, |this, w, cx| {
+                                    if let Some(d) = this.active_editor() {
+                                        d.editing_tags = false;
+                                        this.focus.focus(w, cx);
+                                        cx.notify();
+                                    }
+                                })
+                                .aria_label("Hide tags"),
+                            ),
                     )
-                    .child(ui::field(&d.tags, self.busy(), p)),
+                    .child(ui::named_field(&d.tags, "Tags", self.busy(), p)),
             );
         }
         let tags = display_tags(&d.tags.read(cx).value());
@@ -439,6 +442,10 @@ impl Board {
                 .children(tags.split(", ").enumerate().map(|(index, tag)| {
                     div()
                         .id(("detail-tag", index))
+                        // Readable only: the tag button beside these edits them.
+                        .role(Role::Label)
+                        .aria_label(format!("Tag {tag}"))
+                        .aria_value(format!("Tag {tag}"))
                         .cursor_pointer()
                         .max_w_full()
                         .truncate()

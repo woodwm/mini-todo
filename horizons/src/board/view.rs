@@ -17,6 +17,9 @@ impl Board {
                     let center = lane as usize as f32 + 0.5;
                     div()
                         .id(("jump-lane", lane as usize))
+                        .role(Role::Button)
+                        .map(|el| ui::keyboard_control(el, p))
+                        .aria_label(format!("Show the {} column", calendar::name(lane)))
                         .debug_selector(|| format!("jump-{}", calendar::name(lane)))
                         .flex_1()
                         .text_center()
@@ -69,6 +72,7 @@ impl Board {
                         | Panel::Task(_)
                 )
             )
+            && !self.editors.focus.popover(cx).contains_focused(window, cx)
         {
             self.focus.focus(window, cx);
         }
@@ -92,15 +96,14 @@ impl Board {
         self.hold_timeline_time();
         self.sync_capture(window, cx);
         self.sync_confirmation_focus(window, cx);
+        self.sync_focus(window, cx);
         if self.editors.full.is_none()
             && self.editors.note_editor.is_none()
             && self.editors.panel.is_none()
-            && !self.focus.contains_focused(window, cx)
-            && !self.capture.read(cx).focus_handle(cx).is_focused(window)
             // The shortcut recorder takes focus before it is first drawn.
             && self.tools.recorder.is_none()
         {
-            self.focus.focus(window, cx);
+            self.recover_focus(window, cx);
         }
 
         day
@@ -252,6 +255,7 @@ impl Board {
                 } else {
                     el.role(Role::Label)
                         .aria_label("Undo unavailable")
+                        .aria_value("Undo unavailable")
                         .tooltip(planning::hint("Nothing to undo"))
                         .opacity(0.45)
                 }
@@ -394,10 +398,13 @@ impl Board {
             .when(self.error.is_none(), |s| match self.date_help(window, cx) {
                 // Date help takes the summary's place while a date is being typed.
                 Some(help) => s.child(date_help::help_line(help, p)),
-                None => s.child(summary),
+                None => s.when(!summary.is_empty(), |s| {
+                    s.child(ui::readable(div(), "summary", summary))
+                }),
             })
             .when_some(self.error.clone(), |s, error| {
-                s.child(div().flex_1().min_w_0().text_color(p.accent).child(error))
+                let line = div().flex_1().min_w_0().text_color(p.accent);
+                s.child(ui::readable(line, "error", error))
             })
             .when(draft_count > 0, |s| {
                 s.child(
@@ -415,7 +422,9 @@ impl Board {
                         ),
                 )
             })
-            .when(self.busy(), |s| s.child("Saving…"))
+            .when(self.busy(), |s| {
+                s.child(ui::readable(div(), "saving", "Saving…"))
+            })
             .child(
                 self.action("Shortcuts", p, cx, |b, _, cx| {
                     b.selection.help = !b.selection.help;
@@ -472,13 +481,17 @@ impl Board {
             })
     }
 
-    fn moved_notice(&self, id: i64, day: NaiveDate, p: Palette, cx: &mut Context<Self>) -> Div {
+    pub(super) fn moved_label(&self, id: i64, day: NaiveDate) -> String {
         let item = self.item(id);
-        let label = if item.in_backlog(day) {
+        if item.in_backlog(day) {
             "Backlog".into()
         } else {
             planning::item_when(item, day)
-        };
+        }
+    }
+
+    fn moved_notice(&self, id: i64, day: NaiveDate, p: Palette, cx: &mut Context<Self>) -> Div {
+        let label = self.moved_label(id, day);
         div()
             .absolute()
             .bottom(px(54.))
@@ -499,7 +512,11 @@ impl Board {
                     .border_color(p.line)
                     .p_2()
                     .text_body()
-                    .child(format!("Moved to {label}"))
+                    .child(ui::readable(
+                        div(),
+                        "move-notice",
+                        format!("Moved to {label}"),
+                    ))
                     .child(
                         self.action("View", p, cx, move |b, _, cx| b.view_moved(id, cx))
                             .text_color(p.accent),
@@ -514,6 +531,14 @@ impl Board {
 
 impl Render for Board {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let page = self.render_page(window, cx);
+        self.announce_error(cx);
+        page.child(self.live_region())
+    }
+}
+
+impl Board {
+    fn render_page(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let p = Palette::new(theme::is_dark(window, cx));
         if self.problem_report.is_open() && self.drafts.review.is_none() {
             return self.problem_report_page(window, p, cx);

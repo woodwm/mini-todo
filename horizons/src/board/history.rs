@@ -65,6 +65,7 @@ impl Board {
                         "Select through {label}, {time}, {}",
                         if selected { "selected" } else { "not selected" }
                     ))
+                    .aria_selected(selected)
                     .debug_selector(move || format!("undo-row-{i}"))
                     .flex()
                     .items_center()
@@ -117,19 +118,17 @@ impl Board {
                             .font_weight(FontWeight::SEMIBOLD)
                             .child("Undo history"),
                     )
-                    .child(
-                        div()
-                            .text_detail()
-                            .text_color(p.muted)
-                            .child("This session · Newest first"),
-                    ),
+                    .child(ui::readable(
+                        div().text_detail().text_color(p.muted),
+                        "history-order",
+                        "This session · Newest first",
+                    )),
             )
-            .child(
-                div()
-                    .text_body()
-                    .text_color(p.muted)
-                    .child("Select a change to undo it and all newer changes."),
-            )
+            .child(ui::readable(
+                div().text_body().text_color(p.muted),
+                "history-help",
+                "Select a change to undo it and all newer changes.",
+            ))
             .child(
                 div()
                     .id("undo-list")
@@ -139,12 +138,14 @@ impl Board {
                     .children(rows),
             )
             .when_some(self.error.clone(), |s, e| {
-                s.child(div().text_detail().text_color(p.accent).child(e))
+                let line = div().text_detail().text_color(p.accent);
+                s.child(ui::readable(line, "history-error", e))
             })
             .child(
                 ui::footer(p)
                     .child(
                         ui::secondary("cancel-history", "Cancel", p)
+                            .track_focus(&self.editors.focus.history_cancel(cx))
                             .on_click(cx.listener(|b, _, w, cx| b.cancel_plan(w, cx))),
                     )
                     .child(
@@ -161,6 +162,34 @@ impl Board {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(all(debug_assertions, target_os = "macos", feature = "preview"))]
+    #[::core::prelude::v1::test]
+    fn history_instructions_and_selected_changes_can_be_read() {
+        let dir = tempfile::tempdir().unwrap();
+        let today = today_date();
+        let db = Workspace::open(dir.path(), false, today).unwrap();
+        let mut app = TestAppContext::single();
+        app.update(gpui_kit::init);
+        let (board, cx) = app.add_window_view(|w, cx| Board::new(db, vec![], vec![], true, w, cx));
+        cx.simulate_accessibility_activation();
+        board.update(cx, |b, cx| {
+            let place = Placement::new(Horizon::Today, today);
+            b.create_task("One".into(), place, None, Schedule::default(), cx);
+        });
+        cx.run_until_parked();
+        cx.update(|w, cx| board.update(cx, |b, cx| b.show_history(w, cx)));
+        let help = "Select a change to undo it and all newer changes.";
+        assert_eq!(ui::node(cx, help)["value"], help);
+        let tree = cx.update(|w, _| w.debug_a11y_tree_json().unwrap());
+        let tree: serde_json::Value = serde_json::from_str(&tree).unwrap();
+        let mut nodes = tree["nodes"].as_object().unwrap().values();
+        let row = nodes.find(|n| {
+            let label = n["aria"]["label"].as_str();
+            label.is_some_and(|l| l.starts_with("Select through "))
+        });
+        assert_eq!(row.expect("no change listed")["aria"]["selected"], true);
+    }
 
     #[::core::prelude::v1::test]
     fn change_time_adds_the_date_once_the_day_has_passed() {

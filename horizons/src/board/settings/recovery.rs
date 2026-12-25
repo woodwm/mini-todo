@@ -51,11 +51,13 @@ impl Board {
                     ))
                 })
                 .child(
-                    ui::secondary("quit-reload", "Quit", p).on_click(cx.listener(|b, _, _, cx| {
-                        if b.can_quit(cx) {
-                            cx.quit();
-                        }
-                    })),
+                    ui::secondary("quit-reload", "Quit", p)
+                        .aria_label("Quit Bearing")
+                        .on_click(cx.listener(|b, _, _, cx| {
+                            if b.can_quit(cx) {
+                                cx.quit();
+                            }
+                        })),
                 )
                 .child(self.problem_report_button(p, cx));
         div()
@@ -66,10 +68,14 @@ impl Board {
             .flex()
             .flex_col()
             .gap_3()
-            .child(message)
-            .child("Bearing couldn’t reload the saved profile. Retry or quit and reopen Bearing.")
+            .child(ui::readable(div(), "recovery-message", message))
+            .child(ui::readable(
+                div(),
+                "recovery-detail",
+                "Bearing couldn’t reload the saved profile. Retry or quit and reopen Bearing.",
+            ))
             .child(actions)
-            .child(self.tools.note.clone())
+            .child(ui::readable(div(), "recovery-note", self.tools.note.clone()).role(Role::Status))
     }
 }
 

@@ -149,24 +149,23 @@ impl Board {
                     .map(|(index, _)| Some(index)),
             );
             let empty = rows.len() == 1; // Only the heading remains.
-            let list = self.task_rows(rows, p, cx, move |_, _, _| {
-                let title = div()
-                    .serif()
-.text_display()
-                    .mb_3()
-                    .child("Completed tasks");
-                div()
-                    .pt_6()
-                    .flex()
-                    .flex_col()
-                    .child(title)
-                    .when(empty, |s| {
-                        s.child(div().text_color(p.muted).rounded_lg().bg(p.wash).p_4().mt_3().child(
+            let list =
+                self.task_rows(rows, p, cx, move |_, _, _| {
+                    let title = div().serif().text_display().mb_3().child("Completed tasks");
+                    div()
+                        .pt_6()
+                        .flex()
+                        .flex_col()
+                        .child(title)
+                        .when(empty, |s| {
+                            s.child(ui::readable(
+                            div().text_color(p.muted).rounded_lg().bg(p.wash).p_4().mt_3(),
+                            "completed-empty",
                             "Completed tasks will appear here. Click a checkmark to reopen one.",
                         ))
-                    })
-                    .into_any_element()
-            });
+                        })
+                        .into_any_element()
+                });
             return div()
                 .id("daily-Completed")
                 .flex()
@@ -215,7 +214,11 @@ impl Board {
                         .p_4()
                         .mt_3()
                         .text_color(p.muted)
-                        .child("Nothing scheduled after today. Add a task or set a future deadline.")
+                        .child(ui::readable(
+                            div(),
+                            "agenda-empty",
+                            "Nothing scheduled after today. Add a task or set a future deadline.",
+                        ))
                         .when(page==Page::Agenda,|s|s.child(div().mt_2().flex().child(self.action("Add for tomorrow",p,cx,move|b,w,cx| {
                             b.add_at(Placement::new(Horizon::Today,today+Duration::days(1)),point(px(240.),px(100.)),w,cx)
                         }).anchor_source(&self.editors.anchors, "add-tomorrow", Hang::Control).text_color(p.accent)))),
@@ -224,18 +227,20 @@ impl Board {
         for ((_, date), items) in groups {
             // Only Agenda has groups here, one for each date.
             let title = planning::day_label(date.unwrap(), today);
+            let noun = if items.len() == 1 { "task" } else { "tasks" };
+            let heading = format!("{title}  ·  {} {noun}", items.len());
             body = body
                 .child(
                     div()
+                        .id(SharedString::from(title))
+                        .role(Role::Heading)
+                        .aria_label(heading.clone())
                         .mt_4()
                         .mb_1()
                         .text_body()
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(p.muted)
-                        .child({
-                            let noun = if items.len() == 1 { "task" } else { "tasks" };
-                            format!("{title}  ·  {} {noun}", items.len())
-                        }),
+                        .child(heading),
                 )
                 .children(items.into_iter().map(|i| self.agenda_row(i, p, cx)));
         }
@@ -245,6 +250,9 @@ impl Board {
                 body = body
                     .child(
                         div()
+                            .id("undated-goals")
+                            .role(Role::Heading)
+                            .aria_label("Undated goals")
                             .mt_4()
                             .text_body()
                             .text_color(p.muted)
@@ -361,6 +369,14 @@ impl Board {
             .hover(move |s| s.bg(p.wash))
             .child(label)
             .on_click(cx.listener(move |b, _, _, cx| b.plan_from_backlog(id, date, cx)))
+            .when(self.list_page(), |s| {
+                let control = if key == "today" {
+                    focus::TODAY
+                } else {
+                    focus::TOMORROW
+                };
+                s.track_focus(&self.row_handle(id, control, cx))
+            })
             .map(|el| self.row_action(el, id, p))
     }
 
@@ -403,6 +419,9 @@ impl Board {
                         .role(Role::Button)
                         .map(|el| ui::keyboard_control(el, p))
                         .when(self.page == Page::Inbox, |s| self.row_action(s, id, p))
+                        .when(self.list_page(), |s| {
+                            s.track_focus(&self.row_handle(id, focus::WHEN, cx))
+                        })
                         .aria_label(format!("When to schedule {}", item.title))
                         .rounded_md()
                         .flex_shrink_0()

@@ -37,6 +37,13 @@ pub(super) struct State {
     epoch: u64,
 }
 
+impl State {
+    /// Why the settings form could not connect.
+    pub(super) fn form_error(&self) -> Option<String> {
+        self.form.as_ref().and_then(|f| f.error.clone())
+    }
+}
+
 #[derive(Default)]
 enum Status {
     #[default]

@@ -1,5 +1,13 @@
 use super::*;
 
+/// A focus ring for controls whose text has colours of its own, which the
+/// filled ring of `ui::keyboard_control` would hide.
+pub(in crate::board) fn quiet_focus(control: Stateful<Div>, p: Palette) -> Stateful<Div> {
+    control
+        .tab_index(0)
+        .focus_visible(move |s| s.bg(p.wash).border_1().border_color(p.accent))
+}
+
 impl Page {
     pub(super) fn calendar_scale(self) -> Horizon {
         match self {

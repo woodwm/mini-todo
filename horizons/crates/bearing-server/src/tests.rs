@@ -53,13 +53,14 @@ fn request(server: &Server, line: &str, key: &str, body: &str) -> (u16, String) 
 /// Returns the status, the headers and the body.
 fn send(server: &Server, line: &str, headers: &str, body: &str) -> (u16, String, String) {
     let mut stream = TcpStream::connect(server.address()).unwrap();
-    write!(
-        stream,
+    // In one piece: the server may refuse a request without reading its body, and
+    // closing with some of it still to come resets the connection on macOS.
+    let request = format!(
         "{line} HTTP/1.1\r\n{headers}\r\nConnection: close\r\n\
          Content-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
         body.len()
-    )
-    .unwrap();
+    );
+    stream.write_all(request.as_bytes()).unwrap();
     let mut reply = Vec::new();
     stream.read_to_end(&mut reply).unwrap();
     let reply = String::from_utf8_lossy(&reply);

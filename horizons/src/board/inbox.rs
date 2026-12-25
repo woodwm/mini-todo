@@ -53,17 +53,21 @@ impl Board {
             .items_center()
             .gap_2()
             .mb_3()
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .child(ui::field(&self.capture, false, p)),
-            )
+            .child(div().flex_1().min_w_0().child(ui::named_field(
+                &self.capture,
+                "Task title",
+                false,
+                p,
+            )))
             .child(
                 ui::secondary("capture", "Add", p)
                     .bg(p.wash)
                     .text_color(p.accent)
                     .font_weight(FontWeight::SEMIBOLD)
+                    // Where focus goes when a board's List is emptied.
+                    .when(matches!(self.page, Page::Project(_)), |s| {
+                        s.track_focus(&self.row_handle(focus::PAGE, focus::ADD, cx))
+                    })
                     .on_click(cx.listener(|this, _, _, cx| this.capture_item(cx))),
             )
     }
@@ -106,7 +110,7 @@ impl Board {
                     });
                 }))
                 .py_1()
-                .child(ui::field(&self.capture, false, p))
+                .child(ui::named_field(&self.capture, "Task title", false, p))
                 // Inside this element, so choosing does not count as clicking away.
                 .when_some(self.choose_under(place), |s, date| {
                     s.child(div().flex().child(self.choose_link(
@@ -156,6 +160,9 @@ impl Board {
             .id(("inline", key))
             .role(Role::Button)
             .map(|el| ui::keyboard_control(el, p))
+            .when(self.page == Page::Horizons, |s| {
+                s.track_focus(&self.row_handle(place.lane as i64, focus::ADD, cx))
+            })
             .aria_label(label.clone())
             .when(icon_only, |s| s.tooltip(planning::hint(label)))
             .debug_selector(move || format!("inline-add-{:?}-{key}", place.lane))

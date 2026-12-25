@@ -21,7 +21,8 @@ impl Board {
         p: Palette,
         cx: &mut Context<Self>,
     ) -> Div {
-        ui::footer(p).child(self.cancel_button(p, cx)).child(
+        let cancel = self.cancel_button(p, cx).track_focus(&plan.cancel);
+        ui::footer(p).child(cancel).child(
             ui::primary("save-plan", label, p)
                 .debug_selector(|| "save-plan".into())
                 .track_focus(&plan.submit)
@@ -132,6 +133,67 @@ impl Board {
         .with_priority(if details { 1 } else { 3 })
     }
 
+    /// What a screen reader calls the panel.
+    fn panel_name(&self, panel: &Panel) -> String {
+        let task = |id: i64| {
+            self.items
+                .iter()
+                .find(|i| i.id == id)
+                .map_or("", |i| i.title.as_str())
+        };
+        let column = |board: i64, id: i64| {
+            self.projects
+                .iter()
+                .find(|p| p.id == board)
+                .and_then(|p| p.columns.iter().find(|c| c.id == id))
+                .map_or("", |c| c.name.as_str())
+        };
+        match *panel {
+            Panel::UndoHistory(_) => "Undo history".into(),
+            Panel::BatchSchedule => "Choose a day for selected tasks".into(),
+            Panel::BatchTag(_) => "Add tags to selected tasks".into(),
+            Panel::BatchDelete => format!("Move {} tasks to Trash?", self.selection.ids.len()),
+            Panel::RestoreBackup(_) => "Restore backup".into(),
+            Panel::When(id, _) => format!("Schedule “{}”", task(id)),
+            Panel::Browse(lane) => format!("Choose a period for {}", calendar::name(lane)),
+            Panel::DatePicker => "Choose a date".into(),
+            Panel::GoToDate => "Go to date".into(),
+            Panel::Menu(id) => format!("Actions for “{}”", task(id)),
+            Panel::BoardMenu(id) => format!("Options for board “{}”", self.project_name(id)),
+            Panel::MoveCard(_, id) => format!("Move “{}” to a column", task(id)),
+            Panel::ColumnMenu(board, id) => {
+                format!("Options for column “{}”", column(board, id))
+            }
+            Panel::Field(Field::BoardName(id), _) => {
+                format!("Rename board “{}”", self.project_name(id))
+            }
+            Panel::Field(Field::ColumnName(_, None), _) => "New column".into(),
+            Panel::Field(Field::ColumnName(board, Some(id)), _) => {
+                format!("Rename column “{}”", column(board, id))
+            }
+            Panel::Field(Field::Deadline(id), _) => format!("Deadline for “{}”", task(id)),
+            Panel::RemoveColumn(board, id) => format!("Delete column “{}”?", column(board, id)),
+            Panel::Search(None, _) => "Search".into(),
+            Panel::Search(Some(id), _) => format!("Choose a parent for “{}”", task(id)),
+            Panel::Boards(None) => "Project boards".into(),
+            Panel::Boards(Some(id)) => format!("Choose a board for “{}”", task(id)),
+            Panel::NewBoard(..) => "New board".into(),
+            Panel::ConfirmDelete(id) => format!("Delete “{}”?", task(id)),
+            Panel::ConfirmBoard(id) => format!("Remove board “{}”?", self.project_name(id)),
+            Panel::ConfirmMove(id, _) => format!("Move “{}”?", task(id)),
+            Panel::Pages => "Pages".into(),
+            Panel::Earlier(_) => "Earlier unfinished items".into(),
+            Panel::Choose(_) => "Choose from Backlog".into(),
+            Panel::List(place) => place.lane.subtitle(place.date),
+            Panel::Inspect(id, _) => format!("Details of “{}”", task(id)),
+            Panel::InspectMenu(id, _) => format!("More actions for “{}”", task(id)),
+            Panel::Task(ref t) => match t.parent {
+                Some(id) => format!("New subtask of “{}”", task(id)),
+                None => "New task".into(),
+            },
+        }
+    }
+
     // The empty box that the panel's content goes in.
     fn popover_frame(
         &self,
@@ -158,8 +220,31 @@ impl Board {
         } else {
             top + px(12.)
         };
+        let alert = matches!(
+            panel,
+            Panel::ConfirmMove(..)
+                | Panel::ConfirmBoard(_)
+                | Panel::ConfirmDelete(_)
+                | Panel::RemoveColumn(..)
+                | Panel::BatchDelete
+                | Panel::RestoreBackup(_)
+        );
+        let focus = if details {
+            self.editors.focus.details(cx)
+        } else {
+            self.editors.focus.popover(cx)
+        };
         div()
             .id(if details { "task-inspector" } else { "popover" })
+            .role(if alert {
+                Role::AlertDialog
+            } else {
+                Role::Dialog
+            })
+            .aria_label(self.panel_name(panel))
+            .track_focus(&focus)
+            // A press on a blank part leaves focus where it is.
+            .on_mouse_down(MouseButton::Left, |_, w, _| w.prevent_default())
             .debug_selector(move || {
                 if details {
                     "details-panel".into()

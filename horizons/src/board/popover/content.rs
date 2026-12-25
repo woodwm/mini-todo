@@ -62,7 +62,11 @@ impl Board {
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
         content
-            .child(format!("Move {} tasks to Trash?", self.selection.ids.len()))
+            .child(ui::readable(
+                div(),
+                "confirm-title",
+                format!("Move {} tasks to Trash?", self.selection.ids.len()),
+            ))
             .child(self.dialog_actions(
                 ui::danger("batch-delete", "Move to Trash", p).on_click(
                     cx.listener(|b, _, _, cx| b.batch(|i| Some(Change::Delete(i.id)), cx)),
@@ -85,7 +89,7 @@ impl Board {
                     .font_weight(FontWeight::SEMIBOLD)
                     .child("Add tags to selected tasks"),
             )
-            .child(ui::field(input, self.busy(), p))
+            .child(ui::named_field(input, "Tags", self.busy(), p))
             .child(
                 ui::footer(p).child(self.cancel_button(p, cx)).child(
                     ui::primary("apply-tags", "Apply tags", p)
@@ -186,6 +190,9 @@ impl Board {
             .child(
                 div()
                     .id("add-here")
+                    .role(Role::Button)
+                    .aria_label(format!("Add item to {}", place.lane.subtitle(place.date)))
+                    .map(|s| ui::keyboard_control(s, p))
                     .cursor_pointer()
                     .text_color(p.accent)
                     .child("＋ Add item")
@@ -223,6 +230,9 @@ impl Board {
             body = body.child(
                 div()
                     .id("parent")
+                    .role(Role::Button)
+                    .aria_label(format!("Open parent task {}", parent.title))
+                    .map(|s| ui::keyboard_control(s, p))
                     .cursor_pointer()
                     .text_color(p.muted)
                     .text_detail()
@@ -260,6 +270,9 @@ impl Board {
                         div()
                             .id(("inspect-child", child as u64))
                             .debug_selector(move || format!("inspect-child-{child}"))
+                            .role(Role::Button)
+                            .aria_label(format!("Open subtask {}", i.title))
+                            .map(|s| ui::keyboard_control(s, p))
                             .cursor_pointer()
                             .hover(move |s| s.text_color(p.accent))
                             .on_click(cx.listener(move |b, _, w, cx| {
@@ -292,21 +305,105 @@ impl Board {
             .unwrap_or("New task");
         content
             .child(div().font_weight(FontWeight::SEMIBOLD).child(title))
-            .child(ui::field(&task.title, self.busy(), p))
+            .child(ui::named_field(&task.title, "Task title", self.busy(), p))
             .child(self.task_plan(task, p, cx))
             .when_some(self.choose_instead(task, cx), |s, date| {
                 // Sharing the form's position keeps the list where it was.
-                s.child(div().flex().child(self.choose_link(
+                let link = self.choose_link(
                     date,
                     "Choose from Backlog".into(),
                     Some(self.position),
                     p,
                     cx,
-                )))
+                );
+                s.child(div().flex().child(link.track_focus(&task.plan.choose)))
             })
             .when_some(self.error.clone(), |s, e| {
                 s.child(div().text_color(p.accent).text_detail().child(e))
             })
             .child(self.plan_actions(&task.plan, "Save", p, cx))
     }
+}
+
+#[cfg(all(test, debug_assertions, target_os = "macos", feature = "preview"))]
+#[::core::prelude::v1::test]
+fn panel_controls_have_roles_and_names() {
+    let root = tempfile::tempdir().unwrap();
+    let today = today_date();
+    let db = Workspace::open(root.path(), false, today).unwrap();
+    let create = |title: &str, parent: Option<i64>| {
+        db.commit(Change::Create {
+            title: title.into(),
+            place: Placement::new(Horizon::Today, today),
+            parent,
+            schedule: Schedule::default(),
+            project: None,
+        })
+        .unwrap()
+        .created
+        .unwrap()
+    };
+    let parent = create("Conference", None);
+    let child = create("Book flights", Some(parent));
+    let mut app = TestAppContext::single();
+    app.update(gpui_kit::init);
+    let (board, cx) = app.add_window_view(|w, cx| {
+        let mut b = Board::new(db.clone(), db.load().unwrap(), vec![], false, w, cx);
+        b.guide = false;
+        b
+    });
+    cx.simulate_resize(size(px(1400.), px(900.)));
+    cx.simulate_accessibility_activation();
+    let at = point(px(100.), px(100.));
+    let nodes = |cx: &mut VisualTestContext| {
+        for _ in 0..3 {
+            cx.run_until_parked();
+            cx.update(|w, cx| w.draw(cx).clear(cx));
+        }
+        let json = cx.update(|w, _| w.debug_a11y_tree_json().unwrap());
+        let tree: serde_json::Value = serde_json::from_str(&json).unwrap();
+        tree["nodes"]
+            .as_object()
+            .unwrap()
+            .values()
+            .map(|node| node["aria"].clone())
+            .collect::<Vec<_>>()
+    };
+    let has = |nodes: &[serde_json::Value], role: &str, label: &str| {
+        assert!(
+            nodes
+                .iter()
+                .any(|n| n["role"] == role && n["label"] == label),
+            "no {role} named {label}"
+        );
+    };
+    let named = |nodes: &[serde_json::Value], label: &str| {
+        assert!(
+            nodes.iter().any(|n| n["label"] == label),
+            "nothing named {label}"
+        );
+    };
+
+    board.update(cx, |b, cx| b.open(Panel::Inspect(parent, None), at, cx));
+    let tree = nodes(cx);
+    has(&tree, "Button", "Open subtask Book flights");
+    named(&tree, "Deadline");
+
+    board.update(cx, |b, cx| b.open(Panel::Inspect(child, None), at, cx));
+    let tree = nodes(cx);
+    has(&tree, "Button", "Open parent task Conference");
+
+    cx.update(|w, cx| board.update(cx, |b, cx| b.open_when(child, at, w, cx)));
+    let tree = nodes(cx);
+    has(&tree, "RadioButton", "Day");
+    has(&tree, "Button", "Previous month");
+    has(&tree, "Button", "Next month");
+    has(&tree, "Button", &today.to_string());
+    named(&tree, "Date");
+
+    cx.update(|w, cx| board.update(cx, |b, cx| b.search(None, at, w, cx)));
+    let tree = nodes(cx);
+    has(&tree, "CheckBox", "Done tasks");
+    has(&tree, "CheckBox", "Starred tasks");
+    named(&tree, "Search tasks");
 }

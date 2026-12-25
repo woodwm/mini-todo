@@ -1,7 +1,7 @@
 //! Keys that reach the board. `Board::keys` offers each one to the modes below,
 //! and their order there decides which mode owns it.
 
-use crate::board::{Board, Page, Panel, calendar, content_width, drafts, months};
+use crate::board::{Board, Page, Panel, calendar, content_width, drafts, editor::Field, months};
 use crate::domain::{Horizon, Placement};
 use chrono::Duration;
 use gpui_kit::*;
@@ -21,7 +21,7 @@ impl Board {
         // Highest priority first. A handler returns true when the key is its
         // own, whether or not it did anything with it, and redraws if it must.
         if self.tab_order_key(e, w, cx)
-            || self.focused_button_key(key, w)
+            || self.focused_button_key(key, w, cx)
             || self.draft_review_key(e, cx)
             || self.undo_history_key(key, w, cx)
             || self.day_overlay_key(key, cx)
@@ -47,35 +47,45 @@ impl Board {
         self.capture.read(cx).focus_handle(cx).is_focused(w)
     }
 
-    /// Tab and Shift+Tab move between controls. The scheduling editor has its
-    /// own tab order, and text editing keeps its keys in the active input.
-    fn tab_order_key(&self, e: &KeyDownEvent, w: &mut Window, cx: &mut Context<Self>) -> bool {
-        if e.keystroke.key != "tab"
+    /// Tab and Shift+Tab move between controls, and stay inside an open panel,
+    /// where menus also take Up and Down. The scheduling editor has its own tab
+    /// order, and text editing keeps its keys in the active input.
+    fn tab_order_key(&mut self, e: &KeyDownEvent, w: &mut Window, cx: &mut Context<Self>) -> bool {
+        let key = e.keystroke.key.as_str();
+        let menu_arrow = matches!(key, "up" | "down")
+            && !e.keystroke.modifiers.modified()
+            && matches!(
+                self.editors.panel,
+                Some(
+                    Panel::Menu(_)
+                        | Panel::BoardMenu(_)
+                        | Panel::ColumnMenu(..)
+                        | Panel::InspectMenu(..)
+                )
+            );
+        if key != "tab" && !menu_arrow
             || command_held(e)
-            || self.editors.full.is_some()
+            || self.editors.full.is_some() && self.editors.panel.is_none()
             || self.editors.note_editor.is_some()
             || matches!(
                 self.editors.panel,
-                Some(Panel::When(..) | Panel::Task(_) | Panel::Field(..))
+                Some(Panel::When(..) | Panel::Task(_) | Panel::Field(Field::Deadline(_), _))
             )
         {
             return false;
         }
-        if e.keystroke.modifiers.shift {
-            w.focus_prev(cx)
-        } else {
-            w.focus_next(cx)
-        }
+        self.step_focus(key == "up" || e.keystroke.modifiers.shift, w, cx);
         cx.stop_propagation();
         w.prevent_default();
         true
     }
 
     /// A focused button synthesizes its own click on key-up.
-    fn focused_button_key(&self, key: &str, w: &Window) -> bool {
+    fn focused_button_key(&self, key: &str, w: &Window, cx: &App) -> bool {
         matches!(key, "enter" | "space")
             && !self.focus.is_focused(w)
             && self.editors.panel.is_none()
+            && !self.editors.focus.help(cx).is_focused(w)
     }
 
     /// Command+Shift+D, or Ctrl+Shift+D, reviews unsaved drafts.
@@ -104,7 +114,10 @@ impl Board {
         }
         match key {
             "escape" => self.cancel_plan(w, cx),
-            "enter" => self.confirm_history(cx),
+            // Return on Cancel is that button's.
+            "enter" if !self.editors.focus.history_cancel(cx).is_focused(w) => {
+                self.confirm_history(cx)
+            }
             "up" | "down" => {
                 let next = if key == "up" {
                     count.saturating_sub(1).max(1)
@@ -191,18 +204,24 @@ impl Board {
         if self.editors.panel.is_none() {
             self.selection.ids.clear();
         }
+        // A focused row stays focused.
+        let keep = self.editors.panel.is_none() && self.focused_row(w, cx).is_some();
         cx.stop_active_drag(w);
         if !self.busy()
-            && self.flush_before(cx, |b, w, cx| {
+            && self.flush_before(cx, move |b, w, cx| {
                 b.editors.panel = None;
                 b.drafts.close_inputs();
-                b.focus.focus(w, cx);
+                if !keep {
+                    b.focus.focus(w, cx);
+                }
                 cx.notify()
             })
         {
             self.editors.panel = None;
             self.drafts.close_inputs();
-            self.focus.focus(w, cx);
+            if !keep {
+                self.focus.focus(w, cx);
+            }
             cx.notify()
         }
         true

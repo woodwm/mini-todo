@@ -295,7 +295,7 @@ impl Render for CaptureWindow {
             .bg(p.paper)
             .text_color(p.ink)
             .text_body()
-            .child(ui::field(&self.field, self.saving, p))
+            .child(ui::named_field(&self.field, "Task title", self.saving, p))
             .child(div().text_detail().text_color(p.muted).child("Board"))
             .child(self.board_list(p, cx))
             .child(
@@ -324,6 +324,7 @@ impl Render for CaptureWindow {
                     )
                     .child(
                         ui::primary("capture-add", "Add", p)
+                            .aria_label("Add task")
                             .debug_selector(|| "capture-add".into())
                             .on_click(cx.listener(|v, _, w, cx| v.submit(w, cx))),
                     ),

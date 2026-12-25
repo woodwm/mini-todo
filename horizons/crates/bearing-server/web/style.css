@@ -71,6 +71,8 @@ button:disabled, button[aria-disabled="true"] { opacity: .55; cursor: default; }
 .square { width: 2.75rem; padding: 0; display: grid; place-items: center; }
 svg { width: 1.25rem; height: 1.25rem; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .hidden-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+/* A button for screen readers only. It takes no room, also when it has focus. */
+button.hidden-label { top: 0; left: 0; min-height: 0; padding: 0; border: 0; }
 
 .sign-in { max-width: 24rem; margin: 15vh auto 0; padding: 1rem; display: grid; gap: .75rem; }
 
@@ -124,7 +126,7 @@ header { display: flex; align-items: center; justify-content: space-between; gap
 .check svg { width: .9rem; height: .9rem; stroke: var(--on-accent); stroke-width: 3; visibility: hidden; }
 .check[aria-checked="true"] span { background: var(--accent); border-color: var(--accent); }
 .check[aria-checked="true"] svg { visibility: visible; }
-.body { flex: 1; min-width: 0; min-height: 3rem; padding: .7rem .25rem; background: none; text-align: left; border-radius: .25rem; }
+.body { position: relative; flex: 1; min-width: 0; min-height: 3rem; padding: .7rem .25rem; background: none; text-align: left; border-radius: .25rem; }
 .name { display: block; overflow-wrap: anywhere; }
 .detail { display: block; color: var(--muted); font-size: .875rem; }
 .late { color: var(--red); }
@@ -136,7 +138,7 @@ details { margin-top: 1rem; }
 summary { padding: .75rem 0; color: var(--muted); cursor: pointer; }
 
 /* A held task must not select its text or open a phone's menu. */
-[data-drag] { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+[data-drag] { position: relative; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
 [data-drag] input { -webkit-user-select: text; user-select: text; }
 .dragged { opacity: .35; }
 .ghost { position: fixed; opacity: .7; z-index: 2; margin: 0; list-style: none; pointer-events: none; background: var(--paper); box-shadow: 0 .25rem 1rem rgb(0 0 0 / .25); border-radius: .5rem; }

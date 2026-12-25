@@ -78,6 +78,8 @@ fn dropped_cards_land_where_the_line_showed() {
 }
 
 const COLORS: [u32; 6] = [0x8492a6, 0xb69a6b, 0x9c8dad, 0x7797a9, 0x769989, 0xb88376];
+// The names of COLORS, in the same order. boardform.js uses them too.
+const COLOR_NAMES: [&str; 6] = ["Slate", "Gold", "Violet", "Blue", "Green", "Coral"];
 // Stored alongside palette indices, independent of future palette additions.
 const NO_COLOR: usize = 255;
 
@@ -146,6 +148,8 @@ impl Board {
             .any(|c| Some(c.id) != col && c.name.to_lowercase() == name.to_lowercase())
         {
             self.error = Some("Choose a different column name".into());
+            // Say it again if it was already showing.
+            self.announcer.error = None;
             cx.notify();
             return;
         }
@@ -226,10 +230,11 @@ impl Board {
                 let body = if deadline {
                     body.child(self.deadline_editor(field, p, cx))
                 } else {
-                    body.child(ui::field(field, self.busy(), p))
+                    body.child(ui::named_field(field, "Column name", self.busy(), p))
                 }
                 .when_some(self.error.clone(), |s, e| {
-                    s.child(div().text_detail().text_color(p.accent).child(e))
+                    let line = div().text_detail().text_color(p.accent);
+                    s.child(ui::readable(line, "field-error", e))
                 })
                 .child(self.dialog_actions(submit, p, cx));
                 if deadline {
@@ -284,15 +289,19 @@ impl Board {
                         })
                     },
                 ));
-                body.child(
-                    div()
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .child(format!("Delete “{}”?", self.column(id, col).name)),
-                )
-                .child(div().text_body().text_color(p.muted).child(format!(
-                    "Its cards will move to “{}” and keep their dates.",
-                    next.name
-                )))
+                body.child(ui::readable(
+                    div().font_weight(FontWeight::SEMIBOLD),
+                    "confirm-title",
+                    format!("Delete “{}”?", self.column(id, col).name),
+                ))
+                .child(ui::readable(
+                    div().text_body().text_color(p.muted),
+                    "confirm-detail",
+                    format!(
+                        "Its cards will move to “{}” and keep their dates.",
+                        next.name
+                    ),
+                ))
                 .child(self.dialog_actions(delete, p, cx))
             }
             Panel::ColumnMenu(id, col) => {
@@ -317,7 +326,7 @@ impl Board {
                                 .debug_selector(move || format!("tint-{i}"))
                                 .role(Role::Button)
                                 .map(|el| ui::keyboard_control(el, p))
-                                .aria_label(["Blue", "Green", "Gold", "Violet", "Teal", "Coral"][i])
+                                .aria_label(COLOR_NAMES[i])
                                 .aria_selected(i == columns[index].color)
                                 .size(px(26.))
                                 .rounded_full()
@@ -334,28 +343,34 @@ impl Board {
                                 }))
                         })),
                 )
-                .child(self.action(
-                    if columns[index].color == NO_COLOR {
-                        "✓ No colour"
-                    } else {
-                        "No colour"
-                    },
-                    p,
-                    cx,
-                    move |this, _, cx| {
-                        this.update_column(id, col, cx, |cols, k| cols[k].color = NO_COLOR)
-                    },
-                ))
+                .child(
+                    self.action(
+                        if columns[index].color == NO_COLOR {
+                            "✓ No colour"
+                        } else {
+                            "No colour"
+                        },
+                        p,
+                        cx,
+                        move |this, _, cx| {
+                            this.update_column(id, col, cx, |cols, k| cols[k].color = NO_COLOR)
+                        },
+                    )
+                    .aria_label("No colour")
+                    .aria_selected(columns[index].color == NO_COLOR),
+                )
                 .child(self.action("Rename column", p, cx, move |this, w, cx| {
                     this.edit_field(Field::ColumnName(id, Some(col)), this.position, w, cx)
                 }))
                 .when(index > 0, |s| {
                     s.child(self.action("Move left", p, cx, move |this, _, cx| {
+                        this.announcer.moving = Some(col);
                         this.update_column(id, col, cx, |cols, i| cols.swap(i, i - 1))
                     }))
                 })
                 .when(index + 1 < columns.len(), |s| {
                     s.child(self.action("Move right", p, cx, move |this, _, cx| {
+                        this.announcer.moving = Some(col);
                         this.update_column(id, col, cx, |cols, i| cols.swap(i, i + 1))
                     }))
                 })
@@ -425,6 +440,7 @@ impl Board {
             .id(("card", id as u64))
             .role(Role::ListItem)
             .aria_label(item.title.clone())
+            .aria_description(self.description(item))
             .rounded_lg()
             .p_3()
             .bg(p.paper)
@@ -479,6 +495,11 @@ impl Board {
                             if child.done { "Completed" } else { "Open" },
                             child.title
                         ))
+                        .aria_value(format!(
+                            "{}: {}",
+                            if child.done { "Completed" } else { "Open" },
+                            child.title
+                        ))
                         .tooltip(planning::hint(child.title.clone()))
                         .mt_1()
                         .text_detail()
@@ -501,10 +522,15 @@ impl Board {
     ) -> Stateful<Div> {
         let id = item.id;
         let layout = planning::RowDragLayout::default();
-        self.card_face(item, cards.preview(id), self.tick(item, p, cx), p)
+        let tick = self
+            .tick(item, p, cx)
+            .track_focus(&self.row_handle(id, focus::TICK, cx));
+        self.card_face(item, cards.preview(id), tick, p)
+            .when_some(self.task_keys(item), |s, keys| s.aria_keyshortcuts(keys))
             .relative()
             .child(Self::measure_drag_row(id, &layout, false, cx))
             .tab_index(0)
+            .track_focus(&self.row_handle(id, focus::TASK, cx))
             .focus_visible(move |s| s.border_color(p.accent).bg(p.today))
             .on_key_down(
                 cx.listener(move |b, e: &KeyDownEvent, w, cx| b.task_shortcut(id, e, w, cx)),
@@ -545,6 +571,7 @@ impl Board {
             .map(|i| i.id)
             .collect();
         let order = Change::Order(placed(ids, id, target));
+        self.announcer.moving = Some(id);
         self.write(
             if moved {
                 Change::Batch(vec![Change::Assign(id, Some((board, Some(col)))), order])
@@ -643,6 +670,7 @@ impl Board {
                     .id(("options", col as u64))
                     .role(Role::Button)
                     .map(|el| ui::keyboard_control(el, p))
+                    .track_focus(&self.row_handle(col, focus::OPTIONS, cx))
                     .aria_label(format!("{} options", column.name))
                     .cursor_pointer()
                     .p_1()
@@ -687,13 +715,14 @@ impl Board {
         let add = if self.active_column(board) == Some(ColumnId(col)) {
             div()
                 .mb_2()
-                .child(ui::field(&self.capture, self.busy(), p))
+                .child(ui::named_field(&self.capture, "Task title", self.busy(), p))
                 .into_any_element()
         } else {
             div()
                 .id(("add-card", col as u64))
                 .role(Role::Button)
                 .map(|el| ui::keyboard_control(el, p))
+                .track_focus(&self.row_handle(col, focus::ADD, cx))
                 .aria_label(format!("Add card to {}", column.name))
                 .p_2()
                 .rounded_md()
@@ -780,6 +809,20 @@ impl Board {
                 .children(slots)
                 .child(tail),
         )
+    }
+
+    /// The cards of each column, in the order drawn.
+    pub(super) fn card_groups(&self, board: i64) -> Vec<(i64, Vec<i64>)> {
+        let cards = Cards::new(board, &self.items);
+        let columns = &self.project(board).columns;
+        columns
+            .iter()
+            .map(|column| {
+                let shown = cards.columns.get(&column.id).filter(|_| !column.collapsed);
+                let ids = shown.into_iter().flatten().map(|i| i.id).collect();
+                (column.id, ids)
+            })
+            .collect()
     }
 
     pub(super) fn kanban(&self, id: i64, p: Palette, w: &Window, cx: &mut Context<Self>) -> Div {
@@ -937,6 +980,55 @@ fn same_board_children_never_displace_external_steps() {
     assert_eq!(cards.columns[&0][1].id, items[1].id);
     assert_eq!(cards.columns[&1][0].id, items[2].id);
     assert!(cards.preview(parent).eq(items[3..].iter()));
+}
+
+#[::core::prelude::v1::test]
+fn column_colours_and_names_match_the_web_page() {
+    let list = |name: &str, values: Vec<String>| {
+        let values = values
+            .iter()
+            .map(|v| format!("\"{v}\""))
+            .collect::<Vec<_>>();
+        format!("const {name} = [{}];", values.join(", "))
+    };
+    let colors = COLORS.map(|c| format!("#{c:06x}")).to_vec();
+    let names = COLOR_NAMES.map(String::from).to_vec();
+    let boards = include_str!("../../crates/bearing-server/web/boards.js");
+    let form = include_str!("../../crates/bearing-server/web/boardform.js");
+    assert!(boards.contains(&list("COLORS", colors)));
+    assert!(form.contains(&list("NAMES", names)));
+}
+
+#[cfg(all(test, debug_assertions, target_os = "macos", feature = "preview"))]
+#[::core::prelude::v1::test]
+fn column_colour_buttons_have_the_names_of_their_colours() {
+    let root = tempfile::tempdir().unwrap();
+    let today = today_date();
+    let db = Workspace::open(root.path(), false, today).unwrap();
+    seed_board_demo(&db, today).unwrap();
+    let (items, projects) = db.read_snapshot(true).unwrap();
+    let (project, column) = (projects[0].id, projects[0].columns[0].id);
+    let mut app = TestAppContext::single();
+    app.update(gpui_kit::init);
+    let (board, cx) = app.add_window_view(|w, cx| {
+        let mut b = Board::new(db, items, projects, true, w, cx);
+        b.page = Page::Project(project);
+        b
+    });
+    cx.simulate_accessibility_activation();
+    board.update(cx, |b, cx| {
+        b.open(
+            Panel::ColumnMenu(project, column),
+            point(px(100.), px(100.)),
+            cx,
+        )
+    });
+    let tree = cx.update(|w, cx| {
+        w.draw(cx).clear(cx);
+        w.debug_a11y_tree_json().unwrap()
+    });
+    let found = COLOR_NAMES.map(|name| tree.find(&format!("\"{name}\"")).expect(name));
+    assert!(found.is_sorted(), "{found:?}");
 }
 
 #[cfg(all(test, debug_assertions, target_os = "macos", feature = "preview"))]

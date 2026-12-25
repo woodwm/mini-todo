@@ -3,10 +3,10 @@
 // a card of its own. boardform.js changes boards and their columns.
 import { boardForm, newBoard } from "./boardform.js";
 import { all, inline, named, project, short } from "./model.js";
-import { sortable } from "./drag.js";
+import { markEnds, movers, placed, sortable } from "./drag.js";
 import { period } from "./periods.js";
 import { state } from "./store.js";
-import { $, act, button, checkbox, element, go, icon, iconButton, place as putTask, replace, showCapture } from "./ui.js";
+import { $, act, button, checkbox, element, go, icon, iconButton, keepFocus, mark, openTask, place as putTask, priority, replace, showCapture, unmarked } from "./ui.js";
 
 // COLORS in kanban.rs. Any other index means no colour.
 const COLORS = ["#8492a6", "#b69a6b", "#9c8dad", "#7797a9", "#769989", "#b88376"];
@@ -48,6 +48,12 @@ export function layout(board, tasks) {
   }
   if (stray.cards.length) columns.push(stray);
   return { columns, steps };
+}
+
+/** What to say of a card that was moved to another column, from the planner as it is now. */
+export function movedCard(board, tasks, card) {
+  const { name, cards } = layout(board, tasks).columns.find((column) => column.cards.some((task) => task.id === card));
+  return placed(cards.find((task) => task.id === card).title, cards.map((task) => task.id), card, name);
 }
 
 /**
@@ -133,7 +139,7 @@ function overview(container) {
         return element("li", "", link);
       });
       replace(container, rows.length
-        ? element("ul", "all", ...rows)
+        ? unmarked("all", ...rows)
         : element("p", "muted empty", "No boards yet."));
     },
   };
@@ -170,7 +176,7 @@ function one(container, id) {
     const task = state().tasks.get(card);
     const to = board()?.columns.find((other) => other.id === column);
     if (!task || !to || task.column_id === column) return;
-    await act({ op: "assign_task", task: card, project: { id, column } }, `Moved “${task.title}” to ${to.name}`);
+    await act({ op: "assign_task", task: card, project: { id, column } }, () => movedCard(board(), all(state()), card));
   }
 
   sortable(scroller, {
@@ -215,8 +221,9 @@ function one(container, id) {
 
   function draw(card, about, movable) {
     const task = state().tasks.get(card);
-    const body = button("body", element("span", "name", about.title), () => go(`task/${card}`));
+    const body = button("body", element("span", "name", about.title), () => openTask(card, body));
     body.dataset.key = `body ${card}`;
+    if (about.priority) body.append(priority());
     if (about.plan) body.append(element("span", "detail", about.plan));
     if (about.due) body.append(element("span", about.late ? "detail late" : "detail", about.due));
     if (about.steps) body.append(element("span", "detail", about.steps));
@@ -234,12 +241,13 @@ function one(container, id) {
       move.dataset.key = `move ${card}`;
       node.append(move);
     }
+    node.append(...movers(card, about.title));
     return node;
   }
 
   function build(column) {
     const heading = element("h2");
-    const list = element("ul");
+    const list = unmarked("");
     const scroll = element("div", "cards", list);
     const section = element("section", "column", heading, scroll);
     if (column !== null) {
@@ -262,7 +270,7 @@ function one(container, id) {
     for (const jump of jumps.children) {
       const here = jump.dataset.column === current;
       if (here === jump.hasAttribute("aria-current")) continue;
-      jump.toggleAttribute("aria-current", here);
+      mark(jump, "aria-current", here && "true");
       if (here) jumps.scrollLeft = jump.offsetLeft - (jumps.clientWidth - jump.offsetWidth) / 2;
     }
     // app.js only sets this when the planner or the page changes.
@@ -327,7 +335,7 @@ function one(container, id) {
       return;
     }
 
-    const focused = container.contains(document.activeElement) ? document.activeElement.dataset.key : undefined;
+    const restore = keepFocus(container);
     const { columns: next, steps } = layout(current, all(state()));
     for (const column of columns.keys()) {
       if (!next.some((other) => other.id === column)) columns.delete(column);
@@ -355,6 +363,7 @@ function one(container, id) {
     }
     for (const card of cards.keys()) if (!seen.has(card)) cards.delete(card);
     arrange(scroller, next.map((column) => columns.get(column.id).section));
+    markEnds(scroller);
 
     const labels = JSON.stringify(current.columns.map(({ id: column, name, color }) => [column, name, color]));
     if (labels !== names) {
@@ -375,10 +384,7 @@ function one(container, id) {
     choose(target(current)?.id ?? null);
     // Show a card that was just added with the bar below.
     if (added && dock.contains(document.activeElement)) added.scrollIntoView({ block: "nearest", inline: "nearest" });
-    if (focused !== undefined && document.activeElement?.dataset.key !== focused) {
-      const again = [...container.querySelectorAll("[data-key]")].find((node) => node.dataset.key === focused);
-      (again ?? $("title")).focus({ preventScroll: true });
-    }
+    restore();
   }
 
   return {

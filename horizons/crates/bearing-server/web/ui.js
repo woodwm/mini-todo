@@ -1,7 +1,7 @@
 // Parts that the views share. Text only ever goes in as text, never as markup.
 import { between, inline, named, progress, project, shift, short, startOf } from "./model.js";
 import { destinations, inSentence, schedule } from "./periods.js";
-import { sortable } from "./drag.js";
+import { markEnds, movers, placed, slotted, sortable } from "./drag.js";
 import { edit, state, undo } from "./store.js";
 
 export const $ = (id) => document.getElementById(id);
@@ -11,6 +11,19 @@ export function element(name, className, ...content) {
   const node = document.createElement(name);
   if (className) node.className = className;
   node.append(...content.filter((part) => part !== null && part !== undefined && part !== ""));
+  return node;
+}
+
+/** A state such as aria-current, which an empty value leaves off. A false `value` removes it. */
+export function mark(node, name, value) {
+  if (value) node.setAttribute(name, value);
+  else node.removeAttribute(name);
+}
+
+/** A ul that stays a list in Safari, which forgets it where list-style is none. */
+export function unmarked(className, ...items) {
+  const node = element("ul", className, ...items);
+  node.setAttribute("role", "list");
   return node;
 }
 
@@ -52,18 +65,108 @@ export function iconButton(name, label, action, className = "square") {
   return node;
 }
 
+/**
+ * Where focus goes after a redraw. A key is "kind id". `before` are the keys of
+ * the focused item's list and `after` all keys that are left. When the item has
+ * gone it is the same control of the next one, else of the previous one.
+ */
+export function nextFocus(before, focused, after) {
+  const left = new Set(after);
+  if (left.has(focused)) return focused;
+  const kind = `${focused.split(" ")[0]} `;
+  const same = before.filter((key) => key.startsWith(kind));
+  const at = same.indexOf(focused);
+  if (at < 0) return null;
+  return [...same.slice(at + 1), ...same.slice(0, at).reverse()].find((key) => left.has(key)) ?? null;
+}
+
+const keyed = (node) => [...node.querySelectorAll("[data-key]:not([hidden])")];
+
+/** Call it before a redraw, and what it returns afterwards. */
+export function keepFocus(container) {
+  const active = document.activeElement;
+  const focused = container.contains(active) ? active.dataset.key : undefined;
+  if (focused === undefined) return () => {};
+  const before = keyed(active.closest("ul") ?? container).map((node) => node.dataset.key);
+  return () => {
+    if (container.contains(document.activeElement) && document.activeElement.dataset.key === focused) return;
+    const nodes = keyed(container);
+    const key = nextFocus(before, focused, nodes.map((node) => node.dataset.key));
+    (nodes.find((node) => node.dataset.key === key) ?? $("title")).focus({ preventScroll: true });
+  };
+}
+
+const opened = new Map(); // Task ID to the keys of the list that it was opened from.
+let deleted = null;
+
+/** Open a task from `node`, its place in a list. */
+export function openTask(id, node) {
+  opened.set(id, keyed(node.closest("ul")).map((each) => each.dataset.key));
+  go(`task/${id}`);
+}
+
+/** The page of this task is being left because the task was deleted. */
+export const leaveDeleted = (id) => { deleted = id; };
+
+/** Focus on a new page: its title, or after a deletion what was next to the task. */
+export function focusArrival() {
+  const nodes = keyed($("main"));
+  const key = nextFocus(opened.get(deleted) ?? [], `body ${deleted}`, nodes.map((node) => node.dataset.key));
+  deleted = null;
+  $("title").focus({ preventScroll: true });
+  // The title keeps the focus if the neighbour is folded away.
+  nodes.find((node) => node.dataset.key === key)?.focus({ preventScroll: true });
+}
+
 /** Replace a container's content and put a keyboard or screen reader back where it was. */
 export function replace(container, ...nodes) {
-  const focused = container.contains(document.activeElement) ? document.activeElement.dataset.key : undefined;
+  const restore = keepFocus(container);
   container.replaceChildren(...nodes);
-  if (focused === undefined) return;
-  const again = [...container.querySelectorAll("[data-key]")].find((node) => node.dataset.key === focused);
-  (again ?? $("title")).focus({ preventScroll: true });
+  restore();
+}
+
+/** The count of waiting edits changes with every edit, which is no news. */
+export const gist = (text) => text.replace(/ \d+ edits? will be sent later\./, "");
+
+let saying = 0;
+let clearing = 0;
+let queued = [];
+/**
+ * Have a screen reader say `text`. The region is emptied first, so that the same
+ * words are said again, and emptied later, so that they are not found there.
+ */
+export function say(text) {
+  clearTimeout(saying);
+  clearTimeout(clearing);
+  if (queued.at(-1) !== text) queued.push(text);
+  $("said").replaceChildren();
+  saying = setTimeout(() => {
+    $("said").replaceChildren(...queued.map((each) => element("p", "", each)));
+    queued = [];
+    clearing = setTimeout(() => $("said").replaceChildren(), 7000);
+  }, 100);
 }
 
 let toastTimer = 0;
+let cameFrom; // The key of what had focus before the toast did.
+
+/** Give focus back when Undo goes away from under it. */
+function leaveToast() {
+  const nodes = [...document.querySelectorAll("#tools [data-key], #main [data-key]")];
+  (nodes.find((node) => node.dataset.key === cameFrom) ?? $("title")).focus({ preventScroll: true });
+}
+
+function hideToast() {
+  // Undo stays for as long as it has focus.
+  if ($("toast").contains(document.activeElement)) toastTimer = setTimeout(hideToast, 2000);
+  else $("toast").hidden = true;
+}
+
 export function toast(text, undoable = null) {
   clearTimeout(toastTimer);
+  say(text);
+  const held = document.activeElement === $("toast-undo");
+  $("toast-undo").onfocus = (event) => { cameFrom = event.relatedTarget?.dataset.key; };
   $("toast-text").textContent = text;
   $("toast-undo").hidden = !undoable;
   $("toast-undo").onclick = async () => {
@@ -71,20 +174,25 @@ export function toast(text, undoable = null) {
     toast(ok ? "Undone" : problem);
   };
   $("toast").hidden = false;
-  toastTimer = setTimeout(() => { $("toast").hidden = true; }, 8000);
+  if (held && !undoable) leaveToast();
+  toastTimer = setTimeout(hideToast, 8000);
 }
 
 /** Save a change and say what happened. `message` may be a function of the saved ID. */
 export async function act(change, message) {
   const result = await edit(change);
-  toast(result.ok ? message : result.problem, result.undo);
+  const said = () => (typeof message === "function" ? message(result.id) : message);
+  toast(result.ok ? said() : result.problem, result.undo);
   return result;
 }
 
 /** Say where the bar at the bottom adds a task, or hide it. */
 export function showCapture(capture) {
   $("capture").hidden = !capture;
-  if (capture) $("new-task").placeholder = `Add to ${capture.label}…`;
+  if (!capture) return;
+  $("new-task").placeholder = `Add to ${capture.label}…`;
+  // A placeholder is not part of the name.
+  $("new-task").setAttribute("aria-label", `Add to ${capture.label}`);
 }
 
 export const go = (path) => { location.hash = `#/${path}`; };
@@ -141,13 +249,17 @@ export function ask({ title, text, action }) {
   });
 }
 
+/** The star is only a picture, so the part that opens the task says it too. */
+export const priority = () => element("span", "hidden-label", "Priority");
+
 /**
  * A task in a list. Pressing it opens the task. `periods` are more places to
  * offer for moving it, and `among` returns the tasks it can be dragged between.
  */
 export function row(task, options = {}) {
-  const body = button("body", element("span", "name", task.title), () => go(`task/${task.id}`));
+  const body = button("body", element("span", "name", task.title), () => openTask(task.id, body));
   body.dataset.key = `body ${task.id}`;
+  if (task.priority) body.append(priority());
   const about = details(task, options);
   if (about) body.append(element("span", "detail", about));
   if (task.deadline) {
@@ -156,18 +268,20 @@ export function row(task, options = {}) {
     body.append(element("span", late ? "detail late" : "detail", `Due ${inline(task.deadline, today)}`));
   }
   const item = element("li", task.completed ? "task finished" : "task", checkbox(task), body);
-  if (options.among && !task.completed) item.dataset.drag = task.id;
+  const movable = options.among && !task.completed;
+  if (movable) item.dataset.drag = task.id;
   if (task.priority) item.append(icon("star", "star"));
   if (!task.completed) {
     const move = iconButton("move", `Move ${task.title}`, () => openMove(task, options.periods), "square plain");
     move.dataset.key = `move ${task.id}`;
     item.append(move);
   }
+  if (movable) item.append(...movers(task.id, task.title));
   return item;
 }
 
 export function list(tasks, options = {}) {
-  const node = element("ul", "tasks", ...tasks.map((task) => row(task, options)));
+  const node = unmarked("tasks", ...tasks.map((task) => row(task, options)));
   const { among } = options;
   if (!among) return node;
   sortable(node, {
@@ -175,14 +289,19 @@ export function list(tasks, options = {}) {
       const task = state().tasks.get(id);
       return [{ key: null, zone: node, ids: task ? among(task).map((other) => other.id) : [] }];
     },
-    drop: (id, _, order) => place(id, order),
+    drop: (id, _, order) => place(id, order, undefined, "", tasks.map((task) => task.id)),
   });
+  markEnds(node);
   return node;
 }
 
-/** Put a task where `order` has it, and in another column if `project` is given. */
-export const place = (id, order, project, where = "") =>
-  act({ op: "place_task", task: id, order, ...(project && { project }) }, `Moved “${state().tasks.get(id)?.title}”${where && ` to ${where}`}`);
+/**
+ * Put a task where `order` has it, and in another column if `project` is given.
+ * `shown` is the whole list, where `order` may hold only part of it.
+ */
+export const place = (id, order, project, where = "", shown = order) =>
+  act({ op: "place_task", task: id, order, ...(project && { project }) },
+    placed(state().tasks.get(id)?.title, slotted(shown, order), id, where));
 
 /** The schedule for a new day that keeps the time and the length. The server keeps the repetition. */
 export function movedTo(task, date) {

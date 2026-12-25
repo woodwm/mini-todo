@@ -24,9 +24,88 @@ impl Board {
         ui::keyboard_control(el, p)
             .role(Role::Button)
             .aria_label(item.title.clone())
+            .aria_description(self.description(item))
+            .when_some(self.task_keys(item), |el, keys| el.aria_keyshortcuts(keys))
             .on_key_down(
                 cx.listener(move |b, e: &KeyDownEvent, w, cx| b.task_shortcut(id, e, w, cx)),
             )
+    }
+
+    /// Whether Alt+Up and Alt+Down move this task, where it can also be dragged.
+    pub(super) fn can_reorder(&self, item: &Item) -> bool {
+        matches!(
+            self.page,
+            Page::Agenda | Page::Inbox | Page::Project(_) | Page::Horizons
+        ) && self.reorder_group(item, item)
+    }
+
+    /// The keys that work on a task's row or card. Those in a popover take none.
+    pub(super) fn task_keys(&self, item: &Item) -> Option<String> {
+        if self.editors.panel.is_some() {
+            return None;
+        }
+        let mut keys = vec![];
+        if self.can_reorder(item) {
+            keys.push("Alt+ArrowUp Alt+ArrowDown");
+        }
+        keys.extend(["M", "S", "P"]);
+        if item
+            .project
+            .is_some_and(|id| self.projects.iter().any(|b| b.id == id))
+        {
+            keys.push("C");
+        }
+        // Only in a list does Space complete the row itself.
+        if self.list_page() {
+            keys.push("Space");
+        }
+        Some(keys.join(" "))
+    }
+
+    /// What a task's row or card shows besides its title.
+    pub(super) fn description(&self, item: &Item) -> String {
+        let today = today_date();
+        let mut parts = vec![];
+        if item.priority {
+            parts.push("Priority".to_owned());
+        }
+        if item.period.is_some() {
+            parts.push(format!("Plan: {}", planning::item_when(item, today)));
+        } else if item.lane == Horizon::Lifetime {
+            parts.push("Plan: Lifetime".into());
+        }
+        if item.schedule.extra_days == 0 && item.schedule != Schedule::default() {
+            parts.push(hours::summary(item.schedule));
+        }
+        let late = !item.done && item.deadline.is_some_and(|day| day < today);
+        if let Some(day) = item.deadline {
+            let date = planning::day_label(day, today);
+            parts.push(if late {
+                format!("Overdue, was due {date}")
+            } else if day == today && !item.done {
+                "Due today".into()
+            } else {
+                format!("Due {date}")
+            });
+        }
+        if !late && !item.done && item.overdue(today) {
+            parts.push("Overdue".into());
+        }
+        // A board's own page need not name it on every task.
+        let board = item.project.filter(|&id| self.page != Page::Project(id));
+        let name = board.map_or("", |id| self.project_name(id));
+        if !name.is_empty() {
+            parts.push(format!("Board: {name}"));
+        }
+        let (done, total) = item.progress;
+        if total > 0 {
+            parts.push(subtask_progress(done, total));
+        }
+        // Screen readers are not given the key shortcuts, so say how to reorder.
+        if self.editors.panel.is_none() && self.can_reorder(item) {
+            parts.push("Alt+Up or Alt+Down reorders".into());
+        }
+        parts.join(". ")
     }
 
     pub(super) fn tick(&self, item: &Item, p: Palette, cx: &Context<Self>) -> Stateful<Div> {
@@ -96,14 +175,20 @@ impl Board {
     }
 
     pub(super) fn row(&self, item: &Item, p: Palette, cx: &mut Context<Self>) -> Div {
-        self.task_row(item, p, Some(cx))
+        self.task_row(item, p, Some(cx), self.list_page())
+    }
+
+    /// A row in a lane or a board's List, which focus can move on from. A task
+    /// must have only one of these on a page.
+    pub(super) fn tracked_row(&self, item: &Item, p: Palette, cx: &mut Context<Self>) -> Div {
+        self.task_row(item, p, Some(cx), true)
     }
 
     pub(super) fn drag_preview_row(&self, item: &Item, p: Palette) -> Div {
-        self.task_row(item, p, None)
+        self.task_row(item, p, None, false)
     }
 
-    fn task_row(&self, item: &Item, p: Palette, cx: Option<&Context<Self>>) -> Div {
+    fn task_row(&self, item: &Item, p: Palette, cx: Option<&Context<Self>>, tracked: bool) -> Div {
         let id = item.id;
         let RowContent {
             waiting,
@@ -156,6 +241,11 @@ impl Board {
             && matches!(self.editors.inspector.as_ref().or(self.editors.panel.as_ref()), Some(Panel::Inspect(i, _)) if *i == id);
         let layout = cx.map(|_| planning::RowDragLayout::default());
         let controls = layout.as_ref().zip(cx);
+        let tracked = cx.filter(|_| tracked);
+        let tick_focus = tracked.map(|cx| self.row_handle(id, focus::TICK, cx));
+        let task_focus = tracked.map(|cx| self.row_handle(id, focus::TASK, cx));
+        let listed = self.list_page();
+        let marked = self.selection.ids.contains(&id);
         div()
             .when(cx.is_some(), |s| s.group("task-row"))
             .debug_selector(move || format!("task-row-{id}"))
@@ -182,7 +272,10 @@ impl Board {
                 })
             })
             .child(match cx {
-                Some(cx) => self.tick(item, p, cx).into_any_element(),
+                Some(cx) => self
+                    .tick(item, p, cx)
+                    .when_some(tick_focus, |s, h| s.track_focus(&h))
+                    .into_any_element(),
                 None => Self::tick_view(item.done, p).into_any_element(),
             })
             .child(
@@ -255,14 +348,18 @@ impl Board {
                         )
                     })
                     .when_some(parent, |s, parent| {
+                        let name = self.item(parent).title.clone();
                         let link = div()
                             .text_detail()
                             .text_color(p.accent)
                             .truncate()
-                            .child(format!("↗ {}", self.item(parent).title));
+                            .child(format!("↗ {name}"));
                         s.child(match cx {
                             Some(cx) => link
                                 .id(("goal", id as u64))
+                                .role(Role::Button)
+                                .map(|el| ui::keyboard_control(el, p))
+                                .aria_label(format!("Open {name}"))
                                 .on_click(cx.listener(move |b, e: &ClickEvent, _, cx| {
                                     cx.stop_propagation();
                                     b.open(Panel::Inspect(parent, None), e.position(), cx)
@@ -305,6 +402,8 @@ impl Board {
                             return body.into_any_element();
                         };
                         self.task_control(body.id(("item", id as u64)), item, p, cx)
+                            .when_some(task_focus, |s, h| s.track_focus(&h))
+                            .when(listed, |s| s.aria_selected(marked))
                             .cursor_pointer()
                             .hover(move |s| s.text_color(p.accent))
                             .on_mouse_down(
@@ -323,6 +422,17 @@ impl Board {
                                 {
                                     return;
                                 }
+                                // In a list, Space on a row completes its task.
+                                if let ClickEvent::Keyboard(key) = e
+                                    && key.button == KeyboardButton::Space
+                                    && b.list_page()
+                                {
+                                    if b.selection.ids.len() < 2 && !b.busy() {
+                                        let done = b.item(id).done;
+                                        b.write(Change::Complete(id, !done), cx)
+                                    }
+                                    return;
+                                }
                                 b.selection.ids.clear();
                                 b.open(Panel::Inspect(id, None), e.position(), cx)
                             }))
@@ -330,6 +440,30 @@ impl Board {
                     }),
             )
     }
+    /// A Horizons lane's tasks, in the order drawn.
+    pub(super) fn lane_items(&self, lane: Horizon) -> Vec<&Item> {
+        let place = Placement::new(lane, self.periods[lane as usize]);
+        let mut items: Vec<_> = self.items.iter().filter(|i| place.shows(i)).collect();
+        if lane == Horizon::Today {
+            // Timed tasks follow the clock. The stable sort leaves the rest as dragged.
+            items.sort_by_key(|i| (i.schedule.block.is_none(), i.schedule.block));
+        }
+        items
+    }
+
+    /// How many tasks from past periods a lane offers to review.
+    pub(super) fn earlier_waiting(&self, lane: Horizon) -> usize {
+        let today = today_date();
+        let shown = lane.start(self.periods[lane as usize]) == lane.start(today);
+        if lane == Horizon::Today || !shown {
+            return 0;
+        }
+        self.items
+            .iter()
+            .filter(|i| i.lane == lane && !i.done && i.period < lane.start(today))
+            .count()
+    }
+
     pub(super) fn lane(
         &self,
         lane: Horizon,
@@ -346,16 +480,8 @@ impl Board {
             .into_iter()
             .any(|unit| self.has_note(Placement::new(unit, self.periods[unit as usize])));
         let current_day = today && date == today_date();
-        let mut items: Vec<_> = self.items.iter().filter(|i| place.shows(i)).collect();
-        if today {
-            // Timed tasks follow the clock. The stable sort leaves the rest as dragged.
-            items.sort_by_key(|i| (i.schedule.block.is_none(), i.schedule.block));
-        }
-        let earlier = self
-            .items
-            .iter()
-            .filter(|i| i.lane == lane && !i.done && i.period < lane.start(today_date()))
-            .count();
+        let items = self.lane_items(lane);
+        let earlier = self.earlier_waiting(lane);
         // Overdue tasks leave Today overnight, so say when some are waiting.
         let backlog = current_day
             .then(|| self.backlog())
@@ -395,40 +521,41 @@ impl Board {
                             .flex()
                             .items_center()
                             .justify_between()
-                            .child(
-                                div()
+                            .child({
+                                let title = calendar::relative_title(lane, date, today_date());
+                                let heading = div()
                                     .id(("lane-heading", lane as usize))
                                     .role(Role::Heading)
-                                    .aria_label(calendar::relative_title(lane, date, today_date()))
+                                    .aria_label(title)
                                     .flex_1()
-                                    .when(
-                                        matches!(
-                                            lane,
-                                            Horizon::Today
-                                                | Horizon::Week
-                                                | Horizon::Month
-                                                | Horizon::Year
-                                        ),
-                                        |s| {
-                                            ui::keyboard_control(s, p)
-                                                .cursor_pointer()
-                                                .hover(move |s| s.text_color(p.accent))
-                                                .on_click(cx.listener(move |this, _, w, cx| {
-                                                    let page = match lane {
-                                                        Horizon::Today => Page::Day,
-                                                        Horizon::Year => Page::Year,
-                                                        Horizon::Month => Page::Month,
-                                                        _ => Page::Week,
-                                                    };
-                                                    this.open_planner(page, date, w, cx)
-                                                }))
-                                        },
-                                    )
                                     .serif()
                                     .text_display()
-                                    .when(current_day, |s| s.text_color(p.accent))
-                                    .child(calendar::relative_title(lane, date, today_date())),
-                            )
+                                    .when(current_day, |s| s.text_color(p.accent));
+                                let page = match lane {
+                                    Horizon::Today => Some(Page::Day),
+                                    Horizon::Week => Some(Page::Week),
+                                    Horizon::Month => Some(Page::Month),
+                                    Horizon::Year => Some(Page::Year),
+                                    _ => None,
+                                };
+                                // The heading holds a button, so that it is read as both.
+                                match page {
+                                    Some(page) => heading.child(
+                                        div()
+                                            .id(("lane-open", lane as usize))
+                                            .role(Role::Button)
+                                            .map(|el| ui::keyboard_control(el, p))
+                                            .aria_label(format!("{title}, open"))
+                                            .cursor_pointer()
+                                            .hover(move |s| s.text_color(p.accent))
+                                            .child(title)
+                                            .on_click(cx.listener(move |this, _, w, cx| {
+                                                this.open_planner(page, date, w, cx)
+                                            })),
+                                    ),
+                                    None => heading.child(title),
+                                }
+                            })
                             .when(current_day, |s| {
                                 s.child(
                                     self.action("Expand ↗", p, cx, Self::view_today)
@@ -501,41 +628,38 @@ impl Board {
                             .min_h_0()
                             .overflow_y_scroll()
                             .track_scroll(&scroll)
-                            .when(
-                                !today
-                                    && earlier > 0
-                                    && lane.start(date) == lane.start(today_date()),
-                                |s| {
-                                    s.child(
-                                        div()
-                                            .id(("earlier", lane as usize))
-                                            .text_detail()
-                                            .text_color(p.accent)
-                                            .cursor_pointer()
-                                            .p_2()
-                                            .child(format!("Review earlier ({earlier})"))
-                                            .anchor_source(
-                                                &self.editors.anchors,
-                                                ("earlier", lane as usize),
-                                                Hang::Control,
-                                            )
-                                            .on_click(cx.listener(
-                                                move |this, e: &ClickEvent, _, cx| {
-                                                    this.open(
-                                                        Panel::Earlier(lane),
-                                                        e.position(),
-                                                        cx,
-                                                    )
-                                                },
-                                            )),
-                                    )
-                                },
-                            )
+                            .when(earlier > 0, |s| {
+                                s.child(
+                                    div()
+                                        .id(("earlier", lane as usize))
+                                        .role(Role::Button)
+                                        .map(|el| ui::keyboard_control(el, p))
+                                        .aria_label(format!(
+                                            "Review earlier ({earlier}) in {}",
+                                            calendar::name(lane)
+                                        ))
+                                        .text_detail()
+                                        .text_color(p.accent)
+                                        .cursor_pointer()
+                                        .p_2()
+                                        .child(format!("Review earlier ({earlier})"))
+                                        .anchor_source(
+                                            &self.editors.anchors,
+                                            ("earlier", lane as usize),
+                                            Hang::Control,
+                                        )
+                                        .on_click(cx.listener(
+                                            move |this, e: &ClickEvent, _, cx| {
+                                                this.open(Panel::Earlier(lane), e.position(), cx)
+                                            },
+                                        )),
+                                )
+                            })
                             .children(
                                 items
                                     .into_iter()
                                     // Extend into the scroll area's padding so the handle stays hittable.
-                                    .map(|i| self.row(i, p, cx).ml(px(-12.))),
+                                    .map(|i| self.tracked_row(i, p, cx).ml(px(-12.))),
                             ),
                     )
                     .child(

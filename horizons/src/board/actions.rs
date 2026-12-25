@@ -23,13 +23,32 @@ impl Board {
             .px_2()
             .py_1()
             .hover(move |s| s.bg(p.wash))
+            .when(
+                matches!(
+                    self.editors.panel,
+                    Some(Panel::Menu(_) | Panel::BoardMenu(_) | Panel::ColumnMenu(..))
+                ),
+                // A menu takes focus as it opens, so the ring must not move it.
+                |s| {
+                    s.focus_visible(move |s| {
+                        s.bg(p.accent)
+                            .text_color(p.paper)
+                            .border_1()
+                            .border_color(p.ink)
+                            .px(rems(0.4375))
+                            .py(rems(0.1875))
+                    })
+                },
+            )
             .when(label.starts_with("Delete"), |s| s.text_color(p.accent))
             .child(label)
             .on_click(cx.listener(move |this, _, w, cx| {
                 // Actions can disappear or change their label as soon as they run.
                 // Keep Escape routed to the board unless the action opens an input.
-                if this.editors.panel.is_some() {
-                    this.focus.focus(w, cx);
+                if this.editors.panel.is_some()
+                    && let Some(frame) = this.layer_frame(cx)
+                {
+                    frame.focus(w, cx);
                 }
                 run(this, w, cx)
             }))
@@ -58,9 +77,10 @@ impl Board {
                         .font_weight(FontWeight::SEMIBOLD)
                         .child("Rename board"),
                 )
-                .child(ui::field(field, self.busy(), p))
+                .child(ui::named_field(field, "Board name", self.busy(), p))
                 .when_some(self.error.clone(), |s, e| {
-                    s.child(div().text_detail().text_color(p.accent).child(e))
+                    let line = div().text_detail().text_color(p.accent);
+                    s.child(ui::readable(line, "rename-error", e))
                 })
                 .child(
                     self.dialog_actions(
@@ -146,8 +166,16 @@ impl Board {
             .flex()
             .flex_col()
             .gap_2()
-            .child(div().font_weight(FontWeight::SEMIBOLD).child(title))
-            .child(div().text_body().text_color(p.muted).child(detail))
+            .child(ui::readable(
+                div().font_weight(FontWeight::SEMIBOLD),
+                "confirm-title",
+                title,
+            ))
+            .child(ui::readable(
+                div().text_body().text_color(p.muted),
+                "confirm-detail",
+                detail,
+            ))
             .child(self.dialog_actions(action, p, cx))
     }
 

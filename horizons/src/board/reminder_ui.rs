@@ -73,12 +73,15 @@ impl Board {
             .items_start()
             .child(
                 setting_switch("enable-reminders", "Enable notifications", rules.enabled, p)
+                    .when(!rules.enabled, |s| {
+                        s.aria_description("Get reminders for scheduled tasks and deadlines.")
+                    })
                     .on_click(
                         cx.listener(|b, _, _, cx| b.edit_reminders(|r| r.enabled = !r.enabled, cx)),
                     ),
             )
             .when_some(self.reminders.message.clone(), |s, message| {
-                s.child(message)
+                s.child(ui::readable(div(), "reminder-message", message).role(Role::Status))
             });
         if !rules.enabled {
             return section.child(
@@ -88,22 +91,39 @@ impl Board {
             );
         }
         if self.demo {
-            section = section.child("The demo uses Bearing cards while the app is running.");
-        } else {
-            section = section.child(choices().child("Delivery").children(
-                [(true, "System notifications"), (false, "Bearing cards")].map(
-                    |(system, label)| {
-                        option(label, label, rules.system == system, p).on_click(cx.listener(
-                            move |b, _, _, cx| b.edit_reminders(|r| r.system = system, cx),
-                        ))
-                    },
-                ),
+            section = section.child(ui::readable(
+                div(),
+                "demo-delivery",
+                "The demo uses Bearing cards while the app is running.",
             ));
+        } else {
+            section = section.child(
+                choices()
+                    .child(ui::readable(div(), "delivery", "Delivery"))
+                    .children(
+                        [(true, "System notifications"), (false, "Bearing cards")].map(
+                            |(system, label)| {
+                                option(label, label, rules.system == system, p)
+                                    .aria_label(format!("Delivery · {label}"))
+                                    .on_click(cx.listener(move |b, _, _, cx| {
+                                        b.edit_reminders(|r| r.system = system, cx)
+                                    }))
+                            },
+                        ),
+                    ),
+            );
             if rules.system {
                 let status = self.notification_status();
                 section = section.child(
                     choices()
-                        .child(format!("System notifications · {status}"))
+                        .child(
+                            ui::readable(
+                                div(),
+                                "notification-status",
+                                format!("System notifications · {status}"),
+                            )
+                            .role(Role::Status),
+                        )
                         .when(status == "Not requested", |s| {
                             s.child(
                                 ui::secondary("allow-notifications", "Allow notifications", p)
@@ -115,6 +135,7 @@ impl Board {
                         .when(status == "Denied", |s| {
                             s.child(
                                 ui::secondary("notification-settings", "Open system settings", p)
+                                    .aria_label("Open notification system settings")
                                     .on_click(
                                         cx.listener(|b, _, _, cx| b.notification_settings(cx)),
                                     ),
@@ -122,16 +143,18 @@ impl Board {
                         }),
                 );
                 if matches!(status, "Denied" | "Unavailable" | "Not requested") {
-                    section = section.child(div().text_color(p.muted).child(
-                        "Bearing cards will appear while the app is running until system notifications are available."
+                    section = section.child(ui::readable(
+                        div().text_color(p.muted),
+                        "notification-fallback",
+                        "Bearing cards will appear while the app is running until system notifications are available.",
                     ));
                 }
             } else {
-                section = section.child(
-                    div()
-                        .text_color(p.muted)
-                        .child("Bearing cards appear while the app is running."),
-                );
+                section = section.child(ui::readable(
+                    div().text_color(p.muted),
+                    "cards-delivery",
+                    "Bearing cards appear while the app is running.",
+                ));
             }
         }
         section
@@ -154,15 +177,19 @@ impl Board {
                         })),
                     ),
             )
-            .child("Default reminder before a timed task")
+            .child(ui::readable(
+                div(),
+                "default-lead",
+                "Default reminder before a timed task",
+            ))
             .child(
                 choices()
                     .child(
-                        option("lead-off", "Off", rules.default_lead.is_none(), p).on_click(
-                            cx.listener(|b, _, _, cx| {
+                        option("lead-off", "Off", rules.default_lead.is_none(), p)
+                            .aria_label("Default reminder · Off")
+                            .on_click(cx.listener(|b, _, _, cx| {
                                 b.edit_reminders(|r| r.default_lead = None, cx)
-                            }),
-                        ),
+                            })),
                     )
                     .children(LEADS.map(|(lead, label)| {
                         option(
@@ -171,12 +198,17 @@ impl Board {
                             rules.default_lead == Some(lead),
                             p,
                         )
+                        .aria_label(format!("Default reminder · {label}"))
                         .on_click(cx.listener(move |b, _, _, cx| {
                             b.edit_reminders(|r| r.default_lead = Some(lead), cx)
                         }))
                     })),
             )
-            .child("Deadline reminder time")
+            .child(ui::readable(
+                div(),
+                "deadline-time",
+                "Deadline reminder time",
+            ))
             .child(
                 choices().children(
                     [
@@ -194,6 +226,7 @@ impl Board {
                             rules.deadline_hour == hour,
                             p,
                         )
+                        .aria_label(format!("Deadline reminder time · {label}"))
                         .on_click(cx.listener(move |b, _, _, cx| {
                             b.edit_reminders(|r| r.deadline_hour = hour, cx)
                         }))
@@ -308,7 +341,11 @@ impl Board {
             return section;
         };
         if !rules.enabled {
-            return section.child("Turn on notifications in Settings to use reminders.");
+            return section.child(ui::readable(
+                div(),
+                "reminders-off",
+                "Turn on notifications in Settings to use reminders.",
+            ));
         }
         let hint = if item.schedule.block.is_some() {
             "Choose one or more times before the task starts."
@@ -318,22 +355,26 @@ impl Board {
             "Set a task time or enable deadline reminders to use these offsets."
         };
         section
-            .child(div().text_color(p.muted).child(hint))
+            .child(ui::readable(
+                div().text_color(p.muted),
+                "reminder-hint",
+                hint,
+            ))
             .child(
                 choices()
                     .child(
-                        option("task-default", "Default", leads.is_none(), p).on_click(
-                            cx.listener(move |b, _, _, cx| {
+                        option("task-default", "Default", leads.is_none(), p)
+                            .aria_label("Task reminder · Default")
+                            .on_click(cx.listener(move |b, _, _, cx| {
                                 b.edit_reminders(|r| r.set_leads(id, None), cx)
-                            }),
-                        ),
+                            })),
                     )
                     .child(
-                        option("task-off", "Off", leads == Some(&[]), p).on_click(cx.listener(
-                            move |b, _, _, cx| {
+                        option("task-off", "Off", leads == Some(&[]), p)
+                            .aria_label("Task reminder · Off")
+                            .on_click(cx.listener(move |b, _, _, cx| {
                                 b.edit_reminders(|r| r.set_leads(id, Some(vec![])), cx)
-                            },
-                        )),
+                            })),
                     )
                     .children(LEADS.map(|(lead, label)| {
                         option(
@@ -342,6 +383,7 @@ impl Board {
                             leads.is_some_and(|l| l.contains(&lead)),
                             p,
                         )
+                        .aria_label(format!("Task reminder · {label}"))
                         .on_click(cx.listener(move |b, _, _, cx| {
                             b.edit_reminders(
                                 |r| {
@@ -353,31 +395,43 @@ impl Board {
                         }))
                     })),
             )
-            .child("Additional reminder · local time")
-            .child(ui::field(field, self.busy(), p))
+            .child(ui::readable(
+                div(),
+                "additional-reminder",
+                "Additional reminder · local time",
+            ))
+            .child(ui::named_field(
+                field,
+                "Additional reminder date and time",
+                self.busy(),
+                p,
+            ))
             .child(
                 choices()
                     .child(
                         ui::secondary("set-reminder", "Set time", p)
+                            .aria_label("Set additional reminder time")
                             .debug_selector(|| "set-reminder".into())
                             .bg(p.wash)
                             .on_click(cx.listener(move |b, _, _, cx| b.apply_custom_time(id, cx))),
                     )
                     .when_some(custom, |s, time| {
-                        s.child(time)
-                            .child(ui::secondary("remove-reminder", "Remove", p).on_click(
-                                cx.listener(move |b, _, w, cx| {
+                        s.child(ui::readable(div(), "custom-time", time)).child(
+                            ui::secondary("remove-reminder", "Remove", p)
+                                .aria_label("Remove additional reminder")
+                                .on_click(cx.listener(move |b, _, w, cx| {
                                     b.reminders.controls.error = None;
                                     if let Some((_, field)) = &b.reminders.controls.editing {
                                         field.update(cx, |field, cx| field.set_value("", w, cx));
                                     }
                                     b.edit_reminders(|r| r.set_custom(id, None), cx);
-                                }),
-                            ))
+                                })),
+                        )
                     }),
             )
             .when_some(self.reminders.controls.error, |s, text| {
-                s.child(div().text_color(p.accent).child(text))
+                let line = div().text_color(p.accent);
+                s.child(ui::readable(line, "reminder-error", text).role(Role::Status))
             })
     }
 }

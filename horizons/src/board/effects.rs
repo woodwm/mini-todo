@@ -14,6 +14,7 @@ struct SaveEffects {
     reordered: Option<i64>,
     inspect: Option<i64>,
     new_board: Option<i64>,
+    outcome: Option<announce::Outcome>,
 }
 
 impl Board {
@@ -77,7 +78,8 @@ impl Board {
         complete: Option<flush::Continuation>,
         cx: &mut Context<Self>,
     ) {
-        let effects = self.save_effects(&command, cx);
+        let mut effects = self.save_effects(&command, cx);
+        effects.outcome = self.outcome(&command);
         // A range undo may contain several edits of the same period.
         let changes = match command.change() {
             Change::Batch(changes) => changes.as_slice(),
@@ -244,6 +246,7 @@ impl Board {
             },
             inspect,
             new_board,
+            outcome: None,
         }
     }
 
@@ -264,6 +267,7 @@ impl Board {
             reordered,
             inspect,
             new_board,
+            outcome,
         } = effects;
         if let Some(id) = new_board {
             self.page = Page::Project(id)
@@ -346,6 +350,14 @@ impl Board {
         }
         if let Some(id) = deadline {
             self.refresh_deadline(id);
+        }
+        if let Some(id) = moved {
+            self.announce(
+                format!("Moved to {}", self.moved_label(id, today_date())),
+                cx,
+            );
+        } else if let Some(outcome) = outcome {
+            self.announce_outcome(outcome, cx);
         }
     }
 

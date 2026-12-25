@@ -89,14 +89,19 @@ struct CardParts {
 
 fn fit_block(
     focus_key: ElementId,
+    // A task's block takes the handle that focus can move on from.
+    tracked: Option<FocusHandle>,
     card: Stateful<Div>,
     parts: CardParts,
     label: String,
     p: Palette,
 ) -> impl IntoElement {
     container_query(move |size, window, cx| {
-        let state = window.use_keyed_state(focus_key, cx, |_, cx| cx.focus_handle().tab_stop(true));
-        let focus = state.read(cx).clone();
+        let focus = tracked.unwrap_or_else(|| {
+            let state =
+                window.use_keyed_state(focus_key, cx, |_, cx| cx.focus_handle().tab_stop(true));
+            state.read(cx).clone()
+        });
         let keyboard_focused = window.last_input_was_keyboard() && focus.is_focused(window);
         let CardParts {
             tick,
@@ -358,12 +363,20 @@ impl Board {
             )
             .child(
                 ui::segments(p).children(Repeat::ALL.into_iter().map(|value| {
+                    // No Tab stop: the arrows on the Repeat row change the choice.
                     ui::segment(
                         ("repeat", value as usize),
                         value.label(),
                         task.repeat == value,
                         p,
                     )
+                    .role(Role::RadioButton)
+                    .aria_label(value.label())
+                    .aria_toggled(if task.repeat == value {
+                        Toggled::True
+                    } else {
+                        Toggled::False
+                    })
                     .on_click(cx.listener(move |this, _, _, cx| {
                         if let Some(task) = this.plan_mut() {
                             task.repeat = value;
@@ -592,6 +605,7 @@ impl Board {
         let card = div()
             .id(("block", id as u64))
             .role(Role::Button)
+            .aria_description(self.description(item))
             .debug_selector(|| "hour-task".into())
             .size_full()
             .overflow_hidden()
@@ -624,6 +638,7 @@ impl Board {
             };
             fit_block(
                 ("hour-task-focus", id as u64).into(),
+                Some(self.row_handle(id, focus::TASK, cx)),
                 card.bg(color),
                 CardParts {
                     tick: Some(self.small_tick(item, p, cx)),
@@ -636,7 +651,9 @@ impl Board {
             )
             .into_any_element()
         } else {
-            card.aria_label(tooltip.clone())
+            crate::board::date_picker::quiet_focus(card, p)
+                .track_focus(&self.row_handle(id, focus::TASK, cx))
+                .aria_label(tooltip.clone())
                 .tooltip(planning::hint(tooltip))
                 .child(
                     div()
@@ -713,6 +730,7 @@ impl Board {
         let content = if fit {
             fit_block(
                 SharedString::from(format!("hour-event-focus-{id}")).into(),
+                None,
                 card.bg(color.opacity(0.22)),
                 CardParts {
                     tick: None,
@@ -728,7 +746,15 @@ impl Board {
             )
             .into_any_element()
         } else {
-            card.text_detail()
+            let time = if event.all_day {
+                "All day"
+            } else {
+                event.time.as_str()
+            };
+            crate::board::date_picker::quiet_focus(card, p)
+                .role(Role::Button)
+                .aria_label(format!("{label} · {time} · {name}"))
+                .text_detail()
                 .child(
                     div()
                         .flex()
@@ -764,6 +790,10 @@ impl Board {
                         s.capture_any_mouse_down(|_, _, cx| cx.stop_propagation())
                     })
                     .debug_selector(|| "calendar-all-day".into())
+                    .role(Role::Button)
+                    .aria_label(format!("All day events, {}", events.len()))
+                    .aria_expanded(open)
+                    .map(|s| ui::keyboard_control(s, p))
                     .cursor_pointer()
                     .py_1()
                     .text_detail()
@@ -949,6 +979,38 @@ impl Board {
             .child(grid)
     }
 
+    /// How many of the untimed tasks Any time shows.
+    fn untimed_shown(&self, count: usize, w: &Window) -> usize {
+        let inline = content_width(w, self.sidebar) < 720.;
+        match self.any_time {
+            AnyTime::Collapsed if inline => 0,
+            AnyTime::Expanded => count,
+            _ if inline => preview_rows(f32::from(workspace_size(w).height)).min(count),
+            _ => count,
+        }
+    }
+
+    /// Day's tasks in the order drawn: the rows of Any time and the blocks on
+    /// the timeline, which a narrow fitted day puts first.
+    pub(super) fn day_ids(&self, w: &Window) -> Vec<i64> {
+        let day = Placement::new(Horizon::Today, self.selected);
+        let items = self.items.iter().filter(|i| day.shows(i));
+        let mut timed: Vec<_> = items
+            .clone()
+            .filter_map(|i| Some((i.schedule.block?, i.id)))
+            .collect();
+        timed.sort_by_key(|t| t.0);
+        let untimed = items.filter(|i| i.schedule.block.is_none());
+        let shown = self.untimed_shown(untimed.clone().count(), w);
+        let rows = untimed.take(shown).map(|i| i.id);
+        let blocks = timed.into_iter().map(|t| t.1);
+        if !self.timeline_detail && content_width(w, self.sidebar) < 720. {
+            blocks.chain(rows).collect()
+        } else {
+            rows.chain(blocks).collect()
+        }
+    }
+
     pub(super) fn hours_page(&self, p: Palette, w: &Window, cx: &mut Context<Self>) -> Div {
         let day = Placement::new(Horizon::Today, self.selected);
         let items = self.items.iter().filter(|i| day.shows(i));
@@ -978,17 +1040,14 @@ impl Board {
         let preview = preview_rows(f32::from(workspace_size(w).height));
         let collapsed = inline_list && self.any_time == AnyTime::Collapsed;
         let expanded = self.any_time == AnyTime::Expanded;
-        let limit = if inline_list && !expanded {
-            preview
-        } else {
-            count
-        };
+        let limit = self.untimed_shown(count, w);
         let heading = format!("Any time · {count}");
         let add = |cx: &mut Context<Self>| {
             div()
                 .id("add-untimed")
                 .role(Role::Button)
                 .aria_label("Add an untimed task")
+                .map(|s| ui::keyboard_control(s, p))
                 .debug_selector(|| "add-untimed".into())
                 .cursor_pointer()
                 .px_2()
@@ -997,6 +1056,7 @@ impl Board {
                 .text_color(p.muted)
                 .hover(move |s| s.bg(p.line))
                 .child("+ Add")
+                .track_focus(&self.row_handle(focus::PAGE, focus::ADD, cx))
                 .anchor_source(&self.editors.anchors, "add-untimed", Hang::Control)
                 .on_click(cx.listener(move |this, e: &ClickEvent, w, cx| {
                     this.add_at(day, e.position(), w, cx)
@@ -1051,6 +1111,14 @@ impl Board {
                 s.child(
                     div()
                         .id("more-untimed")
+                        .role(Role::Button)
+                        .aria_label(if expanded {
+                            "Show fewer untimed tasks".to_owned()
+                        } else {
+                            format!("Show {} more untimed tasks", count - preview)
+                        })
+                        .aria_expanded(expanded)
+                        .map(|s| ui::keyboard_control(s, p))
                         .debug_selector(|| "more-untimed".into())
                         .text_body()
                         .cursor_pointer()
@@ -1116,7 +1184,7 @@ impl Board {
                                     .child("Drop a task here to clear its time."),
                             )
                         })
-                        .children(untimed.take(limit).map(|i| self.row(i, p, cx)))
+                        .children(untimed.take(limit).map(|i| self.tracked_row(i, p, cx)))
                         .when(!inline_list, |s| s.child(add(cx))),
                 )
             });

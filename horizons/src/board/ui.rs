@@ -1,5 +1,60 @@
 use super::*;
 
+/// Text that a screen reader can reach. Plain text children have no
+/// accessibility node, and a label node is read from its value.
+pub(super) fn readable(
+    el: Div,
+    id: impl Into<ElementId>,
+    text: impl Into<SharedString>,
+) -> Stateful<Div> {
+    let text = text.into();
+    spoken(el, id, text.clone(), text)
+}
+
+/// Text that a screen reader hears in other words than it shows.
+pub(super) fn spoken(
+    el: Div,
+    id: impl Into<ElementId>,
+    name: impl Into<SharedString>,
+    shown: impl IntoElement,
+) -> Stateful<Div> {
+    let name = name.into();
+    el.id(id)
+        .role(Role::Label)
+        .aria_label(name.clone())
+        .aria_value(name)
+        .child(shown)
+}
+
+/// A heading that a screen reader can jump to.
+pub(super) fn heading(
+    el: Div,
+    id: impl Into<ElementId>,
+    text: impl Into<SharedString>,
+    level: usize,
+) -> Stateful<Div> {
+    let text = text.into();
+    el.id(id)
+        .role(Role::Heading)
+        .aria_level(level)
+        .aria_label(text.clone())
+        .child(text)
+}
+
+/// The accessibility node with this name, in a fresh frame.
+#[cfg(all(test, debug_assertions, target_os = "macos", feature = "preview"))]
+pub(super) fn node(cx: &mut VisualTestContext, name: &str) -> serde_json::Value {
+    cx.run_until_parked();
+    let json = cx.update(|w, cx| {
+        w.draw(cx).clear(cx);
+        w.debug_a11y_tree_json().unwrap()
+    });
+    let tree: serde_json::Value = serde_json::from_str(&json).unwrap();
+    let mut nodes = tree["nodes"].as_object().unwrap().values();
+    let found = nodes.find(|n| n["aria"]["label"] == name);
+    found.unwrap_or_else(|| panic!("no node named {name}: {json}"))["aria"].clone()
+}
+
 // Shared focus treatment uses an inset colour change without shifting layout.
 pub(super) fn keyboard_control(control: Stateful<Div>, p: Palette) -> Stateful<Div> {
     control.tab_index(0).focus_visible(move |s| {
@@ -100,11 +155,11 @@ pub(super) fn footer(p: Palette) -> Div {
 }
 
 #[derive(IntoElement)]
-struct FieldView(Entity<InputState>, bool, Palette);
+struct FieldView(Entity<InputState>, &'static str, bool, Palette);
 
 impl RenderOnce for FieldView {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let Self(input, busy, p) = self;
+        let Self(input, name, busy, p) = self;
         let focused = input.focus_handle(cx).is_focused(window);
         div()
             .border_1()
@@ -114,13 +169,22 @@ impl RenderOnce for FieldView {
                 Input::new(&input)
                     .appearance(false)
                     .bordered(false)
-                    .disabled(busy),
+                    .disabled(busy)
+                    .aria_label(name),
             )
     }
 }
 
-pub(super) fn field(input: &Entity<InputState>, busy: bool, p: Palette) -> Div {
-    div().min_w_0().child(FieldView(input.clone(), busy, p))
+/// A text field. The name is for screen readers: a placeholder may be only an example.
+pub(super) fn named_field(
+    input: &Entity<InputState>,
+    name: &'static str,
+    busy: bool,
+    p: Palette,
+) -> Div {
+    div()
+        .min_w_0()
+        .child(FieldView(input.clone(), name, busy, p))
 }
 
 pub(super) fn task_title(item: &Item, p: Palette) -> Div {
@@ -137,6 +201,7 @@ pub(super) fn task_title(item: &Item, p: Palette) -> Div {
             .id(("priority", id as u64))
             .role(Role::Label)
             .aria_label("Priority")
+            .aria_value("Priority")
             .debug_selector(|| "task-priority".into())
             .flex_shrink_0()
             .pt(px(3.))

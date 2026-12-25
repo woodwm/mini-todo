@@ -67,6 +67,11 @@ impl Board {
                     place.lane, place.date
                 )))
                 .debug_selector(|| format!("note-pencil-{:?}-{}", place.lane, place.date))
+                .role(Role::Button)
+                .aria_label(format!("{label}, {}", place.lane.subtitle(place.date)))
+                .tab_index(0)
+                // Shown when focused, as it is under the pointer.
+                .focus_visible(move |s| s.opacity(1.).bg(p.wash).text_color(p.accent))
                 .size(px(20.))
                 .text_center()
                 .line_height(px(20.))
@@ -132,6 +137,10 @@ impl Board {
                     place.lane, place.date
                 )))
                 .debug_selector(|| format!("note-text-{:?}-{}", place.lane, place.date))
+                // Readable only: the pencil beside it edits the note.
+                .role(Role::Label)
+                .aria_label(text.clone())
+                .aria_value(text.clone())
                 .truncate()
                 .cursor_pointer()
                 .font_weight(FontWeight::MEDIUM)

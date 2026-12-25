@@ -396,10 +396,10 @@ fn tab_moves_between_the_row_the_field_and_the_form() {
         assert!(h.shows("schedule-date"));
         h.keys("tab");
         assert_eq!(focused(&mut h), "field");
-        // Clear date follows the field, then Time.
-        h.keys("tab tab");
+        // The arrows, the end date and Clear date follow the field, then Time.
+        h.keys("tab tab tab tab tab");
         assert_eq!(focused(&mut h), "time");
-        h.keys("shift-tab shift-tab");
+        h.keys("shift-tab shift-tab shift-tab shift-tab shift-tab");
         assert_eq!(focused(&mut h), "field");
         h.keys("shift-tab shift-tab");
         assert_eq!(focused(&mut h), "apply");

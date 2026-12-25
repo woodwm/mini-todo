@@ -1,6 +1,14 @@
 use super::*;
 use gpui_kit::component::scroll::{Scrollbar, ScrollbarMode};
 
+/// The quick lengths: the text shown, the name read out and the minutes.
+pub(super) const DURATIONS: [(&str, &str, u16); 4] = [
+    ("15m", "15 minutes", 15),
+    ("30m", "30 minutes", 30),
+    ("1h", "1 hour", 60),
+    ("2h", "2 hours", 120),
+];
+
 impl Board {
     fn time_grid(
         &self,
@@ -31,6 +39,13 @@ impl Board {
                     let disabled = end && minutes <= start.unwrap_or(0);
                     div()
                         .id(("time-choice", minutes as usize))
+                        // No Tab stop: the field above takes a typed time.
+                        .when(minutes <= 1440 && !disabled, |s| {
+                            let side = if end { "End" } else { "Start" };
+                            s.role(Role::Button)
+                                .aria_label(format!("{side} at {}", hours::clock(minutes)))
+                                .aria_selected(Some(minutes) == selected)
+                        })
                         .debug_selector(|| format!("time-choice-{minutes}"))
                         .flex_1()
                         .text_center()
@@ -83,19 +98,24 @@ impl Board {
         });
         let field = |endpoint: Endpoint, input: &Entity<InputState>| {
             let open = plan.dropdown == Some(endpoint);
-            let name = if endpoint == Endpoint::Start {
-                "Start"
+            let (name, spoken) = if endpoint == Endpoint::Start {
+                ("Start", "Start time")
             } else {
-                "End"
+                ("End", "End time")
             };
             div()
                 .flex_1()
                 .min_w_0()
                 .debug_selector(|| format!("time-{name}"))
-                .child(Input::new(input).disabled(self.busy()).suffix(icon(
-                    if open { "chevron-up" } else { "chevron-down" },
-                    if open { p.accent } else { p.muted },
-                )))
+                .child(
+                    Input::new(input)
+                        .aria_label(spoken)
+                        .disabled(self.busy())
+                        .suffix(icon(
+                            if open { "chevron-up" } else { "chevron-down" },
+                            if open { p.accent } else { p.muted },
+                        )),
+                )
                 .capture_any_mouse_down(cx.listener(move |b, event: &MouseDownEvent, _, cx| {
                     if event.button == MouseButton::Left
                         && let Some(plan) = b.plan_mut()
@@ -136,39 +156,52 @@ impl Board {
                             .items_center()
                             .text_detail()
                             .when(start.is_some(), |s| {
-                                s.children([("15m", 15), ("30m", 30), ("1h", 60), ("2h", 120)].map(
-                                    |(label, duration)| {
-                                        let valid = start.is_some_and(|a| a + duration <= 1440);
-                                        self.action(label, p, cx, move |b, w, cx| {
-                                            if valid
-                                                && let Some(plan) = b.plan_mut()
-                                                && let Some(a) = start
-                                            {
-                                                plan.set_block(Some((a, a + duration)), w, cx);
-                                                b.error = None;
-                                                cx.notify()
-                                            }
-                                        })
-                                        .bg(p.wash)
-                                        .when(selected_duration == Some(duration), |s| {
-                                            s.bg(p.accent.opacity(0.12))
-                                                .text_color(p.accent)
-                                                .font_weight(FontWeight::SEMIBOLD)
-                                        })
-                                        .when(!valid, |s| s.opacity(0.4))
-                                    },
-                                ))
+                                let durations = DURATIONS.into_iter().zip(&plan.durations);
+                                s.children(durations.map(|((label, spoken, duration), handle)| {
+                                    let valid = start.is_some_and(|a| a + duration <= 1440);
+                                    let kept = handle.clone();
+                                    self.action(label, p, cx, move |b, w, cx| {
+                                        if valid
+                                            && let Some(plan) = b.plan_mut()
+                                            && let Some(a) = start
+                                        {
+                                            plan.set_block(Some((a, a + duration)), w, cx);
+                                            b.error = None;
+                                            cx.notify()
+                                        }
+                                        // The click moved focus to the panel.
+                                        if w.last_input_was_keyboard() {
+                                            kept.focus(w, cx);
+                                        }
+                                    })
+                                    .track_focus(handle)
+                                    .tab_stop(valid)
+                                    .aria_label(spoken)
+                                    .aria_selected(selected_duration == Some(duration))
+                                    .bg(p.wash)
+                                    .when(selected_duration == Some(duration), |s| {
+                                        s.bg(p.accent.opacity(0.12))
+                                            .text_color(p.accent)
+                                            .font_weight(FontWeight::SEMIBOLD)
+                                    })
+                                    .when(!valid, |s| s.opacity(0.4))
+                                }))
                             })
                             .child(div().flex_1())
                             .child(
                                 self.action("Clear time", p, cx, |b, w, cx| {
                                     if let Some(plan) = b.plan_mut() {
+                                        // This button goes with the section.
+                                        if w.last_input_was_keyboard() {
+                                            plan.rows[Section::Time as usize].focus(w, cx);
+                                        }
                                         plan.set_block(None, w, cx);
                                         plan.collapse();
                                         b.error = None;
                                         cx.notify();
                                     }
                                 })
+                                .track_focus(&plan.clear_time)
                                 .text_color(p.accent),
                             ),
                     )

@@ -2,7 +2,7 @@ use super::popover::anchor::{AnchorSource, Hang};
 use super::*;
 use std::{
     cell::{Cell, RefCell},
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     rc::Rc,
     time::Instant,
 };
@@ -27,7 +27,19 @@ pub(super) struct Selection {
     /// The pointer over a board's scroll bar, or holding it.
     pub bar: Rc<kanban::Pointer>,
     pub rows: Option<TaskRows>,
+    /// Focus handles of task rows, cards and column buttons.
+    pub handles: RefCell<HashMap<(i64, u8), FocusHandle>>,
+    /// The focused one's place, to move on from when it leaves.
+    pub anchor: Option<focus::Anchor>,
+    /// A row control that was focused before being drawn.
+    pub revealing: Option<FocusHandle>,
     pub reveal: Rc<Cell<Option<i64>>>,
+    /// The task list of a board's List, and the row to scroll to there.
+    pub list: ScrollHandle,
+    pub show: Rc<Cell<Option<i64>>>,
+    /// Tasks the month grid has drawn so far. Only a task's first day keeps
+    /// its focus handle, as no two elements may share one.
+    pub placed: RefCell<HashSet<i64>>,
 }
 // Retain identities and layout only. Renderers borrow current tasks by
 // position, without keeping notes, editors or stale task copies alive.
@@ -66,32 +78,40 @@ impl TaskRows {
     }
 }
 
+/// An invisible cover for a row that scrolls it into sight, once.
+fn scroll_into(scroll: ScrollHandle, wanted: Rc<Cell<Option<i64>>>) -> impl IntoElement {
+    canvas(
+        move |bounds, _, _| bounds,
+        move |_, bounds, w, _| {
+            if wanted.take().is_none() {
+                return;
+            }
+            let view = scroll.bounds();
+            let dy = if bounds.top() < view.top() {
+                view.top() - bounds.top()
+            } else {
+                (view.bottom() - bounds.bottom()).min(px(0.))
+            };
+            if dy != px(0.) {
+                let mut offset = scroll.offset();
+                offset.y += dy;
+                scroll.set_offset(offset);
+                // `refresh` does nothing while drawing.
+                w.request_animation_frame();
+            }
+        },
+    )
+    .absolute()
+    .inset_0()
+}
+
 impl Selection {
     pub fn marker(&self) -> impl IntoElement + use<> {
-        let scroll = self.scroll.clone();
-        let reveal = self.reveal.clone();
-        canvas(
-            move |bounds, _, _| bounds,
-            move |_, bounds, w, _| {
-                if reveal.take().is_none() {
-                    return;
-                }
-                let view = scroll.bounds();
-                let dy = if bounds.top() < view.top() {
-                    view.top() - bounds.top()
-                } else {
-                    (view.bottom() - bounds.bottom()).min(px(0.))
-                };
-                if dy != px(0.) {
-                    let mut offset = scroll.offset();
-                    offset.y += dy;
-                    scroll.set_offset(offset);
-                    w.refresh();
-                }
-            },
-        )
-        .absolute()
-        .inset_0()
+        scroll_into(self.scroll.clone(), self.reveal.clone())
+    }
+
+    pub fn list_marker(&self) -> impl IntoElement + use<> {
+        scroll_into(self.list.clone(), self.show.clone())
     }
 }
 impl Board {
@@ -199,10 +219,13 @@ impl Board {
         if ids.is_empty() {
             return false;
         }
-        let current = self
-            .selection
-            .ids
-            .last()
+        let focused = matches!(key, "down" | "up")
+            .then(|| self.focused_row(w, cx))
+            .flatten()
+            .map(|(id, _)| id);
+        let current = focused
+            .as_ref()
+            .or(self.selection.ids.last())
             .and_then(|id| ids.iter().position(|i| i == id));
         if matches!(key, "down" | "up") {
             let last = ids.len() - 1;
@@ -212,7 +235,7 @@ impl Board {
                 current.map_or(0, |n| (n + 1).min(last))
             };
             self.selection.ids = vec![ids[index]];
-            self.selection.reveal.set(Some(ids[index]));
+            self.focus_row(ids[index], focus::TASK, w, cx);
             cx.notify();
             return true;
         }

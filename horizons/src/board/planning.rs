@@ -267,7 +267,7 @@ fn period_formats() {
 }
 
 impl Board {
-    fn reorder_group(&self, i: &Item, target: &Item) -> bool {
+    pub(super) fn reorder_group(&self, i: &Item, target: &Item) -> bool {
         if i.done || target.done {
             return false;
         }
@@ -307,6 +307,18 @@ impl Board {
         };
         if let Some(target) = next {
             self.reorder(id, target.id, cx);
+        } else if !self.busy() && self.reorder_group(task, task) {
+            // A card can have completed ones beyond it, which do not change places.
+            let (at, of) = self.place_in_group(id).unwrap_or((1, 1));
+            self.announce(
+                match (down, at == if down { of } else { 1 }) {
+                    (true, true) => "Already last",
+                    (false, true) => "Already first",
+                    (true, false) => "Can’t move down from here",
+                    (false, false) => "Can’t move up from here",
+                },
+                cx,
+            );
         }
     }
 
@@ -333,6 +345,7 @@ impl Board {
             cx.notify();
             return;
         };
+        self.announcer.moving = Some(from);
         self.write(Change::Order(ids), cx);
     }
 

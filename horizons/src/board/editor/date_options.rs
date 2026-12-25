@@ -23,27 +23,31 @@ impl Board {
         };
         // "Clear date" below stands in for a Backlog tab.
         let choices = Horizon::BOARD.into_iter().map(|lane| {
-            ui::segment(
-                ("choice", lane as usize),
-                calendar::name(lane),
-                plan.lane == lane || plan.lane == Horizon::Inbox && lane == Horizon::Today,
-                p,
-            )
-            .debug_selector(move || format!("tab-{}", calendar::name(lane)))
-            .on_click(cx.listener(move |b, _, w, cx| {
-                // The tabs stay while the row is outside them.
-                let outside = b.when_row_outside(w);
-                if let Some(plan) = b.plan_mut() {
-                    plan.set_lane(lane, w, cx);
-                    if lane.undated() && !outside {
-                        plan.section = None;
+            let chosen = plan.lane == lane || plan.lane == Horizon::Inbox && lane == Horizon::Today;
+            // No Tab stop: the arrows on the When row change the tab.
+            ui::segment(("choice", lane as usize), calendar::name(lane), chosen, p)
+                .role(Role::RadioButton)
+                .aria_label(calendar::name(lane))
+                .aria_toggled(if chosen {
+                    Toggled::True
+                } else {
+                    Toggled::False
+                })
+                .debug_selector(move || format!("tab-{}", calendar::name(lane)))
+                .on_click(cx.listener(move |b, _, w, cx| {
+                    // The tabs stay while the row is outside them.
+                    let outside = b.when_row_outside(w);
+                    if let Some(plan) = b.plan_mut() {
+                        plan.set_lane(lane, w, cx);
+                        if lane.undated() && !outside {
+                            plan.section = None;
+                        }
+                        b.editors.picker = None;
+                        b.error = None;
+                        b.focus.focus(w, cx);
+                        cx.notify()
                     }
-                    b.editors.picker = None;
-                    b.error = None;
-                    b.focus.focus(w, cx);
-                    cx.notify()
-                }
-            }))
+                }))
         });
         // Half-typed text leaves the calendar on the last chosen day.
         let start = date.unwrap_or(plan.picked);
@@ -84,6 +88,7 @@ impl Board {
                         .child(
                             self.action(label, p, cx, |b, w, cx| {
                                 if let Some(plan) = b.plan_mut() {
+                                    let button = plan.end_day.clone();
                                     if plan.repeat != Repeat::Off
                                         || !plan.start.read(cx).value().trim().is_empty()
                                         || !plan.end.read(cx).value().trim().is_empty()
@@ -97,9 +102,13 @@ impl Board {
                                         b.error = None;
                                         b.focus.focus(w, cx);
                                     }
+                                    if w.last_input_was_keyboard() {
+                                        button.focus(w, cx);
+                                    }
                                     cx.notify();
                                 }
                             })
+                            .track_focus(&plan.end_day)
                             .debug_selector(|| "choose-end-date".into())
                             .text_detail()
                             .text_color(p.accent),
@@ -108,6 +117,10 @@ impl Board {
                             s.child(
                                 self.action("Clear end", p, cx, |b, w, cx| {
                                     if let Some(plan) = b.plan_mut() {
+                                        // This button goes, so keyboard focus moves beside it.
+                                        if w.last_input_was_keyboard() {
+                                            plan.end_day.focus(w, cx);
+                                        }
                                         plan.extra_days = 0;
                                         plan.picking_end = false;
                                         plan.show_day(w, cx);
@@ -116,6 +129,7 @@ impl Board {
                                         cx.notify();
                                     }
                                 })
+                                .track_focus(&plan.clear_end)
                                 .text_detail()
                                 .text_color(p.muted),
                             )
