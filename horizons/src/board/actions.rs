@@ -77,7 +77,7 @@ impl Board {
                         .font_weight(FontWeight::SEMIBOLD)
                         .child("Rename board"),
                 )
-                .child(ui::field(field, self.busy(), p))
+                .child(ui::named_field(field, "Board name", self.busy(), p))
                 .when_some(self.error.clone(), |s, e| {
                     let line = div().text_detail().text_color(p.accent);
                     s.child(ui::readable(line, "rename-error", e))

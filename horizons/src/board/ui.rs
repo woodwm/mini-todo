@@ -155,11 +155,11 @@ pub(super) fn footer(p: Palette) -> Div {
 }
 
 #[derive(IntoElement)]
-struct FieldView(Entity<InputState>, bool, Palette);
+struct FieldView(Entity<InputState>, Option<SharedString>, bool, Palette);
 
 impl RenderOnce for FieldView {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let Self(input, busy, p) = self;
+        let Self(input, name, busy, p) = self;
         let focused = input.focus_handle(cx).is_focused(window);
         div()
             .border_1()
@@ -169,13 +169,29 @@ impl RenderOnce for FieldView {
                 Input::new(&input)
                     .appearance(false)
                     .bordered(false)
-                    .disabled(busy),
+                    .disabled(busy)
+                    .when_some(name, |s, name| s.aria_label(name)),
             )
     }
 }
 
 pub(super) fn field(input: &Entity<InputState>, busy: bool, p: Palette) -> Div {
-    div().min_w_0().child(FieldView(input.clone(), busy, p))
+    div()
+        .min_w_0()
+        .child(FieldView(input.clone(), None, busy, p))
+}
+
+/// A `field` with a name of its own, where the placeholder is all there is to
+/// read or is only an example.
+pub(super) fn named_field(
+    input: &Entity<InputState>,
+    name: &'static str,
+    busy: bool,
+    p: Palette,
+) -> Div {
+    div()
+        .min_w_0()
+        .child(FieldView(input.clone(), Some(name.into()), busy, p))
 }
 
 pub(super) fn task_title(item: &Item, p: Palette) -> Div {

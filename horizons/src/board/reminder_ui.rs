@@ -400,7 +400,12 @@ impl Board {
                 "additional-reminder",
                 "Additional reminder · local time",
             ))
-            .child(ui::field(field, self.busy(), p))
+            .child(ui::named_field(
+                field,
+                "Additional reminder date and time",
+                self.busy(),
+                p,
+            ))
             .child(
                 choices()
                     .child(

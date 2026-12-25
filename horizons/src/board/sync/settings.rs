@@ -155,17 +155,14 @@ impl Board {
         };
         let busy = self.sync.working;
         let field = |label: &'static str, input: &Entity<InputState>| {
-            // The group names the text field inside it.
             div()
                 .id(label)
-                .role(Role::Group)
-                .aria_label(label)
                 .flex()
                 .flex_col()
                 .gap_1()
                 .max_w(px(420.))
                 .child(label)
-                .child(ui::field(input, busy, p))
+                .child(ui::named_field(input, label, busy, p))
         };
         let key_hint = "On the server, run bearing-server with --show-key to see its key.";
         div()
@@ -173,7 +170,11 @@ impl Board {
             .flex_col()
             .gap_2()
             .child(field("Server address", &form.address))
-            .child(field("Key", &form.key).aria_description(key_hint))
+            .child(
+                field("Key", &form.key)
+                    .role(Role::Group)
+                    .aria_description(key_hint),
+            )
             .child(div().text_color(p.muted).child(key_hint))
             .when_some(form.error.clone(), |s, error| {
                 let line = div()

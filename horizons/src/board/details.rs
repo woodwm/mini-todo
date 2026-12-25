@@ -399,27 +399,8 @@ impl Board {
             .child(self.add_child_button(item, p, cx))
     }
 
-    fn tag_controls(
-        &self,
-        d: &Editor,
-        p: Palette,
-        window: &Window,
-        cx: &mut Context<Self>,
-    ) -> Option<Div> {
+    fn tag_controls(&self, d: &Editor, p: Palette, cx: &mut Context<Self>) -> Option<Div> {
         if d.editing_tags {
-            // `ui::field` with a name: the placeholder is only an example.
-            let focused = d.tags.focus_handle(cx).is_focused(window);
-            let field = div()
-                .border_1()
-                .rounded_md()
-                .border_color(if focused { p.accent } else { p.field_border })
-                .child(
-                    Input::new(&d.tags)
-                        .aria_label("Tags")
-                        .appearance(false)
-                        .bordered(false)
-                        .disabled(self.busy()),
-                );
             return Some(
                 div()
                     .flex()
@@ -444,7 +425,7 @@ impl Board {
                                 .aria_label("Hide tags"),
                             ),
                     )
-                    .child(div().min_w_0().child(field)),
+                    .child(ui::named_field(&d.tags, "Tags", self.busy(), p)),
             );
         }
         let tags = display_tags(&d.tags.read(cx).value());

@@ -295,12 +295,7 @@ impl Render for CaptureWindow {
             .bg(p.paper)
             .text_color(p.ink)
             .text_body()
-            .child(
-                ui::field(&self.field, self.saving, p)
-                    .id("capture-title")
-                    .role(Role::Group)
-                    .aria_label("Task title"),
-            )
+            .child(ui::named_field(&self.field, "Task title", self.saving, p))
             .child(div().text_detail().text_color(p.muted).child("Board"))
             .child(self.board_list(p, cx))
             .child(

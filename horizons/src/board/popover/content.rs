@@ -89,7 +89,7 @@ impl Board {
                     .font_weight(FontWeight::SEMIBOLD)
                     .child("Add tags to selected tasks"),
             )
-            .child(ui::field(input, self.busy(), p))
+            .child(ui::named_field(input, "Tags", self.busy(), p))
             .child(
                 ui::footer(p).child(self.cancel_button(p, cx)).child(
                     ui::primary("apply-tags", "Apply tags", p)
@@ -305,7 +305,7 @@ impl Board {
             .unwrap_or("New task");
         content
             .child(div().font_weight(FontWeight::SEMIBOLD).child(title))
-            .child(ui::field(&task.title, self.busy(), p))
+            .child(ui::named_field(&task.title, "Task title", self.busy(), p))
             .child(self.task_plan(task, p, cx))
             .when_some(self.choose_instead(task, cx), |s, date| {
                 // Sharing the form's position keeps the list where it was.
@@ -404,4 +404,5 @@ fn panel_controls_have_roles_and_names() {
     let tree = nodes(cx);
     has(&tree, "CheckBox", "Done tasks");
     has(&tree, "CheckBox", "Starred tasks");
+    named(&tree, "Search tasks");
 }

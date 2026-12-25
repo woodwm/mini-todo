@@ -468,7 +468,7 @@ impl Board {
                     .tooltip(planning::hint(complete))
                     .debug_selector(|| "details-completion".into()),
             )
-            .child(ui::field(&d.title, self.busy(), p).flex_1())
+            .child(ui::named_field(&d.title, "Task title", self.busy(), p).flex_1())
             .child(
                 ui::icon_button("details-priority", priority, symbol, p)
                     .aria_toggled(if item.priority {
@@ -561,7 +561,7 @@ impl Board {
             .child(self.detail_title(item, d, p, cx))
             .child(self.task_properties(item, d, true, p, window, cx))
             .child(self.notes_view(item.id, d, false, p, cx))
-            .children(self.tag_controls(d, p, window, cx))
+            .children(self.tag_controls(d, p, cx))
             .when_some(self.error.clone(), |s, message| {
                 let line = div().text_detail().text_color(p.accent);
                 s.child(ui::readable(line, "details-error", message)).when(
@@ -670,7 +670,7 @@ impl Board {
                             .child(label("Tags"))
                             .when(!d.editing_tags, |s| s.child(self.tag_button(d, p, cx))),
                     )
-                    .children(self.tag_controls(d, p, window, cx)),
+                    .children(self.tag_controls(d, p, cx)),
             )
             .child(div().mx_2().h(px(1.)).bg(p.line))
             .when_some(item.parent, |s, parent| {
@@ -825,6 +825,7 @@ impl Board {
                         .child(
                             div().flex_1().min_w_0().child(
                                 Input::new(&d.title)
+                                    .aria_label("Task title")
                                     .disabled(self.busy())
                                     .bordered(false)
                                     .appearance(false)

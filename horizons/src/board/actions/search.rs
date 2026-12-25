@@ -122,7 +122,10 @@ impl Board {
                         "Search all tasks"
                     }),
             )
-            .child(ui::field(query, false, p).capture_key_down(cx.listener(Self::search_keys)))
+            .child(
+                ui::named_field(query, "Search tasks", false, p)
+                    .capture_key_down(cx.listener(Self::search_keys)),
+            )
             .when(child.is_none(), |s| {
                 s.child(self.filter_controls(&raw, query, p, cx))
             })

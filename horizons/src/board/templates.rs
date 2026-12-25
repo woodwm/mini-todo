@@ -545,20 +545,22 @@ impl Board {
             )
             .child(
                 div()
-                    .id("chooser-name")
-                    .role(Role::Group)
-                    .aria_label(if saving {
-                        "Template name"
-                    } else {
-                        "Board name"
-                    })
                     .min_w_0()
                     .when(stacked, |s| s.w_full())
                     .when(!stacked, |s| {
                         let fraction = if saving && layout.short { 0.4 } else { 0.55 };
                         s.w((width * fraction).min(px(380.)))
                     })
-                    .child(ui::field(field, self.busy(), p)),
+                    .child(ui::named_field(
+                        field,
+                        if saving {
+                            "Template name"
+                        } else {
+                            "Board name"
+                        },
+                        self.busy(),
+                        p,
+                    )),
             );
         let footer = ui::footer(p)
             .flex_shrink_0()
