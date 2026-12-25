@@ -131,7 +131,7 @@ impl Board {
     }
 
     /// Where a task stands among those it is ordered with, as the page lists them.
-    fn place_in_group(&self, id: i64) -> Option<(usize, usize)> {
+    pub(super) fn place_in_group(&self, id: i64) -> Option<(usize, usize)> {
         let task = self.items.iter().find(|i| i.id == id)?;
         // A board's cards include the completed ones; its List orders only the open ones.
         let cards = matches!(self.page, Page::Project(b) if !self.lists.contains(&b));

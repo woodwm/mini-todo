@@ -209,3 +209,35 @@ fn cards_are_described_and_announce_their_column() {
     let count = project.columns.len();
     assert_eq!(said(&board, cx).1, format!("Moved to 2 of {count}"));
 }
+
+#[::core::prelude::v1::test]
+fn a_card_below_a_completed_one_is_not_called_first() {
+    let root = tempfile::tempdir().unwrap();
+    let today = today_date();
+    let db = Workspace::open(root.path(), false, today).unwrap();
+    seed_board_demo(&db, today).unwrap();
+    let (items, projects) = db.read_snapshot(true).unwrap();
+    let project = projects[0].id;
+    let cards = |col| {
+        items
+            .iter()
+            .filter(|i| i.project == Some(project) && i.column == Some(col))
+            .map(|i| i.id)
+            .collect::<Vec<_>>()
+    };
+    let mut columns = projects[0].columns.iter().map(|c| cards(c.id));
+    let ids = columns.find(|ids| ids.len() > 1).unwrap();
+    for &id in &ids {
+        db.commit(Change::Complete(id, id == ids[0])).unwrap();
+    }
+    let (items, projects) = db.read_snapshot(true).unwrap();
+    let mut app = TestAppContext::single();
+    app.update(gpui_kit::init);
+    let (board, cx) = app.add_window_view(|w, cx| Board::new(db, items, projects, true, w, cx));
+    cx.simulate_accessibility_activation();
+    board.update(cx, |b, cx| {
+        b.page = Page::Project(project);
+        b.move_in_group(ids[1], false, cx)
+    });
+    assert_eq!(said(&board, cx).1, "Can’t move up from here");
+}
