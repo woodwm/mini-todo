@@ -78,3 +78,9 @@ export function destinations(task, today, shown = {}) {
 
 /** A plan for a whole period, without a time or a repeat rule. */
 export const schedule = (level, start) => (start ? { horizon: level, date: start } : { horizon: level });
+
+/** The longer period a task is planned for. "" for a day or no plan. */
+export function period(task, today) {
+  if (task.horizon === "lifetime") return NAMES.lifetime;
+  return task.horizon === "day" || !task.period_start ? "" : dates(task.horizon, task.period_start, today);
+}

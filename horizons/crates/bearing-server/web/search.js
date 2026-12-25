@@ -1,15 +1,10 @@
 // Finding any task. The query language is that of service/search.rs.
 import { all, doneOn, overdue, project, scheduledOn } from "./model.js";
-import { period } from "./boards.js";
+import { isDay, period } from "./periods.js";
 import { state } from "./store.js";
 import { $, button, element, replace, row } from "./ui.js";
 
 const LIMIT = 100;
-
-const isDate = (text) => {
-  const date = new Date(`${text}T00:00:00Z`);
-  return !Number.isNaN(date.getTime()) && date.toISOString().startsWith(text);
-};
 
 /** Filters::parse. Words that are not filters are searched for. */
 export function parseQuery(raw) {
@@ -37,7 +32,7 @@ function matchesDate(task, date, today) {
   if (date === "upcoming") return next !== null && next > today;
   // Like the desktop, "today" includes open work from earlier days.
   if (date === "today") return task.completed ? doneOn(task, today) : next !== null && next <= today;
-  return isDate(date) && (task.deadline === date || scheduledOn(task, date));
+  return isDay(date) && (task.deadline === date || scheduledOn(task, date));
 }
 
 const TAG_START = /[\p{Alphabetic}\p{N}_-]$/u;

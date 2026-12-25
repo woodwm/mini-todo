@@ -1,7 +1,8 @@
 // The boards, and one board with its columns side by side. The rules follow
 // kanban.rs: completed cards stay in place, and a subtask on the same board is
 // a card of its own. Boards and columns themselves can only be changed on the desktop.
-import { all, inline, named, project, short, startOf, shift, parse } from "./model.js";
+import { all, inline, named, project, short } from "./model.js";
+import { period } from "./periods.js";
 import { state } from "./store.js";
 import { $, act, button, checkbox, element, go, icon, iconButton, replace } from "./ui.js";
 
@@ -61,21 +62,6 @@ export function inView(columns, left, width, current) {
     if (!best || shown(column) > shown(best) + 1) best = column;
   }
   return best?.id ?? null;
-}
-
-/** planning::when_label for a plan without a day. "" for a day or no plan. */
-export function period(task, today, locale) {
-  if (task.horizon === "lifetime") return "Lifetime";
-  if (task.period_start === null) return "";
-  const start = startOf(task.horizon, task.period_start);
-  const year = start.slice(0, 4) === today.slice(0, 4) ? {} : { year: "numeric" };
-  const format = (options) => new Intl.DateTimeFormat(locale, { ...options, timeZone: "UTC" });
-  switch (task.horizon) {
-    case "week": return format({ day: "numeric", month: "short", ...year }).formatRange(parse(start), parse(shift(start, 6)));
-    case "month": return format({ month: "long", ...year }).format(parse(start));
-    case "year": return start.slice(0, 4);
-    default: return "";
-  }
 }
 
 /** Everything a card shows, so that an unchanged card can stay as it is. */
@@ -149,12 +135,6 @@ function overview(container) {
         : element("p", "muted empty", "No boards yet. You can make one in the desktop app."));
     },
   };
-}
-
-function moveIcon() {
-  const svg = icon("forward");
-  svg.firstChild.setAttribute("d", "M5 5v14M9 12h11M15 7l5 5-5 5");
-  return svg;
 }
 
 /** Move a list's nodes into this order and leave the ones in place alone. */
@@ -236,9 +216,7 @@ function one(container, id) {
     const node = element("li", about.completed ? "card finished" : "card", checkbox(task), body);
     if (about.priority) node.append(icon("star", "star"));
     if (movable) {
-      const move = button("square plain", moveIcon(), () => openSheet(card));
-      move.setAttribute("aria-label", `Move ${about.title} to another column`);
-      move.title = "Move to…";
+      const move = iconButton("column", `Move ${about.title} to another column`, () => openSheet(card), "square plain");
       move.dataset.key = `move ${card}`;
       node.append(move);
     }

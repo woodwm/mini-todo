@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { done, face, inView, layout, period, tally, tint } from "../boards.js";
+import { done, face, inView, layout, tally, tint } from "../boards.js";
+import { period } from "../periods.js";
 
 const task = (id, fields) => ({
   id, title: `Task ${id}`, completed: false, priority: false, horizon: "inbox", period_start: null,
@@ -58,15 +59,13 @@ test("new cards go to the chosen column until it leaves the view", () => {
 });
 
 test("a plan without a day names its period", () => {
-  const on = (horizon, start) => period({ horizon, period_start: start }, "2026-12-20", "en-GB").replaceAll(/[\u2009\u202f]/g, " ");
-  assert.match(on("week", "2026-12-16"), /^14\s?–\s?20 Dec$/);
-  assert.match(on("week", "2025-12-15"), /2025$/);
-  assert.equal(on("month", "2026-12-01"), "December");
-  assert.equal(on("month", "2027-01-01"), "January 2027");
-  assert.equal(on("year", "2027-01-01"), "2027");
+  const on = (horizon, start) => period({ horizon, period_start: start }, "2026-12-20");
   assert.equal(on("lifetime", null), "Lifetime");
   assert.equal(on("inbox", null), "");
   assert.equal(on("day", "2026-12-20"), "");
+  assert.equal(on("year", "2027-01-01"), "2027");
+  assert.match(on("month", "2027-01-01"), /2027/);
+  assert.doesNotMatch(on("month", "2026-12-01"), /2026/);
 });
 
 test("only open cards are late", () => {

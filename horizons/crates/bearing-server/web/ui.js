@@ -27,6 +27,7 @@ const ICONS = {
   plus: "M12 5v14M5 12h14",
   close: "M6 6l12 12M18 6L6 18",
   star: "M12 3l2.8 5.7 6.2.9-4.5 4.4 1 6.2L12 17.3 6.5 20.2l1-6.2L3 9.6l6.2-.9z",
+  column: "M5 5v14M9 12h11M15 7l5 5-5 5",
   move: "M4 6h16v14H4zM4 10h16M8 3v4M16 3v4",
 };
 
