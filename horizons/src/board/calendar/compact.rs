@@ -132,6 +132,8 @@ impl Board {
                 )
             })
             .debug_selector(|| format!("calendar-{lane:?}-{date}"))
+            // The arrows choose a day. Nothing else reaches the week numbers.
+            .when(!daily, |s| crate::board::date_picker::quiet_focus(s, p))
             .email_drop(Destination::At(place), p, cx)
             .flex()
             .flex_col()

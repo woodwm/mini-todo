@@ -71,6 +71,8 @@ impl Board {
             .id(("select-day", key))
             .role(Role::Button)
             .aria_label(planning::day_label(date, today_date()))
+            .aria_selected(selected)
+            .map(|s| crate::board::date_picker::quiet_focus(s, p))
             .cursor_pointer()
             .flex()
             .items_center()

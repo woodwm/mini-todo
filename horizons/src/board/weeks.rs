@@ -60,6 +60,21 @@ impl Board {
             Some(week_progress(&self.items, monday))
         };
         let range = month_week_range(monday, self.selected.year());
+        let week = monday.iso_week().week();
+        // The whole heading opens the week for the mouse. The title is the control,
+        // so that the note pencil is not a button inside a button.
+        let title = div()
+            .id((
+                "week-title",
+                monday.num_days_from_ce().cast_unsigned() as usize,
+            ))
+            .role(Role::Button)
+            .aria_label(format!("Open week {week}, {range}"))
+            .map(|s| ui::keyboard_control(s, p))
+            .on_click(cx.listener(move |this, _, w, cx| {
+                cx.stop_propagation();
+                this.open_planner(Page::Week, target, w, cx)
+            }));
         div()
             .id((
                 "week-heading",
@@ -80,7 +95,7 @@ impl Board {
                     .items_center()
                     .gap_2()
                     .child(
-                        div()
+                        title
                             .serif()
                             .when(current, |s| s.text_color(p.accent))
                             .map(|s| {
@@ -90,7 +105,7 @@ impl Board {
                                     s.text_heading()
                                 }
                             })
-                            .child(format!("Week {}", monday.iso_week().week())),
+                            .child(format!("Week {week}")),
                     )
                     .when(stacked, |s| {
                         s.child(div().text_body().text_color(p.muted).child(range.clone()))

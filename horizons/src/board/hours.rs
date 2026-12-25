@@ -358,12 +358,20 @@ impl Board {
             )
             .child(
                 ui::segments(p).children(Repeat::ALL.into_iter().map(|value| {
+                    // No Tab stop: the arrows on the Repeat row change the choice.
                     ui::segment(
                         ("repeat", value as usize),
                         value.label(),
                         task.repeat == value,
                         p,
                     )
+                    .role(Role::RadioButton)
+                    .aria_label(value.label())
+                    .aria_toggled(if task.repeat == value {
+                        Toggled::True
+                    } else {
+                        Toggled::False
+                    })
                     .on_click(cx.listener(move |this, _, _, cx| {
                         if let Some(task) = this.plan_mut() {
                             task.repeat = value;
@@ -637,7 +645,8 @@ impl Board {
             )
             .into_any_element()
         } else {
-            card.aria_label(tooltip.clone())
+            crate::board::date_picker::quiet_focus(card, p)
+                .aria_label(tooltip.clone())
                 .tooltip(planning::hint(tooltip))
                 .child(
                     div()
@@ -729,7 +738,15 @@ impl Board {
             )
             .into_any_element()
         } else {
-            card.text_detail()
+            let time = if event.all_day {
+                "All day"
+            } else {
+                event.time.as_str()
+            };
+            crate::board::date_picker::quiet_focus(card, p)
+                .role(Role::Button)
+                .aria_label(format!("{label} · {time} · {name}"))
+                .text_detail()
                 .child(
                     div()
                         .flex()
@@ -765,6 +782,10 @@ impl Board {
                         s.capture_any_mouse_down(|_, _, cx| cx.stop_propagation())
                     })
                     .debug_selector(|| "calendar-all-day".into())
+                    .role(Role::Button)
+                    .aria_label(format!("All day events, {}", events.len()))
+                    .aria_expanded(open)
+                    .map(|s| ui::keyboard_control(s, p))
                     .cursor_pointer()
                     .py_1()
                     .text_detail()
@@ -990,6 +1011,7 @@ impl Board {
                 .id("add-untimed")
                 .role(Role::Button)
                 .aria_label("Add an untimed task")
+                .map(|s| ui::keyboard_control(s, p))
                 .debug_selector(|| "add-untimed".into())
                 .cursor_pointer()
                 .px_2()
@@ -1052,6 +1074,14 @@ impl Board {
                 s.child(
                     div()
                         .id("more-untimed")
+                        .role(Role::Button)
+                        .aria_label(if expanded {
+                            "Show fewer untimed tasks".to_owned()
+                        } else {
+                            format!("Show {} more untimed tasks", count - preview)
+                        })
+                        .aria_expanded(expanded)
+                        .map(|s| ui::keyboard_control(s, p))
                         .debug_selector(|| "more-untimed".into())
                         .text_body()
                         .cursor_pointer()

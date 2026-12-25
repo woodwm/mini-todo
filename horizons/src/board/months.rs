@@ -56,6 +56,7 @@ impl Board {
                     .id(("month-title", key))
                     .role(Role::Button)
                     .aria_label(planning::month_label(first, today_date()))
+                    .map(|s| ui::keyboard_control(s, p))
                     .cursor_pointer()
                     .serif()
                     .map(|s| {

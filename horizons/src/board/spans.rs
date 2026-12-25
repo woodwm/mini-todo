@@ -165,6 +165,14 @@ impl Board {
                                 div()
                                     .id(("span-body", id as u64))
                                     .debug_selector(|| "span-body".into())
+                                    .role(Role::Button)
+                                    .aria_label(format!(
+                                        "{}, {} to {}",
+                                        item.title,
+                                        start.format("%-d %b"),
+                                        end.format("%-d %b")
+                                    ))
+                                    .map(|s| crate::board::date_picker::quiet_focus(s, p))
                                     .flex_1()
                                     .min_w_0()
                                     .truncate()
