@@ -2,7 +2,7 @@ use super::popover::anchor::{AnchorSource, Hang};
 use super::*;
 use std::{
     cell::{Cell, RefCell},
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     rc::Rc,
     time::Instant,
 };
@@ -37,6 +37,9 @@ pub(super) struct Selection {
     /// The task list of a board's List, and the row to scroll to there.
     pub list: ScrollHandle,
     pub show: Rc<Cell<Option<i64>>>,
+    /// Tasks the month grid has drawn so far. Only a task's first day keeps
+    /// its focus handle, as no two elements may share one.
+    pub placed: RefCell<HashSet<i64>>,
 }
 // Retain identities and layout only. Renderers borrow current tasks by
 // position, without keeping notes, editors or stale task copies alive.

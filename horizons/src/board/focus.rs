@@ -136,7 +136,11 @@ impl Board {
 
     /// What can hold focus on this page, in the order drawn: tasks by column,
     /// lane or group, or for a column's button the columns. Each group has a key.
-    fn focus_groups(&self, control: u8) -> Vec<(i64, Vec<i64>)> {
+    fn focus_groups(&self, control: u8, w: &Window) -> Vec<(i64, Vec<i64>)> {
+        // A calendar page is one group, keyed by what it shows, so that
+        // going to another date takes no focus along.
+        let key = |date: Option<NaiveDate>| date.map_or(0, |d| i64::from(d.num_days_from_ce()));
+        let start = |unit: Horizon| key(unit.start(self.selected));
         match self.page {
             _ if self.list_page() => vec![(0, self.list_ids())],
             Page::Horizons => Horizon::BOARD
@@ -152,14 +156,31 @@ impl Board {
             }
             Page::Project(board) if self.lists.contains(&board) => self.list_view_groups(board),
             Page::Project(board) => self.card_groups(board),
+            Page::Day => vec![(key(Some(self.selected)), self.day_ids(w))],
+            Page::Week => vec![(start(Horizon::Week), self.planner_ids(w))],
+            Page::Month => vec![(start(Horizon::Month), self.planner_ids(w))],
+            Page::Year => vec![(start(Horizon::Year), self.year_ids())],
+            Page::CalendarGrid => {
+                // A narrow window lists one day's tasks under the month.
+                let shown = if self.compact_calendar(w) {
+                    key(Some(self.selected))
+                } else {
+                    start(Horizon::Month)
+                };
+                vec![(shown, self.grid_ids(w))]
+            }
             _ => vec![],
         }
     }
 
+    fn calendar_view(&self) -> bool {
+        matches!(self.page, Page::Day | Page::CalendarGrid) || self.page.is_planner()
+    }
+
     /// Whether what had focus is still where it was.
-    fn in_place(&self, (id, control): (i64, u8)) -> bool {
+    fn in_place(&self, (id, control): (i64, u8), w: &Window) -> bool {
         let at = self.selection.anchor.filter(|a| a.id == id);
-        self.focus_groups(control)
+        self.focus_groups(control, w)
             .iter()
             .any(|(key, ids)| at.is_none_or(|a| a.group == *key) && ids.contains(&id))
     }
@@ -178,6 +199,8 @@ impl Board {
             }
             // A board's List, once all its groups are empty.
             Page::Project(_) => self.row_handle(PAGE, ADD, cx),
+            // The page's own Add button.
+            _ if self.calendar_view() => self.row_handle(PAGE, ADD, cx),
             _ => self.editors.focus.new_task(cx),
         }
     }
@@ -208,7 +231,7 @@ impl Board {
     /// Scrolls a board or Horizons to a row or column button. Backlog, Agenda
     /// and Completed need only `selection.reveal`.
     fn show_row(&mut self, id: i64, control: u8, w: &mut Window, cx: &mut Context<Self>) {
-        let groups = self.focus_groups(control);
+        let groups = self.focus_groups(control, w);
         let found = groups.iter().enumerate().find_map(|(order, (key, ids))| {
             Some((order, *key, ids.iter().position(|i| *i == id)?))
         });
@@ -338,7 +361,7 @@ impl Board {
         };
         let handle = back.upgrade();
         match handle.as_ref().and_then(|h| self.row_of(h)) {
-            Some(row) if self.in_place(row) => self.focus_row(row.0, row.1, w, cx),
+            Some(row) if self.in_place(row, w) => self.focus_row(row.0, row.1, w, cx),
             // `keep_row` goes on to the next one.
             Some((id, _)) if self.selection.anchor.is_some_and(|a| a.id == id) => {
                 self.focus.focus(w, cx)
@@ -372,7 +395,7 @@ impl Board {
             (None, Some(a)) if on_board => (a.id, a.control),
             _ => return,
         };
-        let groups = self.focus_groups(control);
+        let groups = self.focus_groups(control, w);
         let was = anchor.filter(|a| (a.id, a.control) == (id, control));
         let found = groups
             .iter()
@@ -398,6 +421,10 @@ impl Board {
         }
         let Some(was) = was else { return };
         let ids = groups.iter().find(|(key, _)| *key == was.group);
+        // Another date is on show, so there is nothing here to go on from.
+        if ids.is_none() && self.calendar_view() {
+            return;
+        }
         let ids = ids.map_or(&[][..], |(_, ids)| ids);
         let at = was.at.min(ids.len().saturating_sub(1));
         let listed = matches!(self.page, Page::Project(b) if self.lists.contains(&b));

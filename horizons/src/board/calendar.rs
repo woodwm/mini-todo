@@ -37,6 +37,15 @@ const ENTRY_HEIGHT: f32 = 25.;
 /// A narrower day gives its whole width to task titles and leaves out their times.
 const TIMED_WIDTH: f32 = 150.;
 
+/// How many of a cell's tasks it lists. The month goals run along one row.
+fn entry_limit(extent: f32, horizontal: bool, count: usize) -> usize {
+    if horizontal {
+        (((extent - 300.) / 200.) as usize).max(1)
+    } else {
+        cell_limit(extent, count)
+    }
+}
+
 fn cell_limit(height: f32, count: usize) -> usize {
     // 22 px date header, two borders and 4 px padding. Reserve the 'more'
     // link only when the full list cannot fit.
@@ -347,11 +356,10 @@ impl Board {
         };
         let items: Vec<_> = self.items.iter().filter(|i| place.shows(i)).collect();
         let count = items.len();
-        let limit = if horizontal {
-            (((extent - 300.) / 200.) as usize).max(1)
-        } else {
-            cell_limit(extent, count)
-        };
+        let limit = entry_limit(extent, horizontal, count);
+        // The selected day's Add is where focus goes when the grid is emptied.
+        let add =
+            (daily && date == self.selected).then(|| self.row_handle(focus::PAGE, focus::ADD, cx));
         let name = period_label(lane, date, today_date());
         let key = date.num_days_from_ce().cast_unsigned() as usize * 5 + lane as usize;
         div()
@@ -466,6 +474,7 @@ impl Board {
                             .role(Role::Button)
                             .aria_label(format!("Add task for {name}"))
                             .tab_index(0)
+                            .when_some(add, |s, add| s.track_focus(&add))
                             .text_detail()
                             .text_color(p.accent)
                             .cursor_pointer()
@@ -485,6 +494,8 @@ impl Board {
             )
             .children(items.into_iter().take(limit).map(|item| {
                 let id = item.id;
+                let first = self.selection.placed.borrow_mut().insert(id);
+                let tracked = first.then(|| self.row_handle(id, focus::TASK, cx));
                 let range = item.day_range().filter(|(a, b)| a != b);
                 let title = if let Some((a, b)) = range {
                     let marker = if date == a {
@@ -518,6 +529,7 @@ impl Board {
                         div()
                             .id(("entry", id as u64))
                             .map(|el| self.task_control(el, item, p, cx))
+                            .when_some(tracked, |s, handle| s.track_focus(&handle))
                             .debug_selector(|| {
                                 if item.schedule.extra_days > 0 {
                                     format!("calendar-range-{date}")
@@ -591,9 +603,54 @@ impl Board {
             })
     }
 
+    /// Whether the window is too narrow for tasks in the month grid.
+    pub(super) fn compact_calendar(&self, w: &Window) -> bool {
+        content_width(w, self.sidebar) < 900.
+    }
+
+    /// The height of each week's row in the month grid.
+    fn week_height(&self, rows: usize, w: &Window) -> f32 {
+        // App toolbar, month navigation, goal strip and weekday headings.
+        let mut reserved = 48. + 48. + 42. + 28.;
+        if !self.selection.ids.is_empty() && self.editors.panel.is_none() {
+            reserved += 40.;
+        }
+        if self.guide {
+            reserved += 56.;
+        }
+        ((f32::from(workspace_size(w).height) - reserved) / rows as f32).floor()
+    }
+
+    /// The Calendar page's tasks, in the order first drawn.
+    pub(super) fn grid_ids(&self, w: &Window) -> Vec<i64> {
+        if self.compact_calendar(w) {
+            return self.day_list_items().iter().map(|i| i.id).collect();
+        }
+        let rows = weeks(self.selected);
+        let height = self.week_height(rows.len(), w);
+        let month = Placement::new(Horizon::Month, self.selected);
+        let mut cells = vec![(month, content_width(w, self.sidebar), true)];
+        for monday in rows {
+            for day in 0..7 {
+                let date = monday + Duration::days(day);
+                cells.push((Placement::new(Horizon::Today, date), height, false));
+            }
+            cells.push((Placement::new(Horizon::Week, monday), height, false));
+        }
+        let mut seen = std::collections::HashSet::new();
+        let mut ids = vec![];
+        for (place, extent, horizontal) in cells {
+            let items = self.items.iter().filter(|i| place.shows(i));
+            let limit = entry_limit(extent, horizontal, items.clone().count());
+            let shown = items.take(limit).map(|i| i.id);
+            ids.extend(shown.filter(|&id| seen.insert(id)));
+        }
+        ids
+    }
+
     pub(super) fn calendar_page(&self, p: Palette, w: &Window, cx: &mut Context<Self>) -> Div {
         let width = content_width(w, self.sidebar);
-        let compact = width < 900.;
+        let compact = self.compact_calendar(w);
         let calendar = div()
             .flex()
             .flex_col()
@@ -647,15 +704,8 @@ impl Board {
         let rows = weeks(self.selected);
         // Seven days and the week goals share the width inside the page padding.
         let timed = (width - 24.) / 8. >= TIMED_WIDTH;
-        // App toolbar, month navigation, goal strip and weekday headings.
-        let mut reserved = 48. + 48. + 42. + 28.;
-        if !self.selection.ids.is_empty() && self.editors.panel.is_none() {
-            reserved += 40.;
-        }
-        if self.guide {
-            reserved += 56.;
-        }
-        let height = ((f32::from(workspace_size(w).height) - reserved) / rows.len() as f32).floor();
+        let height = self.week_height(rows.len(), w);
+        self.selection.placed.borrow_mut().clear();
         calendar
             .child(div().flex().h(px(42.)).flex_shrink_0().child(self.cell(
                 Placement::new(Horizon::Month, self.selected),

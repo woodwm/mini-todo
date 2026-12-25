@@ -89,14 +89,19 @@ struct CardParts {
 
 fn fit_block(
     focus_key: ElementId,
+    // A task's block takes the handle that focus can move on from.
+    tracked: Option<FocusHandle>,
     card: Stateful<Div>,
     parts: CardParts,
     label: String,
     p: Palette,
 ) -> impl IntoElement {
     container_query(move |size, window, cx| {
-        let state = window.use_keyed_state(focus_key, cx, |_, cx| cx.focus_handle().tab_stop(true));
-        let focus = state.read(cx).clone();
+        let focus = tracked.unwrap_or_else(|| {
+            let state =
+                window.use_keyed_state(focus_key, cx, |_, cx| cx.focus_handle().tab_stop(true));
+            state.read(cx).clone()
+        });
         let keyboard_focused = window.last_input_was_keyboard() && focus.is_focused(window);
         let CardParts {
             tick,
@@ -633,6 +638,7 @@ impl Board {
             };
             fit_block(
                 ("hour-task-focus", id as u64).into(),
+                Some(self.row_handle(id, focus::TASK, cx)),
                 card.bg(color),
                 CardParts {
                     tick: Some(self.small_tick(item, p, cx)),
@@ -646,6 +652,7 @@ impl Board {
             .into_any_element()
         } else {
             crate::board::date_picker::quiet_focus(card, p)
+                .track_focus(&self.row_handle(id, focus::TASK, cx))
                 .aria_label(tooltip.clone())
                 .tooltip(planning::hint(tooltip))
                 .child(
@@ -723,6 +730,7 @@ impl Board {
         let content = if fit {
             fit_block(
                 SharedString::from(format!("hour-event-focus-{id}")).into(),
+                None,
                 card.bg(color.opacity(0.22)),
                 CardParts {
                     tick: None,
@@ -971,6 +979,38 @@ impl Board {
             .child(grid)
     }
 
+    /// How many of the untimed tasks Any time shows.
+    fn untimed_shown(&self, count: usize, w: &Window) -> usize {
+        let inline = content_width(w, self.sidebar) < 720.;
+        match self.any_time {
+            AnyTime::Collapsed if inline => 0,
+            AnyTime::Expanded => count,
+            _ if inline => preview_rows(f32::from(workspace_size(w).height)).min(count),
+            _ => count,
+        }
+    }
+
+    /// Day's tasks in the order drawn: the rows of Any time and the blocks on
+    /// the timeline, which a narrow fitted day puts first.
+    pub(super) fn day_ids(&self, w: &Window) -> Vec<i64> {
+        let day = Placement::new(Horizon::Today, self.selected);
+        let items = self.items.iter().filter(|i| day.shows(i));
+        let mut timed: Vec<_> = items
+            .clone()
+            .filter_map(|i| Some((i.schedule.block?, i.id)))
+            .collect();
+        timed.sort_by_key(|t| t.0);
+        let untimed = items.filter(|i| i.schedule.block.is_none());
+        let shown = self.untimed_shown(untimed.clone().count(), w);
+        let rows = untimed.take(shown).map(|i| i.id);
+        let blocks = timed.into_iter().map(|t| t.1);
+        if !self.timeline_detail && content_width(w, self.sidebar) < 720. {
+            blocks.chain(rows).collect()
+        } else {
+            rows.chain(blocks).collect()
+        }
+    }
+
     pub(super) fn hours_page(&self, p: Palette, w: &Window, cx: &mut Context<Self>) -> Div {
         let day = Placement::new(Horizon::Today, self.selected);
         let items = self.items.iter().filter(|i| day.shows(i));
@@ -1000,11 +1040,7 @@ impl Board {
         let preview = preview_rows(f32::from(workspace_size(w).height));
         let collapsed = inline_list && self.any_time == AnyTime::Collapsed;
         let expanded = self.any_time == AnyTime::Expanded;
-        let limit = if inline_list && !expanded {
-            preview
-        } else {
-            count
-        };
+        let limit = self.untimed_shown(count, w);
         let heading = format!("Any time · {count}");
         let add = |cx: &mut Context<Self>| {
             div()
@@ -1020,6 +1056,7 @@ impl Board {
                 .text_color(p.muted)
                 .hover(move |s| s.bg(p.line))
                 .child("+ Add")
+                .track_focus(&self.row_handle(focus::PAGE, focus::ADD, cx))
                 .anchor_source(&self.editors.anchors, "add-untimed", Hang::Control)
                 .on_click(cx.listener(move |this, e: &ClickEvent, w, cx| {
                     this.add_at(day, e.position(), w, cx)
@@ -1147,7 +1184,7 @@ impl Board {
                                     .child("Drop a task here to clear its time."),
                             )
                         })
-                        .children(untimed.take(limit).map(|i| self.row(i, p, cx)))
+                        .children(untimed.take(limit).map(|i| self.tracked_row(i, p, cx)))
                         .when(!inline_list, |s| s.child(add(cx))),
                 )
             });

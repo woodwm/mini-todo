@@ -19,6 +19,17 @@ impl Board {
         );
     }
 
+    /// The Year page's tasks, in the order drawn: its goals, then each month's.
+    pub(super) fn year_ids(&self) -> Vec<i64> {
+        let year = Placement::new(Horizon::Year, self.selected);
+        let months = year_months(self.selected).map(|first| Placement::new(Horizon::Month, first));
+        std::iter::once(year)
+            .chain(months)
+            .flat_map(|place| self.items.iter().filter(move |i| place.matches(i)))
+            .map(|i| i.id)
+            .collect()
+    }
+
     fn month_cell(
         &self,
         first: NaiveDate,
@@ -107,7 +118,7 @@ impl Board {
             .when(align_notes, |s| {
                 s.child(self.note_line(place, p, cx).h(px(20.)).px_1())
             })
-            .children(items.map(|i| self.row(i, p, cx)))
+            .children(items.map(|i| self.tracked_row(i, p, cx)))
             .when(!header_add, |s| s.child(self.inline_add(place, key, p, cx)))
             .child(
                 div()

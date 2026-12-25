@@ -2,11 +2,18 @@ use super::super::popover::anchor::{AnchorSource, Anchors, Hang};
 use super::*;
 
 impl Board {
-    pub(super) fn compact_day_list(&self, p: Palette, cx: &mut Context<Self>) -> Div {
+    /// The selected day's tasks, open ones first.
+    pub(super) fn day_list_items(&self) -> Vec<&Item> {
         let place = Placement::new(Horizon::Today, self.selected);
         let mut tasks: Vec<_> = self.items.iter().filter(|item| place.shows(item)).collect();
         // Preserve manual order within each group. A deadline alone is not a placement.
         tasks.sort_by_key(|item| item.done);
+        tasks
+    }
+
+    pub(super) fn compact_day_list(&self, p: Palette, cx: &mut Context<Self>) -> Div {
+        let place = Placement::new(Horizon::Today, self.selected);
+        let tasks = self.day_list_items();
         let open = tasks.iter().take_while(|item| !item.done).count();
         let done = tasks.len() - open;
         let empty = tasks.is_empty();
@@ -47,6 +54,11 @@ impl Board {
                         s.child(div().flex_1()).child(Self::compact_add(
                             place,
                             &self.editors.anchors,
+                            &self.row_handle(
+                                crate::board::focus::PAGE,
+                                crate::board::focus::ADD,
+                                cx,
+                            ),
                             p,
                             cx,
                         ))
@@ -78,7 +90,7 @@ impl Board {
                         )
                     })
                     .children(tasks.into_iter().map(|item| {
-                        self.row(item, p, cx)
+                        self.tracked_row(item, p, cx)
                             .flex_shrink_0()
                             .debug_selector(|| "compact-day-task".into())
                     }))
@@ -86,6 +98,11 @@ impl Board {
                         s.child(div().flex().child(Self::compact_add(
                             place,
                             &self.editors.anchors,
+                            &self.row_handle(
+                                crate::board::focus::PAGE,
+                                crate::board::focus::ADD,
+                                cx,
+                            ),
                             p,
                             cx,
                         )))
@@ -96,6 +113,7 @@ impl Board {
     fn compact_add(
         place: Placement,
         anchors: &Anchors,
+        focus: &FocusHandle,
         p: Palette,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
@@ -114,6 +132,7 @@ impl Board {
             .rounded_md()
             .hover(move |s| s.bg(p.wash))
             .child("＋ Add")
+            .track_focus(focus)
             .anchor_source(anchors, "compact-day-add", Hang::Control)
             .on_click(
                 cx.listener(move |b, e: &ClickEvent, w, cx| b.add_at(place, e.position(), w, cx)),

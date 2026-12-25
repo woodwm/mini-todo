@@ -325,9 +325,9 @@ fn one_column_board(root: &std::path::Path) -> (Workspace, i64, Vec<(i64, String
 }
 
 fn group(board: &Entity<Board>, cx: &mut VisualTestContext, key: i64) -> Vec<(i64, String)> {
-    cx.update(|_, cx| {
+    cx.update(|w, cx| {
         let b = board.read(cx);
-        let groups = b.focus_groups(TASK);
+        let groups = b.focus_groups(TASK, w);
         let ids = &groups.iter().find(|g| g.0 == key).unwrap().1;
         ids.iter()
             .map(|&id| (id, b.item(id).title.clone()))
@@ -701,4 +701,154 @@ fn shortcut_help_reads_row_by_row() {
     }
     press(cx, "tab");
     assert_eq!(label(cx), "Close");
+}
+
+/// An open task in `lane` on `date`, with a time of day or several days.
+fn task(db: &Workspace, title: &str, lane: Horizon, date: NaiveDate, schedule: Schedule) -> i64 {
+    let change = Change::Create {
+        title: title.into(),
+        place: Placement::new(lane, date),
+        parent: None,
+        project: None,
+        schedule,
+    };
+    db.commit(change).unwrap().created.unwrap()
+}
+
+/// The titles of a calendar page's tasks, in the order focus walks them.
+fn drawn(board: &Entity<Board>, cx: &mut VisualTestContext) -> Vec<String> {
+    cx.update(|w, cx| {
+        let b = board.read(cx);
+        let groups = b.focus_groups(TASK, w);
+        groups[0]
+            .1
+            .iter()
+            .map(|&id| b.item(id).title.clone())
+            .collect()
+    })
+}
+
+fn delete(board: &Entity<Board>, cx: &mut VisualTestContext, id: i64) {
+    cx.update(|_, cx| board.update(cx, |b, cx| b.write(Change::Delete(id), cx)));
+    settle(cx);
+}
+
+#[::core::prelude::v1::test]
+fn day_moves_on_through_rows_and_blocks_but_not_to_another_date() {
+    let root = tempfile::tempdir().unwrap();
+    let day = today_date();
+    let db = Workspace::open(root.path(), false, day).unwrap();
+    let timed = Schedule {
+        block: Some((540, 600)),
+        ..Default::default()
+    };
+    let lane = Horizon::Today;
+    let block = task(&db, "Timed", lane, day, timed);
+    let one = task(&db, "One", lane, day, Schedule::default());
+    let two = task(&db, "Two", lane, day, Schedule::default());
+    task(
+        &db,
+        "Later",
+        lane,
+        day + Duration::days(1),
+        Schedule::default(),
+    );
+    let mut app = TestAppContext::single();
+    let (board, cx) = open(&db, &mut app, Page::Day);
+    assert_eq!(drawn(&board, cx), ["One", "Two", "Timed"]);
+
+    focus_on(&board, cx, one, TASK);
+    delete_focused(cx);
+    assert_eq!(label(cx), "Two");
+    delete(&board, cx, two);
+    assert!(label(cx).starts_with("Timed"), "{}", label(cx));
+
+    // Another date takes no focus along.
+    press(cx, "right");
+    assert_ne!(label(cx), "Later");
+    cx.update(|_, cx| {
+        board.update(cx, |b, cx| {
+            b.selected = day;
+            cx.notify()
+        })
+    });
+    settle(cx);
+
+    focus_on(&board, cx, block, TASK);
+    delete(&board, cx, block);
+    assert_eq!(label(cx), "Add an untimed task");
+}
+
+#[::core::prelude::v1::test]
+fn week_moves_on_from_goals_to_bars_to_days() {
+    let root = tempfile::tempdir().unwrap();
+    let day = today_date();
+    let monday = Horizon::Week.start(day).unwrap();
+    let db = Workspace::open(root.path(), false, day).unwrap();
+    let long = Schedule {
+        extra_days: 1,
+        ..Default::default()
+    };
+    let single = task(&db, "Single", Horizon::Today, monday, Schedule::default());
+    let bar = task(&db, "Bar", Horizon::Today, monday, long);
+    let goal = task(&db, "Goal", Horizon::Week, monday, Schedule::default());
+    let mut app = TestAppContext::single();
+    let (board, cx) = open(&db, &mut app, Page::Week);
+    assert_eq!(drawn(&board, cx), ["Goal", "Bar", "Single"]);
+
+    focus_on(&board, cx, goal, TASK);
+    delete_focused(cx);
+    assert!(label(cx).starts_with("Bar, "), "{}", label(cx));
+    delete(&board, cx, bar);
+    assert_eq!(label(cx), "Single");
+    delete(&board, cx, single);
+    assert_eq!(label(cx), "Add to Week goals");
+}
+
+#[::core::prelude::v1::test]
+fn calendar_tracks_one_day_of_a_long_task_and_moves_on() {
+    let root = tempfile::tempdir().unwrap();
+    let day = today_date().with_day(10).unwrap();
+    let db = Workspace::open(root.path(), false, day).unwrap();
+    let long = Schedule {
+        extra_days: 2,
+        ..Default::default()
+    };
+    let first = task(&db, "Long", Horizon::Today, day, long);
+    let last = task(
+        &db,
+        "Short",
+        Horizon::Today,
+        day + Duration::days(1),
+        Schedule::default(),
+    );
+    let mut app = TestAppContext::single();
+    let (board, cx) = open(&db, &mut app, Page::CalendarGrid);
+    cx.update(|_, cx| {
+        board.update(cx, |b, cx| {
+            b.selected = day;
+            cx.notify()
+        })
+    });
+    settle(cx);
+    assert_eq!(drawn(&board, cx), ["Long", "Short"]);
+
+    focus_on(&board, cx, first, TASK);
+    delete_focused(cx);
+    assert_eq!(label(cx), "Short");
+    delete(&board, cx, last);
+    assert!(label(cx).starts_with("Add task for "), "{}", label(cx));
+}
+
+#[::core::prelude::v1::test]
+fn a_lane_heading_holds_a_button_that_opens_its_page() {
+    let root = tempfile::tempdir().unwrap();
+    let db = Workspace::open(root.path(), false, today_date()).unwrap();
+    let mut app = TestAppContext::single();
+    let (board, cx) = open(&db, &mut app, Page::Horizons);
+    tab_to(cx, "Today, open");
+    assert_eq!(focused(cx)["role"], "Button");
+    assert!(focus_within(cx, "Today"));
+    press(cx, "enter");
+    cx.update(|_, cx| assert!(board.read(cx).page == Page::Day));
 }

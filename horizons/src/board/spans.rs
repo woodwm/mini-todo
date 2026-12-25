@@ -79,7 +79,8 @@ impl Board {
         );
     }
 
-    pub(super) fn week_spans(&self, monday: NaiveDate, p: Palette, cx: &mut Context<Self>) -> Div {
+    /// The tasks of several days that touch a week, in the order drawn.
+    pub(super) fn week_bars(&self, monday: NaiveDate) -> Vec<(NaiveDate, NaiveDate, &Item)> {
         let sunday = monday + Duration::days(6);
         let mut spans: Vec<_> = self
             .items
@@ -89,10 +90,16 @@ impl Board {
                 (a < b && a <= sunday && b >= monday).then_some((a, b, i))
             })
             .collect();
+        spans.sort_by_key(|(a, b, _)| (*a, *b));
+        spans
+    }
+
+    pub(super) fn week_spans(&self, monday: NaiveDate, p: Palette, cx: &mut Context<Self>) -> Div {
+        let sunday = monday + Duration::days(6);
+        let spans = self.week_bars(monday);
         if spans.is_empty() {
             return div();
         }
-        spans.sort_by_key(|(a, b, _)| (*a, *b));
         // Reuse the first free row. Clip only the visual segment, never its dates.
         let mut ends = Vec::new();
         let mut bars = div().relative().w_full().flex_shrink_0();
@@ -173,6 +180,7 @@ impl Board {
                                         end.format("%-d %b")
                                     ))
                                     .map(|s| crate::board::date_picker::quiet_focus(s, p))
+                                    .track_focus(&self.row_handle(id, focus::TASK, cx))
                                     .flex_1()
                                     .min_w_0()
                                     .truncate()

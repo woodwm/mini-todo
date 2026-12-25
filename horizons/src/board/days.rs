@@ -99,6 +99,63 @@ impl Board {
             }))
     }
 
+    /// The tasks of a week or month column, in the order drawn. A stacked week
+    /// lists a task of several days on the first of them that it shows.
+    fn column_items(&self, date: NaiveDate, stacked: bool) -> impl Iterator<Item = &Item> {
+        let weekly = self.page == Page::Month;
+        let lane = if weekly {
+            Horizon::Week
+        } else {
+            Horizon::Today
+        };
+        let place = Placement::new(lane, date);
+        self.items.iter().filter(move |item| {
+            if item.schedule.extra_days == 0 {
+                return place.matches(item);
+            }
+            stacked
+                && !weekly
+                && item.day_range().is_some_and(|(a, b)| {
+                    let monday = Horizon::Week.start(self.selected).unwrap();
+                    date == a.max(monday) && date <= b
+                })
+        })
+    }
+
+    /// Whether the week or month columns are too wide to sit side by side.
+    fn planner_stacked(&self, w: &Window) -> bool {
+        let min_width = if self.page == Page::Month {
+            (calendar::weeks(self.selected).len() as f32 * 158.).max(770.)
+        } else {
+            970.
+        };
+        content_width(w, self.sidebar) < min_width
+    }
+
+    /// The Week or Month page's tasks, in the order drawn.
+    pub(super) fn planner_ids(&self, w: &Window) -> Vec<i64> {
+        let weekly = self.page == Page::Month;
+        let stacked = self.planner_stacked(w);
+        let (dates, place) = if weekly {
+            (
+                calendar::weeks(self.selected),
+                Placement::new(Horizon::Month, self.selected),
+            )
+        } else {
+            let days = week_dates(self.selected);
+            (days.to_vec(), Placement::new(Horizon::Week, days[0]))
+        };
+        let goals = self.items.iter().filter(|i| place.matches(i));
+        let mut ids: Vec<_> = goals.map(|i| i.id).collect();
+        if !weekly && !stacked {
+            ids.extend(self.week_bars(dates[0]).iter().map(|bar| bar.2.id));
+        }
+        for date in dates {
+            ids.extend(self.column_items(date, stacked).map(|i| i.id));
+        }
+        ids
+    }
+
     fn period_column(
         &self,
         date: NaiveDate,
@@ -122,21 +179,7 @@ impl Board {
         };
         let key = date.num_days_from_ce().cast_unsigned() as usize;
 
-        let mut rows = self
-            .items
-            .iter()
-            .filter(|item| {
-                if item.schedule.extra_days == 0 {
-                    return place.matches(item);
-                }
-                stacked
-                    && !weekly
-                    && item.day_range().is_some_and(|(a, b)| {
-                        let monday = Horizon::Week.start(self.selected).unwrap();
-                        date == a.max(monday) && date <= b
-                    })
-            })
-            .peekable();
+        let mut rows = self.column_items(date, stacked).peekable();
         // Keep the active editor full width even on an otherwise empty day.
         let header_add = stacked
             && rows.peek().is_none()
@@ -147,7 +190,7 @@ impl Board {
             .id(("day-tasks", key))
             .pt_1()
             .when(!stacked, |s| s.flex_1().min_h_0().overflow_y_scroll())
-            .children(rows.map(|item| self.row(item, p, cx)));
+            .children(rows.map(|item| self.tracked_row(item, p, cx)));
         div()
             .id(("day", key))
             .email_drop(Destination::At(place), p, cx)
@@ -249,7 +292,7 @@ impl Board {
                             .w(cell_width)
                             .min_w_0()
                             .flex_shrink_0()
-                            .child(self.row(i, p, cx))
+                            .child(self.tracked_row(i, p, cx))
                     }))
                     .child(
                         ui::keyboard_control(div().id("add-goal"), p)
@@ -265,6 +308,7 @@ impl Board {
                             .text_color(p.muted)
                             .hover(move |s| s.bg(p.wash).text_color(p.ink))
                             .child("＋ Add goal")
+                            .track_focus(&self.row_handle(focus::PAGE, focus::ADD, cx))
                             .anchor_source(&self.editors.anchors, "add-goal", Hang::Control)
                             .on_click(cx.listener(move |this, e: &ClickEvent, w, cx| {
                                 this.add_at(place, e.position(), w, cx)
@@ -289,12 +333,7 @@ impl Board {
                 Placement::new(Horizon::Week, days[0]),
             )
         };
-        let min_width = if weekly {
-            (dates.len() as f32 * 158.).max(770.)
-        } else {
-            970.
-        };
-        let stacked = content_width(w, self.sidebar) < min_width;
+        let stacked = self.planner_stacked(w);
         let widths = if weekly || stacked {
             [1. / dates.len() as f32; 7]
         } else {
