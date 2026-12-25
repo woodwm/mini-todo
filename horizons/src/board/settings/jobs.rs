@@ -24,12 +24,6 @@ impl Board {
                 cx.notify();
                 return;
             }
-            #[cfg(target_os = "macos")]
-            if self.promised_email.is_some() {
-                self.error = Some("Finish dropping the email before restoring.".into());
-                cx.notify();
-                return;
-            }
             let Some(job) = self.flush_with(cx, job, |b, _, cx, job| b.run_job(job, cx)) else {
                 return;
             };
@@ -37,7 +31,6 @@ impl Board {
         } else {
             job
         };
-        self.operations.start();
         self.editors.panel = None;
         self.error = None;
         self.tools.export_status = matches!(job, Job::Export);
@@ -88,51 +81,43 @@ impl Board {
             };
             Ok((message.to_owned(), Some((reason, reload()))))
         });
-        cx.spawn(async move |this, cx| {
-            let result = task.await;
-            let _ = this.update(cx, |b, cx| {
-                b.operations.finish();
-                match result {
-                    Ok((message, reload)) => {
-                        if let Some((reason, result)) = reload {
-                            b.require_reload(reason);
-                            match result {
-                                Ok(profile) => {
-                                    b.items = profile.items;
-                                    b.projects = profile.projects;
-                                    b.period_notes = profile.period_notes;
-                                    b.calendar_expanded = profile.calendar_expanded;
-                                    b.guide = profile.guide;
-                                    b.tools.startup = profile.startup;
-                                    b.tools.daily = profile.daily;
-                                    theme::Choice::parse(profile.theme.as_deref()).apply(cx);
-                                    b.ensure_valid_page();
-                                    b.operations.reloaded();
-                                    b.reload_reminders(cx);
-                                }
-                                Err(error) => {
-                                    b.record_problem(Operation::Reload, Some(error.kind()));
-                                    b.tools.note = error.to_string();
-                                    cx.notify();
-                                    return;
-                                }
+        self.run_busy(task, cx, move |b, result, _, cx| {
+            match result {
+                Ok((message, reload)) => {
+                    if let Some((reason, result)) = reload {
+                        b.require_reload(reason);
+                        match result {
+                            Ok(profile) => {
+                                b.items = profile.items;
+                                b.projects = profile.projects;
+                                b.period_notes = profile.period_notes;
+                                b.calendar_expanded = profile.calendar_expanded;
+                                b.guide = profile.guide;
+                                b.tools.startup = profile.startup;
+                                b.tools.daily = profile.daily;
+                                theme::Choice::parse(profile.theme.as_deref()).apply(cx);
+                                b.ensure_valid_page();
+                                b.operations.reloaded();
+                                b.reload_reminders(cx);
+                            }
+                            Err(error) => {
+                                b.record_problem(Operation::Reload, Some(error.kind()));
+                                b.tools.note = error.to_string();
+                                return;
                             }
                         }
-                        b.tools.note = message;
                     }
-                    Err(e) => {
-                        b.record_problem(operation, Some(e.kind()));
-                        b.tools.note = format!("Could not complete operation. {e}");
-                    }
+                    b.tools.note = message;
                 }
-                b.refresh_tools(cx);
-                if b.tools.export_status && b.page == Page::Settings {
-                    b.tools.reveal.set(Some(Reveal::Export));
+                Err(e) => {
+                    b.record_problem(operation, Some(e.kind()));
+                    b.tools.note = format!("Could not complete operation. {e}");
                 }
-                cx.notify()
-            });
-        })
-        .detach();
-        cx.notify()
+            }
+            b.refresh_tools(cx);
+            if b.tools.export_status && b.page == Page::Settings {
+                b.tools.reveal.set(Some(Reveal::Export));
+            }
+        });
     }
 }

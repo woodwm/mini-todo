@@ -84,10 +84,6 @@ impl Board {
         {
             return Err(Refusal::Busy);
         }
-        #[cfg(any(target_os = "macos", target_os = "windows"))]
-        if self.promised_email.is_some() {
-            return Err(Refusal::Busy);
-        }
         // Open editors can own a pending autosave even when their text looks clean.
         let editing = self.editors.blocks_external_writes()
             || self.drafts.review.is_some()

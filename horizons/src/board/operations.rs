@@ -1,4 +1,5 @@
 use super::{Board, flush::Continuation, settings::Recovery};
+use gpui_kit::{Context, Task, Window};
 
 #[derive(Default)]
 pub(super) struct Operations {
@@ -12,6 +13,29 @@ pub(super) struct Operations {
 impl Board {
     pub(super) fn busy(&self) -> bool {
         self.operations.busy()
+    }
+
+    /// Block editing until `job` ends, then pass its result to `done`.
+    pub(super) fn run_busy<T: 'static>(
+        &mut self,
+        job: Task<T>,
+        cx: &mut Context<Self>,
+        done: impl FnOnce(&mut Self, T, &mut Window, &mut Context<Self>) + 'static,
+    ) {
+        self.operations.start();
+        cx.notify();
+        let window = self.window;
+        cx.spawn(async move |this, cx| {
+            let result = job.await;
+            let _ = window.update(cx, |_, w, cx| {
+                let _ = this.update(cx, |b, cx| {
+                    b.operations.finish();
+                    cx.notify();
+                    done(b, result, w, cx);
+                });
+            });
+        })
+        .detach();
     }
 }
 
