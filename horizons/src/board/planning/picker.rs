@@ -140,12 +140,21 @@ impl Board {
                 let mut arrow = |label, delta| {
                     let next = calendar::shift(month, Horizon::Month, delta);
                     let valid = (1..=9999).contains(&next.year());
+                    let name = match (lane, delta < 0) {
+                        (Horizon::Month, true) => "Previous year",
+                        (Horizon::Month, false) => "Next year",
+                        (Horizon::Year, true) => "Previous decade",
+                        (Horizon::Year, false) => "Next decade",
+                        (_, true) => "Previous month",
+                        (_, false) => "Next month",
+                    };
                     self.action(label, p, cx, move |b, _, cx| {
                         if valid {
                             b.editors.picker = Some(next);
                             cx.notify()
                         }
                     })
+                    .aria_label(name)
                     .text_title()
                     .when(navigating && delta < 0, |s| {
                         s.debug_selector(|| "picker-previous".into())
@@ -164,20 +173,29 @@ impl Board {
                 let cell = |date: NaiveDate| {
                     let valid = (1..=9999).contains(&date.year());
                     let picked = lane.start(date) == selected.and_then(|d| lane.start(d));
+                    let name = match lane {
+                        Horizon::Week => format!("Week of {date}"),
+                        Horizon::Month => date.format("%B %Y").to_string(),
+                        Horizon::Year => date.year().to_string(),
+                        _ => date.to_string(),
+                    };
                     div()
                         .id(("date-pick", date.num_days_from_ce() as u64))
                         .when(!navigating || lane != Horizon::Week, |s| {
                             s.debug_selector(|| format!("pick-{date}"))
                         })
-                        .when(
-                            valid && (browsing || navigating && lane != Horizon::Week),
-                            |s| {
+                        // While navigating by week, each day in the row is the
+                        // button instead.
+                        .when(valid && !(navigating && lane == Horizon::Week), |s| {
+                            let s = s.role(Role::Button).aria_label(name).aria_selected(picked);
+                            // Scheduling takes a typed date and arrow keys, so
+                            // its days are not Tab stops.
+                            if browsing || navigating {
                                 ui::keyboard_control(s, p)
-                                    .role(Role::Button)
-                                    .aria_label(date.to_string())
-                                    .aria_selected(picked)
-                            },
-                        )
+                            } else {
+                                s
+                            }
+                        })
                         .flex_1()
                         .py(px(3.))
                         .text_center()

@@ -23,27 +23,31 @@ impl Board {
         };
         // "Clear date" below stands in for a Backlog tab.
         let choices = Horizon::BOARD.into_iter().map(|lane| {
-            ui::segment(
-                ("choice", lane as usize),
-                calendar::name(lane),
-                plan.lane == lane || plan.lane == Horizon::Inbox && lane == Horizon::Today,
-                p,
-            )
-            .debug_selector(move || format!("tab-{}", calendar::name(lane)))
-            .on_click(cx.listener(move |b, _, w, cx| {
-                // The tabs stay while the row is outside them.
-                let outside = b.when_row_outside(w);
-                if let Some(plan) = b.plan_mut() {
-                    plan.set_lane(lane, w, cx);
-                    if lane.undated() && !outside {
-                        plan.section = None;
+            let chosen = plan.lane == lane || plan.lane == Horizon::Inbox && lane == Horizon::Today;
+            // No Tab stop: the arrows on the When row change the tab.
+            ui::segment(("choice", lane as usize), calendar::name(lane), chosen, p)
+                .role(Role::RadioButton)
+                .aria_label(calendar::name(lane))
+                .aria_toggled(if chosen {
+                    Toggled::True
+                } else {
+                    Toggled::False
+                })
+                .debug_selector(move || format!("tab-{}", calendar::name(lane)))
+                .on_click(cx.listener(move |b, _, w, cx| {
+                    // The tabs stay while the row is outside them.
+                    let outside = b.when_row_outside(w);
+                    if let Some(plan) = b.plan_mut() {
+                        plan.set_lane(lane, w, cx);
+                        if lane.undated() && !outside {
+                            plan.section = None;
+                        }
+                        b.editors.picker = None;
+                        b.error = None;
+                        b.focus.focus(w, cx);
+                        cx.notify()
                     }
-                    b.editors.picker = None;
-                    b.error = None;
-                    b.focus.focus(w, cx);
-                    cx.notify()
-                }
-            }))
+                }))
         });
         // Half-typed text leaves the calendar on the last chosen day.
         let start = date.unwrap_or(plan.picked);
