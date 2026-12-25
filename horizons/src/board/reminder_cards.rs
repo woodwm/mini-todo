@@ -37,32 +37,52 @@ impl Render for Card {
     fn render(&mut self, w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = Palette::new(theme::is_dark(w, cx));
         let actions = div().flex().items_center().gap_1();
+        let snooze = |action, label, name| self.action(action, label, p).aria_label(name);
         let actions = if self.alert.key.is_empty() {
-            actions.child(self.action("dismiss", "Dismiss", p))
+            actions.child(
+                self.action("dismiss", "Dismiss", p)
+                    .aria_label("Dismiss reminder"),
+            )
         } else if self.choosing {
             actions
                 .child(
-                    ui::secondary("back", "Back", p).on_click(cx.listener(|this, _, _, cx| {
-                        this.choosing = false;
-                        cx.notify()
-                    })),
+                    ui::secondary("back", "Back", p)
+                        .aria_label("Back to reminder actions")
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.choosing = false;
+                            cx.notify()
+                        })),
                 )
-                .child(self.action("5", "5 min", p))
-                .child(self.action("10", "10 min", p))
-                .child(self.action("30", "30 min", p))
-                .child(self.action("60", "1 hour", p))
+                .child(snooze("5", "5 min", "Snooze for 5 minutes"))
+                .child(snooze("10", "10 min", "Snooze for 10 minutes"))
+                .child(snooze("30", "30 min", "Snooze for 30 minutes"))
+                .child(snooze("60", "1 hour", "Snooze for 1 hour"))
         } else {
             actions
-                .child(self.action("complete", "Complete", p))
-                .child(ui::secondary("snooze", "Snooze…", p).on_click(cx.listener(
-                    |this, _, _, cx| {
-                        this.choosing = true;
-                        cx.notify()
-                    },
-                )))
-                .child(self.action("open", "Open", p))
+                .child(
+                    self.action("complete", "Complete", p)
+                        .aria_label("Complete task"),
+                )
+                .child(
+                    ui::secondary("snooze", "Snooze…", p)
+                        .aria_label("Snooze reminder…")
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.choosing = true;
+                            cx.notify()
+                        })),
+                )
+                .child(self.action("open", "Open", p).aria_label("Open task"))
         };
+        let when = chrono::DateTime::from_timestamp(self.alert.at, 0)
+            .filter(|_| self.alert.at > 0)
+            .map(|at| at.with_timezone(&Local).format("%-d %b at %H:%M"));
         div()
+            .id("reminder-card")
+            .role(Role::Group)
+            .aria_label(format!("Bearing reminder: {}", self.alert.title))
+            .when_some(when, |s, when| {
+                s.aria_description(format!("Reminder time {when}"))
+            })
             .size_full()
             .bg(p.paper)
             .text_color(p.ink)
@@ -87,19 +107,16 @@ impl Render for Card {
                     )
                     .child(self.action("close", "×", p).aria_label("Dismiss reminder")),
             )
-            .child(
-                div()
-                    .truncate()
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .child(self.alert.title.clone()),
-            )
-            .child(
-                div()
-                    .truncate()
-                    .text_body()
-                    .text_color(p.muted)
-                    .child(self.alert.body.clone()),
-            )
+            .child(ui::readable(
+                div().truncate().font_weight(FontWeight::SEMIBOLD),
+                "reminder-title",
+                self.alert.title.clone(),
+            ))
+            .child(ui::readable(
+                div().truncate().text_body().text_color(p.muted),
+                "reminder-body",
+                self.alert.body.clone(),
+            ))
             .child(actions)
     }
 }
@@ -207,4 +224,28 @@ impl Cards {
         });
         true
     }
+}
+
+#[cfg(all(test, debug_assertions, target_os = "macos", feature = "preview"))]
+#[::core::prelude::v1::test]
+fn a_reminder_card_reads_its_task_time_and_buttons() {
+    let mut app = TestAppContext::single();
+    app.update(gpui_kit::init);
+    let (_, cx) = app.add_window_view(|_, _| Card {
+        alert: Alert {
+            key: "1_due".into(),
+            id: 1,
+            title: "Review the plan".into(),
+            body: "Due 2027-01-04".into(),
+            at: 0,
+        },
+        actions: Actions::default(),
+        choosing: false,
+    });
+    cx.simulate_accessibility_activation();
+    let card = ui::node(cx, "Bearing reminder: Review the plan");
+    assert_eq!(card["role"], "Group");
+    assert_eq!(ui::node(cx, "Due 2027-01-04")["value"], "Due 2027-01-04");
+    assert_eq!(ui::node(cx, "Complete task")["role"], "Button");
+    assert_eq!(ui::node(cx, "Dismiss reminder")["role"], "Button");
 }
