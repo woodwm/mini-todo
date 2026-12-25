@@ -315,6 +315,14 @@ impl Board {
                         let (icon, color) = STYLES[style % STYLES.len()];
                         div()
                             .id(("template", index))
+                            .role(Role::Button)
+                            .map(|el| ui::keyboard_control(el, p))
+                            .aria_label(format!("Template · {label}"))
+                            .aria_toggled(if selected {
+                                Toggled::True
+                            } else {
+                                Toggled::False
+                            })
                             .debug_selector(move || format!("template-{index}"))
                             .flex()
                             .items_center()
@@ -329,6 +337,8 @@ impl Board {
                             .when(selected, |s| s.bg(p.paper).text_color(p.accent))
                             .child(div().text_color(rgb(color)).child(icon))
                             .child(div().min_w_0().truncate().child(label.clone()))
+                            // A click leaves focus in the name field.
+                            .on_mouse_down(MouseButton::Left, |_, w, _| w.prevent_default())
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 if this.busy() {
                                     return;
@@ -422,19 +432,30 @@ impl Board {
                     .overflow_y_scroll()
                     .text_body()
                     .text_color(p.muted)
-                    .when(roomy, |s| {
-                        s.child(
-                            div()
-                                .mb_2()
-                                .text_color(p.ink)
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .child("Start with a blank board"),
-                        )
-                    })
-                    .child(if roomy {
-                        "After creating the board, you can rename this column, add more columns and create tasks."
-                    } else {
-                        "You can rename this column and add more after creating the board."
+                    .role(Role::Label)
+                    .map(|s| {
+                        let body = if roomy {
+                            "After creating the board, you can rename this column, add more columns and create tasks."
+                        } else {
+                            "You can rename this column and add more after creating the board."
+                        };
+                        let name = if roomy {
+                            format!("Start with a blank board. {body}")
+                        } else {
+                            body.to_owned()
+                        };
+                        s.aria_label(name.clone())
+                            .aria_value(name)
+                            .when(roomy, |s| {
+                                s.child(
+                                    div()
+                                        .mb_2()
+                                        .text_color(p.ink)
+                                        .font_weight(FontWeight::SEMIBOLD)
+                                        .child("Start with a blank board"),
+                                )
+                            })
+                            .child(body)
                     });
                 s.child(
                     div()
@@ -495,6 +516,11 @@ impl Board {
             total,
             if total == 1 { "" } else { "s" }
         );
+        let undated = !saving && total > 0 && !draft.dated;
+        let summary = format!(
+            "Preview: {caption}{}",
+            if undated { ". No dates yet" } else { "" }
+        );
         let stacked = layout.compact && !layout.short;
         let header = div()
             .flex()
@@ -519,6 +545,13 @@ impl Board {
             )
             .child(
                 div()
+                    .id("chooser-name")
+                    .role(Role::Group)
+                    .aria_label(if saving {
+                        "Template name"
+                    } else {
+                        "Board name"
+                    })
                     .min_w_0()
                     .when(stacked, |s| s.w_full())
                     .when(!stacked, |s| {
@@ -552,6 +585,13 @@ impl Board {
                                 }
                             },
                         )
+                        .role(Role::CheckBox)
+                        .aria_label("Use current periods")
+                        .aria_toggled(if draft.dated {
+                            Toggled::True
+                        } else {
+                            Toggled::False
+                        })
                         .flex()
                         .items_center()
                         .h(px(28.))
@@ -605,6 +645,10 @@ impl Board {
                     .when(!saving, |s| s.child(self.template_options(draft, p, cx)))
                     .child(
                         div()
+                            .id("board-preview-summary")
+                            .role(Role::Label)
+                            .aria_label(summary.clone())
+                            .aria_value(summary)
                             .flex()
                             .items_center()
                             .gap_2()
@@ -612,7 +656,7 @@ impl Board {
                             .text_color(p.muted)
                             .child(div().font_weight(FontWeight::SEMIBOLD).child("Preview"))
                             .child(div().min_w_0().truncate().child(caption))
-                            .when(!saving && total > 0 && !draft.dated, |s| {
+                            .when(undated, |s| {
                                 s.child(div().flex_1())
                                     .child(div().flex_shrink_0().child("No dates yet"))
                             }),
@@ -844,4 +888,22 @@ fn switching_templates_keeps_chooser_and_actions_in_place() {
             }
         );
     }
+}
+
+#[cfg(all(test, debug_assertions, target_os = "macos", feature = "preview"))]
+#[::core::prelude::v1::test]
+fn template_choices_have_names_and_say_which_is_chosen() {
+    let root = tempfile::tempdir().unwrap();
+    let db = Workspace::open(root.path(), false, today_date()).unwrap();
+    let mut app = TestAppContext::single();
+    app.update(gpui_kit::init);
+    let (board, cx) = app.add_window_view(|w, cx| Board::new(db, vec![], vec![], true, w, cx));
+    cx.simulate_accessibility_activation();
+    board.update_in(cx, |b, w, cx| {
+        b.new_board("Draft name".into(), Draft::default(), b.position, w, cx)
+    });
+    let blank = ui::node(cx, "Template · Blank");
+    assert_eq!(blank["role"], "Button");
+    assert_eq!(blank["toggled"], "True");
+    assert_eq!(ui::node(cx, "Template · Research")["toggled"], "False");
 }
