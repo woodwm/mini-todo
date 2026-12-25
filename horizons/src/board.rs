@@ -180,12 +180,7 @@ pub struct Board {
     /// Whether a board's List has room to line its details up in columns.
     list_aligned: std::cell::Cell<bool>,
     drafts: drafts::CaptureDrafts,
-    timeline: ScrollHandle,
-    timeline_detail: bool,
-    // The first minute of the grid that the scroll offset refers to.
-    timeline_start: u16,
-    pending_timeline: Option<(NaiveDate, Pixels)>,
-    any_time: hours::AnyTime,
+    timeline: hours::Timeline,
     day_attention_expanded: bool,
     #[cfg(windows_menu)]
     profile: launch::Profile,
@@ -335,11 +330,7 @@ impl Board {
             horizon_lists: Default::default(),
             list_aligned: Default::default(),
             drafts: Default::default(),
-            timeline: ScrollHandle::new(),
-            timeline_detail: false,
-            timeline_start: 0,
-            pending_timeline: None,
-            any_time: Default::default(),
+            timeline: Default::default(),
             day_attention_expanded: false,
             page,
             capture,

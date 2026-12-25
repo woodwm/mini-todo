@@ -3,61 +3,16 @@ use super::*;
 use crate::external::Event;
 use calendar::Dragged;
 use chrono::{TimeZone, Timelike};
+mod layout;
+mod times;
+use layout::{Block, Key, Scale, overlaps};
+pub(super) use times::{clock, parse_clock, parse_range, range, summary};
+
 const HOUR: f32 = 84.;
-const MIDNIGHT: u16 = 1440;
-// Fit day covers these hours, and stretches to include anything outside them.
-const DAY_START: u16 = 7 * 60;
-const DAY_END: u16 = 22 * 60;
 // The fitted grid scrolls rather than squeezing an hour below this height.
 const FIT_HOUR: f32 = 28.;
-// Short blocks are drawn, and laid out, as if they lasted this long.
-const FIT_SLOT: u16 = 30;
 const TIME_RULER_WIDTH: f32 = 55.;
 const FIT_LINE_HEIGHT: Pixels = px(16.);
-
-#[derive(Clone, Copy, Debug, PartialEq)]
-struct Scale {
-    start: u16,
-    end: u16,
-    fit: bool,
-}
-
-impl Scale {
-    const DETAIL: Self = Self {
-        start: 0,
-        end: MIDNIGHT,
-        fit: false,
-    };
-
-    fn fitted(spans: impl Iterator<Item = (u16, u16)>) -> Self {
-        let (start, end) = spans.fold((DAY_START, DAY_END), |(first, last), (a, b)| {
-            (first.min(a / 60 * 60), last.max(b.div_ceil(60) * 60))
-        });
-        Self {
-            start,
-            end: end.min(MIDNIGHT),
-            fit: true,
-        }
-    }
-
-    fn fraction(self, minute: f32) -> f32 {
-        (minute - f32::from(self.start)) / f32::from(self.end - self.start)
-    }
-
-    // Keeps a short block at the end of the day inside the fitted grid.
-    fn drawn_start(self, start: u16) -> u16 {
-        if self.fit {
-            start.min(self.end - FIT_SLOT)
-        } else {
-            start
-        }
-    }
-
-    fn layout(self, entries: Vec<(Key<'_>, u16, u16)>) -> Vec<Block<'_>> {
-        let minimum = if self.fit { FIT_SLOT } else { 20 };
-        layout(entries, minimum, |start| self.drawn_start(start))
-    }
-}
 
 struct TimelineHint(String);
 
@@ -200,109 +155,21 @@ pub(super) enum AnyTime {
     Expanded,
 }
 
+/// The Day page's timeline, and the untimed tasks that share its space.
+#[derive(Default)]
+pub(super) struct Timeline {
+    scroll: ScrollHandle,
+    detail: bool,
+    // The first minute of the grid that the scroll offset refers to.
+    start: u16,
+    pub(super) pending: Option<(NaiveDate, Pixels)>,
+    pub(super) any_time: AnyTime,
+}
+
 fn preview_rows(height: f32) -> usize {
     // Reserve the toolbar, footer, date and calendar controls. Share the
     // remaining space with the timeline, budgeting 34 px per simple task.
     ((((height - 200.) * 0.48 - 44.) / 34.) as usize).clamp(1, 4)
-}
-
-pub(super) fn clock(minutes: u16) -> String {
-    format!("{:02}:{:02}", minutes / 60, minutes % 60)
-}
-pub(super) fn range((a, b): (u16, u16)) -> String {
-    format!("{}-{}", clock(a), clock(b))
-}
-pub(super) fn summary(schedule: Schedule) -> String {
-    let mut labels = vec![];
-    if let Some(block) = schedule.block {
-        labels.push(range(block))
-    }
-    if schedule.repeat != Repeat::Off {
-        labels.push(format!("↻ {}", schedule.repeat.label()))
-    }
-    labels.join("  ")
-}
-
-pub(super) fn parse_clock(s: &str) -> Result<u16, ()> {
-    let (h, m) = s.trim().split_once(':').ok_or(())?;
-    if m.len() != 2 || h.len() > 2 {
-        return Err(());
-    }
-    let h = h.parse::<u16>().map_err(|_| ())?;
-    let m = m.parse::<u16>().map_err(|_| ())?;
-    if h > 24 || m > 59 || h == 24 && m != 0 {
-        return Err(());
-    }
-    Ok(h * 60 + m)
-}
-pub(super) fn parse_range(text: &str) -> Result<Option<(u16, u16)>, ()> {
-    if text.is_empty() {
-        return Ok(None);
-    }
-    let (a, b) = text.split_once(['-', '–']).ok_or(())?;
-    let (a, b) = (parse_clock(a)?, parse_clock(b)?);
-    if a >= b {
-        return Err(());
-    }
-    Ok(Some((a, b)))
-}
-
-#[derive(Debug, Clone, Copy)]
-enum Key<'a> {
-    Task(i64),
-    Event(&'a Event),
-}
-
-#[derive(Debug)]
-struct Block<'a> {
-    key: Key<'a>,
-    start: u16,
-    end: u16,
-    column: usize,
-    width: usize,
-}
-
-// Greedy interval partitioning. Each connected group shares the same column widths.
-fn layout(
-    mut blocks: Vec<(Key<'_>, u16, u16)>,
-    minimum: u16,
-    drawn_start: impl Fn(u16) -> u16,
-) -> Vec<Block<'_>> {
-    blocks.sort_by_key(|&(_, a, b)| (a, b));
-    let mut out: Vec<Block> = Vec::new();
-    let mut ends = Vec::<u16>::new();
-    let mut first = 0;
-    for (key, start, end) in blocks {
-        let top = drawn_start(start);
-        if ends.iter().all(|t| *t <= top) {
-            for b in &mut out[first..] {
-                b.width = ends.len();
-            }
-            ends.clear();
-            first = out.len();
-        }
-        let col = ends.iter().position(|t| *t <= top).unwrap_or(ends.len());
-        if col == ends.len() {
-            ends.push(0)
-        }
-        ends[col] = end.max(top + minimum);
-        out.push(Block {
-            key,
-            start,
-            end,
-            column: col,
-            width: 1,
-        });
-    }
-    for b in &mut out[first..] {
-        b.width = ends.len()
-    }
-    out
-}
-
-// Conflict checks use actual half-open intervals, including in the zoomed view.
-fn overlaps((a, b): (u16, u16), (c, d): (u16, u16)) -> bool {
-    a < d && c < b
 }
 
 fn regular_day(day: NaiveDate) -> bool {
@@ -391,29 +258,29 @@ impl Board {
     pub(super) fn reveal_hours(&mut self) {
         self.position_timeline();
         // Navigation happens before the first render loads this day's events.
-        self.pending_timeline = (self.external.visible
+        self.timeline.pending = (self.external.visible
             && !self.external.selected.is_empty()
             && (self.external.day != Some(self.selected) || self.external.loading))
-            .then_some((self.selected, self.timeline.offset().y));
+            .then_some((self.selected, self.timeline.scroll.offset().y));
     }
 
     pub(super) fn finish_timeline_reveal(&mut self) {
-        let Some((day, initial)) = self.pending_timeline else {
+        let Some((day, initial)) = self.timeline.pending else {
             return;
         };
         if self.page != Page::Day || self.selected != day || !self.external.visible {
-            self.pending_timeline = None;
+            self.timeline.pending = None;
             return;
         }
         // GPUI can clamp a late-evening offset to the bottom during layout.
         // Any other movement belongs to the user, even while loading.
-        let current = self.timeline.offset().y;
-        if current != initial && current != initial.max(-self.timeline.max_offset().y) {
-            self.pending_timeline = None;
+        let current = self.timeline.scroll.offset().y;
+        if current != initial && current != initial.max(-self.timeline.scroll.max_offset().y) {
+            self.timeline.pending = None;
             return;
         }
         if self.external.day == Some(day) && !self.external.loading {
-            self.pending_timeline = None;
+            self.timeline.pending = None;
             if self.external.events(day).iter().any(|event| !event.all_day) {
                 self.position_timeline();
             }
@@ -421,7 +288,7 @@ impl Board {
     }
 
     fn day_scale(&self) -> Scale {
-        if self.timeline_detail {
+        if self.timeline.detail {
             return Scale::DETAIL;
         }
         let place = Placement::new(Horizon::Today, self.selected);
@@ -465,24 +332,25 @@ impl Board {
                 .map_or(7., |hour| hour.saturating_sub(1) as f32)
         };
         let scale = self.day_scale();
-        self.timeline_start = scale.start;
+        self.timeline.start = scale.start;
         let hour = if scale.fit { FIT_HOUR } else { HOUR };
         let top = f32::from(scale.start) / 60.;
         self.timeline
+            .scroll
             .set_offset(point(px(0.), px(-(start - top).max(0.) * hour)));
     }
     // Keep the same time at the top when Fit day gains or loses early hours,
     // for example when calendar events arrive after the page has opened.
     pub(super) fn hold_timeline_time(&mut self) {
-        if self.page != Page::Day || self.pending_timeline.is_some() {
+        if self.page != Page::Day || self.timeline.pending.is_some() {
             return;
         }
         let start = self.day_scale().start;
-        let before = std::mem::replace(&mut self.timeline_start, start);
-        if !self.timeline_detail && before != start {
+        let before = std::mem::replace(&mut self.timeline.start, start);
+        if !self.timeline.detail && before != start {
             let shift = px((f32::from(start) - f32::from(before)) / 60. * FIT_HOUR);
-            let y = (self.timeline.offset().y + shift).min(px(0.));
-            self.timeline.set_offset(point(px(0.), y));
+            let y = (self.timeline.scroll.offset().y + shift).min(px(0.));
+            self.timeline.scroll.set_offset(point(px(0.), y));
         }
     }
     fn set_hour(&mut self, id: i64, start: Option<u16>, w: &mut Window, cx: &mut Context<Self>) {
@@ -527,7 +395,7 @@ impl Board {
             .debug_selector(|| format!("hour-slot-{start}"))
             .email_drop(Destination::Hour(self.selected, Some(start)), p, cx)
             .map(|s| {
-                if self.timeline_detail {
+                if self.timeline.detail {
                     s.h(px(HOUR / 2.)).flex_shrink_0()
                 } else {
                     s.flex_1()
@@ -577,7 +445,7 @@ impl Board {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let item = self.item(id);
-        let fit = !self.timeline_detail;
+        let fit = !self.timeline.detail;
         // Allow a 25px checkbox row, a second line and a gap between tasks.
         let inline = block_height(b.start, b.end) < 46.;
         let mut label = summary(item.schedule);
@@ -969,7 +837,7 @@ impl Board {
         div()
             .id("hours")
             .debug_selector(|| "day-timeline".into())
-            .track_scroll(&self.timeline)
+            .track_scroll(&self.timeline.scroll)
             .overflow_y_scroll()
             .flex()
             .flex_col()
@@ -982,7 +850,7 @@ impl Board {
     /// How many of the untimed tasks Any time shows.
     fn untimed_shown(&self, count: usize, w: &Window) -> usize {
         let inline = content_width(w, self.sidebar) < 720.;
-        match self.any_time {
+        match self.timeline.any_time {
             AnyTime::Collapsed if inline => 0,
             AnyTime::Expanded => count,
             _ if inline => preview_rows(f32::from(workspace_size(w).height)).min(count),
@@ -1004,7 +872,7 @@ impl Board {
         let shown = self.untimed_shown(untimed.clone().count(), w);
         let rows = untimed.take(shown).map(|i| i.id);
         let blocks = timed.into_iter().map(|t| t.1);
-        if !self.timeline_detail && content_width(w, self.sidebar) < 720. {
+        if !self.timeline.detail && content_width(w, self.sidebar) < 720. {
             blocks.chain(rows).collect()
         } else {
             rows.chain(blocks).collect()
@@ -1028,7 +896,7 @@ impl Board {
         let untimed = items.filter(|i| i.schedule.block.is_none());
         let width = content_width(w, self.sidebar);
         let compact = width < 720.;
-        let fit = !self.timeline_detail;
+        let fit = !self.timeline.detail;
         let short_fit = fit && workspace_size(w).height < px(520.);
         let inline_list = compact;
         let timeline_width =
@@ -1038,8 +906,8 @@ impl Board {
             .then_some(now.time().num_seconds_from_midnight() as f32 / 60.);
         let count = untimed.clone().count();
         let preview = preview_rows(f32::from(workspace_size(w).height));
-        let collapsed = inline_list && self.any_time == AnyTime::Collapsed;
-        let expanded = self.any_time == AnyTime::Expanded;
+        let collapsed = inline_list && self.timeline.any_time == AnyTime::Collapsed;
+        let expanded = self.timeline.any_time == AnyTime::Expanded;
         let limit = self.untimed_shown(count, w);
         let heading = format!("Any time · {count}");
         let add = |cx: &mut Context<Self>| {
@@ -1097,7 +965,7 @@ impl Board {
                         ))
                         .child(heading.clone())
                         .on_click(cx.listener(move |b, _, _, cx| {
-                            b.any_time = if collapsed {
+                            b.timeline.any_time = if collapsed {
                                 AnyTime::Preview
                             } else {
                                 AnyTime::Collapsed
@@ -1132,7 +1000,7 @@ impl Board {
                             format!("Show {} more", count - preview)
                         })
                         .on_click(cx.listener(move |b, _, _, cx| {
-                            b.any_time = if expanded {
+                            b.timeline.any_time = if expanded {
                                 AnyTime::Preview
                             } else {
                                 AnyTime::Expanded
@@ -1226,7 +1094,7 @@ impl Board {
                                 .text_detail()
                                 .on_click(cx.listener(
                                     |b, _, _, cx| {
-                                        b.timeline_detail = !b.timeline_detail;
+                                        b.timeline.detail = !b.timeline.detail;
                                         b.reveal_hours();
                                         cx.notify();
                                     },
@@ -1300,87 +1168,6 @@ fn compact_day_budgets_rows_for_the_timeline() {
     assert_eq!(preview_rows(440.), 2);
     assert_eq!(preview_rows(680.), 4);
     assert_eq!(preview_rows(1080.), 4);
-}
-
-#[core::prelude::v1::test]
-fn time_and_overlap() {
-    assert_eq!(parse_range("23:15–24:00"), Ok(Some((1395, 1440))));
-    for bad in ["12:60-13:00", "9:30-8:00", "10:00-10:00", "23:15-24:01"] {
-        assert!(parse_range(bad).is_err())
-    }
-    let blocks = layout(
-        vec![
-            (Key::Task(1), 60, 120),
-            (Key::Task(2), 90, 150),
-            (Key::Task(3), 120, 210),
-            (Key::Task(4), 210, 240),
-        ],
-        20,
-        |start| start,
-    );
-    assert_eq!(
-        blocks
-            .iter()
-            .map(|b| (b.column, b.width))
-            .collect::<Vec<_>>(),
-        [(0, 2), (1, 2), (0, 2), (0, 1)]
-    );
-}
-
-#[core::prelude::v1::test]
-fn fit_day_covers_working_hours_and_stretches_for_the_rest() {
-    let hours = |spans: &[(u16, u16)]| {
-        let scale = Scale::fitted(spans.iter().copied());
-        (scale.start, scale.end)
-    };
-    assert_eq!(hours(&[]), (DAY_START, DAY_END));
-    assert_eq!(hours(&[(540, 600)]), (DAY_START, DAY_END));
-    assert_eq!(hours(&[(345, 375), (1350, 1395)]), (300, 1440));
-    assert_eq!(hours(&[(1440, 1440)]), (DAY_START, MIDNIGHT));
-}
-
-#[core::prelude::v1::test]
-fn a_short_block_at_the_end_of_the_fitted_day_does_not_cover_the_one_before() {
-    let blocks = Scale::fitted(std::iter::empty())
-        .layout(vec![(Key::Task(1), 1260, 1305), (Key::Task(2), 1305, 1320)]);
-    assert_eq!(
-        blocks
-            .iter()
-            .map(|b| (b.column, b.width))
-            .collect::<Vec<_>>(),
-        vec![(0, 2), (1, 2)]
-    );
-}
-
-#[core::prelude::v1::test]
-fn short_events_do_not_extend_busy_intervals() {
-    assert!(!overlaps((540, 545), (545, 570)));
-    assert!(!overlaps((540, 545), (550, 570)));
-    assert!(overlaps((540, 545), (544, 550)));
-    let event = Event {
-        id: "event".into(),
-        day: NaiveDate::default(),
-        title: None,
-        source: "source".into(),
-        start: 540,
-        end: 545,
-        busy: true,
-        all_day: false,
-        time: "09:00–09:05".into(),
-    };
-    let blocks = layout(
-        vec![
-            (Key::Event(&event), 540, 545),
-            (Key::Task(1), 550, 570),
-            (Key::Task(2), 570, 630),
-        ],
-        20,
-        |start| start,
-    );
-    assert!(matches!(blocks[0].key, Key::Event(_)));
-    assert_eq!(blocks[0].width, 2);
-    assert_eq!(blocks[1].width, 2);
-    assert_eq!(blocks[2].width, 1);
 }
 
 #[cfg(all(test, debug_assertions, target_os = "macos", feature = "preview"))]
@@ -1534,14 +1321,14 @@ fn compact_day_can_expand_collapse_and_add_without_losing_the_timeline() {
     assert!(cx.debug_bounds("more-untimed").is_none());
     click(cx, "toggle-untimed");
     click(cx, "more-untimed");
-    cx.update(|_, cx| assert!(board.read(cx).any_time == AnyTime::Expanded));
+    cx.update(|_, cx| assert!(board.read(cx).timeline.any_time == AnyTime::Expanded));
     let expanded = cx.debug_bounds("day-timeline").unwrap();
     assert!(expanded.size.height >= px(60.));
     click(cx, "toggle-untimed");
     assert!(cx.debug_bounds("more-untimed").is_none());
     assert!(cx.debug_bounds("day-timeline").unwrap().size.height > expanded.size.height);
     click(cx, "toggle-untimed");
-    cx.update(|_, cx| assert!(board.read(cx).any_time == AnyTime::Preview));
+    cx.update(|_, cx| assert!(board.read(cx).timeline.any_time == AnyTime::Preview));
     cx.simulate_resize(size(px(560.), px(680.)));
     draw(cx);
     assert!(cx.debug_bounds("more-untimed").is_none());
@@ -1591,14 +1378,14 @@ fn day_timeline_shows_working_hours_in_one_column_and_can_zoom() {
     assert!(cx.debug_bounds("toggle-untimed").is_some());
     let slot = cx.debug_bounds("hour-slot-420").unwrap().size.height;
     assert!((slot - px(FIT_HOUR / 2.)).abs() <= px(1.), "{slot:?}");
-    assert!(board.read_with(cx, |b, _| b.timeline.max_offset().y > px(0.)));
+    assert!(board.read_with(cx, |b, _| b.timeline.scroll.max_offset().y > px(0.)));
     let scale = cx.debug_bounds("day-scale").unwrap();
     assert!(scale.right() <= cx.debug_bounds("calendar-manage").unwrap().left());
 
     cx.simulate_resize(size(px(1180.), px(760.)));
     draw(cx);
     click(cx, "day-scale");
-    board.update(cx, |b, _| assert!(b.timeline_detail));
+    board.update(cx, |b, _| assert!(b.timeline.detail));
     assert_eq!(
         cx.debug_bounds("hour-slot-0").unwrap().size.height,
         px(HOUR / 2.)
@@ -1717,7 +1504,9 @@ fn late_early_events_do_not_move_the_fitted_view() {
     draw(cx);
     // 09:00 at the top of a grid that starts at 07:00.
     board.update(cx, |b, cx| {
-        b.timeline.set_offset(point(px(0.), px(-2. * FIT_HOUR)));
+        b.timeline
+            .scroll
+            .set_offset(point(px(0.), px(-2. * FIT_HOUR)));
         cx.notify();
     });
     draw(cx);
@@ -1743,8 +1532,8 @@ fn late_early_events_do_not_move_the_fitted_view() {
     draw(cx);
     // Two more hours above, so 09:00 is now four hours down.
     board.read_with(cx, |b, _| {
-        assert_eq!(b.timeline_start, 300);
-        assert_eq!(b.timeline.offset().y, px(-4. * FIT_HOUR));
+        assert_eq!(b.timeline.start, 300);
+        assert_eq!(b.timeline.scroll.offset().y, px(-4. * FIT_HOUR));
     });
 }
 
@@ -1762,40 +1551,40 @@ fn initial_calendar_events_reveal_once_and_respect_manual_scrolling() {
     board.update_in(cx, |b, w, cx| {
         b.external.visible = true;
         b.external.selected = vec!["sample-home".into()];
-        b.timeline_detail = true;
+        b.timeline.detail = true;
         b.open_planner(Page::Day, day, w, cx);
-        assert_eq!(b.timeline.offset().y, px(-7. * HOUR));
+        assert_eq!(b.timeline.scroll.offset().y, px(-7. * HOUR));
     });
     draw(cx);
     // The Personal sample has a meeting continuing from midnight.
     let manual = point(px(0.), px(-10. * HOUR));
     board.update(cx, |b, _| {
-        assert_eq!(b.timeline.offset().y, px(0.));
-        b.timeline.set_offset(manual);
+        assert_eq!(b.timeline.scroll.offset().y, px(0.));
+        b.timeline.scroll.set_offset(manual);
         b.external.invalidate();
     });
     draw(cx);
     board.update_in(cx, |b, w, cx| {
         assert_eq!(
-            b.timeline.offset(),
+            b.timeline.scroll.offset(),
             manual,
             "background refresh moved the timeline"
         );
         let next = day.succ_opt().unwrap();
         b.open_planner(Page::Day, next, w, cx);
         let ticket = b.external.begin(next);
-        b.timeline.set_offset(manual);
+        b.timeline.scroll.set_offset(manual);
         b.external.apply(ticket, Ok(crate::external::demo(next)));
     });
     draw(cx);
     cx.update(|_, cx| {
         let b = board.read(cx);
         assert_eq!(
-            b.timeline.offset(),
+            b.timeline.scroll.offset(),
             manual,
             "late events overrode user scrolling"
         );
-        assert!(b.pending_timeline.is_none());
+        assert!(b.timeline.pending.is_none());
     });
 }
 
@@ -1855,7 +1644,7 @@ fn early_blocks_stretch_the_day_and_reschedule_without_splitting() {
 
     // Scroll to the top; today opens near the current time.
     board.update(cx, |b, cx| {
-        b.timeline.set_offset(point(px(0.), px(0.)));
+        b.timeline.scroll.set_offset(point(px(0.), px(0.)));
         cx.notify();
     });
     draw(cx);
