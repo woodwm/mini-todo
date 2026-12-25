@@ -32,6 +32,8 @@
 /* Where a dragged card will be. A shadow, because anything else would be cut off. */
 .view.boards .card.before { box-shadow: 0 -.3rem 0 -.1rem var(--accent); }
 .view.boards .card.after { box-shadow: 0 .3rem 0 -.1rem var(--accent); }
+.view.boards .columns.sorting { scroll-snap-type: none; scroll-behavior: auto; }
+.view.boards .card.ghost { margin: 0; content-visibility: visible; }
 .view.boards .card :focus-visible { outline-offset: -2px; }
 .view.boards .card .star { align-self: flex-start; margin: .95rem .25rem 0 0; }
 .view.boards .card .square { flex: none; height: 3rem; }

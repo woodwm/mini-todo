@@ -3,9 +3,10 @@
 // a card of its own. boardform.js changes boards and their columns.
 import { boardForm, newBoard } from "./boardform.js";
 import { all, inline, named, project, short } from "./model.js";
+import { sortable } from "./drag.js";
 import { period } from "./periods.js";
 import { state } from "./store.js";
-import { $, act, button, checkbox, element, go, icon, iconButton, positions, replace, showCapture } from "./ui.js";
+import { $, act, button, checkbox, element, go, icon, iconButton, place as putTask, replace, showCapture } from "./ui.js";
 
 // COLORS in kanban.rs. Any other index means no colour.
 const COLORS = ["#8492a6", "#b69a6b", "#9c8dad", "#7797a9", "#769989", "#b88376"];
@@ -63,17 +64,6 @@ export function inView(columns, left, width, current) {
     if (!best || shown(column) > shown(best) + 1) best = column;
   }
   return best?.id ?? null;
-}
-
-/**
- * The order of a column after dropping `card` at a height. `cards` are the
- * others in the column, from the top: { id, top, height }.
- */
-export function dropped(cards, card, y) {
-  const at = cards.findIndex(({ top, height }) => y < top + height / 2);
-  const order = cards.map(({ id }) => id);
-  order.splice(at < 0 ? order.length : at, 0, card);
-  return order;
 }
 
 /** Everything a card shows, so that an unchanged card can stay as it is. */
@@ -171,11 +161,9 @@ function one(container, id) {
 
   const columns = new Map(); // ID to { section, heading, scroll, list }
   const cards = new Map(); // ID to { face, node }
-  const draggable = matchMedia("(hover: hover) and (pointer: fine)").matches;
   let shown = null;
   let names = "";
   let jumping = null;
-  let dragged = null;
   const board = () => project(state(), id);
 
   async function moveTo(card, column) {
@@ -185,18 +173,18 @@ function one(container, id) {
     await act({ op: "assign_task", task: card, project: { id, column } }, `Moved “${task.title}” to ${to.name}`);
   }
 
-  const cardsOf = (column) => layout(board(), all(state())).columns.find((other) => other.id === column)?.cards ?? [];
-
-  /** Put a card where it was dropped. */
-  async function drop(card, column, order) {
-    const task = state().tasks.get(card);
-    const to = board()?.columns.find((other) => other.id === column);
-    if (!task || !to) return;
-    const here = task.column_id === column;
-    if (here && cardsOf(column).map(({ id: other }) => other).join() === order.join()) return;
-    await act({ op: "place_task", task: card, order, ...(!here && { project: { id, column } }) },
-      `Moved “${task.title}” to ${here ? `position ${order.indexOf(card) + 1}` : to.name}`);
-  }
+  sortable(scroller, {
+    across: scroller,
+    targets: () => (board() ? layout(board(), all(state())).columns : [])
+      .filter((column) => column.id !== null && columns.has(column.id))
+      .map((column) => ({ key: column.id, zone: columns.get(column.id).section, ids: column.cards.map((task) => task.id) })),
+    drop(card, column, order) {
+      const to = board()?.columns.find((other) => other.id === column);
+      if (!to) return;
+      if (state().tasks.get(card)?.column_id === column) putTask(card, order);
+      else putTask(card, order, { id, column }, to.name);
+    },
+  });
 
   function openSheet(card) {
     const task = state().tasks.get(card);
@@ -218,9 +206,9 @@ function one(container, id) {
     });
     sheet.replaceChildren(
       title,
-      positions(card, () => (board() ? cardsOf(state().tasks.get(card)?.column_id) : [])),
-      ...(choices.length > 1 || task.column_id === null ? [element("p", "muted", "Move to…"), element("div", "moves", ...choices)] : []),
-      button("quiet close", "Close", () => sheet.close()),
+      element("p", "muted", "Move to…"),
+      element("div", "moves", ...choices),
+      button("quiet close", "Cancel", () => sheet.close()),
     );
     sheet.showModal();
   }
@@ -239,21 +227,12 @@ function one(container, id) {
         element("span", "name", step.title)));
     }
     const node = element("li", about.completed ? "card finished" : "card", checkbox(task), body);
-    node.dataset.card = card;
+    node.dataset.drag = card;
     if (about.priority) node.append(icon("star", "star"));
     if (movable) {
-      const move = iconButton("column", `Move ${about.title}`, () => openSheet(card), "square plain");
+      const move = iconButton("column", `Move ${about.title} to another column`, () => openSheet(card), "square plain");
       move.dataset.key = `move ${card}`;
       node.append(move);
-    }
-    if (draggable && movable) {
-      node.draggable = true;
-      node.addEventListener("dragstart", (event) => {
-        dragged = card;
-        event.dataTransfer.effectAllowed = "move";
-        event.dataTransfer.setData("text/plain", about.title);
-      });
-      node.addEventListener("dragend", () => { dragged = null; });
     }
     return node;
   }
@@ -271,36 +250,6 @@ function one(container, id) {
       add.append("Add card");
       add.dataset.key = `add ${column}`;
       scroll.append(add);
-      const order = (event) => {
-        const others = [...list.children].map((node) => ({ id: node.dataset.card, node })).filter((other) => other.id !== dragged);
-        const boxes = others.map(({ id: other, node }) => ({ id: other, top: node.getBoundingClientRect().top, height: node.offsetHeight }));
-        return { ids: dropped(boxes, dragged, event.clientY), others };
-      };
-      const clear = () => {
-        section.classList.remove("over");
-        for (const node of list.children) node.classList.remove("before", "after");
-      };
-      section.addEventListener("dragover", (event) => {
-        if (dragged === null) return;
-        event.preventDefault();
-        clear();
-        section.classList.toggle("over", state().tasks.get(dragged)?.column_id !== column);
-        // A line shows where the card will be.
-        const { ids, others } = order(event);
-        const at = ids.indexOf(dragged);
-        if (others[at]) others[at].node.classList.add("before");
-        else others.at(-1)?.node.classList.add("after");
-      });
-      section.addEventListener("dragleave", (event) => {
-        if (!section.contains(event.relatedTarget)) clear();
-      });
-      section.addEventListener("dragend", clear);
-      section.addEventListener("drop", (event) => {
-        clear();
-        if (dragged === null) return;
-        event.preventDefault();
-        drop(dragged, column, order(event).ids);
-      });
     }
     return { section, heading, scroll, list };
   }
@@ -394,7 +343,7 @@ function one(container, id) {
       arrange(list, column.cards.map((task) => {
         seen.add(task.id);
         const about = face(task, steps.get(task.id), today);
-        const movable = current.columns.length > 1 || column.id === null || column.cards.length > 1;
+        const movable = current.columns.length > 1 || column.id === null;
         const key = JSON.stringify([about, movable]);
         const old = cards.get(task.id);
         if (old?.key === key) return old.node;

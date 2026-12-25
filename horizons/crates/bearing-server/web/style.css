@@ -135,6 +135,13 @@ header { display: flex; align-items: center; justify-content: space-between; gap
 details { margin-top: 1rem; }
 summary { padding: .75rem 0; color: var(--muted); cursor: pointer; }
 
+/* A held task must not select its text or open a phone's menu. */
+[data-drag] { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+.dragged { opacity: .35; }
+.ghost { position: fixed; opacity: .7; z-index: 2; margin: 0; list-style: none; pointer-events: none; background: var(--paper); box-shadow: 0 .25rem 1rem rgb(0 0 0 / .25); border-radius: .5rem; }
+.task.before { box-shadow: inset 0 3px 0 var(--accent); }
+.task.after { box-shadow: inset 0 -3px 0 var(--accent); }
+
 .dock { position: sticky; bottom: calc(var(--tabs) + env(safe-area-inset-bottom)); margin-top: 1rem; background: var(--paper); border-top: 1px solid var(--line); }
 #capture { display: flex; gap: .5rem; padding: .75rem 0; }
 #new-task { flex: 1; min-width: 0; }
@@ -144,10 +151,6 @@ summary { padding: .75rem 0; color: var(--muted); cursor: pointer; }
 dialog { width: min(30rem, 100%); max-width: none; margin: auto auto 0; padding: 1.25rem 1.25rem max(1.25rem, env(safe-area-inset-bottom)); border: 0; border-radius: 1rem 1rem 0 0; background: var(--paper); color: var(--ink); }
 dialog::backdrop { background: rgb(0 0 0 / .45); }
 .moves { display: grid; grid-template-columns: 1fr 1fr; gap: .5rem; margin: 1rem 0; }
-.order { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; margin: 1rem 0; }
-.order p { flex-basis: 100%; }
-.order .steps { flex: 1; display: grid; grid-template-columns: repeat(4, 1fr); gap: .5rem; }
-.order button { padding: 0 .25rem; }
 .answers { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: .5rem; }
 .ask .answers, .board-form .answers { margin-top: 1.25rem; }
 .ask p { margin-top: .5rem; }

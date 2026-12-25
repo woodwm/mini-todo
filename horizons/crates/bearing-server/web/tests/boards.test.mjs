@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { done, face, inView, layout, tally, tint, dropped } from "../boards.js";
+import { done, face, inView, layout, tally, tint } from "../boards.js";
+import { dropped } from "../drag.js";
 import { period } from "../periods.js";
 
 const task = (id, fields) => ({

@@ -43,6 +43,7 @@ const FILES: &[(&str, &[u8])] = &[
     ("/model.js", include_bytes!("../web/model.js")),
     ("/periods.js", include_bytes!("../web/periods.js")),
     ("/ui.js", include_bytes!("../web/ui.js")),
+    ("/drag.js", include_bytes!("../web/drag.js")),
     ("/day.js", include_bytes!("../web/day.js")),
     ("/task.js", include_bytes!("../web/task.js")),
     ("/task.css", include_bytes!("../web/task.css")),

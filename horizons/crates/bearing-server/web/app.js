@@ -11,6 +11,7 @@ import { backlog } from "./model.js";
 import { boards } from "./boards.js";
 import { calendar } from "./calendar.js";
 import { day, later } from "./day.js";
+import { listenForDrags, postponed } from "./drag.js";
 import { horizons } from "./horizons.js";
 import { askToSignOut, keepFiles, showConnection } from "./offline.js";
 import { search } from "./search.js";
@@ -32,6 +33,7 @@ function route() {
 
 /** Returns whether another page was opened. */
 function show() {
+  if (postponed(show)) return false;
   const signedOut = connection() === "signed-out";
   if (signedOut && $("sign-in").hidden) $("sheet").close();
   $("sign-in").hidden = !signedOut;
@@ -120,6 +122,7 @@ setInterval(() => { if (visible()) refresh(); }, REFRESH);
 try {
   $("new-task").value = localStorage.getItem(DRAFT) ?? "";
 } catch { /* As above. */ }
+listenForDrags();
 subscribe(show);
 refresh();
 keepFiles();
