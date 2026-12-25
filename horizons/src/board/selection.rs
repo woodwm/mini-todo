@@ -27,6 +27,12 @@ pub(super) struct Selection {
     /// The pointer over a board's scroll bar, or holding it.
     pub bar: Rc<kanban::Pointer>,
     pub rows: Option<TaskRows>,
+    /// Focus handles of the controls in Backlog, Agenda and Completed rows.
+    pub handles: RefCell<HashMap<(i64, u8), FocusHandle>>,
+    /// The focused row's task, control and place in the list.
+    pub anchor: Option<(i64, u8, usize)>,
+    /// A row control that was focused before being drawn.
+    pub revealing: Option<FocusHandle>,
     pub reveal: Rc<Cell<Option<i64>>>,
 }
 // Retain identities and layout only. Renderers borrow current tasks by
@@ -199,10 +205,13 @@ impl Board {
         if ids.is_empty() {
             return false;
         }
-        let current = self
-            .selection
-            .ids
-            .last()
+        let focused = matches!(key, "down" | "up")
+            .then(|| self.focused_row(w, cx))
+            .flatten()
+            .map(|(id, _)| id);
+        let current = focused
+            .as_ref()
+            .or(self.selection.ids.last())
             .and_then(|id| ids.iter().position(|i| i == id));
         if matches!(key, "down" | "up") {
             let last = ids.len() - 1;
@@ -212,7 +221,7 @@ impl Board {
                 current.map_or(0, |n| (n + 1).min(last))
             };
             self.selection.ids = vec![ids[index]];
-            self.selection.reveal.set(Some(ids[index]));
+            self.focus_row(ids[index], focus::TASK, w, cx);
             cx.notify();
             return true;
         }

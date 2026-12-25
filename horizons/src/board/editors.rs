@@ -14,6 +14,7 @@ pub(super) struct Editors {
     pub(super) note_editor: Option<(Placement, Entity<InputState>)>,
     pub(super) anchors: super::popover::anchor::Anchors,
     pub(super) dates: super::date_help::Typing,
+    pub(super) focus: super::focus::Layers,
     /// Where the When row in task details was last drawn while its picker was open.
     pub(super) when_row: std::rc::Rc<std::cell::Cell<gpui_kit::Bounds<gpui_kit::Pixels>>>,
 }
@@ -92,7 +93,6 @@ impl Editors {
 pub(super) struct ConfirmationFocus {
     pub(super) cancel: FocusHandle,
     pub(super) submit: FocusHandle,
-    previous: WeakFocusHandle,
 }
 
 impl Board {
@@ -112,28 +112,14 @@ impl Board {
                 .editors
                 .confirmation
                 .get_or_insert_with(|| ConfirmationFocus {
-                    previous: w
-                        .focused(cx)
-                        .unwrap_or_else(|| self.focus.clone())
-                        .downgrade(),
                     cancel: cx.focus_handle(),
                     submit: cx.focus_handle(),
                 });
             if !focus.cancel.is_focused(w) && !focus.submit.is_focused(w) {
                 focus.cancel.focus(w, cx);
             }
-        } else if let Some(focus) = self.editors.confirmation.take()
-            && self.editors.panel.is_none()
-            && (focus.cancel.is_focused(w)
-                || focus.submit.is_focused(w)
-                || self.focus.is_focused(w)
-                || w.focused(cx).is_none())
-        {
-            focus
-                .previous
-                .upgrade()
-                .unwrap_or_else(|| self.focus.clone())
-                .focus(w, cx);
+        } else {
+            self.editors.confirmation = None;
         }
     }
 

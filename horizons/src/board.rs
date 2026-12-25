@@ -257,6 +257,7 @@ mod effects;
 #[cfg(all(test, target_os = "macos", feature = "preview"))]
 mod external_tests;
 mod flush;
+mod focus;
 mod history;
 mod ipc;
 pub(crate) mod launch;

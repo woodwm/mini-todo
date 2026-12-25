@@ -81,6 +81,8 @@ impl Board {
                 .id("shortcut-help")
                 .role(Role::Dialog)
                 .aria_label("Keyboard shortcuts")
+                .track_focus(&self.editors.focus.help(cx))
+                .on_mouse_down(MouseButton::Left, |_, w, _| w.prevent_default())
                 .debug_selector(|| "shortcut-help".into())
                 .absolute()
                 .right(px(16.))

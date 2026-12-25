@@ -31,7 +31,13 @@ impl Board {
                         w.focus_next(cx);
                     }
                 }
-                "enter" if scope.is_focused(w) || self.focus.is_focused(w) => self.save(cx),
+                "enter"
+                    if scope.is_focused(w)
+                        || self.focus.is_focused(w)
+                        || self.editors.focus.popover(cx).is_focused(w) =>
+                {
+                    self.save(cx)
+                }
                 _ => return,
             }
             cx.stop_propagation();

@@ -590,6 +590,8 @@ impl Board {
                     .id("board-chooser")
                     .role(Role::Dialog)
                     .aria_label(heading)
+                    .track_focus(&self.editors.focus.popover(cx))
+                    .on_mouse_down(MouseButton::Left, |_, w, _| w.prevent_default())
                     .w(width)
                     .h(layout.height)
                     .debug_selector(|| "board-chooser".into())

@@ -1073,6 +1073,8 @@ fn task_detail_icons_edit_tags_and_open_the_subtask_form() {
             assert_eq!(tag.top(), subtask.top());
             assert_eq!(subtask.left() - tag.right(), px(4.));
         }
+        // Opening details focuses a control in them; count back from the board.
+        cx.update(|w, cx| board.update(cx, |b, cx| b.focus.focus(w, cx)));
         // The tag icon precedes the subtask icon in the keyboard order.
         for _ in 0..2 {
             cx.update(|w, cx| w.focus_prev(cx));

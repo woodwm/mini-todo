@@ -69,6 +69,7 @@ impl Board {
                         | Panel::Task(_)
                 )
             )
+            && !self.editors.focus.popover(cx).contains_focused(window, cx)
         {
             self.focus.focus(window, cx);
         }
@@ -92,15 +93,14 @@ impl Board {
         self.hold_timeline_time();
         self.sync_capture(window, cx);
         self.sync_confirmation_focus(window, cx);
+        self.sync_focus(window, cx);
         if self.editors.full.is_none()
             && self.editors.note_editor.is_none()
             && self.editors.panel.is_none()
-            && !self.focus.contains_focused(window, cx)
-            && !self.capture.read(cx).focus_handle(cx).is_focused(window)
             // The shortcut recorder takes focus before it is first drawn.
             && self.tools.recorder.is_none()
         {
-            self.focus.focus(window, cx);
+            self.recover_focus(window, cx);
         }
 
         day

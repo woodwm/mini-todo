@@ -364,6 +364,14 @@ impl Board {
             .hover(move |s| s.bg(p.wash))
             .child(label)
             .on_click(cx.listener(move |b, _, _, cx| b.plan_from_backlog(id, date, cx)))
+            .when(self.list_page(), |s| {
+                let control = if key == "today" {
+                    focus::TODAY
+                } else {
+                    focus::TOMORROW
+                };
+                s.track_focus(&self.row_handle(id, control, cx))
+            })
             .map(|el| self.row_action(el, id, p))
     }
 
@@ -406,6 +414,9 @@ impl Board {
                         .role(Role::Button)
                         .map(|el| ui::keyboard_control(el, p))
                         .when(self.page == Page::Inbox, |s| self.row_action(s, id, p))
+                        .when(self.list_page(), |s| {
+                            s.track_focus(&self.row_handle(id, focus::WHEN, cx))
+                        })
                         .aria_label(format!("When to schedule {}", item.title))
                         .rounded_md()
                         .flex_shrink_0()

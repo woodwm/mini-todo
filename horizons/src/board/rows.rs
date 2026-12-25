@@ -199,6 +199,10 @@ impl Board {
             && matches!(self.editors.inspector.as_ref().or(self.editors.panel.as_ref()), Some(Panel::Inspect(i, _)) if *i == id);
         let layout = cx.map(|_| planning::RowDragLayout::default());
         let controls = layout.as_ref().zip(cx);
+        let listed = cx.filter(|_| self.list_page());
+        let tick_focus = listed.map(|cx| self.row_handle(id, focus::TICK, cx));
+        let task_focus = listed.map(|cx| self.row_handle(id, focus::TASK, cx));
+        let marked = self.selection.ids.contains(&id);
         div()
             .when(cx.is_some(), |s| s.group("task-row"))
             .debug_selector(move || format!("task-row-{id}"))
@@ -225,7 +229,10 @@ impl Board {
                 })
             })
             .child(match cx {
-                Some(cx) => self.tick(item, p, cx).into_any_element(),
+                Some(cx) => self
+                    .tick(item, p, cx)
+                    .when_some(tick_focus, |s, h| s.track_focus(&h))
+                    .into_any_element(),
                 None => Self::tick_view(item.done, p).into_any_element(),
             })
             .child(
@@ -348,6 +355,7 @@ impl Board {
                             return body.into_any_element();
                         };
                         self.task_control(body.id(("item", id as u64)), item, p, cx)
+                            .when_some(task_focus, |s, h| s.track_focus(&h).aria_selected(marked))
                             .cursor_pointer()
                             .hover(move |s| s.text_color(p.accent))
                             .on_mouse_down(
@@ -364,6 +372,17 @@ impl Board {
                                 if (mods.platform || mods.control || mods.shift)
                                     && b.select_row(id, mods.shift, w, cx)
                                 {
+                                    return;
+                                }
+                                // In a list, Space on a row completes its task.
+                                if let ClickEvent::Keyboard(key) = e
+                                    && key.button == KeyboardButton::Space
+                                    && b.list_page()
+                                {
+                                    if b.selection.ids.len() < 2 && !b.busy() {
+                                        let done = b.item(id).done;
+                                        b.write(Change::Complete(id, !done), cx)
+                                    }
                                     return;
                                 }
                                 b.selection.ids.clear();

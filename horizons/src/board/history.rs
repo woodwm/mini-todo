@@ -146,6 +146,7 @@ impl Board {
                 ui::footer(p)
                     .child(
                         ui::secondary("cancel-history", "Cancel", p)
+                            .track_focus(&self.editors.focus.history_cancel(cx))
                             .on_click(cx.listener(|b, _, w, cx| b.cancel_plan(w, cx))),
                     )
                     .child(

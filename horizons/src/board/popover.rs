@@ -228,6 +228,11 @@ impl Board {
                 | Panel::BatchDelete
                 | Panel::RestoreBackup(_)
         );
+        let focus = if details {
+            self.editors.focus.details(cx)
+        } else {
+            self.editors.focus.popover(cx)
+        };
         div()
             .id(if details { "task-inspector" } else { "popover" })
             .role(if alert {
@@ -236,6 +241,9 @@ impl Board {
                 Role::Dialog
             })
             .aria_label(self.panel_name(panel))
+            .track_focus(&focus)
+            // A press on a blank part leaves focus where it is.
+            .on_mouse_down(MouseButton::Left, |_, w, _| w.prevent_default())
             .debug_selector(move || {
                 if details {
                     "details-panel".into()
