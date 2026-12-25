@@ -7,25 +7,26 @@ impl Board {
     }
 
     pub(in crate::board) fn sync_settings(&self, p: Palette, cx: &mut Context<Self>) -> Div {
-        let text = |text: &'static str| div().text_color(p.muted).child(text);
+        let text = |text: &'static str| ui::readable(div().text_color(p.muted), text, text);
         let row = || div().flex().flex_wrap().gap_2().items_center();
         let section = div().flex().flex_col().gap_2().child(text(
             "Experimental, for demo profiles. Keeps a full copy of this planner on your own server and your other devices. Bearing works the same when the server is off.",
         ));
         if let Status::Confirm(..) = self.sync.status {
+            let warning = "The server already has a planner. It replaces the tasks, boards, period notes and Trash in this profile, and clears Undo history. A safety copy is made first.";
             return section
-                .child(
-                    div()
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .child("Use the planner on the server?"),
-                )
-                .child(text(
-                    "The server already has a planner. It replaces the tasks, boards, period notes and Trash in this profile, and clears Undo history. A safety copy is made first.",
+                .child(ui::heading(
+                    div().font_weight(FontWeight::SEMIBOLD),
+                    "sync-question",
+                    "Use the planner on the server?",
+                    3,
                 ))
+                .child(div().text_color(p.muted).child(warning))
                 .child(
                     row()
                         .child(
                             ui::danger("sync-replace", "Replace this planner", p)
+                                .aria_description(warning)
                                 .debug_selector(|| "sync-replace".into())
                                 .on_click(cx.listener(|b, _, _, cx| {
                                     match std::mem::take(&mut b.sync.status) {
@@ -39,6 +40,7 @@ impl Board {
                         )
                         .child(
                             ui::secondary("sync-cancel", "Cancel", p)
+                                .aria_label("Cancel replacing this planner")
                                 .debug_selector(|| "sync-cancel".into())
                                 .on_click(cx.listener(|b, _, _, cx| b.cancel_sync(cx))),
                         ),
@@ -52,6 +54,7 @@ impl Board {
             Status::Restored => row()
                 .child(
                     ui::primary("sync-catch-up", "Bring it up to date", p)
+                        .aria_label("Bring the restored backup up to date")
                         .debug_selector(|| "sync-catch-up".into())
                         .on_click(cx.listener(|b, _, _, cx| b.rejoin_sync(Restore::CatchUp, cx))),
                 )
@@ -67,6 +70,7 @@ impl Board {
                 let connection = connection.clone();
                 row().child(
                     ui::primary("sync-again", "Connect again", p)
+                        .aria_label("Connect to the sync server again")
                         .debug_selector(|| "sync-again".into())
                         .on_click(
                             cx.listener(move |b, _, _, cx| b.connect_sync(connection.clone(), cx)),
@@ -81,12 +85,20 @@ impl Board {
             ),
         };
         section
-            .child(div().child(format!("Connected to {}", connection.name())))
+            .child(ui::readable(
+                div(),
+                "sync-connected",
+                format!("Connected to {}", connection.name()),
+            ))
             .child(
-                div()
-                    .debug_selector(|| "sync-status".into())
-                    .text_color(if trouble { ui::red(p) } else { p.muted })
-                    .child(status),
+                ui::readable(
+                    div()
+                        .debug_selector(|| "sync-status".into())
+                        .text_color(if trouble { ui::red(p) } else { p.muted }),
+                    "sync-status-text",
+                    status,
+                )
+                .role(Role::Status),
             )
             .child(
                 actions.child(
@@ -143,7 +155,11 @@ impl Board {
         };
         let busy = self.sync.working;
         let field = |label: &'static str, input: &Entity<InputState>| {
+            // The group names the text field inside it.
             div()
+                .id(label)
+                .role(Role::Group)
+                .aria_label(label)
                 .flex()
                 .flex_col()
                 .gap_1()
@@ -151,17 +167,14 @@ impl Board {
                 .child(label)
                 .child(ui::field(input, busy, p))
         };
+        let key_hint = "On the server, run bearing-server with --show-key to see its key.";
         div()
             .flex()
             .flex_col()
             .gap_2()
             .child(field("Server address", &form.address))
-            .child(field("Key", &form.key))
-            .child(
-                div()
-                    .text_color(p.muted)
-                    .child("On the server, run bearing-server with --show-key to see its key."),
-            )
+            .child(field("Key", &form.key).aria_description(key_hint))
+            .child(div().text_color(p.muted).child(key_hint))
             .when_some(form.error.clone(), |s, error| {
                 let line = div()
                     .debug_selector(|| "sync-error".into())
@@ -178,11 +191,17 @@ impl Board {
                             if busy { "Connecting…" } else { "Connect" },
                             p,
                         )
+                        .aria_label(if busy {
+                            "Connecting to the sync server…"
+                        } else {
+                            "Connect to the sync server"
+                        })
                         .debug_selector(|| "sync-connect".into())
                         .on_click(cx.listener(|b, _, _, cx| b.submit_sync_form(cx))),
                     )
                     .child(
                         ui::secondary("sync-cancel", "Cancel", p)
+                            .aria_label("Cancel sync setup")
                             .debug_selector(|| "sync-cancel".into())
                             .on_click(cx.listener(|b, _, _, cx| b.cancel_sync(cx))),
                     ),

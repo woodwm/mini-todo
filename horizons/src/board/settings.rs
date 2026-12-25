@@ -38,6 +38,10 @@ enum Reveal {
     Calendars,
     Export,
 }
+
+const UPDATE_HINT: &str =
+    "Checks GitHub on startup at most once a day. This setting applies to all profiles.";
+
 // Focus can move independently of the saved preference.
 pub(super) fn setting_choice(
     group: &'static str,
@@ -147,11 +151,12 @@ impl Board {
                     .flex()
                     .items_center()
                     .justify_between()
-                    .child(
-                        div()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .child("Getting started"),
-                    )
+                    .child(ui::heading(
+                        div().font_weight(FontWeight::SEMIBOLD),
+                        "guide-heading",
+                        "Getting started",
+                        2,
+                    ))
                     .child(
                         self.action("Dismiss", p, cx, |b, _, cx| {
                             match b.noted(Operation::Preference, b.db.set("guide", "seen")) {
@@ -160,10 +165,11 @@ impl Board {
                             }
                             cx.notify()
                         })
+                        .aria_label("Dismiss Getting started")
                         .text_color(p.muted),
                     ),
             )
-            .child(tip)
+            .child(ui::readable(div(), "guide-tip", tip))
             .child(
                 div()
                     .flex()
@@ -179,7 +185,11 @@ impl Board {
                         cx.notify()
                     })),
             )
-            .child(div().text_detail().text_color(p.muted).child(keys))
+            .child(ui::readable(
+                div().text_detail().text_color(p.muted),
+                "guide-keys",
+                keys,
+            ))
     }
 
     pub(super) fn refresh_tools(&mut self, cx: &mut Context<Self>) {
@@ -302,10 +312,12 @@ impl Board {
                     updates.prefs.automatic,
                     p,
                 )
+                .aria_description(UPDATE_HINT)
                 .on_click(cx.listener(|b, _, _, cx| b.toggle_updates(cx))),
             )
             .when(updates.checking, |row| {
-                row.child(div().text_color(p.muted).child("Checking…"))
+                let line = div().text_color(p.muted);
+                row.child(ui::readable(line, "update-checking", "Checking…").role(Role::Status))
             })
             .when(!updates.checking && !busy, |row| {
                 row.child(
@@ -318,12 +330,16 @@ impl Board {
             .flex()
             .flex_col()
             .gap_2()
-            .child(format!("Bearing {} · {last_check}", env!("CARGO_PKG_VERSION")))
-            .child(controls)
-            .child(div().text_color(p.muted).child(
-                "Checks GitHub on startup at most once a day. This setting applies to all profiles.",
+            .child(ui::readable(
+                div(),
+                "update-version",
+                format!("Bearing {} · {last_check}", env!("CARGO_PKG_VERSION")),
             ))
-            .when_some(updates.message.clone(), |s, message| s.child(message));
+            .child(controls)
+            .child(div().text_color(p.muted).child(UPDATE_HINT))
+            .when_some(updates.message.clone(), |s, message| {
+                s.child(ui::readable(div(), "update-message", message).role(Role::Status))
+            });
         let Some(release) = &updates.prefs.release else {
             return section;
         };
@@ -333,14 +349,15 @@ impl Board {
         );
         let mut actions = div().flex().flex_wrap().gap_2().items_center();
         let mut section = section
-            .child(
-                div()
-                    .mt_1()
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .child(format!("Bearing {} is available", release.version)),
-            )
+            .child(ui::heading(
+                div().mt_1().font_weight(FontWeight::SEMIBOLD),
+                "update-available",
+                format!("Bearing {} is available", release.version),
+                3,
+            ))
             .when(!release.notes.is_empty(), |s| {
-                s.child(div().line_clamp(4).child(release.notes.clone()))
+                let notes = release.notes.clone();
+                s.child(ui::readable(div().line_clamp(4), "update-notes", notes))
             });
         match &updates.download {
             Download::Idle | Download::Failed(_) => {
@@ -352,11 +369,16 @@ impl Board {
                 };
                 if !updates.checking {
                     for (index, (label, _)) in release.downloads.iter().enumerate() {
-                        let label = format!("{verb} {label}");
+                        let shown = format!("{verb} {label}");
+                        let name = if verb == "Retry" {
+                            format!("Retry download {label}")
+                        } else {
+                            shown.clone()
+                        };
                         actions = actions.child(
                             ui::primary_button(("download-update", index), p)
-                                .aria_label(label.clone())
-                                .child(label)
+                                .aria_label(name)
+                                .child(shown)
                                 .on_click(
                                     cx.listener(move |b, _, _, cx| b.download_update(index, cx)),
                                 ),
@@ -409,22 +431,34 @@ impl Board {
                         .on_click(cx.listener(|b, _, _, cx| b.cancel_download(cx))),
                 );
             }
-            Download::Cancelling => section = section.child("Cancelling download…"),
-            Download::Opening => section = section.child("Checking package before opening…"),
+            Download::Cancelling => {
+                let text = "Cancelling download…";
+                section =
+                    section.child(ui::readable(div(), "update-state", text).role(Role::Status));
+            }
+            Download::Opening => {
+                let text = "Checking package before opening…";
+                section =
+                    section.child(ui::readable(div(), "update-state", text).role(Role::Status));
+            }
             Download::Ready(_) => {
-                section = section.child(if crate::updates::signed() {
+                let text = if crate::updates::signed() {
                     "Download complete · Signature and SHA-256 checksum verified"
                 } else {
                     "Download complete · SHA-256 checksum verified"
-                });
+                };
+                section =
+                    section.child(ui::readable(div(), "update-state", text).role(Role::Status));
                 if !updates.checking {
                     actions = actions
                         .child(
                             ui::primary("open-download", "Open package", p)
+                                .aria_label("Open downloaded update package")
                                 .on_click(cx.listener(|b, _, _, cx| b.open_download(cx))),
                         )
                         .child(
                             ui::secondary("reveal-download", "Show in folder", p)
+                                .aria_label("Show downloaded update in folder")
                                 .on_click(cx.listener(|b, _, _, cx| b.reveal_download(cx))),
                         );
                 }
@@ -433,20 +467,22 @@ impl Board {
         let actions = actions
             .child(
                 ui::secondary("release-notes", "Release notes ↗", p)
+                    .aria_label("Release notes, opens in browser")
                     .on_click(move |_, _, cx| cx.open_url(&url)),
             )
             .when_else(
                 updates.snoozed(),
                 |row| {
-                    row.child(
-                        div()
-                            .text_color(p.muted)
-                            .child("Reminder paused for 24 hours"),
-                    )
+                    row.child(ui::readable(
+                        div().text_color(p.muted),
+                        "update-paused",
+                        "Reminder paused for 24 hours",
+                    ))
                 },
                 |row| {
                     row.child(
                         ui::secondary("snooze-update", "Remind me later", p)
+                            .aria_label("Remind me about this update later")
                             .debug_selector(|| "snooze-update".into())
                             .on_click(cx.listener(|b, _, _, cx| b.snooze_update(cx))),
                     )
@@ -487,8 +523,12 @@ impl Board {
     }
 
     pub(super) fn tools_page(&self, p: Palette, cx: &mut Context<Self>) -> impl IntoElement {
-        let heading = |text: &'static str| div().serif().text_heading().mt_4().mb_2().child(text);
-        let description = |text: SharedString| div().text_color(p.muted).mb_2().child(text);
+        let heading = |text: &'static str| {
+            let id = SharedString::from(format!("heading-{text}"));
+            ui::heading(div().serif().text_heading().mt_4().mb_2(), id, text, 2)
+        };
+        let description =
+            |text: SharedString| ui::readable(div().text_color(p.muted).mb_2(), text.clone(), text);
         let section = |id: &'static str| div().debug_selector(move || id.into()).relative();
         let divided =
             |id: &'static str| section(id).child(div().mt_4().border_t_1().border_color(p.line));
@@ -500,6 +540,7 @@ impl Board {
                     b.refresh_tools(cx);
                     cx.notify()
                 })
+                .aria_label("Back to Settings")
                 .text_color(p.accent),
             )
             .child(heading("Deleted tasks"))
@@ -517,7 +558,11 @@ impl Board {
                     .debug_selector(|| "trash-instructions".into())
                     .text_color(p.muted)
                     .mb_3()
-                    .child("Restore a task to its previous period. Tasks stay here until restored.")
+                    .child(ui::readable(
+                        div(),
+                        "trash-help",
+                        "Restore a task to its previous period. Tasks stay here until restored.",
+                    ))
             })
             .children(self.tools.trash.iter().map(|(id, title)| {
                 let id = *id;
@@ -527,7 +572,11 @@ impl Board {
                     .py_2()
                     .border_b_1()
                     .border_color(p.line)
-                    .child(div().flex_1().child(title.clone()))
+                    .child(ui::readable(
+                        div().flex_1(),
+                        ("trash-title", id as u64),
+                        title.clone(),
+                    ))
                     .child(
                         ui::secondary(("recover", id as u64), "Restore", p)
                             .aria_label(format!("Restore {title}"))
@@ -577,15 +626,15 @@ impl Board {
                         .on_click(cx.listener(|b, _, _, cx| b.run_job(Job::Backup, cx))),
                 )
                 .child(
-                    ui::secondary("backup-folder", "Open folder", p).on_click(cx.listener(
-                        |b, _, _, cx| {
+                    ui::secondary("backup-folder", "Open folder", p)
+                        .aria_label("Open backups folder")
+                        .on_click(cx.listener(|b, _, _, cx| {
                             if let Ok(dir) = b.db.directory()
                                 && let Ok(url) = url::Url::from_directory_path(dir)
                             {
                                 cx.open_url(url.as_str())
                             }
-                        },
-                    )),
+                        })),
                 );
             let backup_summary = "Bearing keeps the latest seven daily backups and all manual and safety copies on this device.";
             let backups = self
@@ -595,15 +644,17 @@ impl Board {
                 .enumerate()
                 .map(|(idx, file)| {
                     let path = file.clone();
+                    let label = backup_label(&path);
                     div()
                         .flex()
                         .items_center()
                         .py_1()
                         .border_b_1()
                         .border_color(p.line)
-                        .child(div().flex_1().child(backup_label(&path)))
+                        .child(ui::readable(div().flex_1(), ("backup", idx), label.clone()))
                         .child(
                             ui::secondary(("restore-copy", idx), "Restore…", p)
+                                .aria_label(format!("Restore backup {label}"))
                                 .text_color(p.accent)
                                 .on_click(cx.listener(move |b, e: &ClickEvent, _, cx| {
                                     b.open(Panel::RestoreBackup(path.clone()), e.position(), cx)
@@ -667,20 +718,19 @@ impl Board {
                         .when(
                             !self.tools.export_status && !self.tools.note.is_empty(),
                             |s| {
+                                let line = div().my_2().text_color(p.accent);
+                                let note = self.tools.note.clone();
                                 s.child(
-                                    div()
-                                        .my_2()
-                                        .text_color(p.accent)
-                                        .child(self.tools.note.clone()),
+                                    ui::readable(line, "backup-status", note).role(Role::Status),
                                 )
                             },
                         )
-                        .child(
-                            div()
-                                .mt_4()
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .child("Available backups"),
-                        )
+                        .child(ui::heading(
+                            div().mt_4().font_weight(FontWeight::SEMIBOLD),
+                            "available-backups",
+                            "Available backups",
+                            3,
+                        ))
                         .when(self.tools.files.is_empty(), |s| {
                             s.child(ui::readable(div(), "no-backups", "No backups yet."))
                         })
@@ -704,6 +754,7 @@ impl Board {
                                 )
                                 .child(
                                     ui::secondary("trash", "Open Trash →", p)
+                                        .aria_label("Open Trash")
                                         .text_color(p.accent)
                                         .on_click(cx.listener(|b, _, _, cx| {
                                             b.page = Page::Trash;
@@ -713,12 +764,13 @@ impl Board {
                                 ),
                         )
                         .when(self.tools.export_status, |s| {
+                            let line = div()
+                                .debug_selector(|| "export-status".into())
+                                .my_2()
+                                .text_color(p.accent);
+                            let note = self.tools.note.clone();
                             s.child(
-                                div()
-                                    .debug_selector(|| "export-status".into())
-                                    .my_2()
-                                    .text_color(p.accent)
-                                    .child(self.tools.note.clone()),
+                                ui::readable(line, "export-status-text", note).role(Role::Status),
                             )
                         })
                         .child(self.revealer(Reveal::Export)),
@@ -751,22 +803,40 @@ impl Board {
                         use crate::cli_install::Status;
                         let cli = match &self.tools.cli {
                             Some(Status::Installed) => div()
-                                .child(div().text_color(p.accent).child("✓ Installed at ~/.local/bin/bearing"))
-                                .child(div().mt_1().text_color(p.muted).child(
-                                    "Try bearing --version in Terminal. If the command is missing, add this line to ~/.zshrc and open a new terminal."
+                                .child(ui::spoken(
+                                    div().text_color(p.accent),
+                                    "cli-installed",
+                                    "Installed at ~/.local/bin/bearing",
+                                    "✓ Installed at ~/.local/bin/bearing",
                                 ))
-                                .child(div().mt_1().child(r#"export PATH="$HOME/.local/bin:$PATH""#)),
-                            Some(Status::Unavailable(message)) => div().text_color(p.muted).child(message.clone()),
-                            _ => div()
-                                .child(div().text_color(p.muted).mb_2().child(
-                                    "Use Bearing in Terminal and automation tools. Creates a link at ~/.local/bin/bearing for your account."
+                                .child(ui::readable(
+                                    div().mt_1().text_color(p.muted),
+                                    "cli-help",
+                                    "Try bearing --version in Terminal. If the command is missing, add this line to ~/.zshrc and open a new terminal.",
                                 ))
-                                .child(div().flex().child(ui::secondary("install-cli", "Install Command Line Tool", p)
-                                    .text_color(p.accent).bg(p.wash)
-                                    .on_click(cx.listener(|b, _, _, cx| {
-                                        b.tools.cli = Some(Status::check(true));
-                                        cx.notify();
-                                    })))),
+                                .child(ui::readable(
+                                    div().mt_1(),
+                                    "cli-path",
+                                    r#"export PATH="$HOME/.local/bin:$PATH""#,
+                                )),
+                            Some(Status::Unavailable(message)) => div()
+                                .text_color(p.muted)
+                                .child(ui::readable(div(), "cli-unavailable", message.clone())),
+                            _ => {
+                                let hint = "Use Bearing in Terminal and automation tools. Creates a link at ~/.local/bin/bearing for your account.";
+                                div()
+                                    .child(div().text_color(p.muted).mb_2().child(hint))
+                                    .child(div().flex().child(
+                                        ui::secondary("install-cli", "Install Command Line Tool", p)
+                                            .aria_description(hint)
+                                            .text_color(p.accent)
+                                            .bg(p.wash)
+                                            .on_click(cx.listener(|b, _, _, cx| {
+                                                b.tools.cli = Some(Status::check(true));
+                                                cx.notify();
+                                            })),
+                                    ))
+                            }
                         };
                         divided("settings-cli")
                             .child(heading("Command Line Tool"))
@@ -1041,4 +1111,23 @@ fn update_controls_on_narrow_windows() {
     );
     cx.simulate_click(bounds.center(), Modifiers::default());
     assert!(cancel.load(std::sync::atomic::Ordering::Relaxed));
+}
+
+#[cfg(all(test, debug_assertions, target_os = "macos", feature = "preview"))]
+#[::core::prelude::v1::test]
+fn settings_text_and_switch_descriptions_can_be_read() {
+    let root = tempfile::tempdir().unwrap();
+    let db = Workspace::open(root.path(), false, today_date()).unwrap();
+    let mut app = TestAppContext::single();
+    app.update(gpui_kit::init);
+    let (board, cx) = app.add_window_view(|w, cx| Board::new(db, vec![], vec![], true, w, cx));
+    cx.simulate_resize(size(px(900.), px(3000.)));
+    cx.simulate_accessibility_activation();
+    cx.update(|w, cx| board.update(cx, |b, cx| b.navigate_to(Page::Settings, w, cx)));
+    let heading = ui::node(cx, "Backups and recovery");
+    assert_eq!(heading["role"], "Heading");
+    let hint = "Choose the view that opens when you launch Bearing.";
+    assert_eq!(ui::node(cx, hint)["value"], hint);
+    let updates = ui::node(cx, "Automatically check for updates");
+    assert_eq!(updates["description"], UPDATE_HINT);
 }

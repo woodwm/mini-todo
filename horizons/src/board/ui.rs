@@ -8,11 +8,51 @@ pub(super) fn readable(
     text: impl Into<SharedString>,
 ) -> Stateful<Div> {
     let text = text.into();
+    spoken(el, id, text.clone(), text)
+}
+
+/// Text that a screen reader hears in other words than it shows.
+pub(super) fn spoken(
+    el: Div,
+    id: impl Into<ElementId>,
+    name: impl Into<SharedString>,
+    shown: impl IntoElement,
+) -> Stateful<Div> {
+    let name = name.into();
     el.id(id)
         .role(Role::Label)
+        .aria_label(name.clone())
+        .aria_value(name)
+        .child(shown)
+}
+
+/// A heading that a screen reader can jump to.
+pub(super) fn heading(
+    el: Div,
+    id: impl Into<ElementId>,
+    text: impl Into<SharedString>,
+    level: usize,
+) -> Stateful<Div> {
+    let text = text.into();
+    el.id(id)
+        .role(Role::Heading)
+        .aria_level(level)
         .aria_label(text.clone())
-        .aria_value(text.clone())
         .child(text)
+}
+
+/// The accessibility node with this name, in a fresh frame.
+#[cfg(all(test, debug_assertions, target_os = "macos", feature = "preview"))]
+pub(super) fn node(cx: &mut VisualTestContext, name: &str) -> serde_json::Value {
+    cx.run_until_parked();
+    let json = cx.update(|w, cx| {
+        w.draw(cx).clear(cx);
+        w.debug_a11y_tree_json().unwrap()
+    });
+    let tree: serde_json::Value = serde_json::from_str(&json).unwrap();
+    let mut nodes = tree["nodes"].as_object().unwrap().values();
+    let found = nodes.find(|n| n["aria"]["label"] == name);
+    found.unwrap_or_else(|| panic!("no node named {name}: {json}"))["aria"].clone()
 }
 
 // Shared focus treatment uses an inset colour change without shifting layout.
