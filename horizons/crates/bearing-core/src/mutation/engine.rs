@@ -235,7 +235,7 @@ pub(super) fn run_as(
             Some(id) => Some(board_revision(id)?),
             None => item.map(|i| revision(i.id)).transpose()?,
         };
-        let committed = PreparedCommand::new(change, &items, &projects, day)
+        let committed = PreparedCommand::new(change, day)
             .execute_in_as(
                 tx,
                 Given {
@@ -357,7 +357,7 @@ mod tests {
         SQL.take();
         let tx = c.transaction()?;
         let edit = run(&tx, &[edit], &MutationPolicy::full(), day)?;
-        // One existing body for undo, one refreshed row after the write.
+        // One existing body for translation, one refreshed row after the write.
         assert_eq!(counts("update"), (1001, 8192));
         let outcomes = store::apply_inverse(&tx, edit.inverse.unwrap())?;
         assert!(outcomes[0].changed);

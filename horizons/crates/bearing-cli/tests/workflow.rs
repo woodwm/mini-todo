@@ -164,9 +164,7 @@ fn undo_bulk_completion_of_a_repeating_child_survives_reopen() {
             .map(|item| Change::Complete(item.id, true))
             .collect(),
     );
-    let saved = db
-        .execute(PreparedCommand::new(batch, &items, &projects, day))
-        .unwrap();
+    let saved = db.execute(PreparedCommand::new(batch, day)).unwrap();
     commands.apply(saved, &mut items, &mut projects);
     assert_eq!(items.iter().filter(|item| item.done).count(), 2);
     let occurrence = items

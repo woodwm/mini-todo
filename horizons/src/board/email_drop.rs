@@ -81,22 +81,10 @@ impl Board {
             }
         };
         self.error = None;
-        self.operations.start();
-        cx.notify();
-        cx.spawn(async move |this, cx| {
-            let result = job.await;
-            let _ = this.update(cx, |this, cx| {
-                this.operations.finish();
-                match result {
-                    Ok(email) => this.write(target.create(email), cx),
-                    Err(error) => {
-                        this.error = Some(error.into());
-                        cx.notify()
-                    }
-                }
-            });
-        })
-        .detach();
+        self.run_busy(job, cx, move |this, result, _, cx| match result {
+            Ok(email) => this.write(target.create(email), cx),
+            Err(error) => this.error = Some(error.into()),
+        });
     }
 }
 

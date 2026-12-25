@@ -33,7 +33,7 @@ impl Board {
         cx: &mut Context<Self>,
     ) {
         let submit = |b: &mut Self, (change, complete), cx: &mut Context<Self>| {
-            let command = PreparedCommand::new(change, &b.items, &b.projects, today_date());
+            let command = PreparedCommand::new(change, today_date());
             b.dispatch_after(command, None, Some(complete), cx);
         };
         if let Some(pending) = self.flush_with(cx, (change, complete), move |b, _, cx, pending| {
@@ -49,7 +49,7 @@ impl Board {
         on_capture: Option<Finish>,
         cx: &mut Context<Self>,
     ) {
-        let command = PreparedCommand::new(change, &self.items, &self.projects, today_date());
+        let command = PreparedCommand::new(change, today_date());
         self.dispatch(command, on_capture, cx);
     }
 
@@ -92,7 +92,6 @@ impl Board {
                 _ => None,
             })
             .collect();
-        self.operations.start();
         if on_capture.is_none() {
             self.error = None;
         }
@@ -100,57 +99,38 @@ impl Board {
         let job = cx
             .background_executor()
             .spawn(async move { db.execute(command) });
-        let window = self.window;
-        cx.spawn(async move |this, cx| {
-            let result = job.await;
-            let saved = result.is_ok();
-            let updated = this.update(cx, |this, cx| {
-                this.operations.finish();
-                match result {
-                    Ok(committed) => {
-                        this.commands.apply_at(
-                            committed,
-                            local_time(),
-                            &mut this.items,
-                            &mut this.projects,
-                        );
-                        for (place, text) in notes {
-                            if text.is_empty() {
-                                this.period_notes.remove(&place);
-                            } else {
-                                this.period_notes.insert(place, text);
-                            }
-                        }
-                        // Quick Capture can append a change while the picker is open.
-                        if matches!(this.editors.panel, Some(Panel::UndoHistory(_))) {
-                            this.editors.panel = None;
-                        }
-                        this.after_save(effects, on_capture, cx);
-                        this.reminder_items_changed(cx);
-                    }
-                    Err(err) => {
-                        this.record_problem(Operation::Save, Some(err.kind()));
-                        let message = format!("Save failed: {err}");
-                        if let Some(finish) = on_capture {
-                            finish(Some(&message), cx);
-                        } else {
-                            this.error = Some(message);
-                        }
-                    }
+        self.run_busy(job, cx, move |this, result, w, cx| match result {
+            Ok(committed) => {
+                this.commands.apply_at(
+                    committed,
+                    local_time(),
+                    &mut this.items,
+                    &mut this.projects,
+                );
+                for (place, text) in notes {
+                    this.show_period_note(place, text);
                 }
-                cx.notify()
-            });
-            if saved
-                && updated.is_ok()
-                && let Some(complete) = complete
-            {
-                let _ = window.update(cx, |_, w, cx| {
-                    let _ = this.update(cx, |b, cx| complete(b, w, cx));
-                });
+                // Quick Capture can append a change while the picker is open.
+                if matches!(this.editors.panel, Some(Panel::UndoHistory(_))) {
+                    this.editors.panel = None;
+                }
+                this.after_save(effects, on_capture, cx);
+                this.reminder_items_changed(cx);
+                // Continue once this update and its effects are finished.
+                if let Some(complete) = complete {
+                    cx.defer_in(w, complete);
+                }
             }
-        })
-        .detach();
-        cx.notify()
+            Err(err) => {
+                this.record_problem(Operation::Save, Some(err.kind()));
+                let message = format!("Save failed: {err}");
+                if let Some(finish) = on_capture {
+                    finish(Some(&message), cx);
+                } else {
+                    this.error = Some(message);
+                }
+            }
+        });
     }
 
     fn save_effects(&self, command: &PreparedCommand, cx: &App) -> SaveEffects {

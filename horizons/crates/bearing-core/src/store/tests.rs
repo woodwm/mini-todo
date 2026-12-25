@@ -761,6 +761,43 @@ fn migration_from_v8_is_atomic_and_reopening_does_not_reseed_revisions() -> Resu
 }
 
 #[test]
+fn an_upgraded_v8_profile_saves_spans_completions_and_period_notes() -> Result<()> {
+    let dir = tempfile::tempdir().unwrap();
+    let day = "2028-02-28".parse().unwrap();
+    let db = open(dir.path(), false, day).unwrap();
+    let today = Placement::new(Today, day);
+    let task = commit(&db, create("Trip".into(), today, None))?
+        .created
+        .unwrap();
+    db.with_transaction(|tx| {
+        remove_v9_schema(tx)?;
+        tx.execute_batch(
+            "DROP TABLE completion_days;
+             DROP TABLE task_spans;
+             DROP TABLE period_notes;",
+        )
+    })?;
+    drop(db);
+    let db = open(dir.path(), false, day).unwrap();
+    let schedule = Schedule {
+        extra_days: 2,
+        ..Default::default()
+    };
+    let week = Placement::new(Week, day).period_start();
+    commit(&db, Change::Edit(task, "Trip".into(), today, schedule))?;
+    commit(&db, Change::Complete(task, true))?;
+    commit(
+        &db,
+        Change::PeriodNote(week, String::new(), "Travel".into()),
+    )?;
+    let item = load(&db)?.remove(0);
+    assert_eq!(item.schedule, schedule);
+    assert!(item.done && item.completed_on.is_some());
+    assert_eq!(super::load_period_notes(&db)?[&week], "Travel");
+    Ok(())
+}
+
+#[test]
 fn unsupported_horizons_version_is_left_intact() -> Result<()> {
     let dir = tempfile::tempdir().unwrap();
     let day = "2028-02-29".parse().unwrap();

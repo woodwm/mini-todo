@@ -22,8 +22,8 @@ impl Board {
         self.tools = Default::default();
         self.editors = Default::default();
         self.task_drag = None;
-        self.pending_timeline = None;
-        self.any_time = Default::default();
+        self.timeline.pending = None;
+        self.timeline.any_time = Default::default();
         self.move_notice = None;
         #[cfg(windows_menu)]
         {

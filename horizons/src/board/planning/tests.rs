@@ -318,7 +318,7 @@ fn schedule_draft_applies_and_undoes_as_one_change() {
     let tomorrow = today + Duration::days(1);
     win.update(&mut app, |b, w, cx| {
         b.page = Page::Inbox;
-        b.backlog_expanded = true;
+        b.backlog.expanded = true;
         b.show_completed = true;
         b.selection.ids = vec![id];
         assert!(b.list_keys("s", w, cx));

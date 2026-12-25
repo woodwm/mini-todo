@@ -1,6 +1,15 @@
 use super::*;
 
 impl Board {
+    /// Show the saved text of a period. Empty text removes the note.
+    pub(super) fn show_period_note(&mut self, period: Placement, text: String) {
+        if text.is_empty() {
+            self.period_notes.remove(&period);
+        } else {
+            self.period_notes.insert(period, text);
+        }
+    }
+
     fn editing_note(&self, place: Placement) -> Option<&Entity<InputState>> {
         self.editors
             .note_editor

@@ -34,7 +34,7 @@ pub(super) fn period_notes(c: &Connection) -> Result<HashMap<Placement, String>>
     .collect()
 }
 
-pub(super) fn has_spans(c: &Connection) -> Result<bool> {
+fn has_spans(c: &Connection) -> Result<bool> {
     c.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='task_spans'")?
         .exists([])
 }
@@ -75,8 +75,8 @@ pub(crate) fn query_items(
     )
 }
 
-/// Only an existing details target needs its old note for translation and
-/// undo. Newly created rows come from the ordered command refresh instead.
+/// Only an existing details target needs its old note, for translation.
+/// Newly created rows come from the ordered command refresh instead.
 pub(crate) fn mutation_items(c: &Connection, targets: &[i64]) -> Result<Vec<Item>> {
     if targets.is_empty() {
         return query_items(c, None, false);
@@ -232,6 +232,12 @@ pub fn load(db: &Database) -> Result<Vec<Item>> {
 
 pub(crate) fn projects(c: &Connection) -> Result<Vec<Project>> {
     read_projects(c, None)
+}
+
+pub(crate) fn project(c: &Connection, id: i64) -> Result<Project> {
+    read_projects(c, Some(&[id]))?
+        .pop()
+        .ok_or(rusqlite::Error::QueryReturnedNoRows)
 }
 
 fn read_projects(c: &Connection, ids: Option<&[i64]>) -> Result<Vec<Project>> {

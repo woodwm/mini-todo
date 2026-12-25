@@ -5,8 +5,8 @@ impl Board {
         // The underline represents the viewport, including partial columns during a swipe.
         let total = Horizon::BOARD.len() as f32;
         let lane_width = width.max(1.) / count as f32;
-        let first = (-f32::from(self.horizon_scroll.offset().x) / lane_width)
-            .clamp(0., total - count as f32);
+        let first =
+            (-f32::from(self.lanes.scroll.offset().x) / lane_width).clamp(0., total - count as f32);
         div().px_2().bg(p.paper).child(
             div()
                 .relative()
@@ -362,7 +362,7 @@ impl Board {
             .child(
                 div()
                     .id("board")
-                    .track_scroll(&self.horizon_scroll)
+                    .track_scroll(&self.lanes.scroll)
                     .flex()
                     .flex_1()
                     .min_h_0()
@@ -637,7 +637,7 @@ fn lane_indicator_tracks_partial_horizontal_scroll() {
 
     // Half a lane into a two-lane viewport: midpoint of Day to midpoint of Month.
     board.update(cx, |b, cx| {
-        b.horizon_scroll.set_offset(point(px(-140.), px(0.)));
+        b.lanes.scroll.set_offset(point(px(-140.), px(0.)));
         cx.notify();
     });
     cx.update(|w, cx| w.draw(cx).clear(cx));

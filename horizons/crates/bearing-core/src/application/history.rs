@@ -1,8 +1,8 @@
-use crate::domain::{Change, Item, Placement, Project};
+use crate::domain::{Change, Item, Placement};
 use crate::store;
 use crate::sync::Received;
 use chrono::{NaiveDate, NaiveDateTime};
-use rusqlite::{Connection, Error, Result, Transaction};
+use rusqlite::{Connection, Error, OptionalExtension, Result, Transaction};
 use std::collections::HashSet;
 
 pub(super) struct Entry {
@@ -90,15 +90,25 @@ fn touch(change: &Change, touched: &mut Vec<Touched>) {
 }
 
 pub(super) enum Pending {
+    /// Undo this many entries.
     Pop(usize),
-    Single(Option<Change>, String),
-    Batch(NaiveDate, String),
+    /// Add an entry. An undated task's inverse holds this date.
+    Record(NaiveDate),
 }
 
 pub(super) enum Update {
     Pop(usize),
     Push { label: String, inverse: Change },
     Unchanged,
+}
+
+/// What undoes one operation, as far as it is known before the write.
+enum Inverse {
+    Known(Change),
+    /// Remove the task that the operation creates.
+    Created,
+    /// Remove the board that the operation creates, with its tasks.
+    Started,
 }
 
 impl Pending {
@@ -108,31 +118,35 @@ impl Pending {
         change: Change,
         given: store::Given,
     ) -> Result<(store::Saved, Update)> {
-        let mut inverses = Vec::new();
-        let mut pending = self;
-        let given = if matches!(pending, Self::Pop(_)) {
-            store::Given::default()
-        } else {
-            given
-        };
-        let mut saved = store::execute_in_observing(tx, change, true, given, |c, op| {
-            // Only effective writes reach this callback. For a batch, take the
-            // inverse after all preceding edits and before this one.
-            match &mut pending {
-                Self::Pop(_) => (),
-                Self::Single(inverse, _) => inverses.push(inverse.take()),
-                Self::Batch(today, _) => inverses.push(batch_inverse(c, op, *today)?),
+        let today = match self {
+            Self::Pop(count) => {
+                let given = store::Given::default();
+                let saved = store::execute_in_observing(tx, change, true, given, |_, _| Ok(()))?;
+                return Ok((saved, Update::Pop(count)));
             }
+            Self::Record(today) => today,
+        };
+        let batch = matches!(change, Change::Batch(_));
+        let operations = match &change {
+            Change::Batch(changes) => changes.as_slice(),
+            single => std::slice::from_ref(single),
+        };
+        if !operations.iter().all(recordable) {
+            return Err(Error::InvalidQuery);
+        }
+        // Labels name tasks and boards as they were before the first write.
+        let label = describe(tx, &change)?;
+        let mut inverses = Vec::new();
+        let mut saved = store::execute_in_observing(tx, change, true, given, |c, op| {
+            // Only effective writes reach this callback. In a batch, that is
+            // after all preceding edits and before this one.
+            inverses.push(inverse(c, op, today)?);
             Ok(())
         })?;
-        let (label, batch) = match pending {
-            Self::Pop(count) => return Ok((saved, Update::Pop(count))),
-            Self::Single(_, label) => (label, false),
-            Self::Batch(_, label) => (label, true),
-        };
 
         // Only changed operations have an inverse. Resolve generated IDs by
         // position, since the same task can be completed twice in one batch.
+        let mut started = std::mem::take(&mut saved.started).into_iter();
         let changed = saved.outcomes.iter().filter(|o| o.changed);
         if changed.clone().count() != inverses.len() {
             return Err(Error::InvalidQuery);
@@ -140,12 +154,17 @@ impl Pending {
         let mut resolved = Vec::with_capacity(inverses.len());
         for (inverse, outcome) in inverses.into_iter().zip(changed) {
             resolved.push(match (inverse, outcome.occurrence) {
-                (Some(Change::Complete(id, false)), Some(next)) => Change::UndoOccurrence(id, next),
-                (Some(change), _) => change,
-                (None, _) => match saved.started.take() {
-                    Some((board, items)) => Change::UndoStart(board, items),
-                    None => Change::RemoveCreated(outcome.created.ok_or(Error::InvalidQuery)?),
-                },
+                (Inverse::Known(Change::Complete(id, false)), Some(next)) => {
+                    Change::UndoOccurrence(id, next)
+                }
+                (Inverse::Known(change), _) => change,
+                (Inverse::Created, _) => {
+                    Change::RemoveCreated(outcome.created.ok_or(Error::InvalidQuery)?)
+                }
+                (Inverse::Started, _) => {
+                    let (board, tasks) = started.next().ok_or(Error::InvalidQuery)?;
+                    Change::UndoStart(board, tasks)
+                }
             });
         }
         if resolved.is_empty() {
@@ -161,216 +180,167 @@ impl Pending {
     }
 }
 
-fn batch_inverse(c: &Connection, change: &Change, today: NaiveDate) -> Result<Option<Change>> {
-    let id = match change {
-        Change::Priority(id, _)
-        | Change::Details(id, ..)
-        | Change::Edit(id, ..)
-        | Change::Assign(id, _)
-        | Change::Link(id, _)
-        | Change::Complete(id, _)
-        | Change::Deadline(id, _) => *id,
-        Change::Create { .. } | Change::Email(..) => return Ok(None),
-        // The delete operation records all affected children in deleted_links.
-        Change::Delete(id) => return Ok(Some(Change::Restore(*id, vec![]))),
-        // A board drop moves a card and places it in one batch.
-        Change::Order(_) => {
-            let items = store::read_items(c, None)?;
-            return Snapshot {
-                items: &items,
-                projects: &[],
-                today,
+/// Batches cannot be nested, and the changes that only Undo makes have no
+/// inverse of their own.
+fn recordable(change: &Change) -> bool {
+    !matches!(
+        change,
+        Change::Batch(_)
+            | Change::RestoreCompletion(..)
+            | Change::RemoveCreated(_)
+            | Change::UndoOccurrence(..)
+            | Change::UndoStart(..)
+    )
+}
+
+fn task_title(c: &Connection, id: i64) -> Result<String> {
+    c.query_row(
+        "SELECT title FROM placements JOIN todos ON id=item WHERE item=?1 AND removed=0",
+        [id],
+        |r| r.get(0),
+    )
+}
+
+fn board_name(c: &Connection, id: i64) -> Result<String> {
+    c.query_row(
+        "SELECT name FROM projects WHERE id=?1 AND name IS NOT NULL",
+        [id],
+        |r| r.get(0),
+    )
+}
+
+fn describe(c: &Connection, change: &Change) -> Result<String> {
+    let task =
+        |verb: &str, id| -> Result<String> { Ok(format!("{verb} · {}", task_title(c, id)?)) };
+    Ok(match change {
+        Change::Batch(changes) => {
+            // Placing the moved task is part of the same step, not a second task.
+            if let [only] | [only, Change::Order(_)] = changes.as_slice() {
+                return describe(c, only);
             }
-            .inverse(change);
+            let verb = match changes.first() {
+                Some(Change::Delete(_)) => "Moved to Trash",
+                Some(Change::Complete(..)) => "Completed",
+                Some(Change::Details(..)) => "Tagged",
+                Some(Change::Edit(..)) => "Scheduled",
+                _ => "Updated",
+            };
+            format!("{verb} · {} tasks", changes.len())
         }
-        _ => return Err(Error::InvalidQuery),
-    };
-    let items = store::read_items(c, Some(id))?;
-    Snapshot {
-        items: &items,
-        projects: &[],
-        today,
-    }
-    .inverse(change)
-}
-
-pub(super) struct Snapshot<'a> {
-    pub items: &'a [Item],
-    pub projects: &'a [Project],
-    pub today: NaiveDate,
-}
-
-impl Snapshot<'_> {
-    fn item(&self, id: i64) -> Result<&Item> {
-        self.items
-            .iter()
-            .find(|i| i.id == id)
-            .ok_or(Error::QueryReturnedNoRows)
-    }
-
-    fn project(&self, id: i64) -> Result<&Project> {
-        self.projects
-            .iter()
-            .find(|p| p.id == id)
-            .ok_or(Error::QueryReturnedNoRows)
-    }
-
-    fn describe(&self, change: &Change) -> Result<String> {
-        let task = |verb: &str, id| -> Result<String> {
-            Ok(format!("{verb} · {}", self.item(id)?.title))
-        };
-        Ok(match change {
-            Change::Batch(changes) => {
-                // Placing the moved task is part of the same step, not a second task.
-                if let [moved, Change::Order(_)] = changes.as_slice() {
-                    return self.describe(moved);
-                }
-                let verb = match changes.first() {
-                    Some(Change::Delete(_)) => "Moved to Trash",
-                    Some(Change::Complete(..)) => "Completed",
-                    Some(Change::Details(..)) => "Tagged",
-                    Some(Change::Edit(..)) => "Scheduled",
-                    _ => "Updated",
-                };
-                if changes.len() == 1 {
-                    return self.describe(&changes[0]);
-                }
-                format!("{verb} · {} tasks", changes.len())
-            }
-            Change::PeriodNote(place, ..) => {
-                format!("Edited note · {}", place.lane.subtitle(place.date))
-            }
-            Change::Priority(id, on) => task(if *on { "Starred" } else { "Unstarred" }, *id)?,
-            Change::Order(ids) => format!("Reordered {} tasks", ids.len()),
-            Change::Email(email, ..) => format!("Imported email · {}", email.title),
-            Change::Create { title, .. } => format!("Created · {title}"),
-            Change::Complete(id, done) => task(if *done { "Completed" } else { "Reopened" }, *id)?,
-            Change::Details(id, ..) => task("Edited", *id)?,
-            Change::Edit(id, title, ..) if *title != self.item(*id)?.title => {
+        Change::PeriodNote(place, ..) => {
+            format!("Edited note · {}", place.lane.subtitle(place.date))
+        }
+        Change::Priority(id, on) => task(if *on { "Starred" } else { "Unstarred" }, *id)?,
+        Change::Order(ids) => format!("Reordered {} tasks", ids.len()),
+        Change::Email(email, ..) => format!("Imported email · {}", email.title),
+        Change::Create { title, .. } => format!("Created · {title}"),
+        Change::Complete(id, done) => task(if *done { "Completed" } else { "Reopened" }, *id)?,
+        Change::Details(id, ..) => task("Edited", *id)?,
+        Change::Edit(id, title, ..) => {
+            let old = task_title(c, *id)?;
+            if *title == old {
+                format!("Rescheduled · {old}")
+            } else {
                 format!("Renamed · {title}")
             }
-            Change::Edit(id, ..) => task("Rescheduled", *id)?,
-            Change::Delete(id) => task("Moved to Trash", *id)?,
-            Change::Restore(..) => "Restored task from Trash".into(),
-            Change::Link(id, _) => task("Changed parent", *id)?,
-            Change::Assign(id, _) => task("Changed board or column", *id)?,
-            Change::Deadline(id, _) => task("Changed deadline", *id)?,
-            Change::Layout(id, ..) => format!("Edited columns · {}", self.project(*id)?.name),
-            Change::Project(_, Some(name)) => format!("Saved board · {name}"),
-            Change::Project(id, None) => format!("Removed board · {}", self.project(*id)?.name),
-            Change::Start(board, ..) => format!("Created board · {}", board.name),
-            Change::Organise(id, ..) => format!("Updated board · {}", self.project(*id)?.name),
-            Change::RestoreCompletion(..)
-            | Change::RemoveCreated(_)
-            | Change::UndoOccurrence(..)
-            | Change::UndoStart(..) => return Err(Error::InvalidQuery),
-        })
-    }
-
-    pub(super) fn prepare(&self, change: &Change) -> Result<Pending> {
-        if let Change::Batch(changes) = change {
-            if changes.iter().any(|c| matches!(c, Change::Batch(_))) {
-                return Err(Error::InvalidQuery);
-            }
-            return Ok(Pending::Batch(self.today, self.describe(change)?));
         }
-        Ok(Pending::Single(
-            self.inverse(change)?,
-            self.describe(change)?,
-        ))
-    }
+        Change::Delete(id) => task("Moved to Trash", *id)?,
+        Change::Restore(..) => "Restored task from Trash".into(),
+        Change::Link(id, _) => task("Changed parent", *id)?,
+        Change::Assign(id, _) => task("Changed board or column", *id)?,
+        Change::Deadline(id, _) => task("Changed deadline", *id)?,
+        Change::Layout(id, ..) => format!("Edited columns · {}", board_name(c, *id)?),
+        Change::Project(_, Some(name)) => format!("Saved board · {name}"),
+        Change::Project(id, None) => format!("Removed board · {}", board_name(c, *id)?),
+        Change::Start(board, ..) => format!("Created board · {}", board.name),
+        Change::Organise(id, ..) => format!("Updated board · {}", board_name(c, *id)?),
+        Change::RestoreCompletion(..)
+        | Change::RemoveCreated(_)
+        | Change::UndoOccurrence(..)
+        | Change::UndoStart(..) => return Err(Error::InvalidQuery),
+    })
+}
 
-    fn inverse(&self, change: &Change) -> Result<Option<Change>> {
-        let inverse = match change {
-            Change::Batch(_) => return Err(Error::InvalidQuery),
-            Change::PeriodNote(place, old, new) => {
-                Change::PeriodNote(*place, new.clone(), old.clone())
-            }
-            Change::Priority(id, _) => Change::Priority(*id, self.item(*id)?.priority),
-            Change::Order(ids) => {
-                let set: std::collections::HashSet<_> = ids.iter().copied().collect();
-                Change::Order(
-                    self.items
-                        .iter()
-                        .filter(|i| set.contains(&i.id))
-                        .map(|i| i.id)
-                        .collect(),
-                )
-            }
-            Change::Details(id, ..) => {
-                let item = self.item(*id)?;
-                Change::Details(
-                    *id,
-                    item.title.clone(),
-                    item.notes.clone(),
-                    item.tags.clone(),
-                )
-            }
-            Change::Organise(id, ..) => {
-                let board = self.project(*id)?;
-                Change::Organise(*id, board.favourite, board.archived)
-            }
-            Change::Restore(id, _) => Change::Delete(*id),
-            Change::Delete(id) => Change::Restore(
-                *id,
-                self.items
-                    .iter()
-                    .filter(|i| i.parent == Some(*id))
-                    .map(|i| i.id)
-                    .collect(),
-            ),
-            Change::Link(id, _) => Change::Link(*id, self.item(*id)?.parent),
-            Change::Assign(id, _) => {
-                let item = self.item(*id)?;
-                Change::Assign(*id, item.project.map(|b| (b, item.column)))
-            }
-            Change::Deadline(id, _) => Change::Deadline(*id, self.item(*id)?.deadline),
-            Change::Layout(id, columns, _) => {
-                let restore = self
-                    .items
-                    .iter()
-                    .filter(|i| i.project == Some(*id))
-                    .filter_map(|item| {
-                        let old = item.column?;
-                        (!columns.iter().any(|c| c.id == old)).then_some((item.id, old))
-                    })
-                    .collect();
-                Change::Layout(*id, self.project(*id)?.columns.clone(), restore)
-            }
-            Change::Project(id, _) => Change::Project(
-                *id,
-                self.projects
-                    .iter()
-                    .find(|p| p.id == *id)
-                    .map(|p| p.name.clone()),
-            ),
-            Change::Complete(id, _) => {
-                let item = self.item(*id)?;
-                if item.done {
-                    Change::RestoreCompletion(*id, item.completed_on)
-                } else {
-                    Change::Complete(*id, false)
-                }
-            }
-            Change::Edit(id, ..) => {
-                let old = self.item(*id)?;
-                Change::Edit(
-                    *id,
-                    old.title.clone(),
-                    old.placement(self.today),
-                    old.schedule,
-                )
-            }
-            Change::Email(..) | Change::Create { .. } | Change::Start(..) => {
-                return Ok(None);
-            }
-            Change::RestoreCompletion(..)
-            | Change::RemoveCreated(_)
-            | Change::UndoOccurrence(..)
-            | Change::UndoStart(..) => {
-                return Err(Error::InvalidQuery);
-            }
-        };
-        Ok(Some(inverse))
-    }
+/// Read what an effective operation is about to replace. The caller has checked
+/// that its targets exist and that it changes something.
+fn inverse(c: &Connection, change: &Change, today: NaiveDate) -> Result<Inverse> {
+    let item = |id| -> Result<Item> {
+        store::queries::query_items(c, Some(id), false)?
+            .pop()
+            .ok_or(Error::QueryReturnedNoRows)
+    };
+    Ok(Inverse::Known(match change {
+        Change::Email(..) | Change::Create { .. } => return Ok(Inverse::Created),
+        Change::Start(..) => return Ok(Inverse::Started),
+        Change::PeriodNote(place, old, new) => Change::PeriodNote(*place, new.clone(), old.clone()),
+        Change::Priority(id, on) => Change::Priority(*id, !on),
+        Change::Order(ids) => {
+            let mut position = c.prepare("SELECT sort_order FROM todos WHERE id=?1")?;
+            let mut order = ids
+                .iter()
+                .map(|id| Ok((position.query_row([id], |r| r.get::<_, i64>(0))?, *id)))
+                .collect::<Result<Vec<_>>>()?;
+            order.sort_unstable();
+            Change::Order(order.into_iter().map(|(_, id)| id).collect())
+        }
+        Change::Details(id, ..) => c.query_row(
+            "SELECT title,notes,tags FROM placements JOIN todos ON id=item WHERE item=?1",
+            [id],
+            |r| Ok(Change::Details(*id, r.get(0)?, r.get(1)?, r.get(2)?)),
+        )?,
+        Change::Organise(id, ..) => c.query_row(
+            "SELECT favourite,archived FROM projects WHERE id=?1",
+            [id],
+            |r| Ok(Change::Organise(*id, r.get(0)?, r.get(1)?)),
+        )?,
+        Change::Restore(id, _) => Change::Delete(*id),
+        Change::Delete(id) => {
+            let children = c
+                .prepare(
+                    "SELECT item FROM placements JOIN todos ON id=item
+                     WHERE parent=?1 AND removed=0 ORDER BY sort_order,id",
+                )?
+                .query_map([id], |r| r.get(0))?
+                .collect::<Result<_>>()?;
+            Change::Restore(*id, children)
+        }
+        Change::Link(id, _) => Change::Link(*id, item(*id)?.parent),
+        Change::Assign(id, _) => {
+            let item = item(*id)?;
+            Change::Assign(*id, item.project.map(|b| (b, item.column)))
+        }
+        Change::Deadline(id, _) => Change::Deadline(*id, item(*id)?.deadline),
+        Change::Layout(id, columns, _) => {
+            let mut cards = c
+                .prepare(
+                    "SELECT item,board_column FROM placements JOIN todos ON id=item
+                     WHERE project=?1 AND removed=0 AND board_column IS NOT NULL
+                     ORDER BY sort_order,id",
+                )?
+                .query_map([id], |r| Ok((r.get(0)?, r.get(1)?)))?
+                .collect::<Result<Vec<(i64, i64)>>>()?;
+            cards.retain(|(_, old)| !columns.iter().any(|c| c.id == *old));
+            Change::Layout(*id, store::queries::project(c, *id)?.columns, cards)
+        }
+        Change::Project(id, _) => {
+            // A new board has no row yet, and a removed one has no name.
+            let name = c
+                .query_row("SELECT name FROM projects WHERE id=?1", [id], |r| r.get(0))
+                .optional()?
+                .flatten();
+            Change::Project(*id, name)
+        }
+        Change::Complete(id, true) => Change::Complete(*id, false),
+        Change::Complete(id, false) => Change::RestoreCompletion(*id, item(*id)?.completed_on),
+        Change::Edit(id, ..) => {
+            let old = item(*id)?;
+            let place = old.placement(today);
+            Change::Edit(*id, old.title, place, old.schedule)
+        }
+        Change::Batch(_)
+        | Change::RestoreCompletion(..)
+        | Change::RemoveCreated(_)
+        | Change::UndoOccurrence(..)
+        | Change::UndoStart(..) => return Err(Error::InvalidQuery),
+    }))
 }

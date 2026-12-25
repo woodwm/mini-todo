@@ -736,7 +736,7 @@ pub(crate) fn seed_board_demo(
     };
     let save = |change| db.commit(change);
     let result = save(Change::Start(board, starter(1), day))?;
-    if let Some((_, ids)) = result.started {
+    if let Some((_, ids)) = result.started.first() {
         save(Change::Deadline(ids[0], Some(day + Duration::days(27))))?;
         save(Change::Complete(ids[2], true))?;
     }

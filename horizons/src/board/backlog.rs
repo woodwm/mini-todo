@@ -7,6 +7,22 @@ use editor::TaskEditor;
 /// Overdue rows shown on the page before "Show more", so No date stays near.
 const PREVIEW: usize = 5;
 
+/// What the page remembers between draws.
+pub(super) struct State {
+    pub(super) expanded: bool,
+    // Room for a third row action without squeezing titles.
+    pub(super) wide: bool,
+}
+
+impl Default for State {
+    fn default() -> Self {
+        Self {
+            expanded: false,
+            wide: true,
+        }
+    }
+}
+
 /// The list opened from a date. It keeps the rows it opened with, so a chosen
 /// task stays where it was and reads "Added".
 pub(super) struct Choose {
@@ -114,7 +130,7 @@ impl Board {
         if !overdue.is_empty() {
             page.heading(Heading::Overdue(overdue.len()));
             let folded = overdue.len() > PREVIEW + 1;
-            let shown = if folded && !self.backlog_expanded {
+            let shown = if folded && !self.backlog.expanded {
                 PREVIEW
             } else {
                 overdue.len()
@@ -176,7 +192,7 @@ impl Board {
             Heading::Overdue(count) => section("Overdue", count, p.accent),
             Heading::Undated(count) => section("No date", count, p.ink),
             Heading::Fold(hidden) => {
-                let label = if self.backlog_expanded {
+                let label = if self.backlog.expanded {
                     "Show fewer".into()
                 } else {
                     format!("Show {hidden} more")
@@ -184,7 +200,7 @@ impl Board {
                 ui::keyboard_control(div().id("backlog-fold"), p)
                     .debug_selector(|| "backlog-fold".into())
                     .role(Role::Button)
-                    .aria_expanded(self.backlog_expanded)
+                    .aria_expanded(self.backlog.expanded)
                     .cursor_pointer()
                     .py_2()
                     .text_body()
@@ -193,7 +209,7 @@ impl Board {
                     .child(label)
                     .on_click(cx.listener(|b, _, _, cx| {
                         b.selection.ids.clear();
-                        b.backlog_expanded = !b.backlog_expanded;
+                        b.backlog.expanded = !b.backlog.expanded;
                         cx.notify()
                     }))
                     .into_any_element()
@@ -221,7 +237,7 @@ impl Board {
         w: &Window,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
-        self.backlog_wide = content_width(w, self.sidebar) >= 640.;
+        self.backlog.wide = content_width(w, self.sidebar) >= 640.;
         let PageRows { rows, headings } = self.page_rows();
         let capture = self.capture_bar(p, cx);
         let list = self

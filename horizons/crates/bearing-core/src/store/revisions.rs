@@ -48,8 +48,8 @@ pub(crate) fn rotate(c: &Connection) -> Result<()> {
 }
 
 pub(super) fn initialize(c: &Connection) -> Result<()> {
-    // Older profiles create these auxiliary tables lazily. Install all three
-    // before registering the triggers. Tombstones intentionally have no FKs.
+    // A v8 profile has each of these three tables only if it used the feature.
+    // Later writes rely on them. Tombstones intentionally have no FKs.
     c.execute_batch("
         CREATE TABLE IF NOT EXISTS completion_days(task INTEGER PRIMARY KEY REFERENCES todos(id) ON DELETE CASCADE, day TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS task_spans(task INTEGER PRIMARY KEY REFERENCES placements(item) ON DELETE CASCADE, extra_days INTEGER NOT NULL CHECK(extra_days>0));

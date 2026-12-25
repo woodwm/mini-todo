@@ -86,7 +86,7 @@ fn desktop_and_mutation_batches_agree_across_leap_day_and_rollback() {
     let mut commands = Commands::default();
     let (mut items, mut boards) = (vec![], vec![]);
     let mut write = |change| {
-        let command = PreparedCommand::new(change, &items, &boards, day);
+        let command = PreparedCommand::new(change, day);
         let saved = desktop.execute_at(command, day).unwrap();
         let id = saved.outcomes()[0]
             .created
@@ -155,8 +155,6 @@ fn desktop_and_mutation_batches_agree_across_leap_day_and_rollback() {
             Change::Priority(occurrence, true),
             Change::Link(parent, Some(child)),
         ]),
-        &items,
-        &boards,
         day,
     );
     let history = commands.labels().len();
