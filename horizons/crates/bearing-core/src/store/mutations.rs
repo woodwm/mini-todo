@@ -232,7 +232,8 @@ pub struct Saved {
     /// Latest task or email created, or the next occurrence for a standalone
     /// completion. Use outcomes for individual operations in a batch.
     pub created: Option<i64>,
-    pub started: Option<(i64, Vec<i64>)>,
+    /// Each board started, with the tasks created on it.
+    pub started: Vec<(i64, Vec<i64>)>,
 }
 
 impl Saved {
@@ -336,7 +337,7 @@ pub(crate) fn execute_in_observing(
 struct Applied {
     outcomes: Vec<OperationOutcome>,
     created: Option<i64>,
-    started: Option<(i64, Vec<i64>)>,
+    started: Vec<(i64, Vec<i64>)>,
 }
 
 fn write_operations(
@@ -346,7 +347,7 @@ fn write_operations(
     mut before: impl FnMut(&Connection, &Change) -> Result<()>,
 ) -> Result<Applied> {
     let mut created = None;
-    let mut started = None;
+    let mut started = Vec::new();
     let (changes, batch) = match change {
         Change::Batch(changes) => (changes, true),
         one => (vec![one], false),
@@ -519,7 +520,7 @@ fn write_operations(
                         }
                     }
                 }
-                started = Some((board.id, ids));
+                started.push((board.id, ids));
             }
             Change::UndoStart(id, items) => {
                 for item in items {

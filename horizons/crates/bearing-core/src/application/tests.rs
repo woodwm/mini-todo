@@ -999,8 +999,14 @@ fn a_batch_deleting_a_parent_restores_its_links_in_either_order() {
     let id = |title| desk.id(title);
     let (parent, first) = (id("Parent"), id("First"));
     for (ids, inverse) in [
-        ([parent, first], "[Restore(First, []); Restore(Parent, [])]"),
-        ([first, parent], "[Restore(Parent, []); Restore(First, [])]"),
+        (
+            [parent, first],
+            "[Restore(First, []); Restore(Parent, [First, Second])]",
+        ),
+        (
+            [first, parent],
+            "[Restore(Parent, [Second]); Restore(First, [])]",
+        ),
     ] {
         desk.check(
             Change::Batch(ids.into_iter().map(Change::Delete).collect()),
@@ -1011,23 +1017,57 @@ fn a_batch_deleting_a_parent_restores_its_links_in_either_order() {
 }
 
 #[test]
-fn batches_reject_changes_that_have_no_batch_inverse() {
+fn a_batch_delete_is_forgotten_when_a_child_arrives_changed() {
+    let mut desk = Desk::new();
+    let (parent, second, loose) = (desk.id("Parent"), desk.id("Second"), desk.id("Loose"));
+    desk.run(Change::Batch(vec![
+        Change::Delete(parent),
+        Change::Delete(loose),
+    ]))
+    .unwrap();
+    desk.commands.forget(&Received {
+        tasks: vec![second],
+        ..Default::default()
+    });
+    assert!(!desk.commands.can_undo());
+}
+
+#[test]
+fn batches_undo_board_note_and_trash_changes() {
     let mut desk = Desk::new();
     let (first, loose) = (desk.id("First"), desk.id("Loose"));
     desk.write(Change::Delete(loose));
-    for change in [
-        Change::Project(1, Some("Renamed".into())),
+    let changes = vec![
+        Change::Priority(first, true),
         Change::Organise(1, true, false),
-        Change::Layout(1, workflow(0), vec![]),
+        Change::Project(1, Some("Renamed".into())),
+        Change::Project(1, Some("Again".into())),
+        Change::Layout(1, workflow(2)[1..].to_vec(), vec![]),
         Change::PeriodNote(week(), String::new(), "Plan".into()),
         Change::Restore(loose, vec![]),
+        create("Fresh"),
         start(3, "Plan", false),
-    ] {
-        desk.rejects(
-            Change::Batch(vec![Change::Priority(first, true), change]),
-            rusqlite::Error::InvalidQuery,
-        );
-    }
+        start(4, "Other", false),
+        Change::Project(5, Some("Last".into())),
+    ];
+    desk.check(
+        Change::Batch(changes),
+        "Updated · 11 tasks",
+        &[
+            "[Project(5, None)",
+            "UndoStart(4, [Other Outline, Other Draft])",
+            "UndoStart(3, [Plan Outline, Plan Draft])",
+            "RemoveCreated(Fresh)",
+            "Delete(Loose)",
+            r#"PeriodNote(Week 2026-01-05, "Plan", "")"#,
+            r#"Layout(1, ["To do", "In progress", "Review", "Done"], [(Parent, 0)])"#,
+            r#"Project(1, Some("Renamed"))"#,
+            r#"Project(1, Some("Research"))"#,
+            "Organise(1, false, false)",
+            "Priority(First, false)]",
+        ]
+        .join("; "),
+    );
 }
 
 #[test]

@@ -8,7 +8,7 @@ use crate::domain::{Change, Item, Project};
 use crate::store;
 use crate::sync::Received;
 use chrono::{Local, NaiveDate, NaiveDateTime};
-use history::{Pending, Snapshot, Update};
+use history::{Pending, Update};
 use mini_todo_core::Database;
 
 #[derive(Default)]
@@ -18,7 +18,7 @@ pub struct Commands {
 
 pub struct PreparedCommand {
     change: Change,
-    pending: rusqlite::Result<Pending>,
+    pending: Pending,
 }
 
 // Only a successful transaction can produce a history update.
@@ -34,14 +34,11 @@ impl Committed {
 }
 
 impl PreparedCommand {
-    pub fn new(change: Change, items: &[Item], projects: &[Project], today: NaiveDate) -> Self {
-        let pending = Snapshot {
-            items,
-            projects,
-            today,
+    pub fn new(change: Change, _items: &[Item], _projects: &[Project], today: NaiveDate) -> Self {
+        Self {
+            change,
+            pending: Pending::Record(today),
         }
-        .prepare(&change);
-        Self { change, pending }
     }
 
     pub fn change(&self) -> &Change {
@@ -49,7 +46,7 @@ impl PreparedCommand {
     }
 
     pub fn is_undo(&self) -> bool {
-        matches!(self.pending, Ok(Pending::Pop(_)))
+        matches!(self.pending, Pending::Pop(_))
     }
 
     pub fn execute(self, db: &Database) -> rusqlite::Result<Committed> {
@@ -67,7 +64,7 @@ impl PreparedCommand {
         tx: &rusqlite::Transaction<'_>,
         given: store::Given,
     ) -> rusqlite::Result<Committed> {
-        let (saved, update) = self.pending?.execute(tx, self.change, given)?;
+        let (saved, update) = self.pending.execute(tx, self.change, given)?;
         Ok(Committed { saved, update })
     }
 }
@@ -121,7 +118,7 @@ impl Commands {
         };
         Some(PreparedCommand {
             change,
-            pending: Ok(Pending::Pop(count)),
+            pending: Pending::Pop(count),
         })
     }
 

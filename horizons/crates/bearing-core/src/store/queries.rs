@@ -234,6 +234,12 @@ pub(crate) fn projects(c: &Connection) -> Result<Vec<Project>> {
     read_projects(c, None)
 }
 
+pub(crate) fn project(c: &Connection, id: i64) -> Result<Project> {
+    read_projects(c, Some(&[id]))?
+        .pop()
+        .ok_or(rusqlite::Error::QueryReturnedNoRows)
+}
+
 fn read_projects(c: &Connection, ids: Option<&[i64]>) -> Result<Vec<Project>> {
     // Only integer database keys are interpolated. Avoid a host parameter
     // limit for a parent whose children span many different boards.

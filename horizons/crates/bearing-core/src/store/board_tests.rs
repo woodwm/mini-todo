@@ -131,7 +131,7 @@ fn template_snapshot_and_atomic_board_undo() {
     );
     assert_eq!(archived.items.len(), 2);
     save(Change::Organise(2, false, false));
-    let (id, items) = result.started.unwrap();
+    let (id, items) = result.started.into_iter().next().unwrap();
     let undone = save(Change::UndoStart(id, items));
     assert!(undone.items.is_empty());
     assert_eq!(undone.projects.len(), 1);
