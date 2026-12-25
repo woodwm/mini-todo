@@ -51,7 +51,7 @@ impl Device {
 
     fn try_edit(&mut self, change: Edit) -> rusqlite::Result<Option<i64>> {
         let (mut items, mut boards) = store::read_snapshot(&self.db, true)?;
-        let command = PreparedCommand::new(change, &items, &boards, day());
+        let command = PreparedCommand::new(change, day());
         let committed = command.execute(&self.db)?;
         let outcome = committed.outcomes().last().copied().unwrap_or_default();
         self.commands.apply(committed, &mut items, &mut boards);

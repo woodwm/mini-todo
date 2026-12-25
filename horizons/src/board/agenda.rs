@@ -464,7 +464,7 @@ fn overdue_progress_survives_edits_and_resets_tomorrow() {
         .unwrap();
     let id = created.created.unwrap();
     assert!(counts_today(&created.items[0], today));
-    let command = PreparedCommand::new(Change::Complete(id, true), &created.items, &[], today);
+    let command = PreparedCommand::new(Change::Complete(id, true), today);
     db.execute_at(command, today).unwrap();
     db.autosave(id, "Edited", "", "").unwrap();
     let rows = db.load().unwrap();

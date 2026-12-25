@@ -34,7 +34,7 @@ impl Committed {
 }
 
 impl PreparedCommand {
-    pub fn new(change: Change, _items: &[Item], _projects: &[Project], today: NaiveDate) -> Self {
+    pub fn new(change: Change, today: NaiveDate) -> Self {
         Self {
             change,
             pending: Pending::Record(today),

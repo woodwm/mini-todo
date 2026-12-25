@@ -144,7 +144,7 @@ fn picker_previews_cancels_and_confirms_a_range() {
             Change::PeriodNote(place, String::new(), "Planning".into()),
             Change::Complete(id, true),
         ] {
-            let op = PreparedCommand::new(change, &b.items, &b.projects, day);
+            let op = PreparedCommand::new(change, day);
             if let Change::PeriodNote(key, _, text) = op.change() {
                 b.period_notes.insert(*key, text.clone());
             }
@@ -211,7 +211,7 @@ fn times_stay_inside_a_narrow_panel_beside_long_titles() {
         };
         // The second change is from today and the first from the day before.
         for (change, date) in [(long.clone(), day - Duration::days(1)), (long, day)] {
-            let op = PreparedCommand::new(change, &b.items, &b.projects, day);
+            let op = PreparedCommand::new(change, day);
             let at = date.and_hms_opt(14, 32, 0).unwrap();
             b.commands
                 .apply_at(b.db.execute(op).unwrap(), at, &mut b.items, &mut b.projects);

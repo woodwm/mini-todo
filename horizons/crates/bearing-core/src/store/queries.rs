@@ -75,8 +75,8 @@ pub(crate) fn query_items(
     )
 }
 
-/// Only an existing details target needs its old note for translation and
-/// undo. Newly created rows come from the ordered command refresh instead.
+/// Only an existing details target needs its old note, for translation.
+/// Newly created rows come from the ordered command refresh instead.
 pub(crate) fn mutation_items(c: &Connection, targets: &[i64]) -> Result<Vec<Item>> {
     if targets.is_empty() {
         return query_items(c, None, false);

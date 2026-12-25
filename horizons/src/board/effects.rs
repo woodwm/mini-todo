@@ -33,7 +33,7 @@ impl Board {
         cx: &mut Context<Self>,
     ) {
         let submit = |b: &mut Self, (change, complete), cx: &mut Context<Self>| {
-            let command = PreparedCommand::new(change, &b.items, &b.projects, today_date());
+            let command = PreparedCommand::new(change, today_date());
             b.dispatch_after(command, None, Some(complete), cx);
         };
         if let Some(pending) = self.flush_with(cx, (change, complete), move |b, _, cx, pending| {
@@ -49,7 +49,7 @@ impl Board {
         on_capture: Option<Finish>,
         cx: &mut Context<Self>,
     ) {
-        let command = PreparedCommand::new(change, &self.items, &self.projects, today_date());
+        let command = PreparedCommand::new(change, today_date());
         self.dispatch(command, on_capture, cx);
     }
 

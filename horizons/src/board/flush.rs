@@ -54,8 +54,6 @@ impl Board {
                 }
                 let command = PreparedCommand::new(
                     Change::PeriodNote(*place, old, new.clone()),
-                    &self.items,
-                    &self.projects,
                     today_date(),
                 );
                 Save::Note(Box::new(command), *place, new)

@@ -35,22 +35,16 @@ fn failed_writes_and_failed_undo_preserve_the_last_command() {
     let mut commands = Commands::default();
     let mut items = vec![];
     let mut projects = vec![];
-    let saved = PreparedCommand::new(create("A"), &items, &projects, day())
+    let saved = PreparedCommand::new(create("A"), day())
         .execute(&db)
         .unwrap();
     commands.apply(saved, &mut items, &mut projects);
     let id = items[0].id;
     let change = Change::Priority(id, true);
-    let saved = PreparedCommand::new(change, &items, &projects, day())
-        .execute(&db)
-        .unwrap();
+    let saved = PreparedCommand::new(change, day()).execute(&db).unwrap();
     commands.apply(saved, &mut items, &mut projects);
     let invalid = Change::Assign(id, Some((-1, None)));
-    assert!(
-        PreparedCommand::new(invalid, &items, &projects, day())
-            .execute(&db)
-            .is_err()
-    );
+    assert!(PreparedCommand::new(invalid, day()).execute(&db).is_err());
     db.with_connection(|c| {
         c.execute_batch(
             "CREATE TRIGGER block_undo BEFORE DELETE ON priorities
@@ -75,15 +69,11 @@ fn batch_undo_removes_only_generated_occurrences() {
     let mut items = vec![];
     let mut projects = vec![];
     for change in [create("A"), create("B")] {
-        let saved = PreparedCommand::new(change, &items, &projects, day())
-            .execute(&db)
-            .unwrap();
+        let saved = PreparedCommand::new(change, day()).execute(&db).unwrap();
         commands.apply(saved, &mut items, &mut projects);
     }
     let batch = Change::Batch(items.iter().map(|i| Change::Complete(i.id, true)).collect());
-    let saved = PreparedCommand::new(batch, &items, &projects, day())
-        .execute(&db)
-        .unwrap();
+    let saved = PreparedCommand::new(batch, day()).execute(&db).unwrap();
     commands.apply(saved, &mut items, &mut projects);
     assert_eq!(items.len(), 4);
     let saved = commands.undo().unwrap().execute(&db).unwrap();
@@ -113,9 +103,7 @@ fn document_saves_share_the_original_inverse_until_another_command() {
         matches!(commands.undo().unwrap().change(), Change::Details(_, title, ..) if title == "Original")
     );
     let change = Change::Priority(item.id, true);
-    let saved = PreparedCommand::new(change, &items, &[], day())
-        .execute(&db)
-        .unwrap();
+    let saved = PreparedCommand::new(change, day()).execute(&db).unwrap();
     commands.apply(saved, &mut items, &mut vec![]);
     assert_eq!(
         commands.record_document(&items[0], Some(slot), at(9, 10)),
@@ -142,9 +130,7 @@ fn period_notes_share_boundary_weeks_and_undo_independently_of_tasks() {
         (monday, "Teaching Week 1", " "),
     ] {
         let change = Change::PeriodNote(place, old.into(), new.into());
-        let saved = PreparedCommand::new(change, &items, &projects, day())
-            .execute(&db)
-            .unwrap();
+        let saved = PreparedCommand::new(change, day()).execute(&db).unwrap();
         commands.apply(saved, &mut items, &mut projects);
     }
     assert_eq!(store::load_period_notes(&db).unwrap().len(), 1);
@@ -167,9 +153,7 @@ fn history_range_is_atomic_and_flattens_bulk_actions() {
     let mut items = vec![];
     let mut projects = vec![];
     for change in [create("A"), create("B")] {
-        let saved = PreparedCommand::new(change, &items, &projects, day())
-            .execute(&db)
-            .unwrap();
+        let saved = PreparedCommand::new(change, day()).execute(&db).unwrap();
         commands.apply(saved, &mut items, &mut projects);
     }
     let id = items[0].id;
@@ -177,9 +161,7 @@ fn history_range_is_atomic_and_flattens_bulk_actions() {
         Change::Priority(id, true),
         Change::Batch(items.iter().map(|i| Change::Complete(i.id, true)).collect()),
     ] {
-        let saved = PreparedCommand::new(change, &items, &projects, day())
-            .execute(&db)
-            .unwrap();
+        let saved = PreparedCommand::new(change, day()).execute(&db).unwrap();
         commands.apply(saved, &mut items, &mut projects);
     }
     assert_eq!(
@@ -227,7 +209,7 @@ fn undo_child_then_parent_deletion_restores_all_links() {
     }
     for count in [1, 2] {
         for id in [items[1].id, parent] {
-            let saved = PreparedCommand::new(Change::Delete(id), &items, &projects, day())
+            let saved = PreparedCommand::new(Change::Delete(id), day())
                 .execute(&db)
                 .unwrap();
             commands.apply(saved, &mut items, &mut projects);
@@ -260,9 +242,7 @@ fn mixed_batch_records_evolving_values_and_generated_ids_once() {
         Change::Complete(id, true),
         create("Last"),
     ]);
-    let saved = PreparedCommand::new(batch, &items, &projects, day())
-        .execute(&db)
-        .unwrap();
+    let saved = PreparedCommand::new(batch, day()).execute(&db).unwrap();
     let outcomes = saved.outcomes();
     assert_eq!(outcomes.len(), 9);
     assert!(!outcomes[1].changed && !outcomes[5].changed);
@@ -313,11 +293,7 @@ fn missing_targets_fail_without_writes_and_noops_skip_history() {
         Change::Batch(vec![Change::Batch(vec![])]),
         Change::RemoveCreated(id),
     ] {
-        assert!(
-            PreparedCommand::new(change, &items, &projects, day())
-                .execute(&db)
-                .is_err()
-        );
+        assert!(PreparedCommand::new(change, day()).execute(&db).is_err());
     }
     for change in [
         Change::Complete(id, false),
@@ -326,9 +302,7 @@ fn missing_targets_fail_without_writes_and_noops_skip_history() {
             Change::Complete(id, false),
         ]),
     ] {
-        let saved = PreparedCommand::new(change, &items, &projects, day())
-            .execute(&db)
-            .unwrap();
+        let saved = PreparedCommand::new(change, day()).execute(&db).unwrap();
         assert!(saved.outcomes().iter().all(|o| !o.changed));
         commands.apply(saved, &mut items, &mut projects);
     }
@@ -343,7 +317,7 @@ fn entries_keep_their_own_time_through_undo() {
     let mut commands = Commands::default();
     let (mut items, mut projects) = (vec![], vec![]);
     for (title, made) in [("A", at(9, 0)), ("A", at(10, 30)), ("B", at(11, 45))] {
-        let saved = PreparedCommand::new(create(title), &items, &projects, day())
+        let saved = PreparedCommand::new(create(title), day())
             .execute(&db)
             .unwrap();
         commands.apply_at(saved, made, &mut items, &mut projects);
@@ -438,7 +412,7 @@ impl Desk {
     }
 
     fn run(&mut self, change: Change) -> rusqlite::Result<Vec<OperationOutcome>> {
-        let command = PreparedCommand::new(change, &self.items, &self.projects, day());
+        let command = PreparedCommand::new(change, day());
         let committed = command.execute(&self.db)?;
         let outcomes = committed.outcomes().to_vec();
         self.commands
