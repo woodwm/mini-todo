@@ -193,9 +193,7 @@ pub struct Board {
     page: Page,
     capture: Entity<InputState>,
     show_completed: bool,
-    backlog_expanded: bool,
-    // Room for a third row action without squeezing titles.
-    backlog_wide: bool,
+    backlog: backlog::State,
     #[cfg(target_os = "macos")]
     menu_state: Option<menu::MenuState>,
     #[cfg(windows_menu)]
@@ -205,11 +203,9 @@ pub struct Board {
     selected: NaiveDate,
     agenda: ScrollHandle,
     goal_scroll: ScrollHandle,
-    span_scroll: ScrollHandle,
-    span_grab: std::rc::Rc<std::cell::Cell<NaiveDate>>,
+    spans: spans::State,
     month_scroll: ScrollHandle,
-    horizon_scroll: ScrollHandle,
-    lane_anchor: Horizon,
+    lanes: lanes::State,
     task_drag: Option<WeakEntity<calendar::Dragged>>,
     reorder_drag: Option<WeakEntity<planning::ReorderPreview>>,
     periods: [NaiveDate; 5],
@@ -335,8 +331,7 @@ impl Board {
             page,
             capture,
             show_completed: false,
-            backlog_expanded: false,
-            backlog_wide: true,
+            backlog: Default::default(),
             #[cfg(target_os = "macos")]
             menu_state: None,
             #[cfg(windows_menu)]
@@ -345,11 +340,9 @@ impl Board {
             selected: now,
             agenda: ScrollHandle::new(),
             goal_scroll: ScrollHandle::new(),
-            span_scroll: ScrollHandle::new(),
-            span_grab: std::rc::Rc::new(std::cell::Cell::new(now)),
+            spans: spans::State::new(now),
             month_scroll: ScrollHandle::new(),
-            horizon_scroll: ScrollHandle::new(),
-            lane_anchor: Horizon::Today,
+            lanes: Default::default(),
             task_drag: None,
             reorder_drag: None,
             periods: [now; 5],

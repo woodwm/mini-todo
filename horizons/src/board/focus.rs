@@ -241,7 +241,7 @@ impl Board {
         match self.page {
             Page::Horizons => {
                 let lane = Horizon::BOARD[order];
-                self.horizon_scroll.scroll_to_item(order);
+                self.lanes.scroll.scroll_to_item(order);
                 // The link to earlier tasks sits above the rows.
                 let above = usize::from(self.earlier_waiting(lane) > 0);
                 self.selection.lanes[lane as usize].scroll_to_item(above + at);

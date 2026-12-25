@@ -22,21 +22,37 @@ pub(super) fn visible_lanes(width: f32) -> usize {
     ((width / LANE_WIDTH).floor() as usize).clamp(1, Horizon::BOARD.len())
 }
 
+/// Which columns of Horizons are in view when they do not all fit.
+pub(super) struct State {
+    pub(super) scroll: ScrollHandle,
+    anchor: Horizon,
+}
+
+impl Default for State {
+    fn default() -> Self {
+        Self {
+            scroll: ScrollHandle::new(),
+            anchor: Horizon::Today,
+        }
+    }
+}
+
 impl Board {
     pub(super) fn reveal_lane(&mut self, lane: Horizon) {
-        self.lane_anchor = lane;
-        self.scroll_to_anchor(f32::from(self.horizon_scroll.bounds().size.width));
+        self.lanes.anchor = lane;
+        self.scroll_to_anchor(f32::from(self.lanes.scroll.bounds().size.width));
     }
 
     fn scroll_to_anchor(&self, width: f32) {
         let count = visible_lanes(width);
-        let first = (self.lane_anchor as usize).min(Horizon::BOARD.len() - count);
-        self.horizon_scroll
+        let first = (self.lanes.anchor as usize).min(Horizon::BOARD.len() - count);
+        self.lanes
+            .scroll
             .set_offset(point(px(-width * first as f32 / count as f32), px(0.)));
     }
 
     pub(super) fn align_lanes(&mut self, width: f32) {
-        let previous = f32::from(self.horizon_scroll.bounds().size.width);
+        let previous = f32::from(self.lanes.scroll.bounds().size.width);
         if (previous - width).abs() < 0.5 {
             return;
         }
@@ -44,15 +60,15 @@ impl Board {
         // across resizes, including a trip through the full five-column layout.
         if previous > 0. {
             let count = visible_lanes(previous);
-            let first = (-f32::from(self.horizon_scroll.offset().x) * count as f32 / previous)
-                .round() as usize;
+            let first = (-f32::from(self.lanes.scroll.offset().x) * count as f32 / previous).round()
+                as usize;
             let last_start = Horizon::BOARD.len() - count;
-            if first != (self.lane_anchor as usize).min(last_start) {
-                self.lane_anchor = Horizon::BOARD[first.min(last_start)];
+            if first != (self.lanes.anchor as usize).min(last_start) {
+                self.lanes.anchor = Horizon::BOARD[first.min(last_start)];
             }
         }
         if let Some((Page::Horizons, place)) = self.drafts.inline {
-            self.lane_anchor = place.lane;
+            self.lanes.anchor = place.lane;
         }
         self.scroll_to_anchor(width);
     }
@@ -102,7 +118,7 @@ fn compact_shortcuts_scroll_without_changing_periods() {
             w.draw(cx).clear(cx);
             let b = board.read(cx);
             assert_eq!(
-                b.horizon_scroll.offset().x,
+                b.lanes.scroll.offset().x,
                 px(-280. * first as f32),
                 "{button}"
             );
@@ -141,10 +157,10 @@ fn resize_keeps_the_selected_lane_across_sidebar_transitions() {
             let actual = content_width(w, b.sidebar);
             assert_eq!(sidebar_visible(w, b.sidebar), sidebar);
             assert_eq!(visible_lanes(actual), lanes);
-            assert_eq!(b.horizon_scroll.bounds().size.width, px(actual));
+            assert_eq!(b.lanes.scroll.bounds().size.width, px(actual));
             let expected = -actual * (Horizon::BOARD.len() - lanes) as f32 / lanes as f32;
             assert!(
-                (b.horizon_scroll.offset().x - px(expected)).abs() <= px(1.),
+                (b.lanes.scroll.offset().x - px(expected)).abs() <= px(1.),
                 "width {width}"
             );
         });

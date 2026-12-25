@@ -8,6 +8,21 @@ enum Part {
     End,
 }
 
+pub(super) struct State {
+    scroll: ScrollHandle,
+    // The day under the pointer when a bar was pressed.
+    grab: Rc<Cell<NaiveDate>>,
+}
+
+impl State {
+    pub(super) fn new(today: NaiveDate) -> Self {
+        Self {
+            scroll: ScrollHandle::new(),
+            grab: Rc::new(Cell::new(today)),
+        }
+    }
+}
+
 #[derive(Clone)]
 pub(super) struct SpanDrag {
     id: i64,
@@ -118,10 +133,10 @@ impl Board {
                 start,
                 end,
                 monday,
-                grid: self.span_scroll.clone(),
+                grid: self.spans.scroll.clone(),
                 part,
                 // A redraw can replace the gesture handler between mouse-down and drag start.
-                grabbed: self.span_grab.clone(),
+                grabbed: self.spans.grab.clone(),
             };
             let edge = |left: bool| {
                 let clipped = if left { start < monday } else { end > sunday };
@@ -214,7 +229,7 @@ impl Board {
                 .id("week-spans")
                 .debug_selector(|| "week-spans".into())
                 .h(height.min(px(90.)))
-                .track_scroll(&self.span_scroll)
+                .track_scroll(&self.spans.scroll)
                 .overflow_y_scroll()
                 .child(bars.h(height)),
         )

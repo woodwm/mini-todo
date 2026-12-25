@@ -401,7 +401,7 @@ impl Board {
             .when(!item.done && self.page == Page::Inbox, |s| {
                 let today = today_date();
                 s.child(self.quick_plan(item, "today", "Today", today, p, cx))
-                    .when(self.backlog_wide, |s| {
+                    .when(self.backlog.wide, |s| {
                         s.child(self.quick_plan(
                             item,
                             "tomorrow",
