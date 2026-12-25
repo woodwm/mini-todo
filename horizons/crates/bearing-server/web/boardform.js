@@ -1,6 +1,7 @@
 // Making a board, and changing its name and columns. The rules follow kanban.rs:
 // a deleted column's cards move to the first one that remains.
 import { all, project } from "./model.js";
+import { sortable } from "./drag.js";
 import { edit, state } from "./store.js";
 import { $, act, ask, button, element, go, iconButton, toast } from "./ui.js";
 
@@ -179,17 +180,13 @@ export function boardForm(container, id) {
     $("title").focus({ preventScroll: true });
   }
 
-  let queue = Promise.resolve();
-  const moveColumn = (column, by) => {
-    queue = queue.then(async () => {
-      const order = board()?.columns.map((other) => other.id) ?? [];
-      const from = order.indexOf(column);
-      if (from < 0 || !(from + by in order)) return;
-      const { name: label } = board().columns[from];
-      order.splice(from + by, 0, ...order.splice(from, 1));
-      await act({ op: "move_column", board: id, column, order }, `Moved “${label}” to position ${from + by + 1}`);
-    });
-  };
+  sortable(list, {
+    targets: () => [{ key: null, zone: list, ids: board()?.columns.map((column) => column.id) ?? [] }],
+    drop(column, _, order) {
+      const { name: label } = board().columns.find((other) => other.id === column);
+      act({ op: "move_column", board: id, column, order }, `Moved “${label}”`);
+    },
+  });
 
   function row(column) {
     const read = () => board()?.columns.find((other) => other.id === column);
@@ -200,12 +197,13 @@ export function boardForm(container, id) {
     color.append(new Option("No colour", NONE), ...NAMES.map((label, index) => new Option(label, index)));
     color.addEventListener("change", () =>
       act({ op: "color_column", board: id, column, color: Number(color.value) }, `Changed the colour of “${read()?.name}”`));
-    const up = iconButton("up", "", () => moveColumn(column, -1), "square plain");
-    const down = iconButton("down", "", () => moveColumn(column, 1), "square plain");
+    const grip = iconButton("grip", "", () => {}, "square plain grip");
+    grip.dataset.grip = "";
     const remove = iconButton("close", "", () => removeColumn(column), "square plain");
     const dot = element("span", "dot");
-    const node = element("li", "", field.label, element("div", "line", dot, field.input, remove), field.problem,
-      element("div", "line tone", color, up, down));
+    const node = element("li", "lane", field.label, element("div", "line", grip, dot, field.input, remove), field.problem,
+      element("div", "line tone", color));
+    node.dataset.drag = column;
     return {
       node,
       save: field.save,
@@ -215,15 +213,13 @@ export function boardForm(container, id) {
         field.update();
         dot.style.setProperty("--tint", tint({ color: value }) ?? "transparent");
         if (document.activeElement !== color) color.value = value < NAMES.length ? value : NONE;
-        const at = columns.findIndex((other) => other.id === column);
-        const about = [[up, "Move", "up", at === 0], [down, "Move", "down", at === columns.length - 1], [remove, "Delete", "", columns.length === 1]];
         color.setAttribute("aria-label", `Colour of ${label}`);
-        for (const [control, verb, way, off] of about) {
-          control.setAttribute("aria-label", [verb, label, way].filter(Boolean).join(" "));
-          control.title = [verb, way].filter(Boolean).join(" ");
-          // Disabling it for real would drop the keyboard's focus.
-          control.setAttribute("aria-disabled", String(off));
-        }
+        grip.setAttribute("aria-label", `Move ${label}. Drag it, or press the up or down arrow.`);
+        grip.title = "Drag to move";
+        remove.setAttribute("aria-label", `Delete ${label}`);
+        remove.title = "Delete";
+        // Disabling it for real would drop the keyboard's focus.
+        remove.setAttribute("aria-disabled", String(columns.length === 1));
       },
     };
   }

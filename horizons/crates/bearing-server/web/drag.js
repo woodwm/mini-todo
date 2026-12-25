@@ -1,6 +1,7 @@
 // Dragging tasks to another place. A mouse drags at once. A finger holds a task
 // first, because moving it scrolls the page. Alt with the up or down arrow does
-// the same from the keyboard.
+// the same from the keyboard. An item with fields in it has a data-grip instead:
+// only that part drags it, at once, and there the arrows need no Alt.
 //
 // The browser's own dragging does not work by touch, so this follows the pointer.
 import { $ } from "./ui.js";
@@ -44,6 +45,13 @@ function rulesFor(item) {
   for (let node = item; node; node = node.parentElement) if (lists.has(node)) return lists.get(node);
   return null;
 }
+/** The item that an event on `target` is about, unless it missed the item's grip. */
+function held(target) {
+  const item = target.closest?.("[data-drag]");
+  const grip = item?.querySelector("[data-grip]");
+  if (!item || (grip && !grip.contains(target))) return {};
+  return { item, grip, rules: rulesFor(item) };
+}
 const nodeOf = (zone, id) => [...zone.querySelectorAll("[data-drag]")].find((node) => node.dataset.drag === id);
 
 function begin() {
@@ -59,6 +67,9 @@ function begin() {
   ghost.classList.add("ghost");
   ghost.setAttribute("aria-hidden", "true");
   ghost.inert = true;
+  // A copy of a list forgets what was chosen.
+  const chosen = item.querySelectorAll("select");
+  ghost.querySelectorAll("select").forEach((select, index) => { select.value = chosen[index].value; });
   Object.assign(ghost.style, { left: `${box.left}px`, top: `${box.top}px`, width: `${box.width}px` });
   item.closest(".view").append(ghost);
   item.classList.add("dragged");
@@ -147,9 +158,8 @@ function end(keep) {
 }
 
 function step(event) {
-  const item = event.target.closest?.("[data-drag]");
-  const rules = item && rulesFor(item);
-  if (!rules) return;
+  const { item, grip, rules } = held(event.target);
+  if (!rules || !(event.altKey || grip)) return;
   const id = item.dataset.drag;
   const target = rules.targets(id).find(({ ids }) => ids.includes(id));
   const at = target?.ids.indexOf(id) ?? -1;
@@ -168,13 +178,12 @@ export function listenForDrags() {
       if (drag) end(false);
       return;
     }
-    const item = event.target.closest?.("[data-drag]");
-    const rules = item && rulesFor(item);
+    const { item, grip, rules } = held(event.target);
     clearTimeout(press?.timer);
     press = null;
     if (!rules) return;
-    press = { id: item.dataset.drag, item, rules, x: event.clientX, y: event.clientY, pointer: event.pointerId, mouse: event.pointerType === "mouse" };
-    if (!press.mouse) press.timer = setTimeout(begin, HOLD);
+    press = { id: item.dataset.drag, item, rules, x: event.clientX, y: event.clientY, pointer: event.pointerId, atOnce: Boolean(grip) || event.pointerType === "mouse" };
+    if (!press.atOnce) press.timer = setTimeout(begin, HOLD);
   });
   document.addEventListener("pointermove", (event) => {
     const { clientX: x, clientY: y } = event;
@@ -182,7 +191,7 @@ export function listenForDrags() {
       Object.assign(drag, { x, y });
       follow();
     } else if (press?.pointer === event.pointerId && Math.hypot(x - press.x, y - press.y) > SLACK) {
-      if (press.mouse) begin();
+      if (press.atOnce) begin();
       else end(false); // It scrolls the page.
     }
   });
@@ -193,12 +202,12 @@ export function listenForDrags() {
   // Once a task is held, moving the finger must not scroll the page.
   document.addEventListener("touchmove", (event) => { if (drag && event.cancelable) event.preventDefault(); }, { passive: false });
   document.addEventListener("contextmenu", (event) => {
-    if (drag || (press && !press.mouse)) event.preventDefault();
+    if (drag || (press && !press.atOnce)) event.preventDefault();
     else end(false);
   });
   document.addEventListener("keydown", (event) => {
     if (drag && event.key === "Escape") end(false);
-    else if (event.altKey && !drag && (event.key === "ArrowUp" || event.key === "ArrowDown")) step(event);
+    else if (!drag && (event.key === "ArrowUp" || event.key === "ArrowDown")) step(event);
   });
   window.addEventListener("blur", () => end(false));
   window.addEventListener("hashchange", () => end(false));
