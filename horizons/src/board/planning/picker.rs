@@ -106,6 +106,13 @@ impl Board {
             self.editors.panel,
             Some(Panel::When(..) | Panel::Task(_) | Panel::Field(Field::Deadline(_), _))
         );
+        // In the schedule forms the arrows are in the Tab order of `schedule_keys`.
+        let arrows = match &self.editors.panel {
+            Some(Panel::When(_, plan) | Panel::Task(TaskEditor { plan, .. })) => {
+                Some(plan.arrows.clone())
+            }
+            _ => None,
+        };
         div()
             .flex()
             .flex_col()
@@ -148,12 +155,22 @@ impl Board {
                         (_, true) => "Previous month",
                         (_, false) => "Next month",
                     };
-                    self.action(label, p, cx, move |b, _, cx| {
+                    let focus = arrows.as_ref().map(|a| a[usize::from(delta > 0)].clone());
+                    let kept = focus.clone();
+                    self.action(label, p, cx, move |b, w, cx| {
                         if valid {
                             b.editors.picker = Some(next);
                             cx.notify()
                         }
+                        // The click moved focus to the panel.
+                        if w.last_input_was_keyboard()
+                            && let Some(focus) = &kept
+                        {
+                            focus.focus(w, cx);
+                        }
                     })
+                    .when_some(focus, |s, focus| s.track_focus(&focus))
+                    .tab_stop(valid)
                     .aria_label(name)
                     .text_title()
                     .when(navigating && delta < 0, |s| {

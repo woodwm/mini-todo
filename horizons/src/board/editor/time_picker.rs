@@ -1,6 +1,14 @@
 use super::*;
 use gpui_kit::component::scroll::{Scrollbar, ScrollbarMode};
 
+/// The quick lengths: the text shown, the name read out and the minutes.
+pub(super) const DURATIONS: [(&str, &str, u16); 4] = [
+    ("15m", "15 minutes", 15),
+    ("30m", "30 minutes", 30),
+    ("1h", "1 hour", 60),
+    ("2h", "2 hours", 120),
+];
+
 impl Board {
     fn time_grid(
         &self,
@@ -148,14 +156,10 @@ impl Board {
                             .items_center()
                             .text_detail()
                             .when(start.is_some(), |s| {
-                                let durations = [
-                                    ("15m", "15 minutes", 15),
-                                    ("30m", "30 minutes", 30),
-                                    ("1h", "1 hour", 60),
-                                    ("2h", "2 hours", 120),
-                                ];
-                                s.children(durations.map(|(label, spoken, duration)| {
+                                let durations = DURATIONS.into_iter().zip(&plan.durations);
+                                s.children(durations.map(|((label, spoken, duration), handle)| {
                                     let valid = start.is_some_and(|a| a + duration <= 1440);
+                                    let kept = handle.clone();
                                     self.action(label, p, cx, move |b, w, cx| {
                                         if valid
                                             && let Some(plan) = b.plan_mut()
@@ -165,7 +169,13 @@ impl Board {
                                             b.error = None;
                                             cx.notify()
                                         }
+                                        // The click moved focus to the panel.
+                                        if w.last_input_was_keyboard() {
+                                            kept.focus(w, cx);
+                                        }
                                     })
+                                    .track_focus(handle)
+                                    .tab_stop(valid)
                                     .aria_label(spoken)
                                     .aria_selected(selected_duration == Some(duration))
                                     .bg(p.wash)
@@ -181,12 +191,17 @@ impl Board {
                             .child(
                                 self.action("Clear time", p, cx, |b, w, cx| {
                                     if let Some(plan) = b.plan_mut() {
+                                        // This button goes with the section.
+                                        if w.last_input_was_keyboard() {
+                                            plan.rows[Section::Time as usize].focus(w, cx);
+                                        }
                                         plan.set_block(None, w, cx);
                                         plan.collapse();
                                         b.error = None;
                                         cx.notify();
                                     }
                                 })
+                                .track_focus(&plan.clear_time)
                                 .text_color(p.accent),
                             ),
                     )

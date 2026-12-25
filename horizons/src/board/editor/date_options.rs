@@ -88,6 +88,7 @@ impl Board {
                         .child(
                             self.action(label, p, cx, |b, w, cx| {
                                 if let Some(plan) = b.plan_mut() {
+                                    let button = plan.end_day.clone();
                                     if plan.repeat != Repeat::Off
                                         || !plan.start.read(cx).value().trim().is_empty()
                                         || !plan.end.read(cx).value().trim().is_empty()
@@ -101,9 +102,13 @@ impl Board {
                                         b.error = None;
                                         b.focus.focus(w, cx);
                                     }
+                                    if w.last_input_was_keyboard() {
+                                        button.focus(w, cx);
+                                    }
                                     cx.notify();
                                 }
                             })
+                            .track_focus(&plan.end_day)
                             .debug_selector(|| "choose-end-date".into())
                             .text_detail()
                             .text_color(p.accent),
@@ -112,6 +117,10 @@ impl Board {
                             s.child(
                                 self.action("Clear end", p, cx, |b, w, cx| {
                                     if let Some(plan) = b.plan_mut() {
+                                        // This button goes, so keyboard focus moves beside it.
+                                        if w.last_input_was_keyboard() {
+                                            plan.end_day.focus(w, cx);
+                                        }
                                         plan.extra_days = 0;
                                         plan.picking_end = false;
                                         plan.show_day(w, cx);
@@ -120,6 +129,7 @@ impl Board {
                                         cx.notify();
                                     }
                                 })
+                                .track_focus(&plan.clear_end)
                                 .text_detail()
                                 .text_color(p.muted),
                             )

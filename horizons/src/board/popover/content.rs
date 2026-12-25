@@ -309,13 +309,14 @@ impl Board {
             .child(self.task_plan(task, p, cx))
             .when_some(self.choose_instead(task, cx), |s, date| {
                 // Sharing the form's position keeps the list where it was.
-                s.child(div().flex().child(self.choose_link(
+                let link = self.choose_link(
                     date,
                     "Choose from Backlog".into(),
                     Some(self.position),
                     p,
                     cx,
-                )))
+                );
+                s.child(div().flex().child(link.track_focus(&task.plan.choose)))
             })
             .when_some(self.error.clone(), |s, e| {
                 s.child(div().text_color(p.accent).text_detail().child(e))

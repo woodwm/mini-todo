@@ -21,7 +21,8 @@ impl Board {
         p: Palette,
         cx: &mut Context<Self>,
     ) -> Div {
-        ui::footer(p).child(self.cancel_button(p, cx)).child(
+        let cancel = self.cancel_button(p, cx).track_focus(&plan.cancel);
+        ui::footer(p).child(cancel).child(
             ui::primary("save-plan", label, p)
                 .debug_selector(|| "save-plan".into())
                 .track_focus(&plan.submit)
