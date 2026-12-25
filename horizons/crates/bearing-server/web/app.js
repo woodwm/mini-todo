@@ -17,7 +17,7 @@ import { askToSignOut, keepFiles, showConnection } from "./offline.js";
 import { search } from "./search.js";
 import { connection, edit, isLoaded, refresh, signIn, state, subscribe } from "./store.js";
 import { task } from "./task.js";
-import { $, element, mark, replace, showCapture, toast } from "./ui.js";
+import { $, element, focusArrival, mark, replace, showCapture, toast } from "./ui.js";
 
 const VIEWS = { day, backlog: later, horizons, calendar, boards, search, task };
 const REFRESH = 30_000;
@@ -113,7 +113,7 @@ $("sign-out").addEventListener("click", askToSignOut);
 // Only an entry that was visited before has a state, which task.js gives it.
 window.addEventListener("popstate", (event) => { returning = event.state !== null; });
 window.addEventListener("hashchange", () => {
-  if (show()) $("title").focus({ preventScroll: true });
+  if (show()) focusArrival();
 });
 const visible = () => document.visibilityState === "visible" && connection() !== "signed-out";
 document.addEventListener("visibilitychange", () => { if (visible()) refresh(); });

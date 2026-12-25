@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { document } from "./dom.mjs";
-import { element, list, mark, row, showCapture } from "../ui.js";
+import { element, focusArrival, leaveDeleted, list, mark, row, showCapture } from "../ui.js";
 
 test("a state has a value, or is not there at all", () => {
   const link = element("a");
@@ -33,4 +33,37 @@ test("the part that opens a starred task says that it has priority", () => {
 test("the bar that adds tasks is named after where it adds them", () => {
   showCapture({ label: "today" });
   assert.equal(document.getElementById("new-task").getAttribute("aria-label"), "Add to today");
+});
+
+/** Draw a list in the page, and return the parts that open its tasks. */
+function drawn(...ids) {
+  const node = list(ids.map((id) => task(id)));
+  document.getElementById("main").replaceChildren(node);
+  return node.find("body");
+}
+
+test("after a deletion the focus goes to the neighbour of the task, else to the title", () => {
+  const title = document.getElementById("title");
+  drawn("1", "2", "3")[1].click();
+  assert.equal(location.hash, "#/task/2");
+  focusArrival();
+  assert.equal(document.activeElement, title);
+
+  let left = drawn("1", "3");
+  leaveDeleted("2");
+  focusArrival();
+  assert.equal(document.activeElement, left[1]);
+  // Only once.
+  focusArrival();
+  assert.equal(document.activeElement, title);
+
+  drawn("4", "5")[1].click();
+  left = drawn("4");
+  leaveDeleted("5");
+  focusArrival();
+  assert.equal(document.activeElement, left[0]);
+  // A task that was not opened from a list.
+  leaveDeleted("9");
+  focusArrival();
+  assert.equal(document.activeElement, title);
 });

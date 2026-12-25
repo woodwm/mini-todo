@@ -96,6 +96,28 @@ export function keepFocus(container) {
   };
 }
 
+const opened = new Map(); // Task ID to the keys of the list that it was opened from.
+let deleted = null;
+
+/** Open a task from `node`, its place in a list. */
+export function openTask(id, node) {
+  opened.set(id, keyed(node.closest("ul")).map((each) => each.dataset.key));
+  go(`task/${id}`);
+}
+
+/** The page of this task is being left because the task was deleted. */
+export const leaveDeleted = (id) => { deleted = id; };
+
+/** Focus on a new page: its title, or after a deletion what was next to the task. */
+export function focusArrival() {
+  const nodes = keyed($("main"));
+  const key = nextFocus(opened.get(deleted) ?? [], `body ${deleted}`, nodes.map((node) => node.dataset.key));
+  deleted = null;
+  $("title").focus({ preventScroll: true });
+  // The title keeps the focus if the neighbour is folded away.
+  nodes.find((node) => node.dataset.key === key)?.focus({ preventScroll: true });
+}
+
 /** Replace a container's content and put a keyboard or screen reader back where it was. */
 export function replace(container, ...nodes) {
   const restore = keepFocus(container);
@@ -235,7 +257,7 @@ export const priority = () => element("span", "hidden-label", "Priority");
  * offer for moving it, and `among` returns the tasks it can be dragged between.
  */
 export function row(task, options = {}) {
-  const body = button("body", element("span", "name", task.title), () => go(`task/${task.id}`));
+  const body = button("body", element("span", "name", task.title), () => openTask(task.id, body));
   body.dataset.key = `body ${task.id}`;
   if (task.priority) body.append(priority());
   const about = details(task, options);

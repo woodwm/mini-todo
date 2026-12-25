@@ -5,7 +5,7 @@
 import { between, children, inline, parse, peers, project, shift, startOf } from "./model.js";
 import { step } from "./periods.js";
 import { connection, edit, state, subscribe } from "./store.js";
-import { act, ask, button, details, element, go, icon, iconButton, list, movedTo, replace, toast, unmarked } from "./ui.js";
+import { act, ask, button, details, element, go, icon, iconButton, leaveDeleted, list, movedTo, replace, toast, unmarked } from "./ui.js";
 
 // ---- Rules, following bearing-core ----
 
@@ -471,7 +471,9 @@ function mount(container, [id]) {
       const result = await act({ op: "delete_task", task: id }, `Deleted “${title}”`);
       if (!result.ok) return;
       for (const name of [...Object.keys(FIELDS), "tag"]) drop(slot(id, name));
-      if (redraw === update) back();
+      if (redraw !== update) return;
+      leaveDeleted(id);
+      back();
     });
   }
 
