@@ -67,7 +67,7 @@ export function nextFocus(before, focused, after) {
   return [...same.slice(at + 1), ...same.slice(0, at).reverse()].find((key) => left.has(key)) ?? null;
 }
 
-const keyed = (node) => [...node.querySelectorAll("[data-key]")];
+const keyed = (node) => [...node.querySelectorAll("[data-key]:not([hidden])")];
 
 /** Call it before a redraw, and what it returns afterwards. */
 export function keepFocus(container) {

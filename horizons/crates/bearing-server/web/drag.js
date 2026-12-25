@@ -177,7 +177,10 @@ function nudge(item, by) {
   if (!target) return;
   const to = target.ids.indexOf(id) + by;
   if (!(to in target.ids)) {
-    say(by < 0 ? "Already first" : "Already last");
+    // It may be first of its own kind only, such as the tasks without a star.
+    const items = [...target.zone.querySelectorAll("[data-drag]")];
+    if (items.at(by < 0 ? 0 : -1) === item) say(by < 0 ? "Already first" : "Already last");
+    else say(by < 0 ? "Can’t move up from here" : "Can’t move down from here");
     return;
   }
   const order = [...target.ids];
@@ -208,9 +211,14 @@ export function nameMovers([up, down], title) {
  * change places with gets no buttons.
  */
 export function markEnds(list) {
+  // Items that change places with each other share their IDs, so look them up once.
+  const known = new Map();
   for (const item of list.querySelectorAll("[data-drag]")) {
     const id = item.dataset.drag;
-    const ids = rulesFor(item)?.targets(id).find((target) => target.ids.includes(id))?.ids ?? [];
+    if (!known.has(id)) {
+      for (const { ids } of rulesFor(item)?.targets(id) ?? []) for (const each of ids) known.set(each, ids);
+    }
+    const ids = known.get(id) ?? [];
     for (const node of item.querySelectorAll("[data-move]")) {
       node.hidden = ids.length < 2;
       node.setAttribute("aria-disabled", String(ids.at(node.dataset.move < 0 ? 0 : -1) === id));
