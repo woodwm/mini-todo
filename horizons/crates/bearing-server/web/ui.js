@@ -167,7 +167,10 @@ export async function act(change, message) {
 /** Say where the bar at the bottom adds a task, or hide it. */
 export function showCapture(capture) {
   $("capture").hidden = !capture;
-  if (capture) $("new-task").placeholder = `Add to ${capture.label}…`;
+  if (!capture) return;
+  $("new-task").placeholder = `Add to ${capture.label}…`;
+  // A placeholder is not part of the name.
+  $("new-task").setAttribute("aria-label", `Add to ${capture.label}`);
 }
 
 export const go = (path) => { location.hash = `#/${path}`; };

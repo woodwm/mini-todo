@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { document } from "./dom.mjs";
-import { element, list, mark, row } from "../ui.js";
+import { element, list, mark, row, showCapture } from "../ui.js";
 
 test("a state has a value, or is not there at all", () => {
   const link = element("a");
@@ -28,4 +28,9 @@ test("the part that opens a starred task says that it has priority", () => {
   assert.match(body({ priority: true }).textContent, /^Task 1Priority/);
   assert.equal(body({ priority: true }).find("name")[0].textContent, "Task 1");
   assert.doesNotMatch(body({}).textContent, /Priority/);
+});
+
+test("the bar that adds tasks is named after where it adds them", () => {
+  showCapture({ label: "today" });
+  assert.equal(document.getElementById("new-task").getAttribute("aria-label"), "Add to today");
 });
