@@ -126,7 +126,7 @@ header { display: flex; align-items: center; justify-content: space-between; gap
 .check svg { width: .9rem; height: .9rem; stroke: var(--on-accent); stroke-width: 3; visibility: hidden; }
 .check[aria-checked="true"] span { background: var(--accent); border-color: var(--accent); }
 .check[aria-checked="true"] svg { visibility: visible; }
-.body { flex: 1; min-width: 0; min-height: 3rem; padding: .7rem .25rem; background: none; text-align: left; border-radius: .25rem; }
+.body { position: relative; flex: 1; min-width: 0; min-height: 3rem; padding: .7rem .25rem; background: none; text-align: left; border-radius: .25rem; }
 .name { display: block; overflow-wrap: anywhere; }
 .detail { display: block; color: var(--muted); font-size: .875rem; }
 .late { color: var(--red); }

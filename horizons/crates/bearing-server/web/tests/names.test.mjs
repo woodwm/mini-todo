@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { document } from "./dom.mjs";
-import { element, list, mark } from "../ui.js";
+import { element, list, mark, row } from "../ui.js";
 
 test("a state has a value, or is not there at all", () => {
   const link = element("a");
@@ -16,4 +16,16 @@ test("a state has a value, or is not there at all", () => {
 
 test("a list without markers is still said to be a list", () => {
   assert.equal(list([]).getAttribute("role"), "list");
+});
+
+const task = (id, fields) => ({
+  id, title: `Task ${id}`, completed: false, priority: false, horizon: "inbox", scheduled_start: null,
+  scheduled_end: null, deadline: null, block: null, repeat: "off", project_id: null, ...fields,
+});
+
+test("the part that opens a starred task says that it has priority", () => {
+  const body = (fields) => row(task("1", fields)).find("body")[0];
+  assert.match(body({ priority: true }).textContent, /^Task 1Priority/);
+  assert.equal(body({ priority: true }).find("name")[0].textContent, "Task 1");
+  assert.doesNotMatch(body({}).textContent, /Priority/);
 });

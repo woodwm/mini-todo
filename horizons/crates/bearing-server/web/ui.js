@@ -223,6 +223,9 @@ export function ask({ title, text, action }) {
   });
 }
 
+/** The star is only a picture, so the part that opens the task says it too. */
+export const priority = () => element("span", "hidden-label", "Priority");
+
 /**
  * A task in a list. Pressing it opens the task. `periods` are more places to
  * offer for moving it, and `among` returns the tasks it can be dragged between.
@@ -230,6 +233,7 @@ export function ask({ title, text, action }) {
 export function row(task, options = {}) {
   const body = button("body", element("span", "name", task.title), () => go(`task/${task.id}`));
   body.dataset.key = `body ${task.id}`;
+  if (task.priority) body.append(priority());
   const about = details(task, options);
   if (about) body.append(element("span", "detail", about));
   if (task.deadline) {

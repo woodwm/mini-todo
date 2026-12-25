@@ -6,7 +6,7 @@ import { all, inline, named, project, short } from "./model.js";
 import { markEnds, movers, placed, sortable } from "./drag.js";
 import { period } from "./periods.js";
 import { state } from "./store.js";
-import { $, act, button, checkbox, element, go, icon, iconButton, keepFocus, mark, place as putTask, replace, showCapture, unmarked } from "./ui.js";
+import { $, act, button, checkbox, element, go, icon, iconButton, keepFocus, mark, place as putTask, priority, replace, showCapture, unmarked } from "./ui.js";
 
 // COLORS in kanban.rs. Any other index means no colour.
 const COLORS = ["#8492a6", "#b69a6b", "#9c8dad", "#7797a9", "#769989", "#b88376"];
@@ -217,6 +217,7 @@ function one(container, id) {
     const task = state().tasks.get(card);
     const body = button("body", element("span", "name", about.title), () => go(`task/${card}`));
     body.dataset.key = `body ${card}`;
+    if (about.priority) body.append(priority());
     if (about.plan) body.append(element("span", "detail", about.plan));
     if (about.due) body.append(element("span", about.late ? "detail late" : "detail", about.due));
     if (about.steps) body.append(element("span", "detail", about.steps));
