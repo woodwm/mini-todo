@@ -220,20 +220,27 @@ impl Board {
             .child(
                 ui::segments(p).flex_wrap().children(
                     [
-                        ("Open", "is:open"),
-                        ("Done", "is:done"),
-                        ("★", "is:starred"),
-                        ("Today", "when:today"),
-                        ("Overdue", "when:overdue"),
-                        ("Upcoming", "when:upcoming"),
+                        ("Open", "Open tasks", "is:open"),
+                        ("Done", "Done tasks", "is:done"),
+                        ("★", "Starred tasks", "is:starred"),
+                        ("Today", "Planned today", "when:today"),
+                        ("Overdue", "Overdue tasks", "when:overdue"),
+                        ("Upcoming", "Upcoming tasks", "when:upcoming"),
                     ]
                     .into_iter()
-                    .map(|(label, token)| {
+                    .map(|(label, name, token)| {
                         let query = query.clone();
                         let active = raw
                             .split_whitespace()
                             .any(|v| v.eq_ignore_ascii_case(token));
-                        ui::segment(token, label, active, p)
+                        ui::keyboard_control(ui::segment(token, label, active, p), p)
+                            .role(Role::CheckBox)
+                            .aria_label(name)
+                            .aria_toggled(if active {
+                                Toggled::True
+                            } else {
+                                Toggled::False
+                            })
                             .flex_none()
                             .px_2()
                             .on_click(cx.listener(move |_, _, w, cx| {
@@ -321,6 +328,9 @@ impl Board {
                                     let query = query.clone();
                                     div()
                                         .id(("tag", idx))
+                                        .role(Role::Button)
+                                        .aria_label(format!("Search tag {tag}"))
+                                        .map(|s| ui::keyboard_control(s, p))
                                         .cursor_pointer()
                                         .rounded_md()
                                         .px_2()
@@ -352,6 +362,9 @@ impl Board {
                                 let name = name.clone();
                                 div()
                                     .id(("saved-search", idx))
+                                    .role(Role::Button)
+                                    .aria_label(format!("Saved search {name}"))
+                                    .map(|s| ui::keyboard_control(s, p))
                                     .cursor_pointer()
                                     .rounded_md()
                                     .p_1()
