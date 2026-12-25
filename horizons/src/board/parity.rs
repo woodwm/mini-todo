@@ -127,8 +127,8 @@ fn desktop_and_mutation_batches_agree_across_leap_day_and_rollback() {
         .unwrap();
     let ops = result.change_set.operations;
     let remote_ids = [
-        ops[0].task_id.0,
-        ops[1].task_id.0,
+        ops[0].task_id.unwrap().0,
+        ops[1].task_id.unwrap().0,
         ops[2].occurrence.unwrap().0,
     ];
     assert_eq!(items.len(), 3);

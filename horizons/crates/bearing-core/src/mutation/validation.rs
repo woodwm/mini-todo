@@ -1,11 +1,12 @@
 //! Translate an authorized operation against the current transaction's item.
-use super::{Cadence, Code, Error, Operation, Patch, Result, When};
+use super::{Cadence, Code, Error, Lane, Operation, Patch, Result, When};
 use crate::{
     application::document::{normalize_tags, note_text, task_title},
-    domain::{Change, Horizon, Item, Placement, Repeat, Schedule},
+    domain::{Change, Column, Horizon, Item, Placement, Project, Repeat, Schedule},
     service::{ApiHorizon, Assignment},
 };
 use chrono::NaiveDate;
+use mini_todo_core::ids::MAX_SAFE_ID;
 use std::collections::HashSet;
 
 fn patch_error(field: &'static str) -> Error {
@@ -18,6 +19,75 @@ fn title(value: &str) -> Result<String> {
         return Err(patch_error("title"));
     }
     Ok(text.to_owned())
+}
+
+/// The name of a board or column.
+fn name(value: &str) -> Result<String> {
+    let text = task_title(value).map_err(|_| patch_error("name"))?;
+    if text.chars().count() > 200 {
+        return Err(patch_error("name"));
+    }
+    Ok(text.to_owned())
+}
+
+fn columns(lanes: &[Lane], current: &[Column]) -> Result<Vec<Column>> {
+    let mut seen = HashSet::new();
+    if lanes.is_empty() || lanes.len() > 100 {
+        return Err(patch_error("columns"));
+    }
+    lanes
+        .iter()
+        .map(|lane| {
+            if !(0..=MAX_SAFE_ID).contains(&lane.id.0) || !seen.insert(lane.id.0) {
+                return Err(Error::new(Code::InvalidId).field("columns"));
+            }
+            Ok(Column {
+                id: lane.id.0,
+                name: name(&lane.name)?,
+                color: lane.color.into(),
+                collapsed: current.iter().any(|c| c.id == lane.id.0 && c.collapsed),
+            })
+        })
+        .collect()
+}
+
+/// The change for an operation on a board. `created` is the ID of a new one.
+pub(super) fn translate_board(
+    op: &Operation,
+    board: Option<&Project>,
+    created: i64,
+    day: NaiveDate,
+) -> Result<Change> {
+    if let Operation::CreateProject {
+        name: value,
+        style,
+        columns: lanes,
+    } = op
+    {
+        let board = Project {
+            id: created,
+            name: name(value)?,
+            style: (*style).into(),
+            columns: columns(lanes, &[])?,
+            favourite: false,
+            archived: false,
+            template: None,
+        };
+        return Ok(Change::Start(board, vec![], day));
+    }
+    let board = board.ok_or(Code::ProjectNotFound)?;
+    match op {
+        Operation::RenameProject { name: value, .. } => {
+            Ok(Change::Project(board.id, Some(name(value)?)))
+        }
+        Operation::SetColumns { columns: lanes, .. } => Ok(Change::Layout(
+            board.id,
+            columns(lanes, &board.columns)?,
+            vec![],
+        )),
+        Operation::DeleteProject { .. } => Ok(Change::Project(board.id, None)),
+        _ => Err(Code::InvalidOperation.into()),
+    }
 }
 
 fn tag(value: &str) -> Result<String> {
@@ -198,7 +268,15 @@ pub(super) fn translate(
     let item = item.ok_or(Code::TaskNotFound)?;
     let id = item.id;
     match op {
-        Operation::CreateTask { .. } => Err(Code::InvalidOperation.into()),
+        Operation::CreateTask { .. }
+        | Operation::CreateProject { .. }
+        | Operation::RenameProject { .. }
+        | Operation::SetColumns { .. }
+        | Operation::DeleteProject { .. } => Err(Code::InvalidOperation.into()),
+        Operation::DeleteTask { .. } => Ok(Change::Delete(id)),
+        Operation::OrderTasks { tasks, .. } => {
+            Ok(Change::Order(tasks.iter().map(|t| t.0).collect()))
+        }
         Operation::UpdateTask {
             title: value,
             notes,

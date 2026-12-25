@@ -50,7 +50,7 @@ fn a_client_chooses_the_id_of_its_task_once() {
     let made = origin(NOW, "2028-02-28", Some(1_835_000_000_000_123));
     let request = f.request("a", vec![create("Kept")]);
     let result = f.writer.apply_from(request.clone(), made).unwrap();
-    assert_eq!(result.change_set.operations[0].task_id, made.id.unwrap());
+    assert_eq!(result.change_set.operations[0].task_id, made.id);
     assert!(f.writer.apply_from(request, made).unwrap().replayed);
 
     let taken = f.request("b", vec![create("Another")]);
@@ -78,7 +78,7 @@ fn a_task_counts_as_completed_on_the_day_it_was_done() {
         ("b", "2028-03-04", "2028-02-29"),
     ] {
         let created = f.writer.apply(f.request(nonce, vec![create(nonce)]));
-        let id = created.unwrap().change_set.operations[0].task_id;
+        let id = created.unwrap().change_set.operations[0].task_id.unwrap();
         let done = Operation::SetCompletion {
             target: f.target(id),
             completed: true,
@@ -115,7 +115,7 @@ fn an_edit_that_arrives_late_loses_to_a_later_one_elsewhere() {
             .unwrap();
     };
     clock(&server.db, NOW + 90 * HOUR);
-    let edited = |db| sync::edited(db, 7).unwrap()["title"];
+    let edited = |db| sync::edited(db, sync::Kind::Task, 7).unwrap()["title"];
     for (nonce, desktop_at, phone_at, wins) in [
         ("b", NOW + 2 * HOUR, NOW + HOUR, "desktop"),
         ("c", NOW + 3 * HOUR, NOW + 4 * HOUR, "phone"),
@@ -167,5 +167,5 @@ fn a_planner_without_sync_accepts_earlier_edits() {
     }
     let made = origin(5, "2028-02-01", Some(9));
     f.writer.apply_from(f.request("a", vec![op]), made).unwrap();
-    assert!(sync::edited(&f.db, 9).unwrap().is_empty());
+    assert!(sync::edited(&f.db, sync::Kind::Task, 9).unwrap().is_empty());
 }

@@ -46,9 +46,9 @@ impl Workspace {
     pub fn sync_pending(&self) -> Result<bool> {
         sync::pending(&self.db)
     }
-    /// When each field of a task was last edited, in milliseconds since 1970.
-    pub fn sync_edited(&self, task: i64) -> Result<BTreeMap<String, i64>> {
-        sync::edited(&self.db, task)
+    /// When each field of a task or board was last edited, in milliseconds since 1970.
+    pub fn sync_edited(&self, kind: sync::Kind, id: i64) -> Result<BTreeMap<String, i64>> {
+        sync::edited(&self.db, kind, id)
     }
     pub fn sync_is_empty(&self) -> Result<bool> {
         sync::is_empty(&self.db)

@@ -33,6 +33,16 @@ pub struct Board {
     pub column_id: Option<ColumnId>,
 }
 
+#[derive(Clone, Serialize, Deserialize, Debug)]
+#[serde(deny_unknown_fields)]
+pub struct Lane {
+    /// A new column has an ID that its board does not use yet.
+    pub id: ColumnId,
+    pub name: String,
+    /// An index into the desktop's column colours. 255 means none.
+    pub color: u8,
+}
+
 #[derive(Clone, Copy, Serialize, Deserialize, Debug, Default, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum Cadence {
@@ -135,6 +145,36 @@ pub enum Operation {
         target: Target,
         repeat: Cadence,
     },
+    /// Move a task to the Trash. Its steps become independent.
+    DeleteTask {
+        target: Target,
+    },
+    /// Put the target and some tasks around it in this order. They share the
+    /// places that they have now, so all other tasks stay where they are.
+    OrderTasks {
+        target: Target,
+        tasks: Vec<TaskId>,
+    },
+    CreateProject {
+        name: String,
+        /// An index into the desktop's board icons.
+        #[serde(default)]
+        style: u8,
+        columns: Vec<Lane>,
+    },
+    RenameProject {
+        project: Board,
+        name: String,
+    },
+    /// Replace all columns. Cards of a missing one move to the first column.
+    SetColumns {
+        project: Board,
+        columns: Vec<Lane>,
+    },
+    /// Its tasks stay, without a board.
+    DeleteProject {
+        project: Board,
+    },
 }
 
 // Clearing an assignment, parent or deadline requires explicit null.
@@ -147,7 +187,11 @@ fn nullable<'de, T: Deserialize<'de>, D: serde::Deserializer<'de>>(
 impl Operation {
     pub fn target(&self) -> Option<&Target> {
         match self {
-            Self::CreateTask { .. } => None,
+            Self::CreateTask { .. }
+            | Self::CreateProject { .. }
+            | Self::RenameProject { .. }
+            | Self::SetColumns { .. }
+            | Self::DeleteProject { .. } => None,
             Self::SetCompletion { target, .. }
             | Self::SetPriority { target, .. }
             | Self::SetSchedule { target, .. }
@@ -155,6 +199,8 @@ impl Operation {
             | Self::AssignTask { target, .. }
             | Self::SetParent { target, .. }
             | Self::SetRecurrence { target, .. }
+            | Self::DeleteTask { target }
+            | Self::OrderTasks { target, .. }
             | Self::UpdateTask { target, .. } => Some(target),
         }
     }
@@ -167,6 +213,9 @@ impl Operation {
     pub fn board(&self) -> Option<&Board> {
         match self {
             Self::CreateTask { project, .. } | Self::AssignTask { project, .. } => project.as_ref(),
+            Self::RenameProject { project, .. }
+            | Self::SetColumns { project, .. }
+            | Self::DeleteProject { project } => Some(project),
             _ => None,
         }
     }

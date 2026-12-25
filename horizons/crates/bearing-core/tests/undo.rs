@@ -63,7 +63,7 @@ fn recurrence_successor_is_removed_before_reversing_creation() {
         .apply(f.request("create", vec![op]))
         .unwrap()
         .change_set;
-    let id = first.operations[0].task_id;
+    let id = first.operations[0].task_id.unwrap();
     let complete = Operation::SetCompletion {
         target: f.target(id),
         completed: true,
@@ -92,7 +92,7 @@ fn external_edits_are_not_absorbed_by_a_later_undo() {
     let (_dir, f) = Fixture::open(MutationPolicy::full());
     let initial = f.request("create", vec![create("original", None)]);
     let first = f.writer.apply(initial.clone()).unwrap().change_set;
-    let id = first.operations[0].task_id;
+    let id = first.operations[0].task_id.unwrap();
     store::autosave(&f.db, id.0, "outside", "private", "").unwrap();
     let op = Operation::SetPriority {
         target: f.target(id),

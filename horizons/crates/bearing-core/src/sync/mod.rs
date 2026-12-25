@@ -206,20 +206,21 @@ pub(crate) fn dated<T, E: From<rusqlite::Error>>(
     Ok(result)
 }
 
-/// When each field of a task was last edited, in milliseconds since 1970.
-pub fn edited(db: &Database, task: i64) -> Result<BTreeMap<String, i64>> {
+/// When each field of a task or board was last edited, in milliseconds since
+/// 1970. A recent edit of any column counts for the field `columns`.
+pub fn edited(db: &Database, kind: Kind, id: i64) -> Result<BTreeMap<String, i64>> {
     db.with_transaction(|tx| {
         let mut times = BTreeMap::new();
         if !schema::installed(tx)? {
             return Ok(times);
         }
         let mut query = tx.prepare(
-            "SELECT field,at FROM sync_dirty WHERE kind='task' AND entity=?1
+            "SELECT field,at FROM sync_dirty WHERE kind=?1 AND entity=?2
              UNION ALL
              SELECT field,json_extract(value,'$.at') FROM sync_fields,json_each(versions)
-             WHERE kind='task' AND entity=?1",
+             WHERE kind=?1 AND entity=?2",
         )?;
-        let mut rows = query.query([task.to_string()])?;
+        let mut rows = query.query([kind.name(), &id.to_string()])?;
         while let Some(row) = rows.next()? {
             let at: i64 = row.get(1)?;
             let last = times.entry(row.get(0)?).or_insert(at);

@@ -100,6 +100,20 @@ pub struct PreviewWarning {
 
 impl MutationService {
     pub fn preview(&self, request: MutationRequest) -> Result<MutationPreview> {
+        // A preview compares tasks. These change boards, places or what exists.
+        if request.operations.iter().any(|op| {
+            matches!(
+                op,
+                Operation::DeleteTask { .. }
+                    | Operation::OrderTasks { .. }
+                    | Operation::CreateProject { .. }
+                    | Operation::RenameProject { .. }
+                    | Operation::SetColumns { .. }
+                    | Operation::DeleteProject { .. }
+            )
+        }) {
+            return Err(Code::InvalidOperation.into());
+        }
         let now = self.clock.now();
         let key = self.validate(&request, now)?;
         let mut scratch = Connection::open_in_memory()?;
@@ -156,16 +170,17 @@ impl MutationService {
         let mut changed = HashSet::new();
         for op in execution.results {
             let operation_index = op.operation_index;
+            let task = op.task_id.ok_or(Code::StorageError)?;
             let identity = if op.created {
                 PreviewTarget::Created {
                     operation_index,
                     temp_ref: op.reference,
                 }
             } else {
-                PreviewTarget::Existing { id: op.task_id }
+                PreviewTarget::Existing { id: task }
             };
             for (id, target) in [
-                (Some(op.task_id), identity),
+                (Some(task), identity),
                 (op.occurrence, PreviewTarget::Occurrence { operation_index }),
             ] {
                 let Some(TaskId(id)) = id else { continue };

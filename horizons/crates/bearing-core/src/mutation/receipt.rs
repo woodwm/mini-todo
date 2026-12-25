@@ -122,24 +122,27 @@ impl Key {
             if let Operation::CreateTask { reference, .. } = op {
                 result.reference.clone_from(reference);
             }
+            // What an operation deleted is not there to be seen any more.
+            let deleted = matches!(
+                op,
+                Operation::DeleteTask { .. } | Operation::DeleteProject { .. }
+            );
             if let Some(board) = op.board()
+                && !deleted
                 && !projects
                     .iter()
                     .any(|p| p.id == board.id.0 && ctx.policy.can_see(p))
             {
                 return Err(Code::PermissionDenied.into());
             }
-            for id in [Some(result.task_id), result.occurrence]
-                .into_iter()
-                .flatten()
-            {
+            for id in [result.task_id, result.occurrence].into_iter().flatten() {
                 match items.iter().find(|item| item.id == id.0) {
                     Some(item) if ctx.policy.visible(item, &projects) => {
                         ctx.policy
                             .check_relationships(op, Some(item), &items, &projects, false)
                             .map_err(|_| Code::PermissionDenied)?;
                     }
-                    None if undone => {}
+                    None if undone || deleted => {}
                     _ => return Err(Code::PermissionDenied.into()),
                 }
             }

@@ -26,6 +26,9 @@ Never derive these settings from tool arguments.
 | planner() | Single task creation, edits, scheduling, board assignment and completion |
 | full() | Also permits batches, parent changes and session undo |
 
+Deleting, ordering and changing boards are off in every preset. Turn them on with
+`allow_delete`, `allow_order` and `allow_boards`. `preview` does not support them.
+
 All presets hide archived boards and deny notes by default. Note edits need
 `allow_edit`, `allow_note_writes` and `read.allow_task_notes`. Recurrence creation
 checks permissions for the generated task, including inherited links. Keep
@@ -64,7 +67,7 @@ Refresh after conflicts, including changes to a board or parent.
 
 A host that keeps edits until it has a connection can use `apply_from` with an
 `Origin`: when the edit was made, the local day that a completion counts for,
-and optionally the ID of the created task. Later days and times count as now.
+and optionally the ID of the created task or board. Later days and times count as now.
 
 | Operation | Fields in addition to op |
 |---|---|
@@ -77,6 +80,16 @@ and optionally the ID of the created task. Later days and times count as now.
 | set_deadline | target and deadline date or null |
 | assign_task | target and project or null |
 | set_parent | target and parent or null |
+| delete_task | target. It moves to Trash and its steps become independent |
+| order_tasks | target and tasks, IDs that include the target. They share the places they have now, in this order |
+| create_project | name, columns and optional style |
+| rename_project | project and name |
+| set_columns | project and columns, all of them in order. Cards of a missing one move to the first |
+| delete_project | project. Its tasks stay |
+
+A column is `{"id":"0","name":"To do","color":0}`. A new one has an ID that its board
+does not use yet. Colours are 0 to 5, or 255 for none. The result of an operation
+on a board has a `project_id` in place of the `task_id`.
 
 Omitted patch fields retain their values. Null clears notes. Titles are
 nonblank and at most 1,000 characters. Notes allow 64 KiB. Add or remove

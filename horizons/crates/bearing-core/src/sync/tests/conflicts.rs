@@ -239,6 +239,34 @@ fn a_child_added_to_a_trashed_parent_returns_with_it() {
 }
 
 #[test]
+fn a_task_in_trash_returns_if_it_was_edited_later_elsewhere() {
+    let (mut a, mut b, id) = pair("Draft");
+    a.edit(10, Edit::Delete(id));
+    b.edit(20, rename(&b.item(id), "Report"));
+    sync(&a, &b);
+    assert_eq!(
+        (a.titles(), b.titles()),
+        (vec!["Report".into()], vec!["Report".into()])
+    );
+    // An earlier edit does not bring it back, whichever arrives first.
+    b.edit(30, rename(&b.item(id), "Late"));
+    a.edit(40, Edit::Delete(id));
+    sync(&a, &b);
+    assert!(a.find(id).is_none() && b.find(id).is_none());
+    // Neither does an edit that the deleting device already had, from a device
+    // whose clock is ahead.
+    b.edit(50, Edit::Restore(id, vec![]));
+    b.edit(900, rename(&b.item(id), "Fast clock"));
+    sync(&a, &b);
+    a.edit(60, Edit::Delete(id));
+    sync(&a, &b);
+    assert!(a.find(id).is_none() && b.find(id).is_none());
+    b.edit(70, Edit::Restore(id, vec![]));
+    sync(&a, &b);
+    assert_eq!(a.titles(), ["Fast clock"]);
+}
+
+#[test]
 fn boards_named_alike_stay_separate() {
     let (mut a, mut b) = (Device::new(), Device::new());
     let first = a.board(1, "Work", 0);

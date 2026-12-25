@@ -235,8 +235,12 @@ fn replay_requires_permission_for_follow_up_and_visibility_of_both_tasks() {
         "repeat",
         json!([{"op":"create_task","title":"Daily","schedule":{"horizon":"day","date":"2027-01-15","repeat":"daily"}}]),
     );
-    let id = api.apply(req).unwrap().change_set.operations[0].task_id;
-    let parent = api.apply(create(&db)).unwrap().change_set.operations[0].task_id;
+    let id = api.apply(req).unwrap().change_set.operations[0]
+        .task_id
+        .unwrap();
+    let parent = api.apply(create(&db)).unwrap().change_set.operations[0]
+        .task_id
+        .unwrap();
     store::commit(&db, Change::Project(3, Some("Board".into()))).unwrap();
     store::commit(&db, Change::Assign(id.0, Some((3, None)))).unwrap();
     store::commit(&db, Change::Link(id.0, Some(parent.0))).unwrap();
@@ -310,7 +314,9 @@ fn editing_a_title_preserves_private_notes_and_retry_preserves_newer_work() -> R
     let dir = tempfile::tempdir().unwrap();
     let db = open(dir.path());
     let writer = service(&db, context(), ISSUED);
-    let id = writer.apply(create(&db))?.change_set.operations[0].task_id;
+    let id = writer.apply(create(&db))?.change_set.operations[0]
+        .task_id
+        .unwrap();
     let details =
         |title: &str| Change::Details(id.0, title.into(), "private".into(), "keep, remove".into());
     store::commit(&db, details("Original"))?;

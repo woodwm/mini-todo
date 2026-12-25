@@ -54,24 +54,32 @@ fn plain(field: &str, register: &Register) -> Value {
     json!(texts.join(DIVIDER))
 }
 
+/// When someone last worked on a task or board. Fields that Bearing also
+/// changes by itself do not count.
+pub(super) fn worked_on(record: &Record) -> Option<i64> {
+    record
+        .iter()
+        .filter(|(field, _)| {
+            !matches!(
+                field.as_str(),
+                "gone" | "removed" | "order" | "links" | "parent" | "board" | "previous"
+            )
+        })
+        .filter_map(|(_, register)| register.at())
+        .max()
+}
+
 /// Removing something loses to a later edit elsewhere, so that work is kept.
-/// Fields that Bearing also changes by itself do not count as an edit.
+fn lasts(removal: &Register, record: &Record) -> bool {
+    removal.value() == Some(&json!(true)) && removal.at() >= worked_on(record)
+}
+
 fn gone(record: &Record) -> bool {
     let named = record.contains_key("title") || record.contains_key("name");
     let Some(gone) = record.get("gone") else {
         return !named;
     };
-    let edited = record
-        .iter()
-        .filter(|(field, _)| {
-            !matches!(
-                field.as_str(),
-                "gone" | "order" | "links" | "parent" | "board" | "previous"
-            )
-        })
-        .filter_map(|(_, register)| register.at())
-        .max();
-    !named || gone.value() == Some(&json!(true)) && gone.at() >= edited
+    !named || lasts(gone, record)
 }
 
 fn at(book: &Book, kind: Kind, id: i64, field: &str) -> i64 {
@@ -106,6 +114,12 @@ pub(super) fn derive(book: &Book) -> Result<View> {
             let mut fields = fields();
             if let Some(gone) = fields.get_mut("gone") {
                 *gone = json!(false);
+            }
+            // The same for a task in Trash.
+            if let Some(register) = record.get("removed")
+                && register.value() == Some(&json!(true))
+            {
+                fields.insert("removed".into(), json!(lasts(register, record)));
             }
             fields
         });

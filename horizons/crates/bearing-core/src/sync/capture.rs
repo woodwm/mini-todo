@@ -2,6 +2,7 @@
 use super::{
     Result, order,
     register::{Book, Entity, Kind, Record, default},
+    view::worked_on,
 };
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
@@ -104,10 +105,17 @@ fn record(
                 .or_insert_with(|| default(field));
         }
     }
-    for (field, value) in current {
-        let Some(at) = edited(mark(&field)) else {
+    let trashed = current.get("removed") == Some(&json!(true));
+    let removed = current.remove_entry("removed");
+    // The last one, so that it can come after everything this copy knows, even
+    // an edit from a device whose clock is ahead. Otherwise it would not last.
+    for (field, value) in current.into_iter().chain(removed) {
+        let Some(mut at) = edited(mark(&field)) else {
             continue;
         };
+        if field == "removed" && trashed {
+            at = at.max(worked_on(record).unwrap_or(at));
+        }
         let same = match record.get(&field) {
             Some(known) => known.shown.as_ref() == Some(&value) && !shown_gone,
             // Every task and board has a name, so one always has a record.

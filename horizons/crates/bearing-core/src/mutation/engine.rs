@@ -3,11 +3,11 @@ use super::*;
 use crate::{
     application::{Commands, PreparedCommand},
     domain::{Change, Horizon, Item, Project, Repeat},
-    service::TaskId,
+    service::{ProjectId, TaskId},
     store::{Given, queries, revisions},
 };
 use chrono::{Datelike, NaiveDate};
-use mini_todo_core::ids::MAX_SAFE_ID;
+use mini_todo_core::ids::{MAX_SAFE_ID, new_id};
 use rusqlite::Transaction;
 use std::collections::{HashMap, HashSet};
 
@@ -76,6 +76,23 @@ fn preflight(
                 return Err(fail(Code::ProjectNotFound));
             }
         }
+        if let Operation::OrderTasks { tasks, .. } = op {
+            let mut seen = HashSet::new();
+            let fail = |code| Error::new(code).field("tasks").at(index);
+            let places_target =
+                matches!(op.target(), Some(Target::Existing { id, .. }) if tasks.contains(id));
+            if !places_target || !tasks.iter().all(|id| seen.insert(id.0)) {
+                return Err(fail(Code::InvalidOperation));
+            }
+            let visible: HashSet<_> = items
+                .iter()
+                .filter(|i| policy.visible(i, projects))
+                .map(|i| i.id)
+                .collect();
+            if !tasks.iter().all(|id| visible.contains(&id.0)) {
+                return Err(fail(Code::TaskNotFound));
+            }
+        }
         if let Operation::CreateTask {
             reference: Some(name),
             ..
@@ -125,7 +142,7 @@ pub(super) fn run(
     run_as(tx, ops, policy, day, None)
 }
 
-/// `created` is the ID for the only task that the request creates.
+/// `created` is the ID for the only task or board that the request creates.
 pub(super) fn run_as(
     tx: &Transaction<'_>,
     ops: &[Operation],
@@ -134,14 +151,16 @@ pub(super) fn run_as(
     created: Option<TaskId>,
 ) -> Result<Execution> {
     policy.authorize(ops)?;
-    if let Some(TaskId(id)) = created
-        && (!matches!(ops, [Operation::CreateTask { .. }])
-            || !(1..=MAX_SAFE_ID).contains(&id)
-            || tx
-                .prepare("SELECT 1 FROM todos WHERE id=?1")?
-                .exists([id])?)
-    {
-        return Err(Code::InvalidId.into());
+    if let Some(TaskId(id)) = created {
+        // A deleted board keeps its row, so its ID stays in use.
+        let used = match ops {
+            [Operation::CreateTask { .. }] => "SELECT 1 FROM todos WHERE id=?1",
+            [Operation::CreateProject { .. }] => "SELECT 1 FROM projects WHERE id=?1",
+            _ => return Err(Code::InvalidId.into()),
+        };
+        if !(1..=MAX_SAFE_ID).contains(&id) || tx.prepare(used)?.exists([id])? {
+            return Err(Code::InvalidId.into());
+        }
     }
     let details: Vec<_> = ops
         .iter()
@@ -184,13 +203,38 @@ pub(super) fn run_as(
         policy
             .check_relationships(op, item, &items, &projects, occurrence)
             .map_err(at)?;
-        let change = validation::translate(op, item, parent, day).map_err(at)?;
+        // The board that the operation is about, not one that a task moves to.
+        let board = match op {
+            Operation::CreateProject { .. } => Some(created.map_or_else(new_id, |id| id.0)),
+            Operation::RenameProject { project, .. }
+            | Operation::SetColumns { project, .. }
+            | Operation::DeleteProject { project } => Some(project.id.0),
+            _ => None,
+        };
+        let change = match board {
+            Some(id) => {
+                let current = projects.iter().find(|p| p.id == id);
+                validation::translate_board(op, current, id, day)
+            }
+            None => validation::translate(op, item, parent, day),
+        }
+        .map_err(at)?;
         let revision = |id| {
             revisions::task(tx, id)
                 .map(|v| v.to_string())
                 .map_err(|e| Error::from(e).at(index))
         };
-        let before_revision = item.map(|i| revision(i.id)).transpose()?;
+        let board_revision = |id| {
+            revisions::project(tx, id)
+                .map(|v| v.to_string())
+                .map_err(|e| Error::from(e).at(index))
+        };
+        let creates_board = matches!(op, Operation::CreateProject { .. });
+        let before_revision = match board {
+            Some(_) if creates_board => None,
+            Some(id) => Some(board_revision(id)?),
+            None => item.map(|i| revision(i.id)).transpose()?,
+        };
         let committed = PreparedCommand::new(change, &items, &projects, day)
             .execute_in_as(
                 tx,
@@ -208,16 +252,18 @@ pub(super) fn run_as(
         let [outcome] = committed.outcomes() else {
             return Err(Error::new(Code::StorageError).at(index));
         };
-        let id = outcome
-            .created
-            .or_else(|| item.map(|i| i.id))
-            .ok_or_else(|| Error::new(Code::StorageError).at(index))?;
+        let id = outcome.created.or_else(|| item.map(|i| i.id));
+        let after_revision = match (board, id) {
+            (Some(id), _) => board_revision(id)?,
+            (None, Some(id)) => revision(id)?,
+            (None, None) => return Err(Error::new(Code::StorageError).at(index)),
+        };
         let reference = match op {
             Operation::CreateTask {
                 reference: Some(name),
                 ..
             } => {
-                refs.insert(name.clone(), id);
+                refs.extend(id.map(|id| (name.clone(), id)));
                 Some(name.clone())
             }
             _ => None,
@@ -225,11 +271,12 @@ pub(super) fn run_as(
         results.push(OperationResult {
             operation_index: index,
             changed: outcome.changed,
-            task_id: TaskId(id),
+            task_id: id.map(TaskId),
+            project_id: board.map(ProjectId),
             before_revision,
-            after_revision: revision(id)?,
+            after_revision,
             occurrence_revision: outcome.occurrence.map(revision).transpose()?,
-            created: outcome.created.is_some(),
+            created: outcome.created.is_some() || creates_board,
             occurrence: outcome.occurrence.map(TaskId),
             reference,
         });
@@ -351,7 +398,7 @@ mod tests {
         let execution = db.with_transaction(|tx| run(tx, &ops, &MutationPolicy::full(), day))?;
         let items = store::load(&db)?;
         assert_eq!(items[1].completed_on, Some(day));
-        assert_eq!(items[1].parent, Some(execution.results[0].task_id.0));
+        assert_eq!(items[1].parent, execution.results[0].task_id.map(|id| id.0));
         assert_eq!(items[0].progress, (1, 1));
         store::commit(&db, execution.inverse.unwrap())?;
         assert!(store::load(&db)?.is_empty());
@@ -404,7 +451,7 @@ mod tests {
         let db = store::open(dir.path(), false, day).unwrap();
         let policy = MutationPolicy::full();
         let created = db.with_transaction(|tx| run(tx, &[create("task", None)], &policy, day))?;
-        let id = created.results[0].task_id;
+        let id = created.results[0].task_id.unwrap();
         let target = Target::Existing {
             id,
             expected_revision: db
