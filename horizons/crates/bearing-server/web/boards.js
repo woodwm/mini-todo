@@ -6,7 +6,7 @@ import { all, inline, named, project, short } from "./model.js";
 import { markEnds, movers, placed, sortable } from "./drag.js";
 import { period } from "./periods.js";
 import { state } from "./store.js";
-import { $, act, button, checkbox, element, go, icon, iconButton, keepFocus, mark, place as putTask, replace, showCapture } from "./ui.js";
+import { $, act, button, checkbox, element, go, icon, iconButton, keepFocus, mark, place as putTask, replace, showCapture, unmarked } from "./ui.js";
 
 // COLORS in kanban.rs. Any other index means no colour.
 const COLORS = ["#8492a6", "#b69a6b", "#9c8dad", "#7797a9", "#769989", "#b88376"];
@@ -133,7 +133,7 @@ function overview(container) {
         return element("li", "", link);
       });
       replace(container, rows.length
-        ? element("ul", "all", ...rows)
+        ? unmarked("all", ...rows)
         : element("p", "muted empty", "No boards yet."));
     },
   };
@@ -240,7 +240,7 @@ function one(container, id) {
 
   function build(column) {
     const heading = element("h2");
-    const list = element("ul");
+    const list = unmarked("");
     const scroll = element("div", "cards", list);
     const section = element("section", "column", heading, scroll);
     if (column !== null) {

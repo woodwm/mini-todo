@@ -3,7 +3,7 @@
 import { all, project } from "./model.js";
 import { markEnds, movers, nameMovers, placed, sortable } from "./drag.js";
 import { edit, state } from "./store.js";
-import { $, act, ask, button, element, go, iconButton, mark, toast } from "./ui.js";
+import { $, act, ask, button, element, go, iconButton, mark, toast, unmarked } from "./ui.js";
 
 // Column::color is an index into these. Any other index means no colour.
 const NAMES = ["Slate", "Gold", "Violet", "Blue", "Green", "Coral"];
@@ -137,7 +137,7 @@ export function boardForm(container, id) {
   const name = nameField("board-name", "Name", () => board()?.name,
     (name) => ({ op: "rename_project", name }), (name) => `Renamed to “${name}”`);
   const rows = new Map(); // Column ID to { node, update, save }
-  const list = element("ul", "lanes");
+  const list = unmarked("lanes");
   const add = textField("new-column", "New column");
   const adder = element("form", "adder", add.label, add.input, element("button", "", "Add"), add.problem);
   adder.addEventListener("submit", async (event) => {

@@ -20,6 +20,13 @@ export function mark(node, name, value) {
   else node.removeAttribute(name);
 }
 
+/** A ul that stays a list in Safari, which forgets it where list-style is none. */
+export function unmarked(className, ...items) {
+  const node = element("ul", className, ...items);
+  node.setAttribute("role", "list");
+  return node;
+}
+
 export function button(className, label, action) {
   const node = element("button", className, label);
   node.type = "button";
@@ -244,7 +251,7 @@ export function row(task, options = {}) {
 }
 
 export function list(tasks, options = {}) {
-  const node = element("ul", "tasks", ...tasks.map((task) => row(task, options)));
+  const node = unmarked("tasks", ...tasks.map((task) => row(task, options)));
   const { among } = options;
   if (!among) return node;
   sortable(node, {

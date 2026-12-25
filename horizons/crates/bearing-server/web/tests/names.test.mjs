@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { document } from "./dom.mjs";
-import { element, mark } from "../ui.js";
+import { element, list, mark } from "../ui.js";
 
 test("a state has a value, or is not there at all", () => {
   const link = element("a");
@@ -12,4 +12,8 @@ test("a state has a value, or is not there at all", () => {
   assert.equal(link.getAttribute("aria-current"), null);
   mark(link, "aria-invalid", "" && "true");
   assert.equal(link.getAttribute("aria-invalid"), null);
+});
+
+test("a list without markers is still said to be a list", () => {
+  assert.equal(list([]).getAttribute("role"), "list");
 });

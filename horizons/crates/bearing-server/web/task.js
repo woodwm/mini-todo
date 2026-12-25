@@ -5,7 +5,7 @@
 import { between, children, inline, parse, peers, project, shift, startOf } from "./model.js";
 import { step } from "./periods.js";
 import { connection, edit, state, subscribe } from "./store.js";
-import { act, ask, button, details, element, go, icon, iconButton, list, movedTo, replace, toast } from "./ui.js";
+import { act, ask, button, details, element, go, icon, iconButton, list, movedTo, replace, toast, unmarked } from "./ui.js";
 
 // ---- Rules, following bearing-core ----
 
@@ -592,7 +592,7 @@ function mount(container, [id]) {
   const columnField = labelled("column", "Column", column.select);
 
   // Tags
-  const tags = element("ul", "tags");
+  const tags = unmarked("tags");
   const tag = element("input");
   const known = element("datalist");
   known.id = "task-known-tags";

@@ -2,7 +2,7 @@
 import { all, doneOn, overdue, project, scheduledOn } from "./model.js";
 import { isDay, period } from "./periods.js";
 import { state } from "./store.js";
-import { $, button, element, replace, row } from "./ui.js";
+import { $, button, element, replace, row, unmarked } from "./ui.js";
 
 const LIMIT = 100;
 
@@ -174,7 +174,7 @@ export const search = {
     tags.setAttribute("aria-label", "Tags");
     const count = element("p", "muted count");
     count.setAttribute("role", "status");
-    const results = element("ul", "tasks");
+    const results = unmarked("tasks");
     container.append(form, filters, hint, tags, count, results,
       button("quiet leave", "Sign out", () => $("sign-out").click()));
 
