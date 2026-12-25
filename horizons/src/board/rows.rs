@@ -24,9 +24,52 @@ impl Board {
         ui::keyboard_control(el, p)
             .role(Role::Button)
             .aria_label(item.title.clone())
+            .aria_description(self.description(item))
             .on_key_down(
                 cx.listener(move |b, e: &KeyDownEvent, w, cx| b.task_shortcut(id, e, w, cx)),
             )
+    }
+
+    /// What a task's row or card shows besides its title.
+    pub(super) fn description(&self, item: &Item) -> String {
+        let today = today_date();
+        let mut parts = vec![];
+        if item.priority {
+            parts.push("Priority".to_owned());
+        }
+        if item.period.is_some() {
+            parts.push(format!("Plan: {}", planning::item_when(item, today)));
+        } else if item.lane == Horizon::Lifetime {
+            parts.push("Plan: Lifetime".into());
+        }
+        if item.schedule.extra_days == 0 && item.schedule != Schedule::default() {
+            parts.push(hours::summary(item.schedule));
+        }
+        let late = !item.done && item.deadline.is_some_and(|day| day < today);
+        if let Some(day) = item.deadline {
+            let date = planning::day_label(day, today);
+            parts.push(if late {
+                format!("Overdue, was due {date}")
+            } else if day == today && !item.done {
+                "Due today".into()
+            } else {
+                format!("Due {date}")
+            });
+        }
+        if !late && !item.done && item.overdue(today) {
+            parts.push("Overdue".into());
+        }
+        // A board's own page need not name it on every task.
+        let board = item.project.filter(|&id| self.page != Page::Project(id));
+        let name = board.map_or("", |id| self.project_name(id));
+        if !name.is_empty() {
+            parts.push(format!("Board: {name}"));
+        }
+        let (done, total) = item.progress;
+        if total > 0 {
+            parts.push(subtask_progress(done, total));
+        }
+        parts.join(". ")
     }
 
     pub(super) fn tick(&self, item: &Item, p: Palette, cx: &Context<Self>) -> Stateful<Div> {

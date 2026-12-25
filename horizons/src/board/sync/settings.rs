@@ -163,12 +163,10 @@ impl Board {
                     .child("On the server, run bearing-server with --show-key to see its key."),
             )
             .when_some(form.error.clone(), |s, error| {
-                s.child(
-                    div()
-                        .debug_selector(|| "sync-error".into())
-                        .text_color(ui::red(p))
-                        .child(error),
-                )
+                let line = div()
+                    .debug_selector(|| "sync-error".into())
+                    .text_color(ui::red(p));
+                s.child(ui::readable(line, "sync-error", error))
             })
             .child(
                 div()

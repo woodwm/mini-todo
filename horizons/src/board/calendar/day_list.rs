@@ -70,7 +70,11 @@ impl Board {
                                 .py_2()
                                 .text_color(p.muted)
                                 .text_body()
-                                .child("No tasks planned for this day."),
+                                .child(ui::readable(
+                                    div(),
+                                    "day-empty-text",
+                                    "No tasks planned for this day.",
+                                )),
                         )
                     })
                     .children(tasks.into_iter().map(|item| {

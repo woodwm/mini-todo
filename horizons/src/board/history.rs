@@ -139,7 +139,8 @@ impl Board {
                     .children(rows),
             )
             .when_some(self.error.clone(), |s, e| {
-                s.child(div().text_detail().text_color(p.accent).child(e))
+                let line = div().text_detail().text_color(p.accent);
+                s.child(ui::readable(line, "history-error", e))
             })
             .child(
                 ui::footer(p)

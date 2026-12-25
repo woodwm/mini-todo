@@ -345,7 +345,7 @@ impl Board {
         match &updates.download {
             Download::Idle | Download::Failed(_) => {
                 let verb = if let Download::Failed(error) = &updates.download {
-                    section = section.child(error.clone());
+                    section = section.child(ui::readable(div(), "update-error", error.clone()));
                     "Retry"
                 } else {
                     "Download"
@@ -511,7 +511,7 @@ impl Board {
                     .p_4()
                     .mt_3()
                     .text_color(p.muted)
-                    .child("Trash is empty.")
+                    .child(ui::readable(div(), "trash-empty-text", "Trash is empty."))
             } else {
                 div()
                     .debug_selector(|| "trash-instructions".into())
@@ -681,7 +681,9 @@ impl Board {
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .child("Available backups"),
                         )
-                        .when(self.tools.files.is_empty(), |s| s.child("No backups yet."))
+                        .when(self.tools.files.is_empty(), |s| {
+                            s.child(ui::readable(div(), "no-backups", "No backups yet."))
+                        })
                         .children(backups),
                 )
                 .child(

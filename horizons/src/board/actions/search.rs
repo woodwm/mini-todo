@@ -134,15 +134,19 @@ impl Board {
                     .gap_1()
                     .text_detail()
                     .text_color(p.muted)
-                    .child(if count > 100 {
-                        format!("Showing 100 of {count} · refine your search")
-                    } else if count == 0 {
-                        "No matching tasks. Try a shorter search or remove a filter.".into()
-                    } else if count == 1 {
-                        "1 match".into()
-                    } else {
-                        format!("{count} matches")
-                    })
+                    .child(ui::readable(
+                        div(),
+                        "search-count",
+                        if count > 100 {
+                            format!("Showing 100 of {count} · refine your search")
+                        } else if count == 0 {
+                            "No matching tasks. Try a shorter search or remove a filter.".into()
+                        } else if count == 1 {
+                            "1 match".into()
+                        } else {
+                            format!("{count} matches")
+                        },
+                    ))
                     .when(count > 0, |s| {
                         s.child(if child.is_some() {
                             "↑ ↓ Select   ↵ Link"

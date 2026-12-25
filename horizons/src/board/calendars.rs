@@ -451,15 +451,17 @@ impl Board {
             .bg(p.wash)
             .text_detail();
         if let Some(error) = &c.preference_error {
+            let line = div().text_color(p.accent);
             body = body
-                .child(div().text_color(p.accent).child(error.clone()))
+                .child(ui::readable(line, "preference-error", error.clone()))
                 .child(self.action("Retry saving", p, cx, |b, _, cx| {
                     b.save_calendar_selection();
                     cx.notify();
                 }));
         }
         if let Some(error) = &c.error {
-            body = body.child(div().text_color(p.accent).child(error.clone()));
+            let line = div().text_color(p.accent);
+            body = body.child(ui::readable(line, "calendar-error", error.clone()));
         }
         let disconnect = self
             .action("Disconnect", p, cx, |b, _, cx| {
@@ -510,7 +512,8 @@ impl Board {
                 );
             }
             if let Some(error) = &state.login_error {
-                body = body.child(div().text_color(p.accent).child(error.clone()));
+                let line = div().text_color(p.accent);
+                body = body.child(ui::readable(line, "login-error", error.clone()));
             }
             for (i, connection) in state.accounts.iter().enumerate() {
                 let prefix = connection.prefix.clone();
@@ -608,7 +611,7 @@ impl Board {
         } else {
             "Choose calendars to display. Only your selection is saved."
         };
-        body = body.child(status);
+        body = body.child(ui::readable(div(), "calendar-status", status));
         if c.error.is_some() {
             body = body.child(self.action("Retry", p, cx, |b, _, cx| {
                 b.connect_calendars(b.calendar_reader.apple, cx)
@@ -849,7 +852,8 @@ impl Board {
             .text_detail()
             .child(header);
         if let Some(error) = &c.error {
-            controls = controls.child(div().text_color(p.accent).child(error.clone()));
+            let line = div().text_color(p.accent);
+            controls = controls.child(ui::readable(line, "agenda-calendar-error", error.clone()));
         }
         if missing > 0 {
             let message = if missing == 1 {
@@ -857,7 +861,8 @@ impl Board {
             } else {
                 format!("{missing} selected calendars are unavailable.")
             };
-            controls = controls.child(div().text_color(p.accent).child(message));
+            let line = div().text_color(p.accent);
+            controls = controls.child(ui::readable(line, "calendars-missing", message));
         }
         if c.expanded && can_filter {
             let sources = c.sources().iter().filter(|s| c.selected.contains(&s.id));

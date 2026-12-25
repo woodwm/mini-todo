@@ -1,5 +1,20 @@
 use super::*;
 
+/// Text that a screen reader can reach. Plain text children have no
+/// accessibility node, and a label node is read from its value.
+pub(super) fn readable(
+    el: Div,
+    id: impl Into<ElementId>,
+    text: impl Into<SharedString>,
+) -> Stateful<Div> {
+    let text = text.into();
+    el.id(id)
+        .role(Role::Label)
+        .aria_label(text.clone())
+        .aria_value(text.clone())
+        .child(text)
+}
+
 // Shared focus treatment uses an inset colour change without shifting layout.
 pub(super) fn keyboard_control(control: Stateful<Div>, p: Palette) -> Stateful<Div> {
     control.tab_index(0).focus_visible(move |s| {
@@ -137,6 +152,7 @@ pub(super) fn task_title(item: &Item, p: Palette) -> Div {
             .id(("priority", id as u64))
             .role(Role::Label)
             .aria_label("Priority")
+            .aria_value("Priority")
             .debug_selector(|| "task-priority".into())
             .flex_shrink_0()
             .pt(px(3.))

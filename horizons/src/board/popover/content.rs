@@ -62,7 +62,11 @@ impl Board {
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
         content
-            .child(format!("Move {} tasks to Trash?", self.selection.ids.len()))
+            .child(ui::readable(
+                div(),
+                "confirm-title",
+                format!("Move {} tasks to Trash?", self.selection.ids.len()),
+            ))
             .child(self.dialog_actions(
                 ui::danger("batch-delete", "Move to Trash", p).on_click(
                     cx.listener(|b, _, _, cx| b.batch(|i| Some(Change::Delete(i.id)), cx)),

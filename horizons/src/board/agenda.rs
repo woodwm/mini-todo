@@ -149,24 +149,23 @@ impl Board {
                     .map(|(index, _)| Some(index)),
             );
             let empty = rows.len() == 1; // Only the heading remains.
-            let list = self.task_rows(rows, p, cx, move |_, _, _| {
-                let title = div()
-                    .serif()
-.text_display()
-                    .mb_3()
-                    .child("Completed tasks");
-                div()
-                    .pt_6()
-                    .flex()
-                    .flex_col()
-                    .child(title)
-                    .when(empty, |s| {
-                        s.child(div().text_color(p.muted).rounded_lg().bg(p.wash).p_4().mt_3().child(
+            let list =
+                self.task_rows(rows, p, cx, move |_, _, _| {
+                    let title = div().serif().text_display().mb_3().child("Completed tasks");
+                    div()
+                        .pt_6()
+                        .flex()
+                        .flex_col()
+                        .child(title)
+                        .when(empty, |s| {
+                            s.child(ui::readable(
+                            div().text_color(p.muted).rounded_lg().bg(p.wash).p_4().mt_3(),
+                            "completed-empty",
                             "Completed tasks will appear here. Click a checkmark to reopen one.",
                         ))
-                    })
-                    .into_any_element()
-            });
+                        })
+                        .into_any_element()
+                });
             return div()
                 .id("daily-Completed")
                 .flex()
@@ -215,7 +214,11 @@ impl Board {
                         .p_4()
                         .mt_3()
                         .text_color(p.muted)
-                        .child("Nothing scheduled after today. Add a task or set a future deadline.")
+                        .child(ui::readable(
+                            div(),
+                            "agenda-empty",
+                            "Nothing scheduled after today. Add a task or set a future deadline.",
+                        ))
                         .when(page==Page::Agenda,|s|s.child(div().mt_2().flex().child(self.action("Add for tomorrow",p,cx,move|b,w,cx| {
                             b.add_at(Placement::new(Horizon::Today,today+Duration::days(1)),point(px(240.),px(100.)),w,cx)
                         }).anchor_source(&self.editors.anchors, "add-tomorrow", Hang::Control).text_color(p.accent)))),

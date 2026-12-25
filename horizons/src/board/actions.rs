@@ -60,7 +60,8 @@ impl Board {
                 )
                 .child(ui::field(field, self.busy(), p))
                 .when_some(self.error.clone(), |s, e| {
-                    s.child(div().text_detail().text_color(p.accent).child(e))
+                    let line = div().text_detail().text_color(p.accent);
+                    s.child(ui::readable(line, "rename-error", e))
                 })
                 .child(
                     self.dialog_actions(
@@ -146,8 +147,16 @@ impl Board {
             .flex()
             .flex_col()
             .gap_2()
-            .child(div().font_weight(FontWeight::SEMIBOLD).child(title))
-            .child(div().text_body().text_color(p.muted).child(detail))
+            .child(ui::readable(
+                div().font_weight(FontWeight::SEMIBOLD),
+                "confirm-title",
+                title,
+            ))
+            .child(ui::readable(
+                div().text_body().text_color(p.muted),
+                "confirm-detail",
+                detail,
+            ))
             .child(self.dialog_actions(action, p, cx))
     }
 

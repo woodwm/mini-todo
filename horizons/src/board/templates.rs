@@ -618,6 +618,9 @@ impl Board {
                         s.child(
                             div()
                                 .id("board-chooser-error")
+                                .role(Role::Label)
+                                .aria_label(e.clone())
+                                .aria_value(e.clone())
                                 .max_h(px(40.))
                                 .overflow_y_scroll()
                                 .text_color(p.accent)

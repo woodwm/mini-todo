@@ -592,6 +592,7 @@ impl Board {
         let card = div()
             .id(("block", id as u64))
             .role(Role::Button)
+            .aria_description(self.description(item))
             .debug_selector(|| "hour-task".into())
             .size_full()
             .overflow_hidden()

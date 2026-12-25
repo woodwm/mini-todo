@@ -398,7 +398,9 @@ impl Board {
                         .child(format!("Ctrl+Shift+Return · {label}")),
                 )
             })
-            .when_some(self.error.clone(), |s, e| s.child(e))
+            .when_some(self.error.clone(), |s, e| {
+                s.child(ui::readable(div(), "draft-error", e))
+            })
             .child(
                 div()
                     .id("draft-list")

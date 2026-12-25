@@ -557,8 +557,10 @@ impl Board {
             .child(self.notes_view(item.id, d, false, p, cx))
             .children(self.tag_controls(d, p, cx))
             .when_some(self.error.clone(), |s, message| {
-                s.child(div().text_detail().text_color(p.accent).child(message))
-                    .when(self.details_changed(cx) && !d.session.is_saving(), |s| {
+                let line = div().text_detail().text_color(p.accent);
+                s.child(ui::readable(line, "details-error", message)).when(
+                    self.details_changed(cx) && !d.session.is_saving(),
+                    |s| {
                         s.child(
                             div()
                                 .flex()
@@ -588,7 +590,8 @@ impl Board {
                                     },
                                 )),
                         )
-                    })
+                    },
+                )
             })
     }
 
@@ -746,7 +749,8 @@ impl Board {
                     }),
             )
             .when_some(self.error.clone(), |s, message| {
-                s.child(div().text_detail().text_color(p.accent).child(message))
+                let line = div().text_detail().text_color(p.accent);
+                s.child(ui::readable(line, "document-error", message))
             })
             .child(self.action(
                 if show { "Hide details" } else { "Details" },

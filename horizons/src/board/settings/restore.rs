@@ -26,13 +26,17 @@ impl Board {
             .flex()
             .flex_col()
             .gap_3()
-            .child(
-                div()
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .child("Restore this backup?"),
-            )
-            .child(backup_label(&path))
-            .child(div().text_body().text_color(p.muted).child(warning))
+            .child(ui::readable(
+                div().font_weight(FontWeight::SEMIBOLD),
+                "confirm-title",
+                "Restore this backup?",
+            ))
+            .child(ui::readable(div(), "confirm-backup", backup_label(&path)))
+            .child(ui::readable(
+                div().text_body().text_color(p.muted),
+                "confirm-detail",
+                warning,
+            ))
             .child(
                 self.dialog_actions(
                     ui::danger("restore-backup", "Restore backup", p).on_click(
