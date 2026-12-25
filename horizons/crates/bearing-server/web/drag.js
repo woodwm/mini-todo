@@ -1,10 +1,11 @@
 // Dragging tasks to another place. A mouse drags at once. A finger holds a task
 // first, because moving it scrolls the page. Alt with the up or down arrow does
 // the same from the keyboard. An item with fields in it has a data-grip instead:
-// only that part drags it, at once, and there the arrows need no Alt.
+// only that part drags it, at once, and there the arrows need no Alt. Screen
+// readers also find "Move up" and "Move down" buttons that are never shown.
 //
 // The browser's own dragging does not work by touch, so this follows the pointer.
-import { $ } from "./ui.js";
+import { $, button, say } from "./ui.js";
 
 const HOLD = 350; // Milliseconds. Phones open their own menu after 500.
 const SLACK = 6; // Pixels that a press may wander.
@@ -31,6 +32,17 @@ export function dropped(others, item, y) {
   return order;
 }
 
+/** The list with the items of `order` in the places that they held in `shown`. */
+export function slotted(shown, order) {
+  const moving = new Set(order);
+  let next = 0;
+  return shown.map((id) => (moving.has(id) ? order[next++] : id));
+}
+
+/** What to say once `id` is where `order` has it. `where` names a new column. */
+export const placed = (title, order, id, where = "") =>
+  `Moved “${title}” to ${where && `${where}, `}${order.indexOf(id) + 1} of ${order.length}`;
+
 let press = null; // { id, item, rules, x, y, timer, pointer }
 let drag = null; // A press that became a drag also has { ghost, targets, goal }
 let missed = null;
@@ -49,7 +61,7 @@ function rulesFor(item) {
 function held(target) {
   const item = target.closest?.("[data-drag]");
   const grip = item?.querySelector("[data-grip]");
-  if (!item || (grip && !grip.contains(target))) return {};
+  if (!item || (grip && !grip.contains(target) && !target.dataset?.move)) return {};
   return { item, grip, rules: rulesFor(item) };
 }
 const nodeOf = (zone, id) => [...zone.querySelectorAll("[data-drag]")].find((node) => node.dataset.drag === id);
@@ -157,18 +169,70 @@ function end(keep) {
   again?.();
 }
 
+/** Move an item one place up or down among those it can change places with. */
+function nudge(item, by) {
+  const rules = rulesFor(item);
+  const id = item.dataset.drag;
+  const target = rules?.targets(id).find(({ ids }) => ids.includes(id));
+  if (!target) return;
+  const to = target.ids.indexOf(id) + by;
+  if (!(to in target.ids)) {
+    say(by < 0 ? "Already first" : "Already last");
+    return;
+  }
+  const order = [...target.ids];
+  order.splice(to, 0, ...order.splice(to - by, 1));
+  rules.drop(id, target.key, order);
+}
+
+/** "Move up" and "Move down" for screen readers. Tab passes them by. */
+export function movers(id, title) {
+  const nodes = [-1, 1].map((by) => {
+    const node = button("hidden-label", "", () => nudge(node.closest("[data-drag]"), by));
+    node.tabIndex = -1;
+    node.dataset.move = by;
+    node.dataset.key = `${by < 0 ? "up" : "down"} ${id}`;
+    return node;
+  });
+  nameMovers(nodes, title);
+  return nodes;
+}
+
+export function nameMovers([up, down], title) {
+  up.textContent = `Move ${title} up`;
+  down.textContent = `Move ${title} down`;
+}
+
+/**
+ * After drawing a list, say which way its items can go. One that has nothing to
+ * change places with gets no buttons.
+ */
+export function markEnds(list) {
+  for (const item of list.querySelectorAll("[data-drag]")) {
+    const id = item.dataset.drag;
+    const ids = rulesFor(item)?.targets(id).find((target) => target.ids.includes(id))?.ids ?? [];
+    for (const node of item.querySelectorAll("[data-move]")) {
+      node.hidden = ids.length < 2;
+      node.setAttribute("aria-disabled", String(ids.at(node.dataset.move < 0 ? 0 : -1) === id));
+    }
+    // Tell of the keys on the part that opens the item.
+    const body = item.querySelector(".body");
+    if (!body) continue;
+    if (ids.length < 2) {
+      body.removeAttribute("aria-describedby");
+      body.removeAttribute("aria-keyshortcuts");
+    } else {
+      body.setAttribute("aria-describedby", "move-keys");
+      body.setAttribute("aria-keyshortcuts", "Alt+ArrowUp Alt+ArrowDown");
+    }
+  }
+}
+
 function step(event) {
   const { item, grip, rules } = held(event.target);
   if (!rules || !(event.altKey || grip)) return;
-  const id = item.dataset.drag;
-  const target = rules.targets(id).find(({ ids }) => ids.includes(id));
-  const at = target?.ids.indexOf(id) ?? -1;
-  const to = at + (event.key === "ArrowUp" ? -1 : 1);
   event.preventDefault();
-  if (at < 0 || !(to in target.ids)) return;
-  const order = [...target.ids];
-  order.splice(to, 0, ...order.splice(at, 1));
-  rules.drop(id, target.key, order);
+  nudge(item, event.key === "ArrowUp" ? -1 : 1);
 }
 
 export function listenForDrags() {
@@ -181,7 +245,7 @@ export function listenForDrags() {
     const { item, grip, rules } = held(event.target);
     clearTimeout(press?.timer);
     press = null;
-    if (!rules) return;
+    if (!rules || event.target.closest("[data-move]")) return;
     press = { id: item.dataset.drag, item, rules, x: event.clientX, y: event.clientY, pointer: event.pointerId, atOnce: Boolean(grip) || event.pointerType === "mouse" };
     if (!press.atOnce) press.timer = setTimeout(begin, HOLD);
   });

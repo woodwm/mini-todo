@@ -1,6 +1,6 @@
 // What the page says about its connection, its unsent edits and its version.
 import { dismiss, isLoaded, connection, refresh, signOut, tick, unsent } from "./store.js";
-import { $, button, element, replace, toast } from "./ui.js";
+import { $, button, element, gist, replace, say, toast } from "./ui.js";
 
 const count = (number) => (number === 1 ? "1 edit" : `${number} edits`);
 
@@ -32,16 +32,24 @@ function problem({ key, sentence, text }) {
 }
 
 let drawn = "";
+let down = false; // Whether it was last said that the server cannot be reached.
 /** Call it whenever the store changed. */
 export function showConnection() {
   const text = news();
   // Setting the same text again would make a screen reader repeat it.
   if ($("notice").dataset.text !== text) {
+    if (text && gist(text) !== gist($("notice").dataset.text ?? "")) say(text);
     $("notice").dataset.text = text;
     $("notice").replaceChildren(text);
     if (update && text === "A new version is ready.") $("notice").append(" ", button("quiet", "Reload", restart));
   }
   $("notice").hidden = !text;
+  const status = connection();
+  if (status === "offline" || status === "failed") down = true;
+  else if (down && status === "ready") {
+    down = false;
+    say("Back online.");
+  }
 
   const { waiting, problems } = unsent();
   if (drawn !== JSON.stringify(problems)) {

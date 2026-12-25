@@ -37,7 +37,7 @@
       </div>
       <div id="tools" class="tools"></div>
     </header>
-    <p id="notice" class="notice" role="status" hidden></p>
+    <p id="notice" class="notice" hidden></p>
     <main id="main"></main>
 
     <nav id="tabs" aria-label="Views">
@@ -69,7 +69,7 @@
     </nav>
 
     <div class="dock">
-      <div id="toast" class="toast" role="status" hidden>
+      <div id="toast" class="toast" hidden>
         <span id="toast-text"></span>
         <button id="toast-undo" class="quiet">Undo</button>
       </div>
@@ -80,6 +80,10 @@
       </form>
     </div>
   </div>
+
+  <!-- What a screen reader is told. It is always here, so that changes are noticed. -->
+  <div id="said" class="hidden-label" role="status"></div>
+  <p id="move-keys" hidden>Alt with the up or down arrow moves it.</p>
 
   <dialog id="sheet" aria-labelledby="sheet-title">
     <h2 id="sheet-title"></h2>

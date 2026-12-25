@@ -3,10 +3,10 @@
 // a card of its own. boardform.js changes boards and their columns.
 import { boardForm, newBoard } from "./boardform.js";
 import { all, inline, named, project, short } from "./model.js";
-import { sortable } from "./drag.js";
+import { markEnds, movers, placed, sortable } from "./drag.js";
 import { period } from "./periods.js";
 import { state } from "./store.js";
-import { $, act, button, checkbox, element, go, icon, iconButton, place as putTask, replace, showCapture } from "./ui.js";
+import { $, act, button, checkbox, element, go, icon, iconButton, keepFocus, place as putTask, replace, showCapture } from "./ui.js";
 
 // COLORS in kanban.rs. Any other index means no colour.
 const COLORS = ["#8492a6", "#b69a6b", "#9c8dad", "#7797a9", "#769989", "#b88376"];
@@ -234,6 +234,7 @@ function one(container, id) {
       move.dataset.key = `move ${card}`;
       node.append(move);
     }
+    node.append(...movers(card, about.title));
     return node;
   }
 
@@ -327,7 +328,7 @@ function one(container, id) {
       return;
     }
 
-    const focused = container.contains(document.activeElement) ? document.activeElement.dataset.key : undefined;
+    const restore = keepFocus(container);
     const { columns: next, steps } = layout(current, all(state()));
     for (const column of columns.keys()) {
       if (!next.some((other) => other.id === column)) columns.delete(column);
@@ -355,6 +356,7 @@ function one(container, id) {
     }
     for (const card of cards.keys()) if (!seen.has(card)) cards.delete(card);
     arrange(scroller, next.map((column) => columns.get(column.id).section));
+    markEnds(scroller);
 
     const labels = JSON.stringify(current.columns.map(({ id: column, name, color }) => [column, name, color]));
     if (labels !== names) {
@@ -375,10 +377,7 @@ function one(container, id) {
     choose(target(current)?.id ?? null);
     // Show a card that was just added with the bar below.
     if (added && dock.contains(document.activeElement)) added.scrollIntoView({ block: "nearest", inline: "nearest" });
-    if (focused !== undefined && document.activeElement?.dataset.key !== focused) {
-      const again = [...container.querySelectorAll("[data-key]")].find((node) => node.dataset.key === focused);
-      (again ?? $("title")).focus({ preventScroll: true });
-    }
+    restore();
   }
 
   return {
