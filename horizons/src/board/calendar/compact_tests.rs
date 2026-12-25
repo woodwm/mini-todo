@@ -191,8 +191,14 @@ fn compact_calendar_keyboard_controls_use_the_selected_date() {
     });
     cx.simulate_resize(size(px(560.), px(680.)));
     draw(cx);
-    // Tab backwards from the footer through the empty day's Add and both goal shortcuts.
-    for (tabs, lane) in [(2, Horizon::Today), (3, Horizon::Week), (4, Horizon::Month)] {
+    // Tab backwards from the footer through the empty day's Add, the week numbers
+    // of the month and both goal shortcuts.
+    let weeks = weeks(day).len();
+    for (tabs, lane) in [
+        (2, Horizon::Today),
+        (weeks + 3, Horizon::Week),
+        (weeks + 4, Horizon::Month),
+    ] {
         cx.update(|w, cx| board.read(cx).focus.clone().focus(w, cx));
         draw(cx);
         for _ in 0..tabs {
