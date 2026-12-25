@@ -301,46 +301,59 @@ impl Board {
         keys.sort_by_cached_key(|key| self.destination(*key));
         let selected = self.drafts.selected;
         let restoring = matches!(self.drafts.review, Some(Review::Restore(_)));
-        let rows =
-            keys.iter()
-                .copied()
-                .enumerate()
-                .map(|(i, key)| {
-                    let label = self.destination(key);
-                    let action = if label.is_some() {
-                        "Resume"
-                    } else {
-                        "Move to Backlog"
-                    };
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap_2()
-                        .p_2()
-                        .when(i == selected, |s| s.bg(p.wash))
-                        .child(
-                            div()
-                                .flex_1()
-                                .min_w_0()
-                                .child(div().truncate().text_color(p.muted).child(
-                                    label.unwrap_or_else(|| "Destination unavailable".into()),
-                                ))
-                                .child(div().truncate().child(self.drafts.pending[&key].clone())),
-                        )
-                        .child(
-                            ui::secondary(("resume-draft", i), action, p)
-                                .text_color(p.accent)
+        let rows = keys
+            .iter()
+            .copied()
+            .enumerate()
+            .map(|(i, key)| {
+                let label = self.destination(key);
+                let action = if label.is_some() {
+                    "Resume"
+                } else {
+                    "Move to Backlog"
+                };
+                let text = self.drafts.pending[&key].clone();
+                let resume = format!("{action}: draft “{text}”");
+                let discard = format!("Discard draft “{text}”");
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .p_2()
+                    .when(i == selected, |s| s.bg(p.wash))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .child(ui::readable(
+                                div().truncate().text_color(p.muted),
+                                ("draft-destination", i),
+                                label.unwrap_or_else(|| "Destination unavailable".into()),
+                            ))
+                            .child(
+                                ui::readable(div().truncate(), ("draft-text", i), text)
+                                    .aria_selected(i == selected),
+                            ),
+                    )
+                    .child(
+                        ui::secondary(("resume-draft", i), action, p)
+                            .aria_label(resume)
+                            .text_color(p.accent)
+                            .on_click(
+                                cx.listener(move |b, _, w, cx| b.resolve_draft(key, false, w, cx)),
+                            ),
+                    )
+                    .when(!restoring, |s| {
+                        s.child(
+                            ui::danger(("discard-draft", i), "Discard", p)
+                                .aria_label(discard)
                                 .on_click(cx.listener(move |b, _, w, cx| {
-                                    b.resolve_draft(key, false, w, cx)
+                                    b.resolve_draft(key, true, w, cx)
                                 })),
                         )
-                        .when(!restoring, |s| {
-                            s.child(ui::danger(("discard-draft", i), "Discard", p).on_click(
-                                cx.listener(move |b, _, w, cx| b.resolve_draft(key, true, w, cx)),
-                            ))
-                        })
-                })
-                .collect::<Vec<_>>();
+                    })
+            })
+            .collect::<Vec<_>>();
         let confirm = match self.drafts.review {
             Some(Review::Restore(_)) => Some("Discard all and restore"),
             Some(Review::Quit) => Some("Discard all and quit"),
@@ -385,18 +398,32 @@ impl Board {
                 cx.stop_propagation();
                 cx.notify();
             }))
-            .child(format!("Unsubmitted drafts ({})", rows.len()))
-            .child(div().text_body().text_color(p.muted).child(if restoring {
-                "↑ ↓ Select · Return Resume · Esc Cancel"
-            } else {
-                "↑ ↓ Select · Return Resume · Delete Discard · Esc Cancel"
-            }))
+            .child(ui::heading(
+                div(),
+                "drafts-heading",
+                format!("Unsubmitted drafts ({})", rows.len()),
+                1,
+            ))
+            .child(ui::spoken(
+                div().text_body().text_color(p.muted),
+                "drafts-help",
+                if restoring {
+                    "Up and Down select, Return resumes, Escape cancels"
+                } else {
+                    "Up and Down select, Return resumes, Delete discards, Escape cancels"
+                },
+                if restoring {
+                    "↑ ↓ Select · Return Resume · Esc Cancel"
+                } else {
+                    "↑ ↓ Select · Return Resume · Delete Discard · Esc Cancel"
+                },
+            ))
             .when_some(confirm, |s, label| {
-                s.child(
-                    div()
-                        .text_body()
-                        .child(format!("Ctrl+Shift+Return · {label}")),
-                )
+                s.child(ui::readable(
+                    div().text_body(),
+                    "drafts-confirm",
+                    format!("Ctrl+Shift+Return · {label}"),
+                ))
             })
             .when_some(self.error.clone(), |s, e| {
                 s.child(ui::readable(div(), "draft-error", e))
@@ -569,4 +596,31 @@ fn compact_review_resumes_and_discards_hidden_draft_by_keyboard() {
     cx.simulate_keystrokes("backspace");
     draw(cx);
     cx.update(|_, cx| assert_eq!(board.read(cx).draft_count(cx), 0));
+}
+
+#[cfg(all(test, debug_assertions, target_os = "macos", feature = "preview"))]
+#[::core::prelude::v1::test]
+fn draft_review_names_each_draft_and_its_buttons() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = Workspace::open(dir.path(), false, today_date()).unwrap();
+    let mut app = TestAppContext::single();
+    app.update(gpui_kit::init);
+    let (board, cx) = app.add_window_view(|w, cx| Board::new(db, vec![], vec![], false, w, cx));
+    cx.simulate_accessibility_activation();
+    cx.update(|w, cx| {
+        board.update(cx, |b, cx| {
+            b.open_inbox(w, cx);
+            b.capture
+                .update(cx, |input, cx| input.set_value("Outline", w, cx));
+            b.navigate_to(Page::Settings, w, cx);
+        })
+    });
+    cx.run_until_parked();
+    cx.update(|w, cx| w.draw(cx).clear(cx));
+    board.update(cx, |b, cx| b.review_drafts(Review::Browse, cx));
+    let heading = ui::node(cx, "Unsubmitted drafts (1)");
+    assert_eq!(heading["role"], "Heading");
+    assert_eq!(ui::node(cx, "Outline")["selected"], true);
+    assert_eq!(ui::node(cx, "Resume: draft “Outline”")["role"], "Button");
+    assert_eq!(ui::node(cx, "Discard draft “Outline”")["role"], "Button");
 }
