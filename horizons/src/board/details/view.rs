@@ -142,6 +142,7 @@ impl Board {
                         .pl(px(1.))
                         .child(
                             gpui_kit::component::input::Editor::new(&live.field)
+                                .aria_label("Notes")
                                 .disabled(self.busy())
                                 .bordered(false)
                                 .appearance(false)
@@ -154,6 +155,7 @@ impl Board {
             container = container.child(
                 div().flex_1().min_h_0().child(
                     Textarea::new(&d.notes)
+                        .aria_label("Notes")
                         .disabled(self.busy())
                         .h(relative(1.)),
                 ),
@@ -341,6 +343,7 @@ impl Board {
                     .when(dirty, |s| {
                         s.child(
                             ui::secondary("apply-inline-deadline", "Apply", p)
+                                .aria_label("Apply deadline")
                                 .debug_selector(|| "apply-inline-deadline".into())
                                 .text_color(p.accent)
                                 .on_click(cx.listener(move |b, _, _, cx| b.apply_inline_deadline(id, cx))),
@@ -398,6 +401,9 @@ impl Board {
                     s.child(
                         div()
                             .id("schedule-summary")
+                            .role(Role::Label)
+                            .aria_label(hours::summary(item.schedule))
+                            .aria_value(hours::summary(item.schedule))
                             .cursor_pointer()
                             .pr(px(30.))
                             .text_right()
@@ -555,7 +561,7 @@ impl Board {
             .child(self.detail_title(item, d, p, cx))
             .child(self.task_properties(item, d, true, p, window, cx))
             .child(self.notes_view(item.id, d, false, p, cx))
-            .children(self.tag_controls(d, p, cx))
+            .children(self.tag_controls(d, p, window, cx))
             .when_some(self.error.clone(), |s, message| {
                 let line = div().text_detail().text_color(p.accent);
                 s.child(ui::readable(line, "details-error", message)).when(
@@ -614,6 +620,9 @@ impl Board {
         let row = |key: &'static str, value: String| {
             div()
                 .id(key)
+                .role(Role::Button)
+                .aria_label(format!("Open {} {value}", key.to_lowercase()))
+                .map(|s| crate::board::date_picker::quiet_focus(s, p))
                 .cursor_pointer()
                 .flex()
                 .flex_col()
@@ -661,7 +670,7 @@ impl Board {
                             .child(label("Tags"))
                             .when(!d.editing_tags, |s| s.child(self.tag_button(d, p, cx))),
                     )
-                    .children(self.tag_controls(d, p, cx)),
+                    .children(self.tag_controls(d, p, window, cx)),
             )
             .child(div().mx_2().h(px(1.)).bg(p.line))
             .when_some(item.parent, |s, parent| {
@@ -700,6 +709,9 @@ impl Board {
                     .child(
                         div()
                             .id(("open-child", cid as u64))
+                            .role(Role::Button)
+                            .aria_label(format!("Open subtask {}", child.title))
+                            .map(|s| ui::keyboard_control(s, p))
                             .flex_1()
                             .min_w_0()
                             .cursor_pointer()
@@ -735,7 +747,10 @@ impl Board {
             .px_3()
             .py_3()
             .text_body()
-            .child(self.action("← Back", p, cx, |b, w, cx| b.leave_document(false, w, cx)))
+            .child(
+                self.action("← Back", p, cx, |b, w, cx| b.leave_document(false, w, cx))
+                    .aria_label("Back"),
+            )
             .child(
                 div()
                     .flex_1()
@@ -770,6 +785,7 @@ impl Board {
                 self.action("•••", p, cx, move |b, w, cx| {
                     b.open(Panel::Menu(id), w.mouse_position(), cx)
                 })
+                .aria_label("More task actions")
                 .debug_selector(|| "document-more".into())
                 .anchor_source(
                     &self.editors.anchors,

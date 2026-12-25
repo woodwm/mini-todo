@@ -175,6 +175,14 @@ impl RenderOnce for DateField {
         let focused = self.field.focus_handle(cx).is_focused(window);
         let value = self.field.read(cx).value();
         let message = help(&value, &self.saved, self.judged || !focused);
+        // The placeholders are examples or the chosen day, not names. Only the
+        // When field is inline.
+        let name = if self.inline { "Date" } else { "Deadline" };
+        let label: SharedString = if message.error {
+            format!("{name}: {}", message.text).into()
+        } else {
+            name.into()
+        };
         let unapplied = !focused && value.as_ref() != self.saved;
         let red = if p.paper.r > 0.5 {
             rgb(0xb42436)
@@ -206,9 +214,7 @@ impl RenderOnce for DateField {
                     .appearance(false)
                     .bordered(false)
                     .disabled(self.busy)
-                    .when(message.error, |s| {
-                        s.aria_label(format!("Date: {}", message.text))
-                    })
+                    .aria_label(label)
                     .when(self.inline, |s| s.h(px(24.)).text_body().text_right()),
             )
     }
