@@ -255,21 +255,26 @@ impl Board {
             )
             .child(
                 ui::secondary("save-report", "Save to file…", p)
+                    .aria_label("Save report to file…")
                     .debug_selector(|| "save-report".into())
                     .bg(p.wash)
                     .on_click(cx.listener(|b, _, _, cx| b.save_problem_report(cx))),
             )
             .child(
                 ui::secondary("open-issue", "Open a GitHub issue ↗", p)
+                    .aria_label("Open a GitHub issue in the browser")
                     .debug_selector(|| "open-issue".into())
                     .on_click(|_, _, cx| cx.open_url(NEW_ISSUE_URL)),
             )
             .child(div().flex_1())
             .child(
                 ui::secondary("close-report", "Close", p)
+                    .aria_label("Close problem report")
                     .debug_selector(|| "close-report".into())
                     .on_click(cx.listener(|b, _, w, cx| b.close_problem_report(w, cx))),
             );
+        let recording_hint = "Keeps up to 50 error codes, crash locations and times in this \
+             profile’s folder. Turning it off deletes them.";
         let page = div()
             .track_focus(&open.focus)
             .on_key_down(cx.listener(Self::problem_report_keys))
@@ -290,8 +295,15 @@ impl Board {
                     .flex()
                     .flex_col()
                     .gap_2()
-                    .child(div().serif().text_heading().child("Report a Problem"))
-                    .child(div().child(
+                    .child(ui::heading(
+                        div().serif().text_heading(),
+                        "report-heading",
+                        "Report a Problem",
+                        1,
+                    ))
+                    .child(ui::readable(
+                        div(),
+                        "report-help",
                         "Bearing does not send this report. Copy or save it, then add it to a \
                          GitHub issue if you like. Issues are public.",
                     ))
@@ -304,16 +316,17 @@ impl Board {
                                     recording,
                                     p,
                                 )
+                                .aria_description(recording_hint)
                                 .on_click(
                                     cx.listener(|b, _, w, cx| b.toggle_error_recording(w, cx)),
                                 ),
                             ),
                         )
                         .child(
-                            div().text_detail().text_color(p.muted).child(
-                                "Keeps up to 50 error codes, crash locations and times in this \
-                             profile’s folder. Turning it off deletes them.",
-                            ),
+                            div()
+                                .text_detail()
+                                .text_color(p.muted)
+                                .child(recording_hint),
                         )
                     })
                     .child(
@@ -324,6 +337,7 @@ impl Board {
                                 ui::keyboard_control(el, p)
                                     .focus_visible(move |s| s.border_color(p.accent))
                             })
+                            .role(Role::Group)
                             .aria_label("Report text")
                             .track_scroll(&open.scroll)
                             .flex_1()
@@ -335,10 +349,11 @@ impl Board {
                             .rounded_md()
                             .bg(p.wash)
                             .text_detail()
-                            .child(open.text.clone()),
+                            .child(ui::readable(div(), "report-body", open.text.clone())),
                     )
                     .when_some(open.message, |s, message| {
-                        s.child(div().text_color(p.accent).child(message))
+                        let line = div().text_color(p.accent);
+                        s.child(ui::readable(line, "report-message", message).role(Role::Status))
                     })
                     .child(actions),
             );
