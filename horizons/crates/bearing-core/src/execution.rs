@@ -173,13 +173,6 @@ pub(crate) fn should_apply(tx: &Transaction<'_>, change: &Change) -> Result<bool
             if !matches!(place.lane, Horizon::Week | Horizon::Month) {
                 return Err(Error::InvalidQuery);
             }
-            // Old snapshots don't have the table until the first note is saved.
-            if !tx
-                .prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='period_notes'")?
-                .exists([])?
-            {
-                return Ok(!text.trim().is_empty());
-            }
             let previous = tx
                 .query_row(
                     "SELECT note FROM period_notes WHERE lane=?1 AND start=?2",
