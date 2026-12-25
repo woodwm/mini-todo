@@ -80,7 +80,8 @@ test("longer levels hold their own period, finished goals included", () => {
 
 test("a task is not offered the period it is in", () => {
   const levels = (places) => places.map(({ level, start }) => `${level} ${start}`);
-  assert.deepEqual(levels(destinations(task("a", "week", "2026-12-21"), today)), ["month 2026-12-01", "year 2026-01-01", "lifetime null"]);
+  assert.deepEqual(levels(destinations(task("a", "week", "2026-12-21"), today)), ["week 2026-12-28", "month 2026-12-01", "year 2026-01-01", "lifetime null"]);
+  assert.equal(levels(destinations(task("a", "day", today), today))[0], "week 2026-12-21");
   // An earlier week can be brought forward, also to a week that is on show.
   assert.deepEqual(
     levels(destinations(task("a", "week", "2026-12-14"), today, { week: "2026-12-28" })).slice(0, 2),

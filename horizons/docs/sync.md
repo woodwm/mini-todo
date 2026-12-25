@@ -26,7 +26,9 @@ Anyone with the key can read and change the whole planner. The server stores the
 
 ## Use it from a phone
 
-Open the server’s address in a browser and enter the key. The page shows one day or the Backlog. You can add tasks, complete them and move them to another day, and undo what you just did. Edits reach each desktop at its next sync.
+Open the server’s address in a browser and enter the key. The page has a view for one day, the Backlog, Horizons, a month, your boards and search, and works in a narrow or a wide window. You can add tasks, complete them, move them and undo what you just did. Select a task to edit its title, notes, dates, time, repetition, board, tags and subtasks. Edits reach each desktop at its next sync.
+
+Use the desktop to delete tasks, to reorder them, and to add or change boards and columns. The page does not show calendar events, templates or period notes.
 
 After you have signed in once, the page also opens and works without a connection. It shows the planner as it last was, with today’s date, and keeps your edits in the browser until the server can be reached. A line at the top says how many are waiting. They are sent in order when the page is open and the server answers, however long that takes. An edit that no longer fits, for example because the task was deleted elsewhere, is shown at the top with its text until you dismiss it.
 

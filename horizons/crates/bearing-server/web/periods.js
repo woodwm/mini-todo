@@ -66,11 +66,12 @@ export function shiftMonths(day, months) {
   return shift(first, Math.min(Number(day.slice(8)), length) - 1);
 }
 
-/** The other periods a task can move to: the current ones, and those on show. */
+/** The other periods a task can move to: the current ones, the next of its own kind, and those on show. */
 export function destinations(task, today, shown = {}) {
   return LEVELS.slice(1).flatMap((level) => {
     const current = startOf(level, today);
-    return [...new Set([current, shown[level] ?? current])]
+    const next = task.horizon === level ? step(level, current, 1) : current;
+    return [...new Set([current, next, shown[level] ?? current])]
       .filter((start) => task.horizon !== level || task.period_start !== start)
       .map((start) => ({ level, start }));
   });
