@@ -25,9 +25,41 @@ impl Board {
             .role(Role::Button)
             .aria_label(item.title.clone())
             .aria_description(self.description(item))
+            .when_some(self.task_keys(item), |el, keys| el.aria_keyshortcuts(keys))
             .on_key_down(
                 cx.listener(move |b, e: &KeyDownEvent, w, cx| b.task_shortcut(id, e, w, cx)),
             )
+    }
+
+    /// Whether Alt+Up and Alt+Down move this task, where it can also be dragged.
+    pub(super) fn can_reorder(&self, item: &Item) -> bool {
+        matches!(
+            self.page,
+            Page::Agenda | Page::Inbox | Page::Project(_) | Page::Horizons
+        ) && self.reorder_group(item, item)
+    }
+
+    /// The keys that work on a task's row or card. Those in a popover take none.
+    pub(super) fn task_keys(&self, item: &Item) -> Option<String> {
+        if self.editors.panel.is_some() {
+            return None;
+        }
+        let mut keys = vec![];
+        if self.can_reorder(item) {
+            keys.push("Alt+ArrowUp Alt+ArrowDown");
+        }
+        keys.extend(["M", "S", "P"]);
+        if item
+            .project
+            .is_some_and(|id| self.projects.iter().any(|b| b.id == id))
+        {
+            keys.push("C");
+        }
+        // Only in a list does Space complete the row itself.
+        if self.list_page() {
+            keys.push("Space");
+        }
+        Some(keys.join(" "))
     }
 
     /// What a task's row or card shows besides its title.
@@ -68,6 +100,10 @@ impl Board {
         let (done, total) = item.progress;
         if total > 0 {
             parts.push(subtask_progress(done, total));
+        }
+        // Screen readers are not given the key shortcuts, so say how to reorder.
+        if self.editors.panel.is_none() && self.can_reorder(item) {
+            parts.push("Alt+Up or Alt+Down reorders".into());
         }
         parts.join(". ")
     }
@@ -312,14 +348,18 @@ impl Board {
                         )
                     })
                     .when_some(parent, |s, parent| {
+                        let name = self.item(parent).title.clone();
                         let link = div()
                             .text_detail()
                             .text_color(p.accent)
                             .truncate()
-                            .child(format!("↗ {}", self.item(parent).title));
+                            .child(format!("↗ {name}"));
                         s.child(match cx {
                             Some(cx) => link
                                 .id(("goal", id as u64))
+                                .role(Role::Button)
+                                .map(|el| ui::keyboard_control(el, p))
+                                .aria_label(format!("Open {name}"))
                                 .on_click(cx.listener(move |b, e: &ClickEvent, _, cx| {
                                     cx.stop_propagation();
                                     b.open(Panel::Inspect(parent, None), e.position(), cx)
@@ -411,6 +451,19 @@ impl Board {
         items
     }
 
+    /// How many tasks from past periods a lane offers to review.
+    pub(super) fn earlier_waiting(&self, lane: Horizon) -> usize {
+        let today = today_date();
+        let shown = lane.start(self.periods[lane as usize]) == lane.start(today);
+        if lane == Horizon::Today || !shown {
+            return 0;
+        }
+        self.items
+            .iter()
+            .filter(|i| i.lane == lane && !i.done && i.period < lane.start(today))
+            .count()
+    }
+
     pub(super) fn lane(
         &self,
         lane: Horizon,
@@ -428,11 +481,7 @@ impl Board {
             .any(|unit| self.has_note(Placement::new(unit, self.periods[unit as usize])));
         let current_day = today && date == today_date();
         let items = self.lane_items(lane);
-        let earlier = self
-            .items
-            .iter()
-            .filter(|i| i.lane == lane && !i.done && i.period < lane.start(today_date()))
-            .count();
+        let earlier = self.earlier_waiting(lane);
         // Overdue tasks leave Today overnight, so say when some are waiting.
         let backlog = current_day
             .then(|| self.backlog())
@@ -578,36 +627,33 @@ impl Board {
                             .min_h_0()
                             .overflow_y_scroll()
                             .track_scroll(&scroll)
-                            .when(
-                                !today
-                                    && earlier > 0
-                                    && lane.start(date) == lane.start(today_date()),
-                                |s| {
-                                    s.child(
-                                        div()
-                                            .id(("earlier", lane as usize))
-                                            .text_detail()
-                                            .text_color(p.accent)
-                                            .cursor_pointer()
-                                            .p_2()
-                                            .child(format!("Review earlier ({earlier})"))
-                                            .anchor_source(
-                                                &self.editors.anchors,
-                                                ("earlier", lane as usize),
-                                                Hang::Control,
-                                            )
-                                            .on_click(cx.listener(
-                                                move |this, e: &ClickEvent, _, cx| {
-                                                    this.open(
-                                                        Panel::Earlier(lane),
-                                                        e.position(),
-                                                        cx,
-                                                    )
-                                                },
-                                            )),
-                                    )
-                                },
-                            )
+                            .when(earlier > 0, |s| {
+                                s.child(
+                                    div()
+                                        .id(("earlier", lane as usize))
+                                        .role(Role::Button)
+                                        .map(|el| ui::keyboard_control(el, p))
+                                        .aria_label(format!(
+                                            "Review earlier ({earlier}) in {}",
+                                            calendar::name(lane)
+                                        ))
+                                        .text_detail()
+                                        .text_color(p.accent)
+                                        .cursor_pointer()
+                                        .p_2()
+                                        .child(format!("Review earlier ({earlier})"))
+                                        .anchor_source(
+                                            &self.editors.anchors,
+                                            ("earlier", lane as usize),
+                                            Hang::Control,
+                                        )
+                                        .on_click(cx.listener(
+                                            move |this, e: &ClickEvent, _, cx| {
+                                                this.open(Panel::Earlier(lane), e.position(), cx)
+                                            },
+                                        )),
+                                )
+                            })
                             .children(
                                 items
                                     .into_iter()

@@ -266,6 +266,7 @@ impl Board {
                             cx,
                         )
                     })
+                    .aria_label("Add column")
                     .anchor_source(&self.editors.anchors, "add-column", Hang::Control)
                     .text_color(p.accent),
                 )
@@ -337,6 +338,7 @@ impl Board {
             .flex_1()
             .min_h_0()
             .overflow_y_scroll()
+            .track_scroll(&self.selection.list)
             .when(total == 0, |s| {
                 s.child(div().py_3().text_color(p.muted).child(
                     "Add your first task above. It stays on this board until you schedule it.",
@@ -381,7 +383,12 @@ impl Board {
                                     .when(aligned && at > 0, |s| {
                                         s.border_t_1().border_color(p.wash)
                                     })
-                                    .child(self.tracked_row(i, p, cx))
+                                    .child(
+                                        self.tracked_row(i, p, cx)
+                                            .when(self.selection.show.get() == Some(i.id), |s| {
+                                                s.child(self.selection.list_marker())
+                                            }),
+                                    )
                             }))
                     }),
             );

@@ -18,13 +18,18 @@ pub(super) const OPTIONS: u8 = 5;
 /// The Add button of a column or lane, where focus goes when it is emptied.
 pub(super) const ADD: u8 = 6;
 
+/// The key of the Add button of a page, which has no column or lane.
+pub(super) const PAGE: i64 = -1;
+
 /// Where a focused control was last drawn.
 #[derive(Clone, Copy)]
 pub(super) struct Anchor {
     id: i64,
     control: u8,
-    /// The column, lane or group around it, and its place there.
+    /// The column, lane or group around it, that group's place on the page,
+    /// and the control's place in the group.
     group: i64,
+    order: usize,
     at: usize,
 }
 
@@ -171,6 +176,8 @@ impl Board {
                     None => self.editors.focus.new_task(cx),
                 }
             }
+            // A board's List, once all its groups are empty.
+            Page::Project(_) => self.row_handle(PAGE, ADD, cx),
             _ => self.editors.focus.new_task(cx),
         }
     }
@@ -180,12 +187,56 @@ impl Board {
     }
 
     /// Focuses a row's control, scrolling to it if it is out of sight.
-    pub(super) fn focus_row(&mut self, id: i64, control: u8, w: &mut Window, cx: &mut App) {
+    pub(super) fn focus_row(
+        &mut self,
+        id: i64,
+        control: u8,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let handle = self.row_handle(id, control, cx);
         handle.focus(w, cx);
         // It may not have been drawn yet.
         self.selection.revealing = Some(handle);
         self.selection.reveal.set(Some(id));
+        // The mouse does not scroll boards or Horizons this way.
+        if w.last_input_was_keyboard() {
+            self.show_row(id, control, w, cx);
+        }
+    }
+
+    /// Scrolls a board or Horizons to a row or column button. Backlog, Agenda
+    /// and Completed need only `selection.reveal`.
+    fn show_row(&mut self, id: i64, control: u8, w: &mut Window, cx: &mut Context<Self>) {
+        let groups = self.focus_groups(control);
+        let found = groups.iter().enumerate().find_map(|(order, (key, ids))| {
+            Some((order, *key, ids.iter().position(|i| *i == id)?))
+        });
+        let Some((order, key, at)) = found else {
+            return;
+        };
+        match self.page {
+            Page::Horizons => {
+                let lane = Horizon::BOARD[order];
+                self.horizon_scroll.scroll_to_item(order);
+                // The link to earlier tasks sits above the rows.
+                let above = usize::from(self.earlier_waiting(lane) > 0);
+                self.selection.lanes[lane as usize].scroll_to_item(above + at);
+            }
+            // The row's own marker scrolls, being nested in its group.
+            Page::Project(board) if self.lists.contains(&board) => {
+                self.selection.show.set(Some(id))
+            }
+            Page::Project(_) if control == OPTIONS => self.selection.scroll.scroll_to_item(at),
+            Page::Project(_) => {
+                self.selection.scroll.scroll_to_item(order);
+                let mut columns = self.selection.columns.borrow_mut();
+                columns.entry(key).or_default().scroll_to_item(at);
+            }
+            _ => return,
+        }
+        // The scroll bar and lane underline were drawn from the old offset.
+        cx.defer_in(w, |_, _, cx| cx.notify());
     }
 
     /// Called before each draw.
@@ -325,23 +376,42 @@ impl Board {
         let was = anchor.filter(|a| (a.id, a.control) == (id, control));
         let found = groups
             .iter()
-            .filter(|(key, _)| was.is_none_or(|a| a.group == *key))
-            .find_map(|(key, ids)| Some((*key, ids.iter().position(|i| *i == id)?)));
-        if let Some((group, at)) = found {
+            .enumerate()
+            .filter(|(_, (key, _))| was.is_none_or(|a| a.group == *key))
+            .find_map(|(order, (key, ids))| {
+                Some((order, *key, ids.iter().position(|i| *i == id)?))
+            });
+        if let Some((order, group, at)) = found {
             // Focus back on the board means the user left it.
             self.selection.anchor = row.map(|_| Anchor {
                 id,
                 control,
                 group,
+                order,
                 at,
             });
+            // Follow a row that the keyboard has reordered.
+            if row.is_some() && was.is_some_and(|a| a.at != at) && w.last_input_was_keyboard() {
+                self.show_row(id, control, w, cx);
+            }
             return;
         }
         let Some(was) = was else { return };
         let ids = groups.iter().find(|(key, _)| *key == was.group);
         let ids = ids.map_or(&[][..], |(_, ids)| ids);
         let at = was.at.min(ids.len().saturating_sub(1));
-        let Some(&next) = ids.get(at) else {
+        let listed = matches!(self.page, Page::Project(b) if self.lists.contains(&b));
+        let next = match ids.get(at) {
+            Some(&next) => Some((was.order, was.group, at, next)),
+            // A board's List goes on to the nearest group, the later one first.
+            None if listed => groups
+                .iter()
+                .enumerate()
+                .filter_map(|(order, (key, ids))| Some((order, *key, 0, *ids.first()?)))
+                .min_by_key(|g| (g.0.abs_diff(was.order), g.0 < was.order)),
+            None => None,
+        };
+        let Some((order, group, at, next)) = next else {
             let fallback = self.group_fallback(was.group, cx);
             self.return_to(fallback, w, cx);
             return;
@@ -355,7 +425,8 @@ impl Board {
         self.selection.anchor = Some(Anchor {
             id: next,
             control,
-            group: was.group,
+            group,
+            order,
             at,
         });
     }

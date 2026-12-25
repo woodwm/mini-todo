@@ -343,18 +343,22 @@ impl Board {
                                 }))
                         })),
                 )
-                .child(self.action(
-                    if columns[index].color == NO_COLOR {
-                        "✓ No colour"
-                    } else {
-                        "No colour"
-                    },
-                    p,
-                    cx,
-                    move |this, _, cx| {
-                        this.update_column(id, col, cx, |cols, k| cols[k].color = NO_COLOR)
-                    },
-                ))
+                .child(
+                    self.action(
+                        if columns[index].color == NO_COLOR {
+                            "✓ No colour"
+                        } else {
+                            "No colour"
+                        },
+                        p,
+                        cx,
+                        move |this, _, cx| {
+                            this.update_column(id, col, cx, |cols, k| cols[k].color = NO_COLOR)
+                        },
+                    )
+                    .aria_label("No colour")
+                    .aria_selected(columns[index].color == NO_COLOR),
+                )
                 .child(self.action("Rename column", p, cx, move |this, w, cx| {
                     this.edit_field(Field::ColumnName(id, Some(col)), this.position, w, cx)
                 }))
@@ -522,6 +526,7 @@ impl Board {
             .tick(item, p, cx)
             .track_focus(&self.row_handle(id, focus::TICK, cx));
         self.card_face(item, cards.preview(id), tick, p)
+            .when_some(self.task_keys(item), |s, keys| s.aria_keyshortcuts(keys))
             .relative()
             .child(Self::measure_drag_row(id, &layout, false, cx))
             .tab_index(0)

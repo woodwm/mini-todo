@@ -34,6 +34,9 @@ pub(super) struct Selection {
     /// A row control that was focused before being drawn.
     pub revealing: Option<FocusHandle>,
     pub reveal: Rc<Cell<Option<i64>>>,
+    /// The task list of a board's List, and the row to scroll to there.
+    pub list: ScrollHandle,
+    pub show: Rc<Cell<Option<i64>>>,
 }
 // Retain identities and layout only. Renderers borrow current tasks by
 // position, without keeping notes, editors or stale task copies alive.
@@ -72,32 +75,40 @@ impl TaskRows {
     }
 }
 
+/// An invisible cover for a row that scrolls it into sight, once.
+fn scroll_into(scroll: ScrollHandle, wanted: Rc<Cell<Option<i64>>>) -> impl IntoElement {
+    canvas(
+        move |bounds, _, _| bounds,
+        move |_, bounds, w, _| {
+            if wanted.take().is_none() {
+                return;
+            }
+            let view = scroll.bounds();
+            let dy = if bounds.top() < view.top() {
+                view.top() - bounds.top()
+            } else {
+                (view.bottom() - bounds.bottom()).min(px(0.))
+            };
+            if dy != px(0.) {
+                let mut offset = scroll.offset();
+                offset.y += dy;
+                scroll.set_offset(offset);
+                // `refresh` does nothing while drawing.
+                w.request_animation_frame();
+            }
+        },
+    )
+    .absolute()
+    .inset_0()
+}
+
 impl Selection {
     pub fn marker(&self) -> impl IntoElement + use<> {
-        let scroll = self.scroll.clone();
-        let reveal = self.reveal.clone();
-        canvas(
-            move |bounds, _, _| bounds,
-            move |_, bounds, w, _| {
-                if reveal.take().is_none() {
-                    return;
-                }
-                let view = scroll.bounds();
-                let dy = if bounds.top() < view.top() {
-                    view.top() - bounds.top()
-                } else {
-                    (view.bottom() - bounds.bottom()).min(px(0.))
-                };
-                if dy != px(0.) {
-                    let mut offset = scroll.offset();
-                    offset.y += dy;
-                    scroll.set_offset(offset);
-                    w.refresh();
-                }
-            },
-        )
-        .absolute()
-        .inset_0()
+        scroll_into(self.scroll.clone(), self.reveal.clone())
+    }
+
+    pub fn list_marker(&self) -> impl IntoElement + use<> {
+        scroll_into(self.list.clone(), self.show.clone())
     }
 }
 impl Board {

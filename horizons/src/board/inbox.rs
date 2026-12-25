@@ -64,6 +64,10 @@ impl Board {
                     .bg(p.wash)
                     .text_color(p.accent)
                     .font_weight(FontWeight::SEMIBOLD)
+                    // Where focus goes when a board's List is emptied.
+                    .when(matches!(self.page, Page::Project(_)), |s| {
+                        s.track_focus(&self.row_handle(focus::PAGE, focus::ADD, cx))
+                    })
                     .on_click(cx.listener(|this, _, _, cx| this.capture_item(cx))),
             )
     }

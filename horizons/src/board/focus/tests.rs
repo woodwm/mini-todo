@@ -568,3 +568,137 @@ fn changing_page_selects_no_task_there() {
         });
     }
 }
+
+/// Adds tasks in Day until the lane is far taller than the window.
+fn fill_day(db: &Workspace, board: Option<(i64, i64)>) {
+    let day = today_date();
+    for n in 0..30 {
+        let change = Change::Create {
+            title: format!("Filler {n}"),
+            place: Placement::new(Horizon::Today, day),
+            parent: None,
+            project: None,
+            schedule: Schedule::default(),
+        };
+        let id = db.commit(change).unwrap().created.unwrap();
+        if let Some((project, column)) = board {
+            db.commit(Change::Assign(id, Some((project, Some(column)))))
+                .unwrap();
+        }
+    }
+}
+
+#[::core::prelude::v1::test]
+fn focus_scrolls_boards_and_horizons_to_the_row() {
+    let root = tempfile::tempdir().unwrap();
+    let (db, project, columns) = one_column_board(root.path());
+    fill_day(&db, Some((project, columns[0].0)));
+    let mut app = TestAppContext::single();
+    let (board, cx) = open(&db, &mut app, Page::Project(project));
+    cx.simulate_resize(size(px(560.), px(500.)));
+    settle(cx);
+
+    let last = group(&board, cx, columns[0].0).pop().unwrap().0;
+    focus_on(&board, cx, last, TASK);
+    cx.update(|_, cx| {
+        let list = board.read(cx).selection.columns.borrow()[&columns[0].0].clone();
+        assert!(list.offset().y < px(0.));
+    });
+    let end = columns.last().unwrap().0;
+    focus_on(&board, cx, end, OPTIONS);
+    cx.update(|_, cx| assert!(board.read(cx).selection.scroll.offset().x < px(0.)));
+
+    cx.update(|_, cx| {
+        board.update(cx, |b, cx| {
+            b.lists.insert(project);
+            cx.notify()
+        })
+    });
+    settle(cx);
+    let last = group(&board, cx, columns[0].0).pop().unwrap().0;
+    focus_on(&board, cx, last, TASK);
+    cx.update(|_, cx| assert!(board.read(cx).selection.list.offset().y < px(0.)));
+
+    cx.update(|_, cx| {
+        board.update(cx, |b, cx| {
+            b.page = Page::Horizons;
+            cx.notify()
+        })
+    });
+    settle(cx);
+    let lane = Horizon::Today as usize;
+    let last = group(&board, cx, lane as i64).pop().unwrap().0;
+    focus_on(&board, cx, last, TASK);
+    cx.update(|_, cx| assert!(board.read(cx).selection.lanes[lane].offset().y < px(0.)));
+}
+
+#[::core::prelude::v1::test]
+fn an_emptied_group_in_a_board_list_goes_to_the_nearest_task() {
+    let root = tempfile::tempdir().unwrap();
+    let (db, project, columns) = one_column_board(root.path());
+    let cards: Vec<i64> = db.load().unwrap().iter().map(|i| i.id).collect();
+    for &id in &cards[1..] {
+        db.commit(Change::Assign(id, Some((project, Some(columns[1].0)))))
+            .unwrap();
+    }
+    let mut app = TestAppContext::single();
+    let (board, cx) = open(&db, &mut app, Page::Project(project));
+    cx.update(|_, cx| {
+        board.update(cx, |b, cx| {
+            b.lists.insert(project);
+            cx.notify()
+        })
+    });
+    settle(cx);
+    let next = group(&board, cx, columns[1].0);
+    focus_on(&board, cx, cards[0], TASK);
+    delete_focused(cx);
+    assert_eq!(label(cx), next[0].1);
+
+    for _ in 0..next.len() {
+        let top = group(&board, cx, columns[1].0)[0].0;
+        focus_on(&board, cx, top, TASK);
+        delete_focused(cx);
+    }
+    assert_eq!(label(cx), "Add");
+}
+
+#[::core::prelude::v1::test]
+fn cards_name_their_keys_and_how_to_reorder() {
+    let root = tempfile::tempdir().unwrap();
+    let (db, project, columns) = one_column_board(root.path());
+    let mut app = TestAppContext::single();
+    let (board, cx) = open(&db, &mut app, Page::Project(project));
+    let cards = group(&board, cx, columns[0].0);
+    let card = cx.update(|_, cx| {
+        let b = board.read(cx);
+        cards.iter().find(|c| !b.item(c.0).done).unwrap().0
+    });
+    focus_on(&board, cx, card, TASK);
+    let node = focused(cx);
+    let description = node["description"].as_str().unwrap();
+    assert!(
+        description.ends_with("Alt+Up or Alt+Down reorders"),
+        "{description}"
+    );
+    cx.update(|_, cx| {
+        let b = board.read(cx);
+        let keys = b.task_keys(b.item(card));
+        assert_eq!(keys.as_deref(), Some("Alt+ArrowUp Alt+ArrowDown M S P C"));
+    });
+}
+
+#[::core::prelude::v1::test]
+fn shortcut_help_reads_row_by_row() {
+    let root = tempfile::tempdir().unwrap();
+    let mut app = TestAppContext::single();
+    let (_, _, cx) = backlog(root.path(), &mut app);
+    press(cx, "down");
+    press(cx, "?");
+    let tree = tree(cx).to_string();
+    for name in ["Toggle completion: Space", "Task lists", "Close"] {
+        assert!(tree.contains(&format!("\"{name}\"")), "{name}");
+    }
+    press(cx, "tab");
+    assert_eq!(label(cx), "Close");
+}
