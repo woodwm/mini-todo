@@ -270,12 +270,14 @@ mod reminder_cards;
 mod reminder_ui;
 mod reminders;
 mod rows;
+mod sync;
 mod ui;
 mod view;
 
 pub struct Board {
     window: AnyWindowHandle,
     operations: operations::Operations,
+    sync: sync::State,
     editors: editors::Editors,
     external: crate::external::Calendar,
     calendar_reader: calendars::Reader,
@@ -429,6 +431,7 @@ impl Board {
         let mut board = Self {
             window: window.window_handle(),
             operations: Default::default(),
+            sync: Default::default(),
             editors: Default::default(),
             external: crate::external::Calendar::with_selection(crate::calendar_preferences::load(
                 demo,

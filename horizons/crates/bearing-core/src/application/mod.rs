@@ -6,6 +6,7 @@ mod tests;
 
 use crate::domain::{Change, Item, Project};
 use crate::store;
+use crate::sync::Received;
 use chrono::{Local, NaiveDate, NaiveDateTime};
 use history::{Pending, Snapshot, Update};
 use mini_todo_core::Database;
@@ -78,6 +79,11 @@ impl Commands {
 
     pub fn clear_history(&mut self) {
         self.history.clear();
+    }
+
+    /// Drop only the entries that a sync made unsafe to undo.
+    pub fn forget(&mut self, received: &Received) {
+        history::forget(&mut self.history, received);
     }
 
     pub fn undo(&self) -> Option<PreparedCommand> {

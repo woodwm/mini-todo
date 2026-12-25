@@ -69,7 +69,11 @@ impl Board {
         self.begin_ipc(write, cx)
     }
 
-    fn begin_ipc(&mut self, write: bool, cx: &mut Context<Self>) -> Result<bool, Refusal> {
+    pub(super) fn begin_ipc(
+        &mut self,
+        write: bool,
+        cx: &mut Context<Self>,
+    ) -> Result<bool, Refusal> {
         if self.operations.recovery().is_some() {
             return Err(Refusal::Recovery);
         }
@@ -102,25 +106,8 @@ impl Board {
         // A rejected, replayed or no-op write leaves local undo intact.
         if let Some(snapshot) = snapshot {
             self.commands.clear_history();
-            self.move_notice = None;
             match snapshot {
-                Ok((items, projects)) => {
-                    self.items = items;
-                    self.reminder_items_changed(cx);
-                    self.projects = projects;
-                    self.ensure_valid_page();
-                    if matches!(self.page, Page::Settings | Page::Trash) {
-                        self.refresh_tools(cx);
-                    }
-                    if !self.selection.ids.is_empty() {
-                        let visible: std::collections::HashSet<_> =
-                            self.list_ids().into_iter().collect();
-                        self.selection.ids.retain(|id| visible.contains(id));
-                    }
-                    if !self.items.is_empty() {
-                        self.guide = false;
-                    }
-                }
+                Ok((items, projects)) => self.adopt(items, projects, cx),
                 // The commit is durable. Block edits against the old view but allow quit.
                 Err(e) => {
                     self.record_problem(Operation::Reload, Some(e.kind()));
@@ -130,6 +117,30 @@ impl Board {
         }
         self.operations.finish();
         cx.notify();
+    }
+
+    /// Show a planner that something other than this window changed.
+    pub(super) fn adopt(
+        &mut self,
+        items: Vec<Item>,
+        projects: Vec<Project>,
+        cx: &mut Context<Self>,
+    ) {
+        self.move_notice = None;
+        self.items = items;
+        self.reminder_items_changed(cx);
+        self.projects = projects;
+        self.ensure_valid_page();
+        if matches!(self.page, Page::Settings | Page::Trash) {
+            self.refresh_tools(cx);
+        }
+        if !self.selection.ids.is_empty() {
+            let visible: std::collections::HashSet<_> = self.list_ids().into_iter().collect();
+            self.selection.ids.retain(|id| visible.contains(id));
+        }
+        if !self.items.is_empty() {
+            self.guide = false;
+        }
     }
 }
 

@@ -31,12 +31,13 @@ pub(crate) enum Operation {
     Calendar,
     CalendarSignIn,
     CommandLine,
+    Sync,
     UpdateCheck,
     UpdateDownload,
 }
 
 impl Operation {
-    const ALL: [Self; 14] = [
+    const ALL: [Self; 15] = [
         Self::Save,
         Self::SaveNote,
         Self::Preference,
@@ -49,6 +50,7 @@ impl Operation {
         Self::Calendar,
         Self::CalendarSignIn,
         Self::CommandLine,
+        Self::Sync,
         Self::UpdateCheck,
         Self::UpdateDownload,
     ];
@@ -67,6 +69,7 @@ impl Operation {
             Self::Calendar => "calendar_failed",
             Self::CalendarSignIn => "calendar_sign_in_failed",
             Self::CommandLine => "command_line_connection_failed",
+            Self::Sync => "sync_failed",
             Self::UpdateCheck => "update_check_failed",
             Self::UpdateDownload => "update_download_failed",
         }

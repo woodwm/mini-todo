@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/bearing-core", "crates/bearing-cli", "crates/bearing-ipc"]
+members = ["crates/bearing-core", "crates/bearing-cli", "crates/bearing-ipc", "crates/bearing-server"]
 resolver = "3"
 
 [package]
@@ -44,6 +44,7 @@ notify-rust = "4"
 [dev-dependencies]
 image = { version = "0.25", default-features = false, features = ["ico"] }
 bearing-core = { path = "crates/bearing-core", features = ["test-support"] }
+bearing-server = { path = "crates/bearing-server" }
 
 [profile.dev]
 debug = "line-tables-only"

@@ -1,13 +1,92 @@
-use crate::domain::{Change, Item, Project};
+use crate::domain::{Change, Item, Placement, Project};
 use crate::store;
+use crate::sync::Received;
 use chrono::{NaiveDate, NaiveDateTime};
 use rusqlite::{Connection, Error, Result, Transaction};
+use std::collections::HashSet;
 
 pub(super) struct Entry {
     pub label: String,
     pub inverse: Change,
     /// Local time the change was made, or last saved for merged text edits.
     pub at: NaiveDateTime,
+}
+
+/// Something an entry would write to.
+#[derive(PartialEq, Eq, Hash)]
+enum Touched {
+    Task(i64),
+    Board(i64),
+    Period(Placement),
+    Order,
+}
+
+/// Undoing an entry must not overwrite what another device changed. An older
+/// entry may rely on a dropped one for the same item, so it goes too.
+pub(super) fn forget(history: &mut Vec<Entry>, received: &Received) {
+    let mut changed: HashSet<_> = received.tasks.iter().copied().map(Touched::Task).collect();
+    changed.extend(received.boards.iter().copied().map(Touched::Board));
+    changed.extend(received.period_notes.iter().copied().map(Touched::Period));
+    if received.reordered {
+        changed.insert(Touched::Order);
+    }
+    let mut kept = Vec::with_capacity(history.len());
+    while let Some(entry) = history.pop() {
+        let mut touched = Vec::new();
+        touch(&entry.inverse, &mut touched);
+        if touched.iter().any(|t| changed.contains(t)) {
+            changed.extend(touched);
+        } else {
+            kept.push(entry);
+        }
+    }
+    kept.reverse();
+    *history = kept;
+}
+
+fn touch(change: &Change, touched: &mut Vec<Touched>) {
+    use Touched::{Board, Order, Period, Task};
+    match change {
+        Change::Batch(changes) => changes.iter().for_each(|c| touch(c, touched)),
+        Change::PeriodNote(place, ..) => touched.push(Period(place.period_start())),
+        Change::Order(ids) => {
+            touched.push(Order);
+            touched.extend(ids.iter().copied().map(Task));
+        }
+        Change::Priority(id, _)
+        | Change::Complete(id, _)
+        | Change::RestoreCompletion(id, _)
+        | Change::Details(id, ..)
+        | Change::Edit(id, ..)
+        | Change::RemoveCreated(id)
+        | Change::Delete(id)
+        | Change::Deadline(id, _) => touched.push(Task(*id)),
+        Change::Restore(id, children) => {
+            touched.push(Task(*id));
+            touched.extend(children.iter().copied().map(Task));
+        }
+        Change::Link(id, parent) => {
+            touched.push(Task(*id));
+            touched.extend(parent.map(Task));
+        }
+        Change::Assign(id, board) => {
+            touched.push(Task(*id));
+            touched.extend(board.map(|(board, _)| Board(board)));
+        }
+        Change::Layout(id, _, tasks) => {
+            touched.push(Board(*id));
+            touched.extend(tasks.iter().map(|(task, _)| Task(*task)));
+        }
+        Change::Project(id, _) | Change::Organise(id, ..) => touched.push(Board(*id)),
+        Change::Start(board, ..) => touched.push(Board(board.id)),
+        Change::UndoStart(id, tasks) => {
+            touched.push(Board(*id));
+            touched.extend(tasks.iter().copied().map(Task));
+        }
+        Change::UndoOccurrence(id, next) => touched.extend([Task(*id), Task(*next)]),
+        // These make new tasks, so no other device can know them yet.
+        Change::Email(..) | Change::Create { .. } => {}
+    }
 }
 
 pub(super) enum Pending {

@@ -30,6 +30,7 @@ Todo changes there.
 | `crates/bearing-core/` | Models, commands and Undo, SQLite storage, recovery. |
 | `crates/bearing-cli/` | Terminal commands. |
 | `crates/bearing-ipc/` | Carries CLI requests to a running desktop. |
+| `crates/bearing-server/` | Experimental [sync](horizons/docs/sync.md) server and its web page for phones (`web/`). Only demo profiles can use it. |
 
 Folders match the module tree. Keep it that way: add a module without `#[path]`, in the folder of
 its parent.

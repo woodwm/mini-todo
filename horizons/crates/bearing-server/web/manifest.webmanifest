@@ -1,0 +1,9 @@
+{
+  "name": "Bearing",
+  "short_name": "Bearing",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#fffefa",
+  "theme_color": "#fffefa",
+  "icons": [{ "src": "/icon.png", "sizes": "1024x1024", "type": "image/png" }]
+}

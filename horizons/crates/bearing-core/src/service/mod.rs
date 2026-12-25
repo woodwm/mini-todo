@@ -22,6 +22,7 @@
 //! ```
 pub mod agenda;
 mod context;
+mod day;
 mod error;
 mod projects;
 pub mod search;
@@ -32,6 +33,7 @@ pub use versioned::*;
 
 pub use agenda::*;
 pub use context::*;
+pub use day::*;
 pub use error::*;
 pub use projects::*;
 pub use tasks::*;

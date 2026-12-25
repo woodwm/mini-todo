@@ -14,7 +14,20 @@ pub(super) fn insert(
     parent: Option<i64>,
     day: NaiveDate,
 ) -> Result<i64> {
-    let id = ids::insert_with_fresh_id(ids::new_id, |id| {
+    insert_as(c, None, title, lane, parent, day)
+}
+
+/// Create a task with a preferred ID. It gets another if that one is taken.
+fn insert_as(
+    c: &Connection,
+    mut preferred: Option<i64>,
+    title: &str,
+    lane: Horizon,
+    parent: Option<i64>,
+    day: NaiveDate,
+) -> Result<i64> {
+    let next_id = || preferred.take().unwrap_or_else(ids::new_id);
+    let id = ids::insert_with_fresh_id(next_id, |id| {
         c.execute("INSERT INTO todos(id,title,sort_order) SELECT ?1,?2,coalesce(max(sort_order),0)+1 FROM todos",(id,title))?;
         Ok(())
     })?;
@@ -202,7 +215,8 @@ fn complete(tx: &Connection, id: i64, done: bool, day: Option<NaiveDate>) -> Res
     let Some(date) = Repeat::ALL[frequency].next(day, anchor) else {
         return Ok(None);
     };
-    let child = insert(tx, &title, Horizon::Today, parent, date)?;
+    let preferred = crate::sync::occurrence_id(tx, id)?;
+    let child = insert_as(tx, preferred, &title, Horizon::Today, parent, date)?;
     tx.execute("UPDATE placements SET (project,board_column,cadence,starts,ends,notes,tags)=(SELECT project,board_column,cadence,starts,ends,notes,tags FROM placements WHERE item=?1),anchor=?2,previous=?1 WHERE item=?3",(id,anchor,child))?;
     Ok(Some(child))
 }

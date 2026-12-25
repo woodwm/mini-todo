@@ -15,6 +15,7 @@ mod notifications;
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 mod promises;
 mod report;
+mod sync_client;
 mod updates;
 
 use bearing_core::{Workspace, application, domain, reader};
@@ -137,6 +138,9 @@ fn main() -> Result<(), String> {
                         board.start_ipc(&dir, cx);
                         board.start_updates(cx);
                         board.start_reminders(cx);
+                    }
+                    if !capture {
+                        board.start_sync(&dir, window, cx);
                     }
                     if let Some(error) = backup_error {
                         board.record_problem(report::Operation::Backup, Some(error.kind()));

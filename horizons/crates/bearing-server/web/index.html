@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="light dark">
+  <meta name="robots" content="noindex">
+  <title>Bearing</title>
+  <link rel="icon" href="/icon.png">
+  <link rel="apple-touch-icon" href="/icon.png">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="stylesheet" href="/style.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <noscript>This page needs JavaScript.</noscript>
+
+  <form id="sign-in" class="sign-in" hidden>
+    <h1>Bearing</h1>
+    <label for="key">Server key</label>
+    <input id="key" type="password" autocomplete="current-password" autocapitalize="off" spellcheck="false" required>
+    <p class="muted">On the server, run bearing-server with --show-key to see it.</p>
+    <p id="sign-in-error" class="error" role="alert"></p>
+    <button class="primary">Sign in</button>
+  </form>
+
+  <div id="planner" hidden>
+    <header>
+      <div class="views" role="group" aria-label="View">
+        <button id="show-day" aria-pressed="true">Day</button>
+        <button id="show-backlog" aria-pressed="false">Backlog <span id="backlog-count" class="count"></span></button>
+      </div>
+      <button id="sign-out" class="quiet">Sign out</button>
+      <div class="heading">
+        <h1 id="title" tabindex="-1"></h1>
+        <p id="subtitle" class="muted"></p>
+        <div id="day-moves" class="day-moves">
+          <button id="previous" class="square" aria-label="Previous day">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>
+          </button>
+          <button id="go-today" class="quiet">Today</button>
+          <button id="next" class="square" aria-label="Next day">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <p id="notice" class="notice" role="status" hidden></p>
+
+    <main>
+      <ul id="open" class="tasks"></ul>
+      <p id="empty" class="muted empty" hidden></p>
+      <details id="done-section" hidden>
+        <summary id="done-title"></summary>
+        <ul id="done" class="tasks"></ul>
+      </details>
+    </main>
+
+    <div class="dock">
+      <div id="toast" class="toast" role="status" hidden>
+        <span id="toast-text"></span>
+        <button id="toast-undo" class="quiet">Undo</button>
+      </div>
+      <form id="capture">
+        <label for="new-task" class="hidden-label">New task</label>
+        <input id="new-task" autocomplete="off" enterkeyhint="done" maxlength="1000">
+        <button class="primary">Add</button>
+      </form>
+    </div>
+  </div>
+
+  <dialog id="sheet" aria-labelledby="sheet-title">
+    <h2 id="sheet-title"></h2>
+    <p id="sheet-detail" class="muted"></p>
+    <div id="sheet-moves" class="moves"></div>
+    <form id="pick" class="pick">
+      <label for="pick-date">Another day</label>
+      <input id="pick-date" type="date" required>
+      <button>Move</button>
+    </form>
+    <button id="sheet-close" class="quiet">Cancel</button>
+  </dialog>
+</body>
+</html>
