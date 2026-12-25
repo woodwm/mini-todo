@@ -1,1 +1,14 @@
-/* Styles of search.js. Every selector starts with .search */
+/* Styles of search.js. Every selector starts with .view.search */
+.view.search input { width: 100%; }
+.view.search .chips { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: .75rem; }
+.view.search .chips button { max-width: 100%; padding: 0 .875rem; overflow-wrap: anywhere; }
+.view.search .chips [aria-pressed="true"] { background: var(--accent); color: var(--on-accent); }
+.view.search .hint { margin-top: .75rem; font-size: .875rem; }
+.view.search .count { margin: .75rem 0 .5rem; font-size: .875rem; }
+.view.search .leave { display: block; margin: 2rem auto 0; }
+
+@media (min-width: 60rem) {
+  /* The sidebar has this button. */
+  .view.search .leave { display: none; }
+  .view.search input { max-width: 36rem; }
+}
