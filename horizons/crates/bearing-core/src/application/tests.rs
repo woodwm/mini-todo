@@ -1,5 +1,6 @@
 use super::*;
-use crate::domain::{Horizon, Placement, Repeat, Schedule};
+use crate::domain::{Email, Horizon, Placement, Repeat, Schedule, Step, workflow};
+use crate::execution::OperationOutcome;
 use chrono::NaiveDateTime;
 
 fn day() -> NaiveDate {
@@ -358,4 +359,793 @@ fn entries_keep_their_own_time_through_undo() {
     let undo = commands.undo().unwrap().execute(&db).unwrap();
     commands.apply_at(undo, at(12, 0), &mut items, &mut projects);
     assert_eq!(times(&commands), [at(10, 30), at(9, 0)]);
+}
+
+/// A profile edited the way the desktop does it, to record what each command
+/// adds to Undo.
+struct Desk {
+    _root: tempfile::TempDir,
+    db: Database,
+    commands: Commands,
+    items: Vec<Item>,
+    projects: Vec<Project>,
+}
+
+type State = (Vec<Item>, Vec<Project>, Vec<String>);
+
+impl Desk {
+    /// Board 1 holds Parent and its children First and Second. Daily repeats,
+    /// Done was completed on 2 January and Loose has no date or board.
+    fn new() -> Self {
+        let root = tempfile::tempdir().unwrap();
+        let db = store::open(root.path(), false, day()).unwrap();
+        let mut desk = Self {
+            _root: root,
+            db,
+            commands: Commands::default(),
+            items: vec![],
+            projects: vec![],
+        };
+        desk.write(Change::Project(1, Some("Research".into())));
+        desk.write(Change::Layout(1, workflow(2), vec![]));
+        for (title, lane, parent, column) in [
+            ("Parent", Horizon::Week, None, Some(0)),
+            ("First", Horizon::Today, Some("Parent"), Some(1)),
+            ("Second", Horizon::Today, Some("Parent"), Some(3)),
+            ("Daily", Horizon::Today, None, None),
+            ("Done", Horizon::Today, None, None),
+            ("Loose", Horizon::Inbox, None, None),
+        ] {
+            let repeat = if title == "Daily" {
+                Repeat::Daily
+            } else {
+                Repeat::Off
+            };
+            desk.write(Change::Create {
+                title: title.into(),
+                place: Placement::new(lane, day()),
+                parent: parent.map(|title| desk.id(title)),
+                schedule: Schedule {
+                    repeat,
+                    ..Default::default()
+                },
+                project: column.map(|column| (1, Some(column))),
+            });
+        }
+        let done = desk.id("Done");
+        desk.write(Change::Complete(done, true));
+        desk.db
+            .with_connection(|c| {
+                c.execute(
+                    "UPDATE completion_days SET day='2026-01-02' WHERE task=?1",
+                    [done],
+                )
+            })
+            .unwrap();
+        desk.items = store::load(&desk.db).unwrap();
+        desk
+    }
+
+    fn id(&self, title: &str) -> i64 {
+        self.items.iter().find(|i| i.title == title).unwrap().id
+    }
+
+    /// Change the data without adding to Undo.
+    fn write(&mut self, change: Change) {
+        store::commit(&self.db, change)
+            .unwrap()
+            .update(&mut self.items, &mut self.projects);
+    }
+
+    fn run(&mut self, change: Change) -> rusqlite::Result<Vec<OperationOutcome>> {
+        let command = PreparedCommand::new(change, &self.items, &self.projects, day());
+        let committed = command.execute(&self.db)?;
+        let outcomes = committed.outcomes().to_vec();
+        self.commands
+            .apply(committed, &mut self.items, &mut self.projects);
+        Ok(outcomes)
+    }
+
+    fn undo(&mut self) {
+        let committed = self.commands.undo().unwrap().execute(&self.db).unwrap();
+        self.commands
+            .apply(committed, &mut self.items, &mut self.projects);
+    }
+
+    fn state(&self) -> State {
+        let (items, projects) = store::read_snapshot(&self.db, true).unwrap();
+        let mut notes: Vec<_> = store::load_period_notes(&self.db)
+            .unwrap()
+            .into_iter()
+            .map(|(place, text)| format!("{place:?} {text}"))
+            .collect();
+        notes.sort();
+        (items, projects, notes)
+    }
+
+    /// Run a change and compare its label and inverse. Tasks appear by title,
+    /// and a generated occurrence as `next`.
+    fn record(&mut self, change: Change, label: &str, inverse: &str) {
+        let count = self.commands.labels().len();
+        let titles = |items: &[Item]| -> Vec<_> {
+            items
+                .iter()
+                .map(|i| (i.id.to_string(), i.title.clone()))
+                .collect()
+        };
+        let mut names = titles(&self.items);
+        let outcomes = self.run(change).unwrap_or_else(|e| panic!("{label}: {e}"));
+        names.extend(titles(&self.items));
+        assert_eq!(self.commands.labels().len(), count + 1, "{label}");
+        assert_eq!(self.commands.labels().next(), Some(label));
+        let mut shown = show(self.commands.undo().unwrap().change());
+        for next in outcomes.iter().filter_map(|o| o.occurrence) {
+            shown = shown.replace(&next.to_string(), "next");
+        }
+        for (id, title) in names {
+            shown = shown.replace(&id, &title);
+        }
+        assert_eq!(shown, inverse, "{label}");
+    }
+
+    /// Also check that Undo brings every task, board and note back.
+    fn check(&mut self, change: Change, label: &str, inverse: &str) {
+        let before = self.state();
+        self.record(change, label, inverse);
+        assert!(self.state() != before, "{label}");
+        self.undo();
+        assert!(self.state() == before, "{label}");
+    }
+
+    fn rejects(&mut self, change: Change, expected: rusqlite::Error) {
+        let before = self.state();
+        let shown = show(&change);
+        let count = self.commands.labels().len();
+        assert_eq!(self.run(change).unwrap_err(), expected, "{shown}");
+        assert!(self.state() == before, "{shown}");
+        assert_eq!(self.commands.labels().len(), count, "{shown}");
+    }
+}
+
+fn show(change: &Change) -> String {
+    let list = |ids: &[i64]| {
+        let ids: Vec<_> = ids.iter().map(i64::to_string).collect();
+        format!("[{}]", ids.join(", "))
+    };
+    let place = |place: &Placement| format!("{:?} {}", place.lane, place.date);
+    match change {
+        Change::Batch(changes) => {
+            let changes: Vec<_> = changes.iter().map(show).collect();
+            format!("[{}]", changes.join("; "))
+        }
+        Change::PeriodNote(at, old, new) => format!("PeriodNote({}, {old:?}, {new:?})", place(at)),
+        Change::Priority(id, on) => format!("Priority({id}, {on})"),
+        Change::Order(ids) => format!("Order({})", list(ids)),
+        Change::Email(email, ..) => format!("Email({:?})", email.title),
+        Change::Create { title, .. } => format!("Create({title:?})"),
+        Change::Complete(id, done) => format!("Complete({id}, {done})"),
+        Change::RestoreCompletion(id, on) => match on {
+            Some(on) => format!("RestoreCompletion({id}, {on})"),
+            None => format!("RestoreCompletion({id}, None)"),
+        },
+        Change::Details(id, title, notes, tags) => {
+            format!("Details({id}, {title:?}, {notes:?}, {tags:?})")
+        }
+        Change::Edit(id, title, at, s) => format!(
+            "Edit({id}, {title:?}, {}, {:?} +{} {:?} {:?})",
+            place(at),
+            s.repeat,
+            s.extra_days,
+            s.anchor,
+            s.block
+        ),
+        Change::RemoveCreated(id) => format!("RemoveCreated({id})"),
+        Change::Delete(id) => format!("Delete({id})"),
+        Change::Restore(id, children) => format!("Restore({id}, {})", list(children)),
+        Change::Link(id, Some(parent)) => format!("Link({id}, {parent})"),
+        Change::Link(id, None) => format!("Link({id}, None)"),
+        Change::Assign(id, to) => format!("Assign({id}, {to:?})"),
+        Change::Layout(id, columns, cards) => {
+            let columns: Vec<_> = columns.iter().map(|c| c.name.as_str()).collect();
+            format!("Layout({id}, {columns:?}, {cards:?})")
+        }
+        Change::Deadline(id, date) => match date {
+            Some(date) => format!("Deadline({id}, {date})"),
+            None => format!("Deadline({id}, None)"),
+        },
+        Change::Project(id, name) => format!("Project({id}, {name:?})"),
+        Change::Start(board, ..) => format!("Start({:?})", board.name),
+        Change::UndoStart(id, tasks) => format!("UndoStart({id}, {})", list(tasks)),
+        Change::Organise(id, favourite, archived) => {
+            format!("Organise({id}, {favourite}, {archived})")
+        }
+        Change::UndoOccurrence(id, next) => format!("UndoOccurrence({id}, {next})"),
+    }
+}
+
+fn week() -> Placement {
+    Placement::new(Horizon::Week, day())
+}
+
+fn start(id: i64, name: &str, template: bool) -> Change {
+    let steps: Vec<_> = [("Outline", None), ("Draft", Some(0))]
+        .into_iter()
+        .map(|(title, parent)| Step {
+            title: format!("{name} {title}"),
+            lane: Horizon::Week,
+            parent,
+            column: 1,
+        })
+        .collect();
+    let board = Project {
+        id,
+        name: name.into(),
+        style: 2,
+        columns: workflow(2),
+        favourite: false,
+        archived: false,
+        template: template.then(|| steps.clone()),
+    };
+    Change::Start(board, steps, day())
+}
+
+fn edit(id: i64, title: &str, lane: Horizon) -> Change {
+    Change::Edit(
+        id,
+        title.into(),
+        Placement::new(lane, day()),
+        Schedule::default(),
+    )
+}
+
+#[test]
+fn task_changes_record_a_label_and_an_inverse() {
+    let mut desk = Desk::new();
+    let id = |title| desk.id(title);
+    let (parent, first, second, daily, loose) = (
+        id("Parent"),
+        id("First"),
+        id("Second"),
+        id("Daily"),
+        id("Loose"),
+    );
+    desk.write(Change::Priority(first, true));
+    desk.write(Change::Details(
+        first,
+        "First".into(),
+        "Old note".into(),
+        "old".into(),
+    ));
+    desk.write(Change::Deadline(second, Some(day())));
+    let span = Schedule {
+        extra_days: 2,
+        ..Default::default()
+    };
+    let morning = Schedule {
+        repeat: Repeat::Daily,
+        block: Some((540, 600)),
+        ..Default::default()
+    };
+    for (id, title, schedule) in [(second, "Second", span), (daily, "Daily", morning)] {
+        let today = Placement::new(Horizon::Today, day());
+        desk.write(Change::Edit(id, title.into(), today, schedule));
+    }
+    for (change, label, inverse) in [
+        (
+            Change::Priority(parent, true),
+            "Starred · Parent",
+            "Priority(Parent, false)",
+        ),
+        (
+            Change::Priority(first, false),
+            "Unstarred · First",
+            "Priority(First, true)",
+        ),
+        (
+            Change::Details(first, "Other".into(), "New note".into(), "new".into()),
+            "Edited · First",
+            r#"Details(First, "First", "Old note", "old")"#,
+        ),
+        (
+            edit(first, "Other", Horizon::Month),
+            "Renamed · Other",
+            r#"Edit(First, "First", Today 2026-01-05, Off +0 None None)"#,
+        ),
+        (
+            edit(second, "Second", Horizon::Month),
+            "Rescheduled · Second",
+            r#"Edit(Second, "Second", Today 2026-01-05, Off +2 None None)"#,
+        ),
+        (
+            edit(daily, "Daily", Horizon::Week),
+            "Rescheduled · Daily",
+            r#"Edit(Daily, "Daily", Today 2026-01-05, Daily +0 None Some((540, 600)))"#,
+        ),
+        // An undated task has no period, so its inverse holds today's date.
+        (
+            edit(loose, "Loose", Horizon::Year),
+            "Rescheduled · Loose",
+            r#"Edit(Loose, "Loose", Inbox 2026-01-05, Off +0 None None)"#,
+        ),
+        (
+            Change::Link(first, None),
+            "Changed parent · First",
+            "Link(First, Parent)",
+        ),
+        (
+            Change::Link(loose, Some(first)),
+            "Changed parent · Loose",
+            "Link(Loose, None)",
+        ),
+        (
+            Change::Assign(first, None),
+            "Changed board or column · First",
+            "Assign(First, Some((1, Some(1))))",
+        ),
+        (
+            Change::Assign(loose, Some((1, None))),
+            "Changed board or column · Loose",
+            "Assign(Loose, None)",
+        ),
+        (
+            Change::Deadline(first, Some(day())),
+            "Changed deadline · First",
+            "Deadline(First, None)",
+        ),
+        (
+            Change::Deadline(second, None),
+            "Changed deadline · Second",
+            "Deadline(Second, 2026-01-05)",
+        ),
+        (
+            Change::Order(vec![second, parent, first]),
+            "Reordered 3 tasks",
+            "Order([Parent, First, Second])",
+        ),
+        (
+            Change::Create {
+                title: "Fresh".into(),
+                place: week(),
+                parent: Some(parent),
+                schedule: Schedule::default(),
+                project: Some((1, None)),
+            },
+            "Created · Fresh",
+            "RemoveCreated(Fresh)",
+        ),
+        (
+            Change::Email(
+                Email {
+                    title: "Invitation".into(),
+                    notes: "Please review".into(),
+                },
+                week(),
+                Schedule::default(),
+                None,
+            ),
+            "Imported email · Invitation",
+            "RemoveCreated(Invitation)",
+        ),
+    ] {
+        desk.check(change, label, inverse);
+    }
+}
+
+#[test]
+fn completion_changes_record_a_label_and_an_inverse() {
+    let mut desk = Desk::new();
+    let id = |title| desk.id(title);
+    let (first, daily, done) = (id("First"), id("Daily"), id("Done"));
+    desk.check(
+        Change::Complete(first, true),
+        "Completed · First",
+        "Complete(First, false)",
+    );
+    desk.check(
+        Change::Complete(daily, true),
+        "Completed · Daily",
+        "UndoOccurrence(Daily, next)",
+    );
+    desk.check(
+        Change::Complete(done, false),
+        "Reopened · Done",
+        "RestoreCompletion(Done, 2026-01-02)",
+    );
+    // Older profiles have completed tasks without a day.
+    desk.db
+        .with_connection(|c| c.execute("DELETE FROM completion_days", []))
+        .unwrap();
+    desk.items = store::load(&desk.db).unwrap();
+    desk.check(
+        Change::Complete(done, false),
+        "Reopened · Done",
+        "RestoreCompletion(Done, None)",
+    );
+    // Completing a repeating task again reuses the occurrence it has.
+    desk.write(Change::Complete(daily, true));
+    desk.write(Change::Complete(daily, false));
+    desk.check(
+        Change::Complete(daily, true),
+        "Completed · Daily",
+        "Complete(Daily, false)",
+    );
+}
+
+#[test]
+fn deletion_records_the_children_that_undo_links_again() {
+    let mut desk = Desk::new();
+    let id = |title| desk.id(title);
+    let (parent, first, second) = (id("Parent"), id("First"), id("Second"));
+    desk.check(
+        Change::Delete(first),
+        "Moved to Trash · First",
+        "Restore(First, [])",
+    );
+    desk.check(
+        Change::Delete(parent),
+        "Moved to Trash · Parent",
+        "Restore(Parent, [First, Second])",
+    );
+    // Children are listed in the order the user gave them.
+    desk.write(Change::Order(vec![second, first]));
+    desk.check(
+        Change::Delete(parent),
+        "Moved to Trash · Parent",
+        "Restore(Parent, [Second, First])",
+    );
+    // A child already in Trash is linked again by the store instead.
+    desk.write(Change::Delete(first));
+    desk.check(
+        Change::Delete(parent),
+        "Moved to Trash · Parent",
+        "Restore(Parent, [Second])",
+    );
+    let before = desk.state();
+    desk.run(Change::Restore(first, vec![])).unwrap();
+    assert_eq!(
+        desk.commands.labels().next(),
+        Some("Restored task from Trash")
+    );
+    assert_eq!(
+        show(desk.commands.undo().unwrap().change()),
+        format!("Delete({first})")
+    );
+    desk.undo();
+    assert!(desk.state() == before);
+}
+
+#[test]
+fn board_changes_record_a_label_and_an_inverse() {
+    let mut desk = Desk::new();
+    let second = desk.id("Second");
+    let columns = r#"["To do", "In progress", "Review", "Done"]"#;
+    for (change, label, inverse) in [
+        (
+            Change::Project(2, Some("New".into())),
+            "Saved board · New",
+            "Project(2, None)".to_owned(),
+        ),
+        (
+            Change::Project(1, Some("Renamed".into())),
+            "Saved board · Renamed",
+            r#"Project(1, Some("Research"))"#.into(),
+        ),
+        (
+            Change::Project(1, None),
+            "Removed board · Research",
+            r#"Project(1, Some("Research"))"#.into(),
+        ),
+        (
+            Change::Organise(1, true, true),
+            "Updated board · Research",
+            "Organise(1, false, false)".into(),
+        ),
+        // Cards of removed columns move to the first one, and Undo returns them.
+        (
+            Change::Layout(1, workflow(2)[..1].to_vec(), vec![]),
+            "Edited columns · Research",
+            format!("Layout(1, {columns}, [(First, 1), (Second, 3)])"),
+        ),
+        (
+            Change::Layout(1, workflow(2).into_iter().rev().collect(), vec![]),
+            "Edited columns · Research",
+            format!("Layout(1, {columns}, [])"),
+        ),
+        (
+            start(3, "Plan", false),
+            "Created board · Plan",
+            "UndoStart(3, [Plan Outline, Plan Draft])".into(),
+        ),
+        (
+            start(3, "Plan", true),
+            "Created board · Plan",
+            "UndoStart(3, [])".into(),
+        ),
+    ] {
+        desk.check(change, label, &inverse);
+    }
+    // A card in Trash finds a remaining column when it is restored.
+    desk.write(Change::Delete(second));
+    desk.check(
+        Change::Layout(1, workflow(2)[..1].to_vec(), vec![]),
+        "Edited columns · Research",
+        &format!("Layout(1, {columns}, [(First, 1)])"),
+    );
+}
+
+#[test]
+fn a_period_note_is_undone_to_the_text_carried_in_the_change() {
+    let mut desk = Desk::new();
+    let note = |old: &str, new: &str| Change::PeriodNote(week(), old.into(), new.into());
+    desk.check(
+        note("", "Plan"),
+        "Edited note · 5 Jan – 11 Jan",
+        r#"PeriodNote(Week 2026-01-05, "Plan", "")"#,
+    );
+    desk.write(note("", "Plan"));
+    desk.check(
+        note("Plan", ""),
+        "Edited note · 5 Jan – 11 Jan",
+        r#"PeriodNote(Week 2026-01-05, "", "Plan")"#,
+    );
+    desk.record(
+        note("Stale", "Newer"),
+        "Edited note · 5 Jan – 11 Jan",
+        r#"PeriodNote(Week 2026-01-05, "Newer", "Stale")"#,
+    );
+}
+
+#[test]
+fn batches_record_one_label_and_their_inverses_in_reverse() {
+    let mut desk = Desk::new();
+    let id = |title| desk.id(title);
+    let (parent, first, second, daily, done, loose) = (
+        id("Parent"),
+        id("First"),
+        id("Second"),
+        id("Daily"),
+        id("Done"),
+        id("Loose"),
+    );
+    let tagged = |id, title: &str| Change::Details(id, title.into(), String::new(), "tag".into());
+    for (changes, label, inverse) in [
+        (
+            vec![Change::Priority(first, true)],
+            "Starred · First",
+            "[Priority(First, false)]",
+        ),
+        (
+            vec![
+                Change::Complete(first, true),
+                Change::Complete(daily, true),
+                Change::Complete(done, true),
+            ],
+            "Completed · 3 tasks",
+            "[UndoOccurrence(Daily, next); Complete(First, false)]",
+        ),
+        (
+            vec![Change::Complete(done, false), Change::Complete(first, true)],
+            "Completed · 2 tasks",
+            "[Complete(First, false); RestoreCompletion(Done, 2026-01-02)]",
+        ),
+        (
+            vec![tagged(first, "First"), tagged(second, "Second")],
+            "Tagged · 2 tasks",
+            r#"[Details(Second, "Second", "", ""); Details(First, "First", "", "")]"#,
+        ),
+        (
+            vec![
+                edit(first, "First", Horizon::Week),
+                edit(loose, "Loose", Horizon::Week),
+            ],
+            "Scheduled · 2 tasks",
+            concat!(
+                r#"[Edit(Loose, "Loose", Inbox 2026-01-05, Off +0 None None); "#,
+                r#"Edit(First, "First", Today 2026-01-05, Off +0 None None)]"#
+            ),
+        ),
+        (
+            vec![
+                Change::Link(loose, Some(parent)),
+                Change::Assign(loose, Some((1, Some(2)))),
+                Change::Deadline(loose, Some(day())),
+                create("Fresh"),
+                Change::Email(
+                    Email {
+                        title: "Invitation".into(),
+                        notes: String::new(),
+                    },
+                    week(),
+                    Schedule::default(),
+                    None,
+                ),
+            ],
+            "Updated · 5 tasks",
+            concat!(
+                "[RemoveCreated(Invitation); RemoveCreated(Fresh); Deadline(Loose, None); ",
+                "Assign(Loose, None); Link(Loose, None)]"
+            ),
+        ),
+        // Dropping a card moves it and then places it.
+        (
+            vec![
+                Change::Assign(second, Some((1, Some(1)))),
+                Change::Order(vec![second, first]),
+            ],
+            "Changed board or column · Second",
+            "[Order([First, Second]); Assign(Second, Some((1, Some(3))))]",
+        ),
+        (
+            vec![
+                Change::Order(vec![second, first]),
+                Change::Order(vec![second, first, parent]),
+            ],
+            "Reordered 2 tasks",
+            "[Order([Parent, Second, First]); Order([First, Second])]",
+        ),
+        (
+            vec![Change::Delete(first), Change::Delete(loose)],
+            "Moved to Trash · 2 tasks",
+            "[Restore(Loose, []); Restore(First, [])]",
+        ),
+    ] {
+        desk.check(Change::Batch(changes), label, inverse);
+    }
+}
+
+#[test]
+fn a_batch_deleting_a_parent_restores_its_links_in_either_order() {
+    let mut desk = Desk::new();
+    let id = |title| desk.id(title);
+    let (parent, first) = (id("Parent"), id("First"));
+    for (ids, inverse) in [
+        ([parent, first], "[Restore(First, []); Restore(Parent, [])]"),
+        ([first, parent], "[Restore(Parent, []); Restore(First, [])]"),
+    ] {
+        desk.check(
+            Change::Batch(ids.into_iter().map(Change::Delete).collect()),
+            "Moved to Trash · 2 tasks",
+            inverse,
+        );
+    }
+}
+
+#[test]
+fn batches_reject_changes_that_have_no_batch_inverse() {
+    let mut desk = Desk::new();
+    let (first, loose) = (desk.id("First"), desk.id("Loose"));
+    desk.write(Change::Delete(loose));
+    for change in [
+        Change::Project(1, Some("Renamed".into())),
+        Change::Organise(1, true, false),
+        Change::Layout(1, workflow(0), vec![]),
+        Change::PeriodNote(week(), String::new(), "Plan".into()),
+        Change::Restore(loose, vec![]),
+        start(3, "Plan", false),
+    ] {
+        desk.rejects(
+            Change::Batch(vec![Change::Priority(first, true), change]),
+            rusqlite::Error::InvalidQuery,
+        );
+    }
+}
+
+#[test]
+fn nested_batches_and_undo_only_changes_are_rejected() {
+    let mut desk = Desk::new();
+    let id = |title| desk.id(title);
+    let (first, daily) = (id("First"), id("Daily"));
+    desk.write(Change::Complete(daily, true));
+    let next = desk.items.last().unwrap().id;
+    desk.write(start(3, "Plan", true));
+    for change in [
+        Change::RestoreCompletion(first, None),
+        Change::RemoveCreated(first),
+        Change::UndoOccurrence(daily, next),
+        Change::UndoStart(3, vec![]),
+    ] {
+        desk.rejects(change.clone(), rusqlite::Error::InvalidQuery);
+        desk.rejects(
+            Change::Batch(vec![Change::Priority(first, true), change]),
+            rusqlite::Error::InvalidQuery,
+        );
+    }
+    desk.rejects(
+        Change::Batch(vec![
+            Change::Priority(first, true),
+            Change::Batch(vec![Change::Complete(first, true)]),
+        ]),
+        rusqlite::Error::InvalidQuery,
+    );
+}
+
+#[test]
+fn missing_targets_and_invalid_values_leave_no_history() {
+    use rusqlite::Error::{InvalidQuery, QueryReturnedNoRows};
+    let mut desk = Desk::new();
+    let id = |title| desk.id(title);
+    let (parent, first, loose) = (id("Parent"), id("First"), id("Loose"));
+    desk.write(Change::Project(2, Some("Removed".into())));
+    desk.write(Change::Project(2, None));
+    desk.write(Change::Delete(loose));
+    // A missing task, a task in Trash, a missing board and a removed one.
+    for id in [-1, loose] {
+        for change in [
+            Change::Priority(id, true),
+            Change::Complete(id, true),
+            Change::Details(id, "A".into(), String::new(), String::new()),
+            edit(id, "A", Horizon::Week),
+            Change::Delete(id),
+            Change::Link(id, None),
+            Change::Link(first, Some(id)),
+            Change::Assign(id, None),
+            Change::Deadline(id, Some(day())),
+            Change::Order(vec![first, id]),
+        ] {
+            desk.rejects(change.clone(), QueryReturnedNoRows);
+            desk.rejects(
+                Change::Batch(vec![Change::Priority(parent, true), change]),
+                QueryReturnedNoRows,
+            );
+        }
+    }
+    for id in [-1, 2] {
+        for change in [
+            Change::Project(id, None),
+            Change::Organise(id, true, false),
+            Change::Layout(id, workflow(0), vec![]),
+        ] {
+            desk.rejects(change, QueryReturnedNoRows);
+        }
+    }
+    for (change, error) in [
+        (Change::Restore(-1, vec![]), QueryReturnedNoRows),
+        (Change::Restore(first, vec![]), QueryReturnedNoRows),
+        (Change::Assign(first, Some((-1, None))), QueryReturnedNoRows),
+        (Change::Link(parent, Some(first)), InvalidQuery),
+        (Change::Order(vec![first, first]), InvalidQuery),
+        (Change::Layout(1, vec![], vec![]), InvalidQuery),
+        (
+            Change::PeriodNote(
+                Placement::new(Horizon::Year, day()),
+                String::new(),
+                "Plan".into(),
+            ),
+            InvalidQuery,
+        ),
+    ] {
+        desk.rejects(change, error);
+    }
+}
+
+#[test]
+fn changes_without_an_effect_leave_no_history() {
+    let mut desk = Desk::new();
+    let id = |title| desk.id(title);
+    let (parent, first, done) = (id("Parent"), id("First"), id("Done"));
+    let same = vec![
+        Change::Priority(first, false),
+        Change::Complete(first, false),
+        Change::Complete(done, true),
+        Change::Details(first, "First".into(), String::new(), String::new()),
+        edit(first, "First", Horizon::Today),
+        Change::Link(first, Some(parent)),
+        Change::Assign(first, Some((1, Some(1)))),
+        Change::Deadline(first, None),
+        Change::Order(vec![parent, first]),
+        Change::Order(vec![]),
+        Change::Project(1, Some("Research".into())),
+        Change::Organise(1, false, false),
+        Change::PeriodNote(week(), String::new(), " ".into()),
+        Change::Batch(vec![]),
+    ];
+    let before = desk.state();
+    let tasks = Change::Batch(same[..10].to_vec());
+    for change in same.into_iter().chain([tasks]) {
+        let shown = show(&change);
+        let outcomes = desk.run(change).unwrap();
+        assert!(outcomes.iter().all(|o| !o.changed), "{shown}");
+        assert!(!desk.commands.can_undo(), "{shown}");
+    }
+    assert!(desk.state() == before);
 }
