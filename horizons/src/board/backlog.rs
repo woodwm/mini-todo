@@ -155,6 +155,9 @@ impl Board {
     fn page_heading(&self, heading: &Heading, p: Palette, cx: &mut Context<Self>) -> AnyElement {
         let section = |name: &'static str, count: usize, color: Rgba| {
             div()
+                .id(name)
+                .role(Role::Heading)
+                .aria_label(format!("{name} ({count})"))
                 .flex()
                 .gap_2()
                 .pt_4()

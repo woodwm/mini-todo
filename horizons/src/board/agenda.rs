@@ -227,18 +227,20 @@ impl Board {
         for ((_, date), items) in groups {
             // Only Agenda has groups here, one for each date.
             let title = planning::day_label(date.unwrap(), today);
+            let noun = if items.len() == 1 { "task" } else { "tasks" };
+            let heading = format!("{title}  ·  {} {noun}", items.len());
             body = body
                 .child(
                     div()
+                        .id(SharedString::from(title))
+                        .role(Role::Heading)
+                        .aria_label(heading.clone())
                         .mt_4()
                         .mb_1()
                         .text_body()
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(p.muted)
-                        .child({
-                            let noun = if items.len() == 1 { "task" } else { "tasks" };
-                            format!("{title}  ·  {} {noun}", items.len())
-                        }),
+                        .child(heading),
                 )
                 .children(items.into_iter().map(|i| self.agenda_row(i, p, cx)));
         }
@@ -248,6 +250,9 @@ impl Board {
                 body = body
                     .child(
                         div()
+                            .id("undated-goals")
+                            .role(Role::Heading)
+                            .aria_label("Undated goals")
                             .mt_4()
                             .text_body()
                             .text_color(p.muted)

@@ -17,6 +17,9 @@ impl Board {
                     let center = lane as usize as f32 + 0.5;
                     div()
                         .id(("jump-lane", lane as usize))
+                        .role(Role::Button)
+                        .map(|el| ui::keyboard_control(el, p))
+                        .aria_label(format!("Show the {} column", calendar::name(lane)))
                         .debug_selector(|| format!("jump-{}", calendar::name(lane)))
                         .flex_1()
                         .text_center()
