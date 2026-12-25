@@ -1,5 +1,6 @@
 // Parts that the views share. Text only ever goes in as text, never as markup.
-import { between, inline, named, parse, progress, project, shift, short } from "./model.js";
+import { between, inline, named, progress, project, shift, short, startOf } from "./model.js";
+import { destinations, inSentence, schedule } from "./periods.js";
 import { edit, state, undo } from "./store.js";
 
 export const $ = (id) => document.getElementById(id);
@@ -105,7 +106,7 @@ export function details(task, { dated = false, board = true } = {}) {
   return parts.join(" · ");
 }
 
-/** A task in a list. Pressing it opens the task. */
+/** A task in a list. Pressing it opens the task. `periods` are more places to offer for moving it. */
 export function row(task, options = {}) {
   const body = button("body", element("span", "name", task.title), () => go(`task/${task.id}`));
   body.dataset.key = `body ${task.id}`;
@@ -119,7 +120,7 @@ export function row(task, options = {}) {
   const item = element("li", task.completed ? "task finished" : "task", checkbox(task), body);
   if (task.priority) item.append(icon("star", "star"));
   if (!task.completed) {
-    const move = iconButton("move", `Move ${task.title}`, () => openMove(task), "square plain");
+    const move = iconButton("move", `Move ${task.title}`, () => openMove(task, options.periods), "square plain");
     move.dataset.key = `move ${task.id}`;
     item.append(move);
   }
@@ -138,32 +139,38 @@ export function movedTo(task, date) {
   return schedule;
 }
 
-async function move(task, date) {
+async function move(task, plan, where) {
   $("sheet").close();
-  const schedule = date ? movedTo(task, date) : { horizon: "inbox" };
-  const where = date ? inline(date, state().today) : "Backlog";
-  await act({ op: "set_schedule", task: task.id, schedule }, `Moved “${task.title}” to ${where}`);
+  await act({ op: "set_schedule", task: task.id, schedule: plan }, `Moved “${task.title}” to ${where}`);
 }
 
-/** Ask for another day. */
-export function openMove(task) {
+/** Ask for another day, week, month or year. `periods` adds others than the current ones, by level. */
+export function openMove(task, periods = {}) {
   const { today } = state();
   $("sheet-title").textContent = task.title;
   $("sheet-detail").textContent = details(task, { dated: true });
-  const monday = shift(today, 7 - ((parse(today).getUTCDay() + 6) % 7));
+  const toDay = (date) => move(task, movedTo(task, date), inline(date, today));
+  // Only a day can have a repeat rule.
+  const lasting = (label) => (task.repeat === "off" ? label : `${label}, stop repeating`);
+  const monday = shift(startOf("week", today), 7);
   const choices = [["Today", today], ["Tomorrow", shift(today, 1)], ["Next Monday", monday]]
     .filter(([, date], index, every) =>
       date !== task.scheduled_start && every.findIndex(([, other]) => other === date) === index)
-    .map(([label, date]) => button("", label, () => move(task, date)));
+    .map(([label, date]) => button("", label, () => toDay(date)));
+  for (const { level, start } of destinations(task, today, periods)) {
+    const name = inSentence(level, start, today);
+    const label = lasting(name[0].toUpperCase() + name.slice(1));
+    choices.push(button("", label, () => move(task, schedule(level, start), name)));
+  }
   if (task.horizon !== "inbox") {
-    choices.push(button("", task.repeat === "off" ? "Backlog" : "Backlog, stop repeating", () => move(task, null)));
+    choices.push(button("", lasting("Backlog"), () => move(task, { horizon: "inbox" }, "Backlog")));
   }
   $("sheet-moves").replaceChildren(...choices);
   $("pick-date").value = task.scheduled_start ?? "";
   // Some phones report a change for every turn of the wheel, so wait for the button.
   $("pick").onsubmit = (event) => {
     event.preventDefault();
-    move(task, $("pick-date").value);
+    toDay($("pick-date").value);
   };
   $("sheet-close").onclick = () => $("sheet").close();
   $("sheet").showModal();

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { dates, destinations, earlier, heading, inSentence, step, tasksOf } from "../horizons.js";
+import { earlier, tasksOf } from "../horizons.js";
+import { dates, destinations, heading, inSentence, step } from "../periods.js";
 
 const today = "2026-12-25"; // A Friday.
 

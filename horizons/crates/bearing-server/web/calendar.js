@@ -1,23 +1,8 @@
 // A month of days, and the tasks of the chosen day.
-import { between, finished, inline, long, named, parse, planned, shift, startOf } from "./model.js";
+import { all, between, doneOn, inline, long, named, parse, planned, scheduledOn, shift, startOf } from "./model.js";
+import { isDay, shiftMonths } from "./periods.js";
 import { state } from "./store.js";
 import { button, element, iconButton, list, replace } from "./ui.js";
-
-/** Whether text from an address is a real day, such as 2028-02-29. */
-export function isDay(text) {
-  if (!/^\d{4}-\d\d-\d\d$/.test(text ?? "")) return false;
-  const date = parse(text);
-  return !Number.isNaN(date.getTime()) && date.toISOString().startsWith(text);
-}
-
-/** The same day in another month, or that month's last day if it is shorter. */
-export function shiftMonths(day, months) {
-  const date = parse(startOf("month", day));
-  date.setUTCMonth(date.getUTCMonth() + months);
-  const first = date.toISOString().slice(0, 10);
-  const length = new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + 1, 0)).getUTCDate();
-  return shift(first, Math.min(Number(day.slice(8)), length) - 1);
-}
 
 /** Every day of the Monday-based weeks that a month touches, as rows of seven. */
 export function weeksOf(day) {
@@ -44,6 +29,10 @@ export function dayFor(key, day) {
     default: return null;
   }
 }
+
+/** Finished tasks also stay on the day they were planned for, like on the desktop. */
+export const finished = (state, day) =>
+  all(state).filter((task) => doneOn(task, day) || (task.completed && scheduledOn(task, day)));
 
 /** What a day holds. It counts the tasks that the list beside the month shows. */
 export function summary(state, day) {

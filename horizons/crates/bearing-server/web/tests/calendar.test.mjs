@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { dayFor, describe, isDay, shiftMonths, summary, weeksOf } from "../calendar.js";
+import { dayFor, describe, finished, summary, weeksOf } from "../calendar.js";
+import { isDay, shiftMonths } from "../periods.js";
 
 test("only real days are accepted from the address", () => {
   assert.ok(isDay("2028-02-29"));
@@ -66,4 +67,11 @@ test("a day counts every day of a span, deadlines and finished work", () => {
 test("a day is described in words", () => {
   assert.equal(describe({ open: 0, due: 0, done: 0 }), "nothing planned");
   assert.equal(describe({ open: 3, due: 1, done: 2 }), "3 open, 1 due, 2 completed");
+});
+
+test("a task finished early stays on its planned day", () => {
+  const task = { id: "1", completed: true, completed_on: "2026-12-25", scheduled_start: "2026-12-28", scheduled_end: "2026-12-28", deadline: null };
+  const state = { today: "2026-12-25", tasks: new Map([["1", task]]), order: ["1"], projects: [] };
+  assert.deepEqual(finished(state, "2026-12-28"), [task]);
+  assert.deepEqual(finished(state, "2026-12-25"), []);
 });

@@ -1,59 +1,10 @@
 // The five levels of the plan: a day, a week, a month, a year and a lifetime.
 // A phone shows one level at a time and a wide window shows all of them.
 // The level marked under the lists is the one the capture bar adds to.
-import { isDay, shiftMonths } from "./calendar.js";
-import { all, backlog, overdue, parse, scheduledOn, shift, short, startOf } from "./model.js";
+import { all, backlog, overdue, scheduledOn, startOf } from "./model.js";
+import { LEVELS, NAMES, NEAR, dates, heading, inSentence, isDay, schedule, step } from "./periods.js";
 import { state } from "./store.js";
-import { $, act, button, element, icon, iconButton, list, replace } from "./ui.js";
-
-export const LEVELS = ["day", "week", "month", "year", "lifetime"];
-const NAMES = { day: "Day", week: "Week", month: "Month", year: "Year", lifetime: "Lifetime" };
-// The titles that the desktop gives to the last, the current and the next period.
-const NEAR = {
-  day: ["Yesterday", "Today", "Tomorrow"],
-  week: ["Last week", "This week", "Next week"],
-  month: ["Last month", "This month", "Next month"],
-  year: ["Last year", "This year", "Next year"],
-};
-
-/** The start of a later or earlier period. */
-export function step(level, start, count) {
-  switch (level) {
-    case "day": return shift(start, count);
-    case "week": return shift(start, 7 * count);
-    case "month": return shiftMonths(start, count);
-    case "year": return shiftMonths(start, 12 * count);
-    default: return null;
-  }
-}
-
-/** "This week", "Next week", or only "Week" for one further away. */
-export function heading(level, start, today) {
-  if (level === "lifetime") return NAMES.lifetime;
-  const current = startOf(level, today);
-  const near = [-1, 0, 1].findIndex((count) => step(level, current, count) === start);
-  return near < 0 ? NAMES[level] : NEAR[level][near];
-}
-
-/** The dates of a period, with the year unless it is this year. */
-export function dates(level, start, today) {
-  if (level === "lifetime") return "Any time";
-  if (level === "year") return start.slice(0, 4);
-  const last = level === "week" ? shift(start, 6) : start;
-  const year = start.slice(0, 4) !== today.slice(0, 4) || last.slice(0, 4) !== today.slice(0, 4);
-  if (level === "day" && !year) return short(start);
-  const options = { timeZone: "UTC", month: "short", ...(level !== "month" && { day: "numeric" }), ...(year && { year: "numeric" }) };
-  if (level === "day") options.weekday = "short";
-  if (level === "month") options.month = "long";
-  const format = new Intl.DateTimeFormat(undefined, options);
-  return level === "week" ? format.formatRange(parse(start), parse(last)) : format.format(parse(start));
-}
-
-/** The period inside a sentence: "this week", or its dates. */
-export function inSentence(level, start, today) {
-  const name = heading(level, start, today);
-  return name === NAMES[level] && level !== "lifetime" ? dates(level, start, today) : name.toLowerCase();
-}
+import { $, button, element, icon, iconButton, list, replace } from "./ui.js";
 
 /** Placement::shows: what a column of the desktop's overview holds, finished
  *  tasks included. A deadline alone does not put a task in a column. */
@@ -71,22 +22,11 @@ export function earlier(state, level) {
   return all(state).filter((task) => task.horizon === level && !task.completed && task.period_start < current);
 }
 
-/** The other periods a task can move to: the current ones, and those on show. */
-export function destinations(task, today, shown = {}) {
-  return LEVELS.slice(1).flatMap((level) => {
-    const current = startOf(level, today);
-    return [...new Set([current, shown[level] ?? current])]
-      .filter((start) => task.horizon !== level || task.period_start !== start)
-      .map((start) => ({ level, start }));
-  });
-}
-
 let chosen = "day";
 // Periods other than the current one, by level. A level that is missing follows today.
 let shown = {};
 
 const startAt = (level) => shown[level] ?? startOf(level, state().today);
-const schedule = (level, start) => (start ? { horizon: level, date: start } : { horizon: level });
 
 function read([level, date]) {
   chosen = LEVELS.includes(level) ? level : "day";
@@ -98,29 +38,9 @@ function read([level, date]) {
   }
 }
 
-async function move(task, { level, start }) {
-  $("sheet").close();
-  const where = inSentence(level, start, state().today);
-  await act({ op: "set_schedule", task: task.id, schedule: schedule(level, start) }, `Moved “${task.title}” to ${where}`);
-}
-
-/** Add the longer periods to the sheet that the row has just opened. */
-function offerLevels(task) {
-  const { today } = state();
-  $("sheet-moves").append(...destinations(task, today, shown).map((place) => {
-    const name = inSentence(place.level, place.start, today);
-    const label = name[0].toUpperCase() + name.slice(1);
-    return button("", task.repeat === "off" ? label : `${label}, stop repeating`, () => move(task, place));
-  }));
-}
-
 function rows(tasks, about = null) {
-  const items = list(tasks);
-  [...items.children].forEach((item, index) => {
-    const task = tasks[index];
-    item.querySelector(".square")?.addEventListener("click", () => offerLevels(task));
-    if (about) item.querySelector(".body").append(element("span", "detail", about(task)));
-  });
+  const items = list(tasks, { periods: shown });
+  if (about) [...items.children].forEach((item, index) => item.querySelector(".body").append(element("span", "detail", about(tasks[index]))));
   return items;
 }
 
