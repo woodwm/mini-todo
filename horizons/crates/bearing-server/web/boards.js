@@ -50,6 +50,12 @@ export function layout(board, tasks) {
   return { columns, steps };
 }
 
+/** What to say of a card that was moved to another column, from the planner as it is now. */
+export function movedCard(board, tasks, card) {
+  const { name, cards } = layout(board, tasks).columns.find((column) => column.cards.some((task) => task.id === card));
+  return placed(cards.find((task) => task.id === card).title, cards.map((task) => task.id), card, name);
+}
+
 /**
  * The column that a new card goes to. The current one stays while all of it is
  * in view, otherwise it is the one that shows most.
@@ -170,7 +176,7 @@ function one(container, id) {
     const task = state().tasks.get(card);
     const to = board()?.columns.find((other) => other.id === column);
     if (!task || !to || task.column_id === column) return;
-    await act({ op: "assign_task", task: card, project: { id, column } }, `Moved “${task.title}” to ${to.name}`);
+    await act({ op: "assign_task", task: card, project: { id, column } }, () => movedCard(board(), all(state()), card));
   }
 
   sortable(scroller, {

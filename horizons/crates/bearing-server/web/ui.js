@@ -159,7 +159,8 @@ export function toast(text, undoable = null) {
 /** Save a change and say what happened. `message` may be a function of the saved ID. */
 export async function act(change, message) {
   const result = await edit(change);
-  toast(result.ok ? message : result.problem, result.undo);
+  const said = () => (typeof message === "function" ? message(result.id) : message);
+  toast(result.ok ? said() : result.problem, result.undo);
   return result;
 }
 
