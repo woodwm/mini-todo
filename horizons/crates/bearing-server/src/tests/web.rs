@@ -268,7 +268,12 @@ fn a_page_cannot_do_more_than_it_offers() {
     // A form on another site cannot send JSON without the browser asking first.
     let mut stream = TcpStream::connect(server.address()).unwrap();
     let body = browser.edit(&plan, "c", create).to_string();
-    write!(stream, "POST /api/apply HTTP/1.1\r\nHost: test\r\nConnection: close\r\nCookie: {}\r\nContent-Type: text/plain\r\nContent-Length: {}\r\n\r\n{body}", browser.cookie, body.len()).unwrap();
+    let request = format!(
+        "POST /api/apply HTTP/1.1\r\nHost: test\r\nConnection: close\r\nCookie: {}\r\nContent-Type: text/plain\r\nContent-Length: {}\r\n\r\n{body}",
+        browser.cookie,
+        body.len()
+    );
+    stream.write_all(request.as_bytes()).unwrap();
     let mut reply = String::new();
     stream.read_to_string(&mut reply).unwrap();
     assert!(reply.starts_with("HTTP/1.1 415"), "{reply}");
