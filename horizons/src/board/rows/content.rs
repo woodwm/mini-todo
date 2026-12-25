@@ -156,7 +156,7 @@ fn subtasks(item: &Item, page: Page) -> Option<Subtasks> {
                 | (Page::Year, Horizon::Year | Horizon::Month)
         );
     (total > 0).then(|| Subtasks {
-        bar: bar.then(|| done as f32 / total as f32),
+        bar: bar.then_some(done as f32 / total as f32),
         label: if count_only {
             subtask_progress(done, total)
         } else {
