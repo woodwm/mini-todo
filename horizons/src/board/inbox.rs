@@ -156,6 +156,9 @@ impl Board {
             .id(("inline", key))
             .role(Role::Button)
             .map(|el| ui::keyboard_control(el, p))
+            .when(self.page == Page::Horizons, |s| {
+                s.track_focus(&self.row_handle(place.lane as i64, focus::ADD, cx))
+            })
             .aria_label(label.clone())
             .when(icon_only, |s| s.tooltip(planning::hint(label)))
             .debug_selector(move || format!("inline-add-{:?}-{key}", place.lane))

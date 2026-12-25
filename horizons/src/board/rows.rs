@@ -139,14 +139,20 @@ impl Board {
     }
 
     pub(super) fn row(&self, item: &Item, p: Palette, cx: &mut Context<Self>) -> Div {
-        self.task_row(item, p, Some(cx))
+        self.task_row(item, p, Some(cx), self.list_page())
+    }
+
+    /// A row in a lane or a board's List, which focus can move on from. A task
+    /// must have only one of these on a page.
+    pub(super) fn tracked_row(&self, item: &Item, p: Palette, cx: &mut Context<Self>) -> Div {
+        self.task_row(item, p, Some(cx), true)
     }
 
     pub(super) fn drag_preview_row(&self, item: &Item, p: Palette) -> Div {
-        self.task_row(item, p, None)
+        self.task_row(item, p, None, false)
     }
 
-    fn task_row(&self, item: &Item, p: Palette, cx: Option<&Context<Self>>) -> Div {
+    fn task_row(&self, item: &Item, p: Palette, cx: Option<&Context<Self>>, tracked: bool) -> Div {
         let id = item.id;
         let RowContent {
             waiting,
@@ -199,9 +205,10 @@ impl Board {
             && matches!(self.editors.inspector.as_ref().or(self.editors.panel.as_ref()), Some(Panel::Inspect(i, _)) if *i == id);
         let layout = cx.map(|_| planning::RowDragLayout::default());
         let controls = layout.as_ref().zip(cx);
-        let listed = cx.filter(|_| self.list_page());
-        let tick_focus = listed.map(|cx| self.row_handle(id, focus::TICK, cx));
-        let task_focus = listed.map(|cx| self.row_handle(id, focus::TASK, cx));
+        let tracked = cx.filter(|_| tracked);
+        let tick_focus = tracked.map(|cx| self.row_handle(id, focus::TICK, cx));
+        let task_focus = tracked.map(|cx| self.row_handle(id, focus::TASK, cx));
+        let listed = self.list_page();
         let marked = self.selection.ids.contains(&id);
         div()
             .when(cx.is_some(), |s| s.group("task-row"))
@@ -355,7 +362,8 @@ impl Board {
                             return body.into_any_element();
                         };
                         self.task_control(body.id(("item", id as u64)), item, p, cx)
-                            .when_some(task_focus, |s, h| s.track_focus(&h).aria_selected(marked))
+                            .when_some(task_focus, |s, h| s.track_focus(&h))
+                            .when(listed, |s| s.aria_selected(marked))
                             .cursor_pointer()
                             .hover(move |s| s.text_color(p.accent))
                             .on_mouse_down(
@@ -392,6 +400,17 @@ impl Board {
                     }),
             )
     }
+    /// A Horizons lane's tasks, in the order drawn.
+    pub(super) fn lane_items(&self, lane: Horizon) -> Vec<&Item> {
+        let place = Placement::new(lane, self.periods[lane as usize]);
+        let mut items: Vec<_> = self.items.iter().filter(|i| place.shows(i)).collect();
+        if lane == Horizon::Today {
+            // Timed tasks follow the clock. The stable sort leaves the rest as dragged.
+            items.sort_by_key(|i| (i.schedule.block.is_none(), i.schedule.block));
+        }
+        items
+    }
+
     pub(super) fn lane(
         &self,
         lane: Horizon,
@@ -408,11 +427,7 @@ impl Board {
             .into_iter()
             .any(|unit| self.has_note(Placement::new(unit, self.periods[unit as usize])));
         let current_day = today && date == today_date();
-        let mut items: Vec<_> = self.items.iter().filter(|i| place.shows(i)).collect();
-        if today {
-            // Timed tasks follow the clock. The stable sort leaves the rest as dragged.
-            items.sort_by_key(|i| (i.schedule.block.is_none(), i.schedule.block));
-        }
+        let items = self.lane_items(lane);
         let earlier = self
             .items
             .iter()
@@ -597,7 +612,7 @@ impl Board {
                                 items
                                     .into_iter()
                                     // Extend into the scroll area's padding so the handle stays hittable.
-                                    .map(|i| self.row(i, p, cx).ml(px(-12.))),
+                                    .map(|i| self.tracked_row(i, p, cx).ml(px(-12.))),
                             ),
                     )
                     .child(

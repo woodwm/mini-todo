@@ -260,3 +260,263 @@ fn opening_details_with_the_mouse_highlights_no_field() {
     assert_eq!(focused(cx)["role"], "Dialog");
     assert_eq!(label(cx), format!("Details of “{title}”"));
 }
+
+/// A page over a temporary profile, drawn with a screen reader attached.
+fn open<'a>(
+    db: &Workspace,
+    app: &'a mut TestAppContext,
+    page: Page,
+) -> (Entity<Board>, &'a mut VisualTestContext) {
+    let (items, projects) = db.read_snapshot(true).unwrap();
+    app.update(gpui_kit::init);
+    let data = db.clone();
+    let (board, cx) = app.add_window_view(|w, cx| {
+        let mut b = Board::new(data, items, projects, true, w, cx);
+        b.guide = false;
+        b.page = page;
+        b
+    });
+    cx.simulate_resize(size(px(1400.), px(900.)));
+    cx.simulate_accessibility_activation();
+    settle(cx);
+    // A key press, so that what follows counts as keyboard use.
+    press(cx, "tab");
+    (board, cx)
+}
+
+fn focus_on(board: &Entity<Board>, cx: &mut VisualTestContext, id: i64, control: u8) {
+    cx.update(|w, cx| board.update(cx, |b, cx| b.focus_row(id, control, w, cx)));
+    board.update(cx, |_, cx| cx.notify());
+    settle(cx);
+}
+
+fn tab_to(cx: &mut VisualTestContext, name: &str) {
+    for _ in 0..40 {
+        if label(cx) == name {
+            return;
+        }
+        press(cx, "tab");
+    }
+    panic!("no control named {name}");
+}
+
+/// Deletes the focused task through its menu.
+fn delete_focused(cx: &mut VisualTestContext) {
+    press(cx, "m");
+    press(cx, "up");
+    press(cx, "enter");
+    press(cx, "tab");
+    press(cx, "enter");
+}
+
+/// A board whose first column holds every card.
+fn one_column_board(root: &std::path::Path) -> (Workspace, i64, Vec<(i64, String)>) {
+    let db = Workspace::open(root, false, today_date()).unwrap();
+    seed_board_demo(&db, today_date()).unwrap();
+    let (items, projects) = db.read_snapshot(true).unwrap();
+    let (project, column) = (projects[0].id, projects[0].columns[0].id);
+    for item in &items {
+        db.commit(Change::Assign(item.id, Some((project, Some(column)))))
+            .unwrap();
+    }
+    let columns = projects[0].columns.iter();
+    let columns = columns.map(|c| (c.id, c.name.clone())).collect();
+    (db, project, columns)
+}
+
+fn group(board: &Entity<Board>, cx: &mut VisualTestContext, key: i64) -> Vec<(i64, String)> {
+    cx.update(|_, cx| {
+        let b = board.read(cx);
+        let groups = b.focus_groups(TASK);
+        let ids = &groups.iter().find(|g| g.0 == key).unwrap().1;
+        ids.iter()
+            .map(|&id| (id, b.item(id).title.clone()))
+            .collect()
+    })
+}
+
+#[::core::prelude::v1::test]
+fn a_deleted_or_moved_card_gives_focus_to_its_neighbour() {
+    let root = tempfile::tempdir().unwrap();
+    let (db, project, columns) = one_column_board(root.path());
+    let mut app = TestAppContext::single();
+    let (board, cx) = open(&db, &mut app, Page::Project(project));
+    let first = columns[0].0;
+    let cards = group(&board, cx, first);
+
+    focus_on(&board, cx, cards[1].0, TASK);
+    assert_eq!(label(cx), cards[1].1);
+    delete_focused(cx);
+    assert_eq!(label(cx), cards[2].1);
+    cx.update(|_, cx| assert!(board.read(cx).selection.ids.is_empty()));
+
+    let (end, before) = (cards.last().unwrap(), &cards[cards.len() - 2]);
+    focus_on(&board, cx, end.0, TASK);
+    delete_focused(cx);
+    assert_eq!(label(cx), before.1);
+
+    // Alt+Up keeps the card that moved.
+    press(cx, "alt-up");
+    assert_eq!(label(cx), before.1);
+
+    let cards = group(&board, cx, first);
+    focus_on(&board, cx, cards[0].0, TASK);
+    press(cx, "m");
+    tab_to(cx, "Move to column…");
+    press(cx, "enter");
+    tab_to(cx, &format!("Move to {}", columns[1].1));
+    press(cx, "enter");
+    // The moved card's details open. Closing them goes on in its old column.
+    press(cx, "escape");
+    assert_eq!(label(cx), cards[1].1);
+
+    // Completing a card leaves it on screen.
+    focus_on(&board, cx, cards[1].0, TICK);
+    press(cx, "space");
+    assert_eq!(focused(cx)["role"], "CheckBox");
+    assert!(label(cx).contains(&cards[1].1));
+
+    // An emptied column offers its Add card button.
+    for _ in 1..cards.len() {
+        let top = group(&board, cx, first)[0].0;
+        focus_on(&board, cx, top, TASK);
+        delete_focused(cx);
+    }
+    assert_eq!(label(cx), format!("Add card to {}", columns[0].1));
+}
+
+#[::core::prelude::v1::test]
+fn a_deleted_column_gives_focus_to_the_next_options_button() {
+    for (at, then) in [(1, 2), (usize::MAX, 0)] {
+        let root = tempfile::tempdir().unwrap();
+        let (db, project, columns) = one_column_board(root.path());
+        let mut app = TestAppContext::single();
+        let (board, cx) = open(&db, &mut app, Page::Project(project));
+        let at = at.min(columns.len() - 1);
+        // The last column has only the one before it.
+        let then = if at == columns.len() - 1 {
+            at - 1
+        } else {
+            then
+        };
+        focus_on(&board, cx, columns[at].0, OPTIONS);
+        press(cx, "enter");
+        tab_to(cx, "Delete column…");
+        press(cx, "enter");
+        press(cx, "tab");
+        press(cx, "enter");
+        assert_eq!(label(cx), format!("{} options", columns[then].1));
+    }
+}
+
+#[::core::prelude::v1::test]
+fn a_board_list_and_horizons_move_on_within_the_group() {
+    let root = tempfile::tempdir().unwrap();
+    let (db, project, columns) = one_column_board(root.path());
+    let day = today_date();
+    for title in ["One", "Two", "Three"] {
+        db.commit(Change::Create {
+            title: title.into(),
+            place: Placement::new(Horizon::Today, day),
+            parent: None,
+            project: None,
+            schedule: Schedule::default(),
+        })
+        .unwrap();
+    }
+    let mut app = TestAppContext::single();
+    let (board, cx) = open(&db, &mut app, Page::Project(project));
+    cx.update(|_, cx| {
+        board.update(cx, |b, cx| {
+            b.lists.insert(project);
+            cx.notify()
+        })
+    });
+    settle(cx);
+    let rows = group(&board, cx, columns[0].0);
+    focus_on(&board, cx, rows[0].0, TASK);
+    delete_focused(cx);
+    assert_eq!(label(cx), rows[1].1);
+
+    cx.update(|_, cx| {
+        board.update(cx, |b, cx| {
+            b.page = Page::Horizons;
+            cx.notify()
+        })
+    });
+    settle(cx);
+    let lane = Horizon::Today as i64;
+    let rows = group(&board, cx, lane);
+    let at = rows.iter().position(|r| r.1 == "One").unwrap();
+    focus_on(&board, cx, rows[at].0, TASK);
+    // Completed tasks stay in their lane.
+    focus_on(&board, cx, rows[at].0, TICK);
+    press(cx, "space");
+    assert_eq!(focused(cx)["role"], "CheckBox");
+    focus_on(&board, cx, rows[at].0, TASK);
+    delete_focused(cx);
+    assert_eq!(label(cx), rows[at + 1].1);
+
+    while let Some((id, _)) = group(&board, cx, lane).pop() {
+        focus_on(&board, cx, id, TASK);
+        delete_focused(cx);
+    }
+    assert_eq!(label(cx), "Add to Day");
+}
+
+#[::core::prelude::v1::test]
+fn agenda_and_completed_move_on_and_so_does_a_backlog_task_given_a_day() {
+    let root = tempfile::tempdir().unwrap();
+    let day = today_date();
+    let db = Workspace::open(root.path(), false, day).unwrap();
+    let create = |title: &str, lane: Horizon, date: NaiveDate| {
+        let change = Change::Create {
+            title: title.into(),
+            place: Placement::new(lane, date),
+            parent: None,
+            project: None,
+            schedule: Schedule::default(),
+        };
+        db.commit(change).unwrap().created.unwrap()
+    };
+    for n in 1..4 {
+        let later = day + Duration::days(n);
+        create(&format!("Later {n}"), Horizon::Today, later);
+        create(&format!("Someday {n}"), Horizon::Inbox, day);
+    }
+    let mut app = TestAppContext::single();
+    let (board, cx) = open(&db, &mut app, Page::Agenda);
+    let show = |cx: &mut VisualTestContext, page| {
+        cx.update(|_, cx| {
+            board.update(cx, |b, cx| {
+                b.page = page;
+                cx.notify()
+            })
+        });
+        settle(cx);
+    };
+
+    press(cx, "down");
+    assert_eq!(label(cx), "Later 1");
+    press(cx, "space");
+    assert_eq!(label(cx), "Later 2");
+
+    show(cx, Page::Inbox);
+    press(cx, "down");
+    let rows = titles(&board, cx);
+    press(cx, "s");
+    // The first Down on the date chooses today.
+    press(cx, "down");
+    tab_to(cx, "Apply");
+    press(cx, "enter");
+    assert_eq!(titles(&board, cx).len(), rows.len() - 1);
+    assert_eq!(label(cx), rows[1]);
+
+    press(cx, "space");
+    show(cx, Page::Completed);
+    let rows = titles(&board, cx);
+    assert_eq!(rows.len(), 2);
+    press(cx, "down");
+    press(cx, "space");
+    assert_eq!(label(cx), rows[1]);
+}

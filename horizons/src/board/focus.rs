@@ -7,12 +7,26 @@ use std::{
     mem::{Discriminant, discriminant},
 };
 
-/// The controls of a list row that keep their own focus handle.
+/// Controls that keep their own focus handle. The first ones belong to a task.
 pub(super) const TASK: u8 = 0;
 pub(super) const TICK: u8 = 1;
 pub(super) const WHEN: u8 = 2;
 pub(super) const TODAY: u8 = 3;
 pub(super) const TOMORROW: u8 = 4;
+/// A column's options button, which belongs to the column.
+pub(super) const OPTIONS: u8 = 5;
+/// The Add button of a column or lane, where focus goes when it is emptied.
+pub(super) const ADD: u8 = 6;
+
+/// Where a focused control was last drawn.
+#[derive(Clone, Copy)]
+pub(super) struct Anchor {
+    id: i64,
+    control: u8,
+    /// The column, lane or group around it, and its place there.
+    group: i64,
+    at: usize,
+}
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Key {
@@ -108,9 +122,57 @@ impl Board {
             .clone()
     }
 
+    /// The task or column that a focused control belongs to.
     fn row_of(&self, handle: &FocusHandle) -> Option<(i64, u8)> {
         let handles = self.selection.handles.borrow();
-        handles.iter().find(|(_, h)| *h == handle).map(|(k, _)| *k)
+        let found = handles.iter().find(|(_, h)| *h == handle);
+        found.map(|(k, _)| *k).filter(|k| k.1 != ADD)
+    }
+
+    /// What can hold focus on this page, in the order drawn: tasks by column,
+    /// lane or group, or for a column's button the columns. Each group has a key.
+    fn focus_groups(&self, control: u8) -> Vec<(i64, Vec<i64>)> {
+        match self.page {
+            _ if self.list_page() => vec![(0, self.list_ids())],
+            Page::Horizons => Horizon::BOARD
+                .into_iter()
+                .map(|lane| {
+                    let ids = self.lane_items(lane).iter().map(|i| i.id).collect();
+                    (lane as i64, ids)
+                })
+                .collect(),
+            Page::Project(board) if control == OPTIONS => {
+                let columns = &self.project(board).columns;
+                vec![(0, columns.iter().map(|c| c.id).collect())]
+            }
+            Page::Project(board) if self.lists.contains(&board) => self.list_view_groups(board),
+            Page::Project(board) => self.card_groups(board),
+            _ => vec![],
+        }
+    }
+
+    /// Whether what had focus is still where it was.
+    fn in_place(&self, (id, control): (i64, u8)) -> bool {
+        let at = self.selection.anchor.filter(|a| a.id == id);
+        self.focus_groups(control)
+            .iter()
+            .any(|(key, ids)| at.is_none_or(|a| a.group == *key) && ids.contains(&id))
+    }
+
+    /// The control to use when a column or lane has no task left.
+    fn group_fallback(&self, group: i64, cx: &App) -> FocusHandle {
+        match self.page {
+            Page::Horizons => self.row_handle(group, ADD, cx),
+            Page::Project(board) if !self.lists.contains(&board) => {
+                let columns = &self.project(board).columns;
+                match columns.iter().find(|c| c.id == group) {
+                    Some(column) if column.collapsed => self.row_handle(group, OPTIONS, cx),
+                    Some(_) => self.row_handle(group, ADD, cx),
+                    None => self.editors.focus.new_task(cx),
+                }
+            }
+            _ => self.editors.focus.new_task(cx),
+        }
     }
 
     pub(super) fn focused_row(&self, w: &Window, cx: &App) -> Option<(i64, u8)> {
@@ -225,11 +287,9 @@ impl Board {
         };
         let handle = back.upgrade();
         match handle.as_ref().and_then(|h| self.row_of(h)) {
-            Some((id, control)) if self.list_ids().contains(&id) => {
-                self.focus_row(id, control, w, cx)
-            }
-            // `keep_row` goes on to the next task.
-            Some((id, _)) if self.selection.anchor.is_some_and(|a| a.0 == id) => {
+            Some(row) if self.in_place(row) => self.focus_row(row.0, row.1, w, cx),
+            // `keep_row` goes on to the next one.
+            Some((id, _)) if self.selection.anchor.is_some_and(|a| a.id == id) => {
                 self.focus.focus(w, cx)
             }
             _ => match handle {
@@ -250,40 +310,54 @@ impl Board {
         });
     }
 
-    /// Remembers the focused row, and moves on when its task leaves the list.
+    /// Remembers the focused task, and moves on when it leaves its place.
     fn keep_row(&mut self, w: &mut Window, cx: &mut Context<Self>) {
-        if !self.list_page() {
-            self.selection.anchor = None;
-            return;
-        }
         let focused = w.focused(cx);
         let row = focused.as_ref().and_then(|h| self.row_of(h));
         let on_board = focused.is_none_or(|h| h == self.focus);
-        let (id, control) = match (row, self.selection.anchor) {
+        let anchor = self.selection.anchor.take();
+        let (id, control) = match (row, anchor) {
             (Some(row), _) => row,
-            (None, Some((id, control, _))) if on_board => (id, control),
-            _ => {
-                self.selection.anchor = None;
-                return;
-            }
+            (None, Some(a)) if on_board => (a.id, a.control),
+            _ => return,
         };
-        let ids = self.list_ids();
-        match ids.iter().position(|row| *row == id) {
-            Some(at) => self.selection.anchor = row.map(|_| (id, control, at)),
-            None => {
-                let at = self.selection.anchor.take().map_or(0, |a| a.2);
-                let Some(&next) = ids.get(at).or_else(|| ids.last()) else {
-                    self.editors.focus.new_task(cx).focus(w, cx);
-                    return;
-                };
-                if w.last_input_was_keyboard() {
-                    self.selection.ids = vec![next];
-                }
-                self.focus_row(next, TASK, w, cx);
-                let at = at.min(ids.len() - 1);
-                self.selection.anchor = Some((next, TASK, at));
-            }
+        let groups = self.focus_groups(control);
+        let was = anchor.filter(|a| (a.id, a.control) == (id, control));
+        let found = groups
+            .iter()
+            .filter(|(key, _)| was.is_none_or(|a| a.group == *key))
+            .find_map(|(key, ids)| Some((*key, ids.iter().position(|i| *i == id)?)));
+        if let Some((group, at)) = found {
+            // Focus back on the board means the user left it.
+            self.selection.anchor = row.map(|_| Anchor {
+                id,
+                control,
+                group,
+                at,
+            });
+            return;
         }
+        let Some(was) = was else { return };
+        let ids = groups.iter().find(|(key, _)| *key == was.group);
+        let ids = ids.map_or(&[][..], |(_, ids)| ids);
+        let at = was.at.min(ids.len().saturating_sub(1));
+        let Some(&next) = ids.get(at) else {
+            let fallback = self.group_fallback(was.group, cx);
+            self.return_to(fallback, w, cx);
+            return;
+        };
+        let control = if control == OPTIONS { OPTIONS } else { TASK };
+        // Only the lists have a selection that follows.
+        if self.list_page() && w.last_input_was_keyboard() {
+            self.selection.ids = vec![next];
+        }
+        self.focus_row(next, control, w, cx);
+        self.selection.anchor = Some(Anchor {
+            id: next,
+            control,
+            group: was.group,
+            at,
+        });
     }
 
     /// Moves focus into a panel once it has been drawn.

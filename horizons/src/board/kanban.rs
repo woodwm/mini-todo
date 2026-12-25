@@ -518,10 +518,14 @@ impl Board {
     ) -> Stateful<Div> {
         let id = item.id;
         let layout = planning::RowDragLayout::default();
-        self.card_face(item, cards.preview(id), self.tick(item, p, cx), p)
+        let tick = self
+            .tick(item, p, cx)
+            .track_focus(&self.row_handle(id, focus::TICK, cx));
+        self.card_face(item, cards.preview(id), tick, p)
             .relative()
             .child(Self::measure_drag_row(id, &layout, false, cx))
             .tab_index(0)
+            .track_focus(&self.row_handle(id, focus::TASK, cx))
             .focus_visible(move |s| s.border_color(p.accent).bg(p.today))
             .on_key_down(
                 cx.listener(move |b, e: &KeyDownEvent, w, cx| b.task_shortcut(id, e, w, cx)),
@@ -661,6 +665,7 @@ impl Board {
                     .id(("options", col as u64))
                     .role(Role::Button)
                     .map(|el| ui::keyboard_control(el, p))
+                    .track_focus(&self.row_handle(col, focus::OPTIONS, cx))
                     .aria_label(format!("{} options", column.name))
                     .cursor_pointer()
                     .p_1()
@@ -712,6 +717,7 @@ impl Board {
                 .id(("add-card", col as u64))
                 .role(Role::Button)
                 .map(|el| ui::keyboard_control(el, p))
+                .track_focus(&self.row_handle(col, focus::ADD, cx))
                 .aria_label(format!("Add card to {}", column.name))
                 .p_2()
                 .rounded_md()
@@ -798,6 +804,20 @@ impl Board {
                 .children(slots)
                 .child(tail),
         )
+    }
+
+    /// The cards of each column, in the order drawn.
+    pub(super) fn card_groups(&self, board: i64) -> Vec<(i64, Vec<i64>)> {
+        let cards = Cards::new(board, &self.items);
+        let columns = &self.project(board).columns;
+        columns
+            .iter()
+            .map(|column| {
+                let shown = cards.columns.get(&column.id).filter(|_| !column.collapsed);
+                let ids = shown.into_iter().flatten().map(|i| i.id).collect();
+                (column.id, ids)
+            })
+            .collect()
     }
 
     pub(super) fn kanban(&self, id: i64, p: Palette, w: &Window, cx: &mut Context<Self>) -> Div {

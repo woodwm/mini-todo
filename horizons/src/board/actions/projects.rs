@@ -214,6 +214,26 @@ impl Board {
         )
     }
 
+    /// The tasks of each group in a board's List, in the order drawn.
+    pub(in crate::board) fn list_view_groups(&self, id: i64) -> Vec<(i64, Vec<i64>)> {
+        let items = self.items.iter().filter(|i| i.project == Some(id));
+        let by_horizon = self.horizon_lists.contains(&id);
+        let project = self.project(id);
+        list_groups(project, items, by_horizon)
+            .into_iter()
+            .enumerate()
+            .map(|(at, (_, rows))| {
+                // The column or horizon, so that a key outlives an emptied group.
+                let key = if by_horizon {
+                    rows.first().map_or(-1, |i| i.lane as i64)
+                } else {
+                    project.columns.get(at).map_or(-1, |c| c.id)
+                };
+                (key, rows.iter().map(|i| i.id).collect())
+            })
+            .collect()
+    }
+
     pub(in crate::board) fn project_page(
         &self,
         id: i64,
@@ -361,7 +381,7 @@ impl Board {
                                     .when(aligned && at > 0, |s| {
                                         s.border_t_1().border_color(p.wash)
                                     })
-                                    .child(self.row(i, p, cx))
+                                    .child(self.tracked_row(i, p, cx))
                             }))
                     }),
             );

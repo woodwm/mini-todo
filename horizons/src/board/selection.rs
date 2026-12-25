@@ -27,10 +27,10 @@ pub(super) struct Selection {
     /// The pointer over a board's scroll bar, or holding it.
     pub bar: Rc<kanban::Pointer>,
     pub rows: Option<TaskRows>,
-    /// Focus handles of the controls in Backlog, Agenda and Completed rows.
+    /// Focus handles of task rows, cards and column buttons.
     pub handles: RefCell<HashMap<(i64, u8), FocusHandle>>,
-    /// The focused row's task, control and place in the list.
-    pub anchor: Option<(i64, u8, usize)>,
+    /// The focused one's place, to move on from when it leaves.
+    pub anchor: Option<focus::Anchor>,
     /// A row control that was focused before being drawn.
     pub revealing: Option<FocusHandle>,
     pub reveal: Rc<Cell<Option<i64>>>,
