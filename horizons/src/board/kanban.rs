@@ -148,6 +148,8 @@ impl Board {
             .any(|c| Some(c.id) != col && c.name.to_lowercase() == name.to_lowercase())
         {
             self.error = Some("Choose a different column name".into());
+            // Say it again if it was already showing.
+            self.announcer.error = None;
             cx.notify();
             return;
         }
@@ -231,7 +233,8 @@ impl Board {
                     body.child(ui::field(field, self.busy(), p))
                 }
                 .when_some(self.error.clone(), |s, e| {
-                    s.child(div().text_detail().text_color(p.accent).child(e))
+                    let line = div().text_detail().text_color(p.accent);
+                    s.child(ui::readable(line, "field-error", e))
                 })
                 .child(self.dialog_actions(submit, p, cx));
                 if deadline {
@@ -286,15 +289,19 @@ impl Board {
                         })
                     },
                 ));
-                body.child(
-                    div()
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .child(format!("Delete “{}”?", self.column(id, col).name)),
-                )
-                .child(div().text_body().text_color(p.muted).child(format!(
-                    "Its cards will move to “{}” and keep their dates.",
-                    next.name
-                )))
+                body.child(ui::readable(
+                    div().font_weight(FontWeight::SEMIBOLD),
+                    "confirm-title",
+                    format!("Delete “{}”?", self.column(id, col).name),
+                ))
+                .child(ui::readable(
+                    div().text_body().text_color(p.muted),
+                    "confirm-detail",
+                    format!(
+                        "Its cards will move to “{}” and keep their dates.",
+                        next.name
+                    ),
+                ))
                 .child(self.dialog_actions(delete, p, cx))
             }
             Panel::ColumnMenu(id, col) => {
@@ -353,11 +360,13 @@ impl Board {
                 }))
                 .when(index > 0, |s| {
                     s.child(self.action("Move left", p, cx, move |this, _, cx| {
+                        this.announcer.moving = Some(col);
                         this.update_column(id, col, cx, |cols, i| cols.swap(i, i - 1))
                     }))
                 })
                 .when(index + 1 < columns.len(), |s| {
                     s.child(self.action("Move right", p, cx, move |this, _, cx| {
+                        this.announcer.moving = Some(col);
                         this.update_column(id, col, cx, |cols, i| cols.swap(i, i + 1))
                     }))
                 })
@@ -427,6 +436,7 @@ impl Board {
             .id(("card", id as u64))
             .role(Role::ListItem)
             .aria_label(item.title.clone())
+            .aria_description(self.description(item))
             .rounded_lg()
             .p_3()
             .bg(p.paper)
@@ -477,6 +487,11 @@ impl Board {
                         .debug_selector(|| "board-card-step".to_owned())
                         .role(Role::Label)
                         .aria_label(format!(
+                            "{}: {}",
+                            if child.done { "Completed" } else { "Open" },
+                            child.title
+                        ))
+                        .aria_value(format!(
                             "{}: {}",
                             if child.done { "Completed" } else { "Open" },
                             child.title
@@ -547,6 +562,7 @@ impl Board {
             .map(|i| i.id)
             .collect();
         let order = Change::Order(placed(ids, id, target));
+        self.announcer.moving = Some(id);
         self.write(
             if moved {
                 Change::Batch(vec![Change::Assign(id, Some((board, Some(col)))), order])

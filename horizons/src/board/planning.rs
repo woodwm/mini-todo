@@ -267,7 +267,7 @@ fn period_formats() {
 }
 
 impl Board {
-    fn reorder_group(&self, i: &Item, target: &Item) -> bool {
+    pub(super) fn reorder_group(&self, i: &Item, target: &Item) -> bool {
         if i.done || target.done {
             return false;
         }
@@ -307,6 +307,9 @@ impl Board {
         };
         if let Some(target) = next {
             self.reorder(id, target.id, cx);
+        } else if !self.busy() && self.reorder_group(task, task) {
+            let end = if down { "last" } else { "first" };
+            self.announce(format!("Already {end}"), cx);
         }
     }
 
@@ -333,6 +336,7 @@ impl Board {
             cx.notify();
             return;
         };
+        self.announcer.moving = Some(from);
         self.write(Change::Order(ids), cx);
     }
 
