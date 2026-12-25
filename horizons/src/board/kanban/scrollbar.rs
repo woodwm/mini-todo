@@ -315,7 +315,7 @@ mod interaction {
 
         assert!(db.load().unwrap() == saved);
         board.read_with(cx, |b, _| {
-            assert!(b.selection.ids.is_empty() && !b.commands.can_undo());
+            assert!(b.selection.ids.is_empty() && !b.planner.can_undo());
         });
     }
 
@@ -413,7 +413,7 @@ mod interaction {
         assert_eq!(offset(&board, cx), wider);
 
         board.update(cx, |b, cx| {
-            b.projects[0].columns.pop();
+            b.planner.projects_mut()[0].columns.pop();
             cx.notify();
         });
         draw(cx);
@@ -438,7 +438,7 @@ mod interaction {
         let mut app = TestAppContext::single();
         let (board, cx, db) = open(&mut app, root.path());
         let saved = db.load().unwrap();
-        let project = board.read_with(cx, |b, _| b.projects[0].clone());
+        let project = board.read_with(cx, |b, _| b.planner.projects()[0].clone());
         let column = project.columns[0].id;
         board.update_in(cx, |b, w, cx| {
             b.drafts.adding_card = Some(Assignment {
@@ -476,7 +476,7 @@ mod interaction {
 
         assert!(db.load().unwrap() == saved);
         board.read_with(cx, |b, _| {
-            assert!(b.selection.ids.is_empty() && !b.commands.can_undo());
+            assert!(b.selection.ids.is_empty() && !b.planner.can_undo());
         });
     }
 }

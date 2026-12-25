@@ -122,7 +122,7 @@ impl Board {
                 let next = if key == "up" {
                     count.saturating_sub(1).max(1)
                 } else {
-                    (count + 1).min(self.commands.labels().len())
+                    (count + 1).min(self.planner.labels().len())
                 };
                 self.editors.panel = Some(Panel::UndoHistory(next));
                 self.history_scroll.scroll_to_item(next - 1);

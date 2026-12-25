@@ -51,7 +51,7 @@ impl Board {
         keys.extend(["M", "S", "P"]);
         if item
             .project
-            .is_some_and(|id| self.projects.iter().any(|b| b.id == id))
+            .is_some_and(|id| self.planner.project(id).is_some())
         {
             keys.push("C");
         }
@@ -442,26 +442,18 @@ impl Board {
     }
     /// A Horizons lane's tasks, in the order drawn.
     pub(super) fn lane_items(&self, lane: Horizon) -> Vec<&Item> {
-        let place = Placement::new(lane, self.periods[lane as usize]);
-        let mut items: Vec<_> = self.items.iter().filter(|i| place.shows(i)).collect();
-        if lane == Horizon::Today {
-            // Timed tasks follow the clock. The stable sort leaves the rest as dragged.
-            items.sort_by_key(|i| (i.schedule.block.is_none(), i.schedule.block));
-        }
-        items
+        self.planner.column(self.shown_period(lane))
+    }
+
+    /// The period that a Horizons lane shows.
+    fn shown_period(&self, lane: Horizon) -> Placement {
+        Placement::new(lane, self.periods[lane as usize])
     }
 
     /// How many tasks from past periods a lane offers to review.
     pub(super) fn earlier_waiting(&self, lane: Horizon) -> usize {
-        let today = today_date();
-        let shown = lane.start(self.periods[lane as usize]) == lane.start(today);
-        if lane == Horizon::Today || !shown {
-            return 0;
-        }
-        self.items
-            .iter()
-            .filter(|i| i.lane == lane && !i.done && i.period < lane.start(today))
-            .count()
+        self.planner
+            .earlier_waiting(self.shown_period(lane), today_date())
     }
 
     pub(super) fn lane(

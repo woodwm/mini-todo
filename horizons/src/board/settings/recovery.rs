@@ -11,10 +11,7 @@ impl Board {
     pub(in crate::board) fn require_reload(&mut self, reason: Recovery) {
         self.reset_calendar_reader();
         self.operations.require_reload(reason);
-        self.commands.clear_history();
-        self.items.clear();
-        self.projects.clear();
-        self.period_notes.clear();
+        self.planner.clear();
         self.saved_searches.clear();
         self.selection = Default::default();
         self.lists.clear();
@@ -102,8 +99,8 @@ fn failed_reload_after_restore_blocks_stale_edits() {
     .unwrap();
     app.run_until_parked();
     win.update(&mut app, |b, w, cx| {
-        assert_eq!(b.items.len(), 1);
-        assert!(b.commands.can_undo());
+        assert_eq!(b.planner.items().len(), 1);
+        assert!(b.planner.can_undo());
         b.open_inbox(w, cx);
         b.capture
             .update(cx, |input, cx| input.set_value("Keep on failure", w, cx));
@@ -116,8 +113,8 @@ fn failed_reload_after_restore_blocks_stale_edits() {
     .unwrap();
     app.run_until_parked();
     win.update(&mut app, |b, _, cx| {
-        assert!(b.commands.can_undo() && !b.busy());
-        assert_eq!(b.items.len(), 1);
+        assert!(b.planner.can_undo() && !b.busy());
+        assert_eq!(b.planner.items().len(), 1);
         assert_eq!(b.db.snapshots().unwrap(), std::slice::from_ref(&backup));
         assert_eq!(b.draft_count(cx), 1);
         b.tools.fail_reload = true;
@@ -138,7 +135,7 @@ fn failed_reload_after_restore_blocks_stale_edits() {
                 "{}",
                 b.tools.note
             );
-            assert!(b.items.is_empty() && !b.commands.can_undo());
+            assert!(b.planner.items().is_empty() && !b.planner.can_undo());
             b.tools.fail_reload = true;
             b.run_job(Job::Retry(Recovery::Restore), cx);
             (generation(b), copies)
@@ -154,7 +151,7 @@ fn failed_reload_after_restore_blocks_stale_edits() {
     app.run_until_parked();
     win.update(&mut app, |b, _, cx| {
         assert!(!b.busy() && b.operations.recovery().is_none());
-        assert!(b.items.is_empty() && !b.commands.can_undo());
+        assert!(b.planner.items().is_empty() && !b.planner.can_undo());
         assert_eq!(generation(b), token);
         assert_eq!(b.db.snapshots().unwrap(), copies);
         assert!(b.can_quit(cx));

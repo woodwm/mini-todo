@@ -211,7 +211,7 @@ impl Board {
         });
         self.run_busy(job, cx, move |b, result, _, cx| match result {
             Ok((received, planner)) => {
-                b.commands.forget(&received);
+                b.planner.forget(&received);
                 b.sync.status = Status::Synced(local_time());
                 // Joining two edits can make a change of its own.
                 b.sync.asked = None;
@@ -228,7 +228,7 @@ impl Board {
     ) {
         match planner {
             Ok(planner) => {
-                self.period_notes = planner.period_notes;
+                self.planner.replace_notes(planner.period_notes);
                 self.adopt(planner.items, planner.projects, cx);
             }
             // The commit is durable. Block edits against the old view.
@@ -320,7 +320,7 @@ impl Board {
         });
         self.run_busy(job, cx, move |b, result, _, cx| match result {
             Ok(planner) => {
-                b.commands.clear_history();
+                b.planner.clear_history();
                 b.show_planner(planner, cx);
                 b.sync_joined(connection, cx);
             }

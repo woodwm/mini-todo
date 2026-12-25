@@ -74,7 +74,7 @@ impl Device {
     fn titles(&self, app: &mut TestAppContext) -> Vec<String> {
         self.update(app, |b, _, _| {
             // The view and the database must always agree.
-            let mut shown: Vec<_> = b.items.iter().map(|i| i.title.clone()).collect();
+            let mut shown: Vec<_> = b.planner.items().iter().map(|i| i.title.clone()).collect();
             let mut stored: Vec<_> = b.db.load().unwrap().into_iter().map(|i| i.title).collect();
             shown.sort();
             stored.sort();
@@ -85,7 +85,12 @@ impl Device {
 
     fn id(&self, app: &mut TestAppContext, title: &str) -> i64 {
         self.update(app, |b, _, _| {
-            b.items.iter().find(|i| i.title == title).unwrap().id
+            b.planner
+                .items()
+                .iter()
+                .find(|i| i.title == title)
+                .unwrap()
+                .id
         })
     }
 
@@ -139,8 +144,8 @@ fn windows_share_edits_and_keep_unaffected_undo() {
     a.update(app, |board, _, _| {
         assert!(board.item(shared).priority);
         assert_eq!(board.item(shared).deadline, Some(today_date()));
-        assert_eq!(board.period_notes[&week], "From b");
-        let left: Vec<_> = board.commands.labels().collect();
+        assert_eq!(board.planner.note(&week), Some("From b"));
+        let left: Vec<_> = board.planner.labels().collect();
         assert_eq!(left, ["Created · Only a"]);
         assert!(!board.busy());
     });
@@ -151,6 +156,30 @@ fn windows_share_edits_and_keep_unaffected_undo() {
     a.sync(app);
     b.sync(app);
     assert_eq!(b.titles(app), ["Shared"]);
+}
+
+#[::core::prelude::v1::test]
+fn a_failed_reload_after_a_sync_blocks_editing_until_a_retry() {
+    use crate::board::settings::{Job, Recovery};
+    let mut app = app();
+    let app = &mut app;
+    let a = Device::new(app, &["Shared"]);
+    let shared = a.id(app, "Shared");
+    a.write(app, Change::Priority(shared, true));
+    a.update(app, |b, _, cx| {
+        assert!(b.planner.can_undo());
+        let error = bearing_core::WorkspaceError::recovery("Injected reload failure");
+        b.show_planner(Err(error), cx);
+    });
+    a.update(app, |b, _, cx| {
+        assert!(b.busy() && b.operations.recovery().is_some());
+        assert!(b.planner.items().is_empty() && !b.planner.can_undo());
+        b.run_job(Job::Retry(Recovery::External), cx);
+    });
+    a.update(app, |b, _, _| {
+        assert!(!b.busy() && b.item(shared).priority);
+        assert!(!b.planner.can_undo());
+    });
 }
 
 #[::core::prelude::v1::test]

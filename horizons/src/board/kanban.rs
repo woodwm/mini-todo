@@ -85,10 +85,7 @@ const NO_COLOR: usize = 255;
 
 impl Board {
     pub(super) fn project(&self, id: i64) -> &Project {
-        self.projects
-            .iter()
-            .find(|b| b.id == id)
-            .expect("visible board")
+        self.planner.project(id).expect("visible board")
     }
     pub(super) fn column(&self, board: i64, col: i64) -> &Column {
         self.project(board)
@@ -565,7 +562,8 @@ impl Board {
         let item = self.item(id);
         let moved = item.project != Some(board) || item.column != Some(col);
         let ids = self
-            .items
+            .planner
+            .items()
             .iter()
             .filter(|i| i.project == Some(board) && i.column == Some(col))
             .map(|i| i.id)
@@ -813,7 +811,7 @@ impl Board {
 
     /// The cards of each column, in the order drawn.
     pub(super) fn card_groups(&self, board: i64) -> Vec<(i64, Vec<i64>)> {
-        let cards = Cards::new(board, &self.items);
+        let cards = Cards::new(board, self.planner.items());
         let columns = &self.project(board).columns;
         columns
             .iter()
@@ -826,7 +824,7 @@ impl Board {
     }
 
     pub(super) fn kanban(&self, id: i64, p: Palette, w: &Window, cx: &mut Context<Self>) -> Div {
-        let cards = Cards::new(id, &self.items);
+        let cards = Cards::new(id, self.planner.items());
         let project = self.project(id);
         let populated = |col: &Column| !col.collapsed && cards.columns.contains_key(&col.id);
         let count = project.columns.iter().filter(|col| populated(col)).count();

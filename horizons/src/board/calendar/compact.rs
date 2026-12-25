@@ -37,7 +37,7 @@ impl Board {
     ) -> Stateful<Div> {
         let today = today_date();
         let mondays = weeks(self.selected);
-        let dots = dots(&self.items, &mondays);
+        let dots = dots(self.planner.items(), &mondays);
         let days = mondays.len() * 7;
         // Reserve space for the toolbar, summaries and selected-day list even
         // when a short window must fit all six weeks.

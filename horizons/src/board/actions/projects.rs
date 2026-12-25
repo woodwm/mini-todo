@@ -55,9 +55,8 @@ mod tests;
 
 impl Board {
     pub(in crate::board) fn project_name(&self, id: i64) -> &str {
-        self.projects
-            .iter()
-            .find(|p| p.id == id)
+        self.planner
+            .project(id)
             .map(|p| p.name.as_str())
             .unwrap_or("")
     }
@@ -101,22 +100,28 @@ impl Board {
                 },
             )
             .when(task.is_none(), |s| {
-                s.children(self.projects.iter().filter(|b| b.archived).map(|b| {
-                    let id = b.id;
-                    let fav = b.favourite;
-                    div()
-                        .id(("restore", id as u64))
-                        .role(Role::Button)
-                        .map(|el| ui::keyboard_control(el, p))
-                        .aria_label(format!("Restore {}", b.name))
-                        .cursor_pointer()
-                        .p_2()
-                        .text_color(p.accent)
-                        .child(format!("Restore {}", b.name))
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            this.write(Change::Organise(id, fav, false), cx)
-                        }))
-                }))
+                s.children(
+                    self.planner
+                        .projects()
+                        .iter()
+                        .filter(|b| b.archived)
+                        .map(|b| {
+                            let id = b.id;
+                            let fav = b.favourite;
+                            div()
+                                .id(("restore", id as u64))
+                                .role(Role::Button)
+                                .map(|el| ui::keyboard_control(el, p))
+                                .aria_label(format!("Restore {}", b.name))
+                                .cursor_pointer()
+                                .p_2()
+                                .text_color(p.accent)
+                                .child(format!("Restore {}", b.name))
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    this.write(Change::Organise(id, fav, false), cx)
+                                }))
+                        }),
+                )
             })
             .when(task.is_none(), |s| {
                 s.child(
@@ -128,11 +133,7 @@ impl Board {
                 )
             })
             .when(
-                task.is_some()
-                    && !self
-                        .projects
-                        .iter()
-                        .any(|b| !b.archived && b.template.is_none()),
+                task.is_some() && self.planner.open_boards().next().is_none(),
                 |s| s.child("Create a board from Boards first."),
             )
     }
@@ -144,7 +145,8 @@ impl Board {
         cx: &mut Context<Self>,
     ) -> Div {
         div().children(
-            self.projects
+            self.planner
+                .projects()
                 .iter()
                 .filter(|b| b.template.is_none() && !b.archived)
                 .map(|project| {
@@ -216,7 +218,11 @@ impl Board {
 
     /// The tasks of each group in a board's List, in the order drawn.
     pub(in crate::board) fn list_view_groups(&self, id: i64) -> Vec<(i64, Vec<i64>)> {
-        let items = self.items.iter().filter(|i| i.project == Some(id));
+        let items = self
+            .planner
+            .items()
+            .iter()
+            .filter(|i| i.project == Some(id));
         let by_horizon = self.horizon_lists.contains(&id);
         let project = self.project(id);
         list_groups(project, items, by_horizon)
@@ -241,7 +247,11 @@ impl Board {
         w: &Window,
         cx: &mut Context<Self>,
     ) -> Div {
-        let items = self.items.iter().filter(|i| i.project == Some(id));
+        let items = self
+            .planner
+            .items()
+            .iter()
+            .filter(|i| i.project == Some(id));
         let header = div()
             .flex()
             .items_center()

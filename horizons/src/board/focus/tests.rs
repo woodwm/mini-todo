@@ -195,7 +195,7 @@ fn moving_a_column_returns_to_its_options_button() {
         press(cx, "tab");
     }
     press(cx, "enter");
-    cx.update(|_, cx| assert_eq!(board.read(cx).projects[0].columns[1].name, column));
+    cx.update(|_, cx| assert_eq!(board.read(cx).planner.projects()[0].columns[1].name, column));
     assert_eq!(label(cx), opener);
 }
 
@@ -233,12 +233,12 @@ fn nested_pickers_and_help_return_to_their_openers() {
     while label(cx) != "Cancel" {
         press(cx, "tab");
     }
-    let changes = cx.update(|_, cx| board.read(cx).commands.labels().len());
+    let changes = cx.update(|_, cx| board.read(cx).planner.labels().len());
     press(cx, "enter");
     cx.update(|_, cx| {
         let b = board.read(cx);
         assert!(b.editors.panel.is_none());
-        assert_eq!(b.commands.labels().len(), changes);
+        assert_eq!(b.planner.labels().len(), changes);
     });
 }
 

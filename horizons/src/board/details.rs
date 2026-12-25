@@ -742,13 +742,9 @@ impl Board {
         cx.notify();
         let editor =
             Editor::active(&mut self.editors.full, &mut self.editors.panel).expect("active editor");
-        let saved = self.db.finish_document(
-            &mut editor.session,
-            save,
-            &mut self.commands,
-            &mut self.items,
-            local_time(),
-        );
+        let saved = self
+            .planner
+            .document_saved(&self.db, &mut editor.session, save, local_time());
         let saved = self.noted(crate::report::Operation::Save, saved);
         self.error = saved.err().map(|e| e.to_string());
         self.reminders.next = 0;

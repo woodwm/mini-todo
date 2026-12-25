@@ -109,7 +109,7 @@ impl Board {
             Horizon::Today
         };
         let place = Placement::new(lane, date);
-        self.items.iter().filter(move |item| {
+        self.planner.items().iter().filter(move |item| {
             if item.schedule.extra_days == 0 {
                 return place.matches(item);
             }
@@ -145,10 +145,10 @@ impl Board {
             let days = week_dates(self.selected);
             (days.to_vec(), Placement::new(Horizon::Week, days[0]))
         };
-        let goals = self.items.iter().filter(|i| place.matches(i));
+        let goals = self.planner.items().iter().filter(|i| place.matches(i));
         let mut ids: Vec<_> = goals.map(|i| i.id).collect();
         if !weekly && !stacked {
-            ids.extend(self.week_bars(dates[0]).iter().map(|bar| bar.2.id));
+            ids.extend(self.planner.week_bars(dates[0]).iter().map(|bar| bar.2.id));
         }
         for date in dates {
             ids.extend(self.column_items(date, stacked).map(|i| i.id));
@@ -255,7 +255,7 @@ impl Board {
     ) -> impl IntoElement + use<> {
         let unit = calendar::name(place.lane);
         let cell_width = relative(if stacked { 0.5 } else { 0.25 });
-        let goals = self.items.iter().filter(|i| place.matches(i));
+        let goals = self.planner.items().iter().filter(|i| place.matches(i));
         div()
             .id("planner-goals")
             .email_drop(Destination::At(place), p, cx)
@@ -337,7 +337,7 @@ impl Board {
         let widths = if weekly || stacked {
             [1. / dates.len() as f32; 7]
         } else {
-            day_widths(&self.items, dates[0])
+            day_widths(self.planner.items(), dates[0])
         };
         let align_notes = weekly
             && !stacked
@@ -519,7 +519,7 @@ fn goal_button_advances_and_stays_visible_after_save() {
         let add = cx.debug_bounds("add-goal").unwrap();
         assert_eq!(add.left() > first.left(), index % 2 == 0);
         board.update(cx, |b, _| {
-            assert_eq!(b.items.len(), index + 1);
+            assert_eq!(b.planner.items().len(), index + 1);
             assert!(add.bottom() <= b.goal_scroll.bounds().bottom() + px(1.));
         });
     }

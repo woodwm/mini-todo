@@ -125,7 +125,8 @@ impl Board {
             }
             Page::Project(id) => {
                 let open = self
-                    .items
+                    .planner
+                    .items()
                     .iter()
                     .filter(|i| i.project == Some(id) && !i.done)
                     .count();
@@ -133,7 +134,8 @@ impl Board {
             }
             Page::Agenda => {
                 let count = self
-                    .items
+                    .planner
+                    .items()
                     .iter()
                     .filter(|i| agenda::upcoming_date(i, day).is_some())
                     .count();
@@ -144,7 +146,10 @@ impl Board {
                 }
             }
             Page::Completed => {
-                format!("{} completed", self.items.iter().filter(|i| i.done).count())
+                format!(
+                    "{} completed",
+                    self.planner.items().iter().filter(|i| i.done).count()
+                )
             }
             Page::Horizons
             | Page::CalendarGrid
@@ -152,7 +157,7 @@ impl Board {
             | Page::Month
             | Page::Year
             | Page::Day => {
-                let progress = agenda::plan_workload(&self.items, day).progress;
+                let progress = agenda::plan_workload(self.planner.items(), day).progress;
                 let done = progress.completed;
                 match progress.total {
                     0 => "Nothing planned today".to_string(),
@@ -244,7 +249,7 @@ impl Board {
         div()
             .id("undo")
             .map(|el| {
-                if self.commands.can_undo() {
+                if self.planner.can_undo() {
                     ui::keyboard_control(el, p)
                         .role(Role::Button)
                         .aria_label("Undo history")
@@ -269,7 +274,7 @@ impl Board {
             .gap_1()
             .child(icon("undo-2", p.muted))
             .when(window.viewport_size().width >= px(620.), |s| {
-                s.child("Undo").when(self.commands.can_undo(), |s| {
+                s.child("Undo").when(self.planner.can_undo(), |s| {
                     s.child(icon("chevron-down", p.muted).size(px(12.)))
                 })
             })
@@ -710,7 +715,7 @@ fn breakpoint_matrix_keeps_primary_controls_in_view() {
     cx.update(|w, cx| {
         board.update(cx, |b, cx| {
             b.open(
-                Panel::Inspect(b.items[0].id, None),
+                Panel::Inspect(b.planner.items()[0].id, None),
                 point(px(12.), px(12.)),
                 cx,
             )

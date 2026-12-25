@@ -87,38 +87,12 @@ pub(super) fn waiting_since(item: &Item, today: NaiveDate) -> (String, bool) {
 
 impl Board {
     pub(super) fn backlog_count(&self) -> usize {
-        let today = today_date();
-        self.items.iter().filter(|i| i.in_backlog(today)).count()
+        self.planner.backlog_count(today_date())
     }
 
     /// Positions of the overdue and the undated tasks, in display order.
     pub(super) fn backlog(&self) -> (Vec<usize>, Vec<usize>) {
-        let today = today_date();
-        let (mut overdue, mut undated): (Vec<_>, Vec<_>) = (0..self.items.len())
-            .filter(|&i| self.items[i].in_backlog(today))
-            .partition(|&i| self.items[i].overdue(today));
-        undated.reverse();
-        // Missed deadlines lead, oldest first; then the most recently slipped.
-        overdue.sort_by_key(|&i| {
-            let item = &self.items[i];
-            match item.deadline.filter(|day| *day < today) {
-                Some(day) => (0, day.num_days_from_ce()),
-                None => (
-                    1,
-                    -item
-                        .day_range()
-                        .map_or(0, |(_, end)| end.num_days_from_ce()),
-                ),
-            }
-        });
-        (overdue, undated)
-    }
-
-    fn done_without_date(&self) -> impl Iterator<Item = usize> + '_ {
-        (0..self.items.len()).rev().filter(|&i| {
-            let item = &self.items[i];
-            item.lane == Horizon::Inbox && item.done
-        })
+        self.planner.backlog(today_date())
     }
 
     fn page_rows(&self) -> PageRows {
@@ -148,11 +122,11 @@ impl Board {
         if overdue.is_empty() && undated.is_empty() {
             page.heading(Heading::Empty);
         }
-        let completed = self.done_without_date().count();
+        let completed = self.planner.done_without_date().count();
         if completed > 0 {
             page.heading(Heading::Completed(completed));
             if self.show_completed {
-                page.rows.extend(self.done_without_date().map(Some));
+                page.rows.extend(self.planner.done_without_date().map(Some));
             }
         }
         page
@@ -164,7 +138,7 @@ impl Board {
             .rows
             .into_iter()
             .flatten()
-            .map(|i| self.items[i].id)
+            .map(|i| self.planner.items()[i].id)
             .collect()
     }
 
@@ -368,8 +342,12 @@ impl Board {
         let show_undated = overdue.is_empty();
         let rows = overdue
             .into_iter()
-            .map(|i| (self.items[i].id, false))
-            .chain(undated.into_iter().map(|i| (self.items[i].id, true)))
+            .map(|i| (self.planner.items()[i].id, false))
+            .chain(
+                undated
+                    .into_iter()
+                    .map(|i| (self.planner.items()[i].id, true)),
+            )
             .collect();
         let query = cx.new(|cx| InputState::new(w, cx).placeholder("Search Backlog"));
         cx.subscribe_in(&query, w, |b, _, event: &InputEvent, _, cx| {
@@ -404,7 +382,8 @@ impl Board {
         let today = today_date();
         let query = list.query.read(cx).value().trim().to_lowercase();
         let positions: std::collections::HashMap<i64, usize> = self
-            .items
+            .planner
+            .items()
             .iter()
             .enumerate()
             .map(|(index, item)| (item.id, index))
@@ -413,7 +392,7 @@ impl Board {
             .iter()
             .filter_map(|&(id, undated)| {
                 let index = *positions.get(&id)?;
-                let item = &self.items[index];
+                let item = &self.planner.items()[index];
                 if query.is_empty() {
                     if undated != list.undated {
                         return None;
@@ -436,7 +415,7 @@ impl Board {
     fn choose_target(&self, list: &Choose, rows: &[(usize, bool)], cx: &App) -> Option<i64> {
         let open = |id: i64| {
             rows.iter()
-                .any(|&(i, added)| !added && self.items[i].id == id)
+                .any(|&(i, added)| !added && self.planner.items()[i].id == id)
         };
         list.selected.filter(|&id| open(id)).or_else(|| {
             if list.query.read(cx).value().trim().is_empty() {
@@ -444,7 +423,7 @@ impl Board {
             } else {
                 rows.iter()
                     .find(|(_, added)| !added)
-                    .map(|&(i, _)| self.items[i].id)
+                    .map(|&(i, _)| self.planner.items()[i].id)
             }
         })
     }
@@ -461,7 +440,7 @@ impl Board {
         let waiting: Vec<i64> = rows
             .iter()
             .filter(|(_, added)| !added)
-            .map(|&(i, _)| self.items[i].id)
+            .map(|&(i, _)| self.planner.items()[i].id)
             .collect();
         // An outside change may have removed it since the list was drawn.
         let Some(at) = waiting.iter().position(|&other| other == id) else {
@@ -505,7 +484,7 @@ impl Board {
             .iter()
             .enumerate()
             .filter(|(_, (_, added))| !added)
-            .map(|(row, &(i, _))| (row, self.items[i].id))
+            .map(|(row, &(i, _))| (row, self.planner.items()[i].id))
             .collect();
         if waiting.is_empty() {
             return;
@@ -533,7 +512,8 @@ impl Board {
         let (overdue, undated) = self.backlog();
         let offered: std::collections::HashSet<i64> = list.rows.iter().map(|row| row.0).collect();
         let added = self
-            .items
+            .planner
+            .items()
             .iter()
             .filter(|i| offered.contains(&i.id) && i.scheduled_on(list.date))
             .count();
@@ -614,7 +594,7 @@ impl Board {
                         s.child(ui::readable(line, "choose-empty", empty))
                     })
                     .children(rows.into_iter().map(|(index, added)| {
-                        let item = &self.items[index];
+                        let item = &self.planner.items()[index];
                         let id = item.id;
                         let (when, missed) = waiting_since(item, today);
                         let note = if added { "Added".into() } else { when };
@@ -763,7 +743,7 @@ fn choosing_from_backlog_keeps_the_list_open_and_can_be_undone() {
         let rows: Vec<_> = b
             .choose_rows(list, cx)
             .into_iter()
-            .map(|(i, added)| (b.items[i].id, added))
+            .map(|(i, added)| (b.planner.items()[i].id, added))
             .collect();
         assert!(rows.contains(&(late, true)) && rows.contains(&(later, false)));
     });

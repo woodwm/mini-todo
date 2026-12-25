@@ -122,12 +122,8 @@ impl Board {
             },
             calendar_events: self.external.visible,
             counts: recovery.is_none().then(|| {
-                let boards = self
-                    .projects
-                    .iter()
-                    .filter(|p| !p.archived && p.template.is_none())
-                    .count();
-                (Count::from(self.items.len()), Count::from(boards))
+                let boards = self.planner.open_boards().count();
+                (Count::from(self.planner.items().len()), Count::from(boards))
             }),
             recording,
             events: log

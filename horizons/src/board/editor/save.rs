@@ -93,7 +93,8 @@ impl Board {
 
     fn save_board_name(&mut self, project: Option<i64>, title: String, cx: &mut Context<Self>) {
         if self
-            .projects
+            .planner
+            .projects()
             .iter()
             .any(|p| Some(p.id) != project && p.name.to_lowercase() == title.to_lowercase())
         {

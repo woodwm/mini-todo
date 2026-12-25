@@ -177,7 +177,7 @@ fn opening_and_copying_change_neither_tasks_nor_undo() {
     board.update(cx, |b, cx| b.write(create("Keep me", Horizon::Today), cx));
     draw(cx);
     let state = |board: &Entity<Board>, cx: &mut VisualTestContext| {
-        let labels = cx.update(|_, cx| board.read(cx).commands.labels().len());
+        let labels = cx.update(|_, cx| board.read(cx).planner.labels().len());
         (format!("{:?}", db.load().unwrap()), labels)
     };
     let before = state(&board, cx);

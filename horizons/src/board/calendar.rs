@@ -354,7 +354,12 @@ impl Board {
             Horizon::Week => format!("W{}", date.iso_week().week()),
             _ => "Month goals".into(),
         };
-        let items: Vec<_> = self.items.iter().filter(|i| place.shows(i)).collect();
+        let items: Vec<_> = self
+            .planner
+            .items()
+            .iter()
+            .filter(|i| place.shows(i))
+            .collect();
         let count = items.len();
         let limit = entry_limit(extent, horizontal, count);
         // The selected day's Add is where focus goes when the grid is emptied.
@@ -640,7 +645,7 @@ impl Board {
         let mut seen = std::collections::HashSet::new();
         let mut ids = vec![];
         for (place, extent, horizontal) in cells {
-            let items = self.items.iter().filter(|i| place.shows(i));
+            let items = self.planner.items().iter().filter(|i| place.shows(i));
             let limit = entry_limit(extent, horizontal, items.clone().count());
             let shown = items.take(limit).map(|i| i.id);
             ids.extend(shown.filter(|&id| seen.insert(id)));

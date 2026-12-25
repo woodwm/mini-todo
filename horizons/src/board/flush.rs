@@ -40,7 +40,7 @@ impl Board {
                 let Some((place, field)) = &self.editors.note_editor else {
                     return Some(value);
                 };
-                let old = self.period_notes.get(place).cloned().unwrap_or_default();
+                let old = self.planner.note(place).unwrap_or_default().to_owned();
                 let new = field.read(cx).value().trim().replace(['\r', '\n'], " ");
                 if old == new {
                     self.editors.note_editor = None;
@@ -92,9 +92,7 @@ impl Board {
                             return;
                         }
                     };
-                    b.commands
-                        .apply_at(saved, local_time(), &mut b.items, &mut b.projects);
-                    b.show_period_note(key, text);
+                    b.planner.saved(saved, [(key, text)], local_time());
                     b.error = None;
                 }
             }

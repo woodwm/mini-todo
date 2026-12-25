@@ -34,7 +34,8 @@ impl Board {
         let today = today_date();
         let current = self.selected == today;
         let tasks = self
-            .items
+            .planner
+            .items()
             .iter()
             .filter(|i| needs_attention(i, self.selected));
         let count = tasks.clone().count();
@@ -55,7 +56,7 @@ impl Board {
             .text_detail()
             .text_color(p.muted);
         if current {
-            let stats = plan_workload(&self.items, today);
+            let stats = plan_workload(self.planner.items(), today);
             let mut workload = format!(
                 "{} of {} done",
                 stats.progress.completed, stats.progress.total
@@ -122,7 +123,7 @@ impl Board {
     pub(super) fn groups(&self, today: NaiveDate) -> Groups<'_> {
         let page = self.page;
         let mut groups = Groups::new();
-        for item in &self.items {
+        for item in self.planner.items() {
             let date = if page == Page::Agenda {
                 let Some(date) = upcoming_date(item, today) else {
                     continue;
@@ -142,7 +143,8 @@ impl Board {
         if self.page == Page::Completed {
             let mut rows = vec![None];
             rows.extend(
-                self.items
+                self.planner
+                    .items()
                     .iter()
                     .enumerate()
                     .filter(|(_, i)| i.done)
@@ -245,7 +247,7 @@ impl Board {
                 .children(items.into_iter().map(|i| self.agenda_row(i, p, cx)));
         }
         if page == Page::Agenda {
-            let mut goals = undated_goals(&self.items, today).peekable();
+            let mut goals = undated_goals(self.planner.items(), today).peekable();
             if goals.peek().is_some() {
                 body = body
                     .child(

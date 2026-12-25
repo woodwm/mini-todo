@@ -23,7 +23,8 @@ fn priority_and_order_persist_and_undo() {
     cx.update(|_, cx| {
         board.update(cx, |b, cx| {
             let other = b
-                .items
+                .planner
+                .items()
                 .iter()
                 .find(|i| !i.done && i.lane != Horizon::Week)
                 .unwrap()
@@ -336,7 +337,7 @@ fn schedule_draft_applies_and_undoes_as_one_change() {
         assert!(b.editors.panel.is_none());
         assert_eq!(b.item(id).period, Some(yesterday));
         assert_eq!(b.item(id).schedule, original);
-        assert!(!b.commands.can_undo());
+        assert!(!b.planner.can_undo());
         b.open(Panel::Inspect(id, None), at, cx);
         b.prepare_details(w, cx);
         b.open_when(id, at, w, cx);
@@ -360,7 +361,7 @@ fn schedule_draft_applies_and_undoes_as_one_change() {
         assert_eq!(b.item(id).schedule.block, Some((555, 645)));
         assert_eq!(b.item(id).schedule.repeat, Repeat::Weekly);
         assert_eq!(b.item(id).deadline, deadline);
-        assert_eq!(b.commands.labels().len(), 1);
+        assert_eq!(b.planner.labels().len(), 1);
         b.prepare_details(w, cx);
         assert!(matches!(b.editors.panel,Some(Panel::Inspect(task,Some(_))) if task==id));
         b.open_when(id, at, w, cx);
@@ -419,7 +420,7 @@ fn browse_and_reschedule_are_independent() {
             b.pick_date(next, w, cx);
             assert_eq!(b.periods, expected);
             assert!(original.matches(b.item(id)));
-            assert!(!b.commands.can_undo());
+            assert!(!b.planner.can_undo());
             b.open_when(id, at, w, cx);
             b.plan_mut().unwrap().lane = Horizon::Month;
             b.pick_date(later, w, cx);
@@ -542,7 +543,7 @@ fn horizons_keeps_add_and_backlog_in_reach() {
     }
     cx.update(|_, cx| {
         board.update(cx, |b, cx| {
-            b.items = db.load().unwrap();
+            *b.planner.items_mut() = db.load().unwrap();
             cx.notify();
         })
     });
@@ -569,7 +570,8 @@ fn horizons_keeps_add_and_backlog_in_reach() {
         .update(|_, cx| {
             board
                 .read(cx)
-                .items
+                .planner
+                .items()
                 .iter()
                 .find(|i| i.title == "Newest")
                 .map(|i| i.id)

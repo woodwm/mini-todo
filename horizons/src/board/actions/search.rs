@@ -22,10 +22,11 @@ impl Board {
         let filter = Filters::parse(raw);
         let today = today_date();
         let banned = child
-            .map(|id| excluded(&self.items, id))
+            .map(|id| excluded(self.planner.items(), id))
             .unwrap_or_default();
         let mut results: Vec<_> = self
-            .items
+            .planner
+            .items()
             .iter()
             .filter(|item| {
                 !banned.contains(&item.id)
@@ -100,7 +101,7 @@ impl Board {
             .filter_map(|item| item.parent.map(|id| (id, None)))
             .collect();
         let mut missing = parents.len();
-        for item in &self.items {
+        for item in self.planner.items() {
             if missing == 0 {
                 break;
             }
@@ -311,7 +312,8 @@ impl Board {
             .when(raw.is_empty(), |s| {
                 let mut tags = std::collections::BTreeMap::new();
                 for tag in self
-                    .items
+                    .planner
+                    .items()
                     .iter()
                     .flat_map(|item| item.tags.split(','))
                     .map(str::trim)

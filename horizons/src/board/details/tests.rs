@@ -93,7 +93,7 @@ fn full_editor_autosaves_and_returns_to_original_view() {
         b.leave_document(true, w, cx);
         assert!(matches!(b.editors.panel, Some(Panel::Inspect(_, Some(_)))));
         assert_eq!(b.item(id).notes, "Final draft");
-        assert_eq!(b.commands.labels().len(), 1);
+        assert_eq!(b.planner.labels().len(), 1);
         b.expand_document(w, cx);
         b.leave_document(false, w, cx);
         assert!(b.editors.full.is_none() && b.page == Page::CalendarGrid);
@@ -397,7 +397,7 @@ fn task_without_board_keeps_edits_and_independent_deadline() {
     .unwrap();
     app.run_until_parked();
     win.update(&mut app, |b, w, cx| {
-        let id = b.items[0].id;
+        let id = b.planner.items()[0].id;
         assert_eq!(b.item(id).project, None);
         b.open(Panel::Inspect(id, None), at, cx);
         b.prepare_details(w, cx);
@@ -421,7 +421,7 @@ fn task_without_board_keeps_edits_and_independent_deadline() {
     app.run_until_parked();
     win.update(&mut app, |b, w, cx| {
         b.prepare_details(w, cx);
-        let id = b.items[0].id;
+        let id = b.planner.items()[0].id;
         let title = b.active_editor().unwrap().title.clone();
         b.open_when(id, at, w, cx);
         assert!(b.editors.inspector.is_some());
@@ -512,7 +512,7 @@ fn closing_during_autosave_keeps_latest_text_and_one_undo() {
     app.run_until_parked();
     assert_eq!(db.load().unwrap()[0].title, "Latest");
     win.update(&mut app, |b, _, cx| {
-        assert_eq!(b.commands.labels().len(), 1);
+        assert_eq!(b.planner.labels().len(), 1);
         b.undo_last(cx);
     })
     .unwrap();
@@ -1010,7 +1010,7 @@ fn inspector_discard_keeps_saved_title_and_delete_reveals_neighbor() {
         assert!(b.editors.panel.is_some());
         b.dismiss_details(cx);
         assert_eq!(b.item(first).title, "Saved title");
-        assert_eq!(b.commands.labels().len(), 1);
+        assert_eq!(b.planner.labels().len(), 1);
         b.write(Change::Delete(first), cx);
     })
     .unwrap();
@@ -1347,7 +1347,7 @@ fn compact_title_actions_toggle_state_and_delete_after_confirmation() {
     assert!(menu.top() >= trigger.bottom());
     board.update(cx, |b, _| {
         assert!(matches!(b.editors.panel, Some(Panel::InspectMenu(open, _)) if open == id));
-        assert!(b.items.iter().any(|item| item.id == id));
+        assert!(b.planner.item(id).is_some());
     });
     click(cx, "details-delete-menu-item");
     assert!(cx.debug_bounds("confirm-delete-task").is_some());
@@ -1383,7 +1383,7 @@ fn compact_title_actions_toggle_state_and_delete_after_confirmation() {
     });
     press_enter(cx);
     board.update(cx, |b, _| {
-        assert!(b.items.iter().all(|item| item.id != id));
+        assert!(b.planner.items().iter().all(|item| item.id != id));
         assert!(b.editors.inspector.is_none() && b.editors.panel.is_none());
     });
     assert!(db.load().unwrap().iter().all(|item| item.id != id));

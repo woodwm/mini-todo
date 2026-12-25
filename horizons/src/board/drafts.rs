@@ -176,10 +176,7 @@ impl Board {
         } = key;
         match page {
             Page::Project(id) => {
-                let board = self
-                    .projects
-                    .iter()
-                    .find(|p| p.id == id && !p.archived && p.template.is_none())?;
+                let board = self.planner.open_boards().find(|p| p.id == id)?;
                 if let Some(col) = column {
                     let column = board
                         .columns
@@ -554,7 +551,7 @@ mod tests {
         app.run_until_parked();
         win.update(&mut app, |b, w, cx| {
             b.sync_capture(w, cx);
-            assert_eq!(b.items[0].title, "Recover me");
+            assert_eq!(b.planner.items()[0].title, "Recover me");
             assert_eq!(b.capture.read(cx).value().as_ref(), "Next task");
         })
         .unwrap();

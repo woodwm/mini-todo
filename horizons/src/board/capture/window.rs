@@ -72,7 +72,8 @@ pub(super) fn open(board: &WeakEntity<Board>, cx: &mut App) {
         "Quick Capture — Bearing"
     };
     let boards: Vec<(i64, SharedString)> = state
-        .capture_boards()
+        .planner
+        .open_boards()
         .map(|p| (p.id, p.name.clone().into()))
         .collect();
     let rows = (boards.len() + 1).min(MAX_ROWS);

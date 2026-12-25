@@ -160,11 +160,7 @@ impl Draft {
 
 impl Board {
     pub(super) fn badge(&self, id: i64) -> Div {
-        let style = self
-            .projects
-            .iter()
-            .find(|b| b.id == id)
-            .map_or(0, |b| b.style);
+        let style = self.planner.project(id).map_or(0, |b| b.style);
         let (icon, color) = STYLES[style % STYLES.len()];
         div().text_color(rgb(color)).child(icon)
     }
@@ -192,7 +188,8 @@ impl Board {
 
     fn copy_board(&mut self, id: i64, template: bool, w: &mut Window, cx: &mut Context<Self>) {
         let items: Vec<_> = self
-            .items
+            .planner
+            .items()
             .iter()
             .filter(|i| i.project == Some(id))
             .collect();
@@ -202,7 +199,7 @@ impl Board {
             .map(|(i, item)| (item.id, i))
             .collect();
         let draft = Draft {
-            style: self.projects.iter().find(|b| b.id == id).unwrap().style,
+            style: self.planner.project(id).unwrap().style,
             source: self.project_name(id).to_owned(),
             columns: self.project(id).columns.clone(),
             selected: None,
@@ -228,7 +225,7 @@ impl Board {
     }
 
     pub(super) fn board_menu(&self, id: i64, p: Palette, cx: &mut Context<Self>) -> Div {
-        let b = self.projects.iter().find(|b| b.id == id).unwrap();
+        let b = self.planner.project(id).unwrap();
         let (fav, archived) = (b.favourite, b.archived);
         div()
             .flex()
@@ -268,11 +265,14 @@ impl Board {
             .child(self.action("Duplicate board", p, cx, move |this, w, cx| {
                 this.copy_board(id, false, w, cx)
             }))
-            .when(self.items.iter().any(|i| i.project == Some(id)), |s| {
-                s.child(self.action("Save as template…", p, cx, move |this, w, cx| {
-                    this.copy_board(id, true, w, cx)
-                }))
-            })
+            .when(
+                self.planner.items().iter().any(|i| i.project == Some(id)),
+                |s| {
+                    s.child(self.action("Save as template…", p, cx, move |this, w, cx| {
+                        this.copy_board(id, true, w, cx)
+                    }))
+                },
+            )
             .child(self.action(
                 if archived {
                     "Restore board"
@@ -296,7 +296,8 @@ impl Board {
         .enumerate()
         .map(|(i, label)| (label.to_string(), i, None));
         let saved = self
-            .projects
+            .planner
+            .projects()
             .iter()
             .filter(|b| b.template.is_some())
             .map(|b| (b.name.clone(), b.style, Some(b.id)));

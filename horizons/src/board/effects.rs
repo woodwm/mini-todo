@@ -56,7 +56,7 @@ impl Board {
     pub(super) fn undo_last(&mut self, cx: &mut Context<Self>) {
         if !self.busy()
             && matches!(self.editors.panel, None | Some(Panel::Choose(_)))
-            && let Some(command) = self.commands.undo()
+            && let Some(command) = self.planner.undo()
         {
             self.dispatch(command, None, cx);
         }
@@ -101,15 +101,7 @@ impl Board {
             .spawn(async move { db.execute(command) });
         self.run_busy(job, cx, move |this, result, w, cx| match result {
             Ok(committed) => {
-                this.commands.apply_at(
-                    committed,
-                    local_time(),
-                    &mut this.items,
-                    &mut this.projects,
-                );
-                for (place, text) in notes {
-                    this.show_period_note(place, text);
-                }
+                this.planner.saved(committed, notes, local_time());
                 // Quick Capture can append a change while the picker is open.
                 if matches!(this.editors.panel, Some(Panel::UndoHistory(_))) {
                     this.editors.panel = None;
@@ -314,12 +306,12 @@ impl Board {
             self.refresh_tools(cx);
         }
         if let Some((id, _)) = &self.editors.full
-            && !self.items.iter().any(|i| i.id == *id)
+            && self.planner.item(*id).is_none()
         {
             self.editors.full = None;
         }
         if let Some(Panel::Inspect(id, _)) = &self.editors.inspector
-            && !self.items.iter().any(|i| i.id == *id)
+            && self.planner.item(*id).is_none()
         {
             self.editors.inspector = None;
         }

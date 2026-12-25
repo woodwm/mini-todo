@@ -126,7 +126,7 @@ impl Board {
     ) -> List {
         let ids = rows
             .iter()
-            .map(|row| row.map(|i| self.items[i].id))
+            .map(|row| row.map(|i| self.planner.items()[i].id))
             .collect();
         let cache = self.selection.rows.get_or_insert_with(|| TaskRows {
             state: ListState::new(0, ListAlignment::Top, px(160.)),
@@ -140,7 +140,7 @@ impl Board {
                 DRAWN.set(DRAWN.get() + 1);
                 match rows[index] {
                     Some(i) => board
-                        .agenda_row(&board.items[i], p, cx)
+                        .agenda_row(&board.planner.items()[i], p, cx)
                         .w_full()
                         .into_any_element(),
                     None => heading(board, index, cx),
@@ -196,7 +196,7 @@ impl Board {
                 let Some(project) = self.item(id).project else {
                     return;
                 };
-                if self.projects.iter().any(|b| b.id == project) {
+                if self.planner.project(project).is_some() {
                     self.open(Panel::MoveCard(project, id), at, cx);
                 }
             }
@@ -453,7 +453,7 @@ fn virtual_lists_reveal_ranges_and_preserve_the_top_task() {
         let mut b = Board::new(db.clone(), db.load().unwrap(), vec![], false, w, cx);
         b.guide = false;
         b.page = Page::Inbox;
-        b.items[149].title = "A long title with several lines of text. ".repeat(8);
+        b.planner.items_mut()[149].title = "A long title with several lines of text. ".repeat(8);
         b
     });
     let draw = |cx: &mut VisualTestContext| {
@@ -484,7 +484,7 @@ fn virtual_lists_reveal_ranges_and_preserve_the_top_task() {
             );
             assert!(b.select_row(145, true, w, cx));
             assert_eq!(b.selection.ids, [150, 149, 148, 147, 146, 145]);
-            b.items[249].done = true;
+            b.planner.items_mut()[249].done = true;
             b.show_completed = false;
             cx.notify();
         })

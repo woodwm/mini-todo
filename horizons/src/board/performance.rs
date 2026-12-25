@@ -35,11 +35,7 @@ fn switch(board: Entity<Board>, window: &Window, step: usize) {
                     "calendar"
                 }
                 3 => {
-                    let Some(project) = b
-                        .projects
-                        .iter()
-                        .find(|p| !p.archived && p.template.is_none())
-                    else {
+                    let Some(project) = b.planner.open_boards().next() else {
                         return "no-board";
                     };
                     b.page = Page::Project(project.id);

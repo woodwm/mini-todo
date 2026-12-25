@@ -102,8 +102,8 @@ fn refresh_preserves_schedule_draft_and_month_end_undo() {
                 b.plan_mut().unwrap().date.read(cx).value().as_ref(),
                 "2028-02-02"
             );
-            assert_eq!(b.commands.labels().len(), 0);
-            assert_eq!(format!("{:?}", b.items), before);
+            assert_eq!(b.planner.labels().len(), 0);
+            assert_eq!(format!("{:?}", b.planner.items()), before);
             b.cancel_plan(w, cx);
         });
         assert_eq!(writes(&db), count);
@@ -120,11 +120,12 @@ fn refresh_preserves_schedule_draft_and_month_end_undo() {
         }
         assert_eq!(writes(&db), count);
         step(&|b, _, cx| {
-            assert_eq!(b.commands.labels().len(), 1);
-            assert_eq!(b.items.len(), 3);
+            assert_eq!(b.planner.labels().len(), 1);
+            assert_eq!(b.planner.items().len(), 3);
             assert!(b.item(id).done);
             let next = b
-                .items
+                .planner
+                .items()
                 .iter()
                 .find(|i| i.id != id && i.schedule.repeat == Repeat::Monthly)
                 .unwrap();
@@ -137,8 +138,8 @@ fn refresh_preserves_schedule_draft_and_month_end_undo() {
             b.undo_last(cx);
         });
         step(&|b, _, _| {
-            assert!(!b.commands.can_undo());
-            assert_eq!(format!("{:?}", b.items), before);
+            assert!(!b.planner.can_undo());
+            assert_eq!(format!("{:?}", b.planner.items()), before);
         });
         assert_eq!(format!("{:?}", db.load().unwrap()), before);
     }

@@ -55,9 +55,9 @@ impl Board {
         let selected = Horizon::Week.start(self.selected) == Some(monday);
         let current = Horizon::Week.start(today_date()) == Some(monday);
         let label = if stacked {
-            progress_label(&self.items, monday)
+            progress_label(self.planner.items(), monday)
         } else {
-            Some(week_progress(&self.items, monday))
+            Some(week_progress(self.planner.items(), monday))
         };
         let range = month_week_range(monday, self.selected.year());
         let week = monday.iso_week().week();
