@@ -477,6 +477,60 @@ mod dialog_keyboard {
     }
 
     #[::core::prelude::v1::test]
+    fn enter_on_a_search_filter_tag_or_saved_search_runs_only_that_control() {
+        let root = tempfile::tempdir().unwrap();
+        let db = Workspace::open(root.path(), true, today_date()).unwrap();
+        db.set("saved_searches", r#"["is:starred"]"#).unwrap();
+        let mut items = db.load().unwrap();
+        items[0].tags = "work".into();
+        let mut app = TestAppContext::single();
+        app.update(gpui_kit::init);
+        let (board, cx) =
+            app.add_window_view(|w, cx| Board::new(db.clone(), items, vec![], true, w, cx));
+        cx.simulate_accessibility_activation();
+        draw(cx);
+        let label = |cx: &mut VisualTestContext| {
+            let json = cx.update(|w, _| w.debug_a11y_tree_json().unwrap());
+            let tree: serde_json::Value = serde_json::from_str(&json).unwrap();
+            let id = tree["gpui_focus"].as_str().unwrap_or("");
+            tree["nodes"][id]["aria"]["label"]
+                .as_str()
+                .unwrap_or("")
+                .to_owned()
+        };
+        for (control, value) in [
+            ("Done tasks", "is:done"),
+            ("Search tag #work", "#work"),
+            ("Saved search is:starred", "is:starred"),
+        ] {
+            cx.update(|w, cx| {
+                board.update(cx, |b, cx| b.search(None, point(px(60.), px(90.)), w, cx))
+            });
+            draw(cx);
+            press(cx, "down");
+            cx.update(|_, cx| assert!(board.read(cx).editors.search_selected.is_some()));
+            for _ in 0..30 {
+                if label(cx) == control {
+                    break;
+                }
+                press(cx, "tab");
+            }
+            assert_eq!(label(cx), control);
+            press(cx, "enter");
+            cx.update(|_, cx| {
+                // Still searching, with the control run once: a second run would
+                // have turned the filter off again.
+                let Some(Panel::Search(_, query)) = &board.read(cx).editors.panel else {
+                    panic!("Enter on {control} opened a result");
+                };
+                assert_eq!(query.read(cx).value().as_ref(), value);
+            });
+            cx.update(|w, cx| board.update(cx, |b, cx| b.cancel_plan(w, cx)));
+            draw(cx);
+        }
+    }
+
+    #[::core::prelude::v1::test]
     fn confirmations_start_on_cancel_and_restore_the_preceding_input() {
         let root = tempfile::tempdir().unwrap();
         let db = Workspace::open(root.path(), true, today_date()).unwrap();
