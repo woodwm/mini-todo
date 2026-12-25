@@ -520,3 +520,51 @@ fn agenda_and_completed_move_on_and_so_does_a_backlog_task_given_a_day() {
     press(cx, "space");
     assert_eq!(label(cx), rows[1]);
 }
+
+#[::core::prelude::v1::test]
+fn changing_page_selects_no_task_there() {
+    let root = tempfile::tempdir().unwrap();
+    let day = today_date();
+    let db = Workspace::open(root.path(), false, day).unwrap();
+    for n in 1..4 {
+        for (lane, date) in [
+            (Horizon::Today, day + Duration::days(n)),
+            (Horizon::Inbox, day),
+            (Horizon::Today, day),
+        ] {
+            db.commit(Change::Create {
+                title: format!("Task {n}"),
+                place: Placement::new(lane, date),
+                parent: None,
+                project: None,
+                schedule: Schedule::default(),
+            })
+            .unwrap();
+        }
+    }
+    let mut app = TestAppContext::single();
+    let (board, cx) = open(&db, &mut app, Page::Inbox);
+    for page in [Page::Agenda, Page::Horizons] {
+        cx.update(|_, cx| {
+            board.update(cx, |b, cx| {
+                b.page = Page::Inbox;
+                cx.notify()
+            })
+        });
+        settle(cx);
+        press(cx, "down");
+        press(cx, "down");
+        cx.update(|w, cx| {
+            let b = board.read(cx);
+            assert!(b.focused_row(w, cx).is_some());
+        });
+        cx.update(|w, cx| board.update(cx, |b, cx| b.navigate_to(page, w, cx)));
+        settle(cx);
+        cx.update(|w, cx| {
+            let b = board.read(cx);
+            assert!(b.page == page && (b.list_ids().len() > 2 || page == Page::Horizons));
+            assert!(b.selection.ids.is_empty(), "selected on another page");
+            assert!(b.focused_row(w, cx).is_none(), "focused on another page");
+        });
+    }
+}
