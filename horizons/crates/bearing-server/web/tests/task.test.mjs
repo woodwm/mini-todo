@@ -1,7 +1,8 @@
 // Run with: node --test horizons/crates/bearing-server/web/tests/*.test.mjs
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { FIELDS, canSpan, childSchedule, lost, periodName, periods, placed, single, splitTags, step } from "../task.js";
+import { FIELDS, canSpan, childSchedule, lost, periodName, periods, placed, single, splitTags } from "../task.js";
+import { step } from "../periods.js";
 
 const TODAY = "2026-12-25"; // A Friday
 const task = (fields = {}) => ({

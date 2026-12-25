@@ -3,6 +3,7 @@
 // Buttons and lists save at once. Anything typed is a draft until the server
 // has it. Drafts outlive this page, a lost connection and a reload.
 import { between, children, inline, parse, project, shift, startOf } from "./model.js";
+import { step } from "./periods.js";
 import { connection, edit, state, subscribe } from "./store.js";
 import { act, button, details, element, go, icon, iconButton, list, movedTo, replace, toast } from "./ui.js";
 
@@ -20,15 +21,6 @@ const spans = (task) => task.horizon === "day" && task.scheduled_end !== task.sc
 export const single = (task) => task.horizon === "day" && !spans(task);
 /** An end date excludes both. */
 export const canSpan = (task) => task.horizon === "day" && !task.block && task.repeat === "off";
-
-/** The first day of a later (or earlier) week, month or year. */
-export function step(horizon, start, count) {
-  if (horizon === "week") return shift(start, 7 * count);
-  const date = parse(start);
-  if (horizon === "month") date.setUTCMonth(date.getUTCMonth() + count);
-  else date.setUTCFullYear(date.getUTCFullYear() + count);
-  return date.toISOString().slice(0, 10);
-}
 
 export function periodName(horizon, start, today) {
   const now = startOf(horizon, today);
@@ -762,7 +754,11 @@ export const task = {
       : task.horizon === "lifetime" ? "Lifetime" : periodName(task.horizon, task.period_start, today);
     return [when, details(task, { dated: true, board: false })].filter(Boolean).join(" · ");
   },
-  tools: () => [button("quiet", "Back", back)],
+  tools() {
+    const node = button("quiet", "Back", back);
+    node.dataset.key = "back";
+    return [node];
+  },
   capture(params) {
     const task = find(params);
     return task ? { label: "subtasks", change: { parent: task.id, schedule: childSchedule(task, state().today) } } : null;
