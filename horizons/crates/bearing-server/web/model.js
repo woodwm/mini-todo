@@ -36,7 +36,22 @@ export function startOf(horizon, day) {
 
 export const all = (state) => state.order.map((id) => state.tasks.get(id));
 export const project = (state, id) => state.projects.find((board) => board.id === id);
-export const children = (state, id) => all(state).filter((task) => task.parent_id === id);
+
+// Every row counts its subtasks, so find them all once for each version of the planner.
+const families = new WeakMap();
+export function children(state, id) {
+  let family = families.get(state.tasks);
+  if (!family) {
+    family = new Map();
+    for (const task of all(state)) {
+      const siblings = family.get(task.parent_id);
+      if (siblings) siblings.push(task);
+      else family.set(task.parent_id, [task]);
+    }
+    families.set(state.tasks, family);
+  }
+  return family.get(id) ?? [];
+}
 export function progress(state, id) {
   const steps = children(state, id);
   return { completed: steps.filter((task) => task.completed).length, total: steps.length };

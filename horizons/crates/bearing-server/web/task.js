@@ -756,11 +756,7 @@ export const task = {
       : task.horizon === "lifetime" ? "Lifetime" : periodName(task.horizon, task.period_start, today);
     return [when, details(task, { dated: true, board: false })].filter(Boolean).join(" · ");
   },
-  tools() {
-    const node = button("quiet", "Back", back);
-    node.dataset.key = "back";
-    return [node];
-  },
+  tools: () => [button("quiet", "Back", back)],
   capture(params) {
     const task = find(params);
     return task ? { label: "subtasks", change: { parent: task.id, schedule: childSchedule(task, state().today) } } : null;

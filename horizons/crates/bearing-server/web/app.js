@@ -16,18 +16,21 @@ import { askToSignOut, keepFiles, showConnection } from "./offline.js";
 import { search } from "./search.js";
 import { connection, edit, isLoaded, refresh, signIn, state, subscribe } from "./store.js";
 import { task } from "./task.js";
-import { $, element, toast } from "./ui.js";
+import { $, element, replace, showCapture, toast } from "./ui.js";
 
 const VIEWS = { day, backlog: later, horizons, calendar, boards, search, task };
 const REFRESH = 30_000;
 const DRAFT = "bearing-draft";
-let current = null; // { name, view, mounted }
+let current = null; // { page, mounted }
+const places = new Map(); // How far down each page was when it was left.
+let returning = false; // Whether the browser is going to a page of its history.
 
 function route() {
   const [name, ...params] = decodeURIComponent(location.hash.slice(2)).split("/").filter(Boolean);
   return name in VIEWS ? { name, params } : { name: "day", params: [] };
 }
 
+/** Returns whether another page was opened. */
 function show() {
   const signedOut = connection() === "signed-out";
   if (signedOut && $("sign-in").hidden) $("sheet").close();
@@ -36,32 +39,36 @@ function show() {
   showConnection();
   if (!isLoaded()) {
     leave();
-    return;
+    return false;
   }
 
   const { name, params } = route();
   const view = VIEWS[name];
   // Another task or board is another page, but another day is the same one.
   const page = view.pages ? `${name}/${params.join("/")}` : name;
-  if (current?.page !== page) {
+  const arrived = current?.page !== page;
+  if (arrived) {
+    if (current) places.set(current.page, window.scrollY);
     leave();
     const container = element("div", `view ${name}`);
     $("main").replaceChildren(container);
     current = { page, mounted: view.mount(container, params) };
-    window.scrollTo(0, 0);
   }
   $("title").textContent = view.title(params);
   document.title = `${view.title(params)} – Bearing`;
   $("subtitle").textContent = view.subtitle?.(params) ?? "";
-  $("tools").replaceChildren(...(view.tools?.(params) ?? []).filter(Boolean));
+  const tools = (view.tools?.(params) ?? []).filter(Boolean);
+  for (const tool of tools) tool.dataset.key ??= tool.getAttribute("aria-label") ?? tool.textContent;
+  replace($("tools"), ...tools);
   for (const link of document.querySelectorAll("#tabs a")) {
     link.toggleAttribute("aria-current", link.dataset.view === name);
   }
   $("backlog-count").textContent = backlog(state()).length || "";
-  const capture = view.capture?.(params) ?? null;
-  $("capture").hidden = !capture;
-  if (capture) $("new-task").placeholder = `Add to ${capture.label}…`;
+  showCapture(view.capture?.(params) ?? null);
   current.mounted.update(params);
+  if (arrived) window.scrollTo(0, returning ? places.get(page) ?? 0 : 0);
+  returning = false;
+  return arrived;
 }
 
 function leave() {
@@ -101,9 +108,10 @@ $("sign-in").addEventListener("submit", async (event) => {
 });
 $("sign-out").addEventListener("click", askToSignOut);
 
+// Only an entry that was visited before has a state, which task.js gives it.
+window.addEventListener("popstate", (event) => { returning = event.state !== null; });
 window.addEventListener("hashchange", () => {
-  show();
-  $("title").focus({ preventScroll: true });
+  if (show()) $("title").focus({ preventScroll: true });
 });
 const visible = () => document.visibilityState === "visible" && connection() !== "signed-out";
 document.addEventListener("visibilitychange", () => { if (visible()) refresh(); });

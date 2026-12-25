@@ -4,7 +4,7 @@
 import { all, inline, named, project, short } from "./model.js";
 import { period } from "./periods.js";
 import { state } from "./store.js";
-import { $, act, button, checkbox, element, go, icon, iconButton, replace } from "./ui.js";
+import { $, act, button, checkbox, element, go, icon, iconButton, replace, showCapture } from "./ui.js";
 
 // COLORS in kanban.rs. Any other index means no colour.
 const COLORS = ["#8492a6", "#b69a6b", "#9c8dad", "#7797a9", "#769989", "#b88376"];
@@ -276,7 +276,7 @@ function one(container, id) {
       if (here) jumps.scrollLeft = jump.offsetLeft - (jumps.clientWidth - jump.offsetWidth) / 2;
     }
     // app.js only sets this when the planner or the page changes.
-    $("new-task").placeholder = `Add to ${capture(board()).label}…`;
+    showCapture(capture(board()));
   }
 
   const spans = () => [...columns].map(([column, { section }]) => ({ id: column, left: section.offsetLeft, width: section.offsetWidth }));

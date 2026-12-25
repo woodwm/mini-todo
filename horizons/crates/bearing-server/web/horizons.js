@@ -4,7 +4,7 @@
 import { all, backlog, overdue, scheduledOn, startOf } from "./model.js";
 import { LEVELS, NAMES, NEAR, dates, heading, inSentence, isDay, schedule, step } from "./periods.js";
 import { state } from "./store.js";
-import { $, button, element, icon, iconButton, list, replace } from "./ui.js";
+import { $, button, element, icon, iconButton, list, replace, showCapture } from "./ui.js";
 
 /** Placement::shows: what a column of the desktop's overview holds, finished
  *  tasks included. A deadline alone does not put a task in a column. */
@@ -132,9 +132,9 @@ export const horizons = {
     // place leaves the focus alone and adds nothing to the history.
     const choose = (level, start = shown[level]) => {
       const params = start ? [level, start] : [level];
-      history.replaceState(null, "", `#/horizons/${params.join("/")}`);
+      history.replaceState(history.state, "", `#/horizons/${params.join("/")}`);
       read(params);
-      $("new-task").placeholder = `Add to ${capture().label}…`;
+      showCapture(capture());
       update();
     };
     const columns = LEVELS.map((level) => column(level, {

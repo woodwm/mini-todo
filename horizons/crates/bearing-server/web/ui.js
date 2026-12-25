@@ -78,6 +78,12 @@ export async function act(change, message) {
   return result;
 }
 
+/** Say where the bar at the bottom adds a task, or hide it. */
+export function showCapture(capture) {
+  $("capture").hidden = !capture;
+  if (capture) $("new-task").placeholder = `Add to ${capture.label}…`;
+}
+
 export const go = (path) => { location.hash = `#/${path}`; };
 
 export function checkbox(task) {
