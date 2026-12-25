@@ -1,1 +1,63 @@
-/* Styles of horizons.js. Every selector starts with .horizons */
+/* Styles of horizons.js. Every selector starts with .view.horizons, except
+   where the parts around the view decide its height. */
+.view.horizons {
+  /* The heading above, and the capture bar below without the gap over it. */
+  --around: calc(max(1rem, env(safe-area-inset-top)) + 7.25rem);
+  margin-bottom: -1rem;
+  --message: 0rem;
+  container-type: inline-size;
+  display: flex;
+  flex-direction: column;
+  height: calc(100vh - var(--tabs) - env(safe-area-inset-bottom) - var(--around) - var(--message));
+  height: calc(100dvh - var(--tabs) - env(safe-area-inset-bottom) - var(--around) - var(--message));
+  min-height: 16rem;
+}
+#planner:has(#toast:not([hidden])) .view.horizons { --message: 2.75rem; }
+
+/* The columns are a little wider than the page, which leaves room for focus rings. */
+.view.horizons .levels { position: relative; margin: 0 -.25rem; flex: 1; min-height: 0; display: flex; overflow-x: auto; overscroll-behavior-x: contain; scroll-snap-type: x mandatory; scrollbar-width: none; }
+.view.horizons .level { flex: 0 0 100%; min-width: 0; display: flex; flex-direction: column; scroll-snap-align: start; }
+.view.horizons .head { display: flex; align-items: center; padding: 0 .25rem .5rem; }
+.view.horizons .period { flex: 1; min-width: 0; }
+.view.horizons .today { color: var(--accent); }
+.view.horizons .when { font-size: .875rem; }
+.view.horizons .now { align-self: start; padding: 0 .25rem; }
+.view.horizons .scroll { flex: 1; min-height: 0; padding: 0 .25rem; overflow-y: auto; }
+.view.horizons .add { display: none; }
+.view.horizons .waiting { min-height: 2.75rem; padding: 0 .25rem; display: flex; align-items: center; color: var(--accent); text-decoration: none; }
+.view.horizons details { margin: 0; border-top: 1px solid var(--line); }
+.view.horizons summary { padding: .7rem .25rem; color: var(--accent); }
+
+/* Stays above the capture bar where the page is too short for the whole view. */
+.view.horizons .switch { position: sticky; bottom: calc(var(--tabs) + env(safe-area-inset-bottom) + 4.25rem + var(--message)); background: var(--paper); flex: none; min-width: 0; margin: 0; padding: 0; border: 0; border-top: 1px solid var(--line); display: flex; }
+.view.horizons legend { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.view.horizons label { position: relative; flex: 1 1 auto; }
+.view.horizons label input { position: absolute; inset: 0; width: 100%; min-height: 0; margin: 0; opacity: 0; cursor: pointer; }
+.view.horizons label span { min-height: 2.75rem; padding: 0 .25rem; border-top: 3px solid transparent; display: grid; place-items: center; color: var(--muted); font-size: .9375rem; }
+.view.horizons input:checked + span { border-color: var(--accent); color: var(--accent); font-weight: 600; }
+.view.horizons input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: -2px; }
+
+/* Two, three or five levels side by side. */
+@container (min-width: 32rem) {
+  .view.horizons .level { flex-basis: 50%; padding-right: .75rem; }
+  .view.horizons .add { padding: 0 .75rem 0 .5rem; display: flex; align-items: center; gap: .5rem; }
+  .view.horizons legend { position: static; width: auto; height: auto; clip-path: none; float: left; padding: .75rem 1rem 0 0; color: var(--muted); }
+  .view.horizons label { flex: none; }
+  .view.horizons label span { padding: 0 1rem; }
+}
+@container (min-width: 48rem) {
+  .view.horizons .level { flex-basis: calc(100% / 3); }
+}
+@container (min-width: 60rem) {
+  .view.horizons .level { flex-basis: 20%; padding: 0 .5rem; }
+  .view.horizons .level:first-child { padding-left: 0; }
+  .view.horizons .level + .level { border-left: 1px solid var(--line); }
+}
+
+/* Narrow columns need the room for titles, and a mouse needs less of it. */
+@media (pointer: fine) {
+  @container (min-width: 32rem) {
+    .view.horizons .square { width: 1.75rem; }
+    .view.horizons .check { width: 2.25rem; }
+  }
+}
