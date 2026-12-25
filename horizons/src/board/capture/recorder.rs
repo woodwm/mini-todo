@@ -270,6 +270,7 @@ impl Board {
         };
         let button = if recording {
             ui::secondary("capture-record-cancel", "Cancel", p)
+                .aria_label("Cancel recording")
                 .debug_selector(|| "capture-record-cancel".into())
                 .on_click(cx.listener(|b, _, w, cx| b.cancel_recording(w, cx)))
         } else {
@@ -316,6 +317,7 @@ impl Board {
                     .id("capture-keys")
                     .role(Role::Label)
                     .aria_label(keys.clone())
+                    .aria_value(keys.clone())
                     .flex_1()
                     .min_w_0()
                     .when(!recording, |s| s.font_weight(FontWeight::SEMIBOLD))
