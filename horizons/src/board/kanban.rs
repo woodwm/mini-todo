@@ -78,6 +78,8 @@ fn dropped_cards_land_where_the_line_showed() {
 }
 
 const COLORS: [u32; 6] = [0x8492a6, 0xb69a6b, 0x9c8dad, 0x7797a9, 0x769989, 0xb88376];
+// The names of COLORS, in the same order. boardform.js uses them too.
+const COLOR_NAMES: [&str; 6] = ["Slate", "Gold", "Violet", "Blue", "Green", "Coral"];
 // Stored alongside palette indices, independent of future palette additions.
 const NO_COLOR: usize = 255;
 
@@ -317,7 +319,7 @@ impl Board {
                                 .debug_selector(move || format!("tint-{i}"))
                                 .role(Role::Button)
                                 .map(|el| ui::keyboard_control(el, p))
-                                .aria_label(["Blue", "Green", "Gold", "Violet", "Teal", "Coral"][i])
+                                .aria_label(COLOR_NAMES[i])
                                 .aria_selected(i == columns[index].color)
                                 .size(px(26.))
                                 .rounded_full()
@@ -937,6 +939,55 @@ fn same_board_children_never_displace_external_steps() {
     assert_eq!(cards.columns[&0][1].id, items[1].id);
     assert_eq!(cards.columns[&1][0].id, items[2].id);
     assert!(cards.preview(parent).eq(items[3..].iter()));
+}
+
+#[::core::prelude::v1::test]
+fn column_colours_and_names_match_the_web_page() {
+    let list = |name: &str, values: Vec<String>| {
+        let values = values
+            .iter()
+            .map(|v| format!("\"{v}\""))
+            .collect::<Vec<_>>();
+        format!("const {name} = [{}];", values.join(", "))
+    };
+    let colors = COLORS.map(|c| format!("#{c:06x}")).to_vec();
+    let names = COLOR_NAMES.map(String::from).to_vec();
+    let boards = include_str!("../../crates/bearing-server/web/boards.js");
+    let form = include_str!("../../crates/bearing-server/web/boardform.js");
+    assert!(boards.contains(&list("COLORS", colors)));
+    assert!(form.contains(&list("NAMES", names)));
+}
+
+#[cfg(all(test, debug_assertions, target_os = "macos", feature = "preview"))]
+#[::core::prelude::v1::test]
+fn column_colour_buttons_have_the_names_of_their_colours() {
+    let root = tempfile::tempdir().unwrap();
+    let today = today_date();
+    let db = Workspace::open(root.path(), false, today).unwrap();
+    seed_board_demo(&db, today).unwrap();
+    let (items, projects) = db.read_snapshot(true).unwrap();
+    let (project, column) = (projects[0].id, projects[0].columns[0].id);
+    let mut app = TestAppContext::single();
+    app.update(gpui_kit::init);
+    let (board, cx) = app.add_window_view(|w, cx| {
+        let mut b = Board::new(db, items, projects, true, w, cx);
+        b.page = Page::Project(project);
+        b
+    });
+    cx.simulate_accessibility_activation();
+    board.update(cx, |b, cx| {
+        b.open(
+            Panel::ColumnMenu(project, column),
+            point(px(100.), px(100.)),
+            cx,
+        )
+    });
+    let tree = cx.update(|w, cx| {
+        w.draw(cx).clear(cx);
+        w.debug_a11y_tree_json().unwrap()
+    });
+    let found = COLOR_NAMES.map(|name| tree.find(&format!("\"{name}\"")).expect(name));
+    assert!(found.is_sorted(), "{found:?}");
 }
 
 #[cfg(all(test, debug_assertions, target_os = "macos", feature = "preview"))]
