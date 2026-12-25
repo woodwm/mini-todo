@@ -42,6 +42,8 @@ pub struct PlannerTask {
     pub task: TaskSummary,
     pub revision: String,
     pub repeat: RepeatRule,
+    /// The day of the month that a monthly or yearly repetition returns to.
+    pub anchor: Option<u32>,
     pub completed_on: Option<NaiveDate>,
     pub notes: String,
 }
@@ -117,6 +119,7 @@ impl HorizonsService {
                             task: item.into(),
                             revision: revision.to_string(),
                             repeat: item.schedule.repeat.into(),
+                            anchor: item.schedule.anchor,
                             completed_on: item.completed_on,
                             notes: item.notes.clone(),
                         });

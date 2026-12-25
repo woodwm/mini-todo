@@ -3,13 +3,13 @@ use super::*;
 use chrono::{Duration as Days, NaiveDate, Utc};
 use serde_json::{Value, json};
 
-struct Browser<'a> {
+pub(super) struct Browser<'a> {
     server: &'a Server,
     cookie: String,
 }
 
 impl<'a> Browser<'a> {
-    fn sign_in(server: &'a Server, home: &Path) -> Self {
+    pub(super) fn sign_in(server: &'a Server, home: &Path) -> Self {
         let body = json!({ "key": key(home).unwrap() }).to_string();
         let (status, head, _) = send(server, "POST /api/sign-in", "Host: test", &body);
         assert_eq!(status, 204);
@@ -23,27 +23,27 @@ impl<'a> Browser<'a> {
         }
     }
 
-    fn call(&self, line: &str, body: &str) -> (u16, Value) {
+    pub(super) fn call(&self, line: &str, body: &str) -> (u16, Value) {
         let headers = format!("Host: test\r\nCookie: other=1; {}", self.cookie);
         let (status, _, body) = send(self.server, line, &headers, body);
         (status, serde_json::from_str(&body).unwrap_or(Value::Null))
     }
 
-    fn plan(&self, query: &str) -> Value {
+    pub(super) fn plan(&self, query: &str) -> Value {
         let (status, plan) = self.call(&format!("GET /api/planner?{query}"), "");
         assert_eq!(status, 200, "{query}");
         plan
     }
 
     /// The only task of an answer, asked for in full.
-    fn task(&self) -> (Value, Value) {
+    pub(super) fn task(&self) -> (Value, Value) {
         let plan = self.plan("offset=0");
         let tasks = plan["changes"]["tasks"].as_array().unwrap();
         assert_eq!(tasks.len(), 1, "{tasks:?}");
         (plan.clone(), tasks[0].clone())
     }
 
-    fn edit(&self, plan: &Value, nonce: &str, operation: Value) -> Value {
+    pub(super) fn edit(&self, plan: &Value, nonce: &str, operation: Value) -> Value {
         json!({ "offset": 0, "request": {
             "api_version": 1,
             "request_id": format!("{}-{nonce}", plan["now"]),
@@ -52,7 +52,7 @@ impl<'a> Browser<'a> {
         }})
     }
 
-    fn apply(&self, edit: &Value) -> (u16, Value) {
+    pub(super) fn apply(&self, edit: &Value) -> (u16, Value) {
         self.call("POST /api/apply", &edit.to_string())
     }
 }
@@ -66,22 +66,38 @@ fn target(task: &Value) -> Value {
     json!({ "id": task["id"], "expected_revision": task["revision"] })
 }
 
+fn get(server: &Server, path: &str) -> (u16, String, String) {
+    send(server, &format!("GET {path}"), "Host: test", "")
+}
+
+/// The name of this build, from the service worker's first line.
+fn build(server: &Server) -> String {
+    let (_, _, worker) = get(server, "/sw.js");
+    let build = worker.strip_prefix("const BUILD = \"").unwrap();
+    build.split_once('"').unwrap().0.to_owned()
+}
+
 #[test]
 fn only_the_page_itself_is_public() {
     let home = tempfile::tempdir().unwrap();
     let server = Server::start(home.path(), local()).unwrap();
+    let build = build(&server);
     for (path, kind) in [
-        ("/", "text/html"),
-        ("/app.js", "text/javascript"),
-        ("/style.css", "text/css"),
-        ("/model.js", "text/javascript"),
-        ("/icon.png", "image/png"),
-        ("/manifest.webmanifest", "application/manifest+json"),
+        ("/".to_owned(), "text/html"),
+        ("/sw.js".into(), "text/javascript"),
+        (format!("/{build}/app.js"), "text/javascript"),
+        (format!("/{build}/style.css"), "text/css"),
+        ("/icon.png".into(), "image/png"),
+        ("/manifest.webmanifest".into(), "application/manifest+json"),
     ] {
-        let (status, head, _) = send(&server, &format!("GET {path}"), "Host: test", "");
+        let (status, head, _) = get(&server, &path);
         assert_eq!(status, 200, "{path}");
         assert!(head.contains(&format!("content-type: {kind}")), "{head}");
-        assert!(head.contains("content-security-policy: default-src 'none'"));
+        assert!(head.contains(
+            "content-security-policy: default-src 'none'; script-src 'self'; style-src 'self'; \
+             img-src 'self'; connect-src 'self'; manifest-src 'self'; form-action 'self'; \
+             base-uri 'none'; frame-ancestors 'none'"
+        ));
         assert!(head.contains("cache-control: no-store"));
     }
     let key = key(home.path()).unwrap();
@@ -94,6 +110,7 @@ fn only_the_page_itself_is_public() {
     ] {
         for line in [
             "GET /api/planner?offset=0",
+            "GET /api/edited?task=1",
             "POST /api/apply",
             "POST /api/undo",
         ] {
@@ -328,4 +345,86 @@ fn a_page_is_sent_only_what_changed() {
         assert_eq!(plan["changes"]["full"], true);
         assert_eq!(titles(&plan), ["One", "Two"]);
     }
+}
+
+#[test]
+fn a_page_loads_files_of_one_build_only() {
+    let home = tempfile::tempdir().unwrap();
+    let server = Server::start(home.path(), local()).unwrap();
+    let build = build(&server);
+    assert_eq!(build.len(), 16);
+    let (_, _, worker) = get(&server, "/sw.js");
+    let list = worker.lines().nth(1).unwrap();
+    let list = list.strip_prefix("const FILES = ").unwrap();
+    let files: Vec<String> = serde_json::from_str(list.trim_end_matches(';')).unwrap();
+    // The worker keeps every file but itself, and the page first.
+    assert_eq!(files[0], "/");
+    assert!(!files.contains(&"/sw.js".to_owned()));
+
+    let (_, _, html) = get(&server, "/");
+    let attributes = html.split("=\"/").skip(1);
+    let mut used: Vec<String> = attributes
+        .map(|rest| format!("/{}", rest.split('"').next().unwrap()))
+        .collect();
+    assert!(used.contains(&format!("/{build}/app.js")), "{used:?}");
+    for path in &files {
+        let (status, head, text) = get(&server, path);
+        assert_eq!(status, 200, "{path}");
+        assert!(head.contains("cache-control: no-store"));
+        if path.ends_with(".js") {
+            // Imports are relative, so they stay within the build.
+            for line in text.lines().filter(|line| line.contains(" from \"")) {
+                let (_, name) = line.split_once(" from \"./").unwrap();
+                used.push(format!("/{build}/{}", name.split('"').next().unwrap()));
+            }
+        }
+    }
+    used.push("/".into());
+    for path in &used {
+        assert!(files.contains(path), "{path} is not kept");
+    }
+    for path in &files {
+        assert!(used.contains(path), "{path} is not used");
+    }
+    // A page of another build cannot get a file of this one.
+    assert_eq!(get(&server, "/app.js").0, 404);
+    assert_eq!(get(&server, "/0123456789abcdef/app.js").0, 404);
+}
+
+#[test]
+fn an_edit_keeps_its_id_day_and_time_until_it_arrives() {
+    let home = tempfile::tempdir().unwrap();
+    let server = Server::start(home.path(), local()).unwrap();
+    let browser = Browser::sign_in(&server, home.path());
+    let plan = browser.plan("offset=0");
+    let (id, at) = ("1800000000000123", 1_700_000_000_000_i64);
+    let mut create = browser.edit(
+        &plan,
+        "a",
+        json!({ "op": "create_task", "title": "Offline" }),
+    );
+    create["origin"] = json!({ "at": at, "day": "2023-11-14", "id": id });
+    assert_eq!(browser.apply(&create).0, 200);
+    let edited = || browser.call(&format!("GET /api/edited?task={id}"), "");
+    assert_eq!(edited().1["title"], json!(at));
+
+    let (plan, task) = browser.task();
+    assert_eq!(task["id"], id);
+    let done = json!({ "op": "set_completion", "target": target(&task), "completed": true });
+    let mut done = browser.edit(&plan, "b", done);
+    done["origin"] = json!({ "at": at + 1, "day": "2023-11-14", "id": null });
+    assert_eq!(browser.apply(&done).0, 200);
+    let (plan, task) = browser.task();
+    assert_eq!(task["completed_on"], "2023-11-14");
+    assert_eq!(edited().1["title"], json!(at));
+    assert_eq!(edited().1["done"], json!(at + 1));
+
+    // The ID is taken now.
+    let mut again = browser.edit(&plan, "c", json!({ "op": "create_task", "title": "Other" }));
+    again["origin"] = create["origin"].clone();
+    let (status, error) = browser.apply(&again);
+    assert_eq!((status, &error["code"]), (422, &json!("invalid_id")));
+    let (status, none) = browser.call("GET /api/edited?task=77", "");
+    assert_eq!((status, none), (200, json!({})));
+    assert_eq!(browser.call("GET /api/edited?task=x", "").0, 400);
 }

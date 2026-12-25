@@ -1,6 +1,6 @@
 //! A personal sync server. It keeps one more full copy of a planner, and each
 //! device exchanges changes with it. No device needs it in order to work.
-//! It also serves a small web page for phones, which does need it.
+//! It also serves a small web page for phones, which works offline once it was loaded.
 mod http;
 mod identity;
 #[cfg(test)]

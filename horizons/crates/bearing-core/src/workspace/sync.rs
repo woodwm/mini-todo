@@ -5,7 +5,7 @@ use crate::{
     store,
     sync::{self, Cursors, Error, Message, Received, Restore, Session},
 };
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 type Result<T> = std::result::Result<T, Error>;
 
@@ -45,6 +45,10 @@ impl Workspace {
     /// Whether this device has edits that the server has not seen.
     pub fn sync_pending(&self) -> Result<bool> {
         sync::pending(&self.db)
+    }
+    /// When each field of a task was last edited, in milliseconds since 1970.
+    pub fn sync_edited(&self, task: i64) -> Result<BTreeMap<String, i64>> {
+        sync::edited(&self.db, task)
     }
     pub fn sync_is_empty(&self) -> Result<bool> {
         sync::is_empty(&self.db)

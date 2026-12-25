@@ -62,6 +62,10 @@ from `versioned_project`. The column is optional. IDs and tokens are strings.
 Use the same initial revisions throughout a batch and match the generation.
 Refresh after conflicts, including changes to a board or parent.
 
+A host that keeps edits until it has a connection can use `apply_from` with an
+`Origin`: when the edit was made, the local day that a completion counts for,
+and optionally the ID of the created task. Later days and times count as now.
+
 | Operation | Fields in addition to op |
 |---|---|
 | create_task | title and optional ref, parent, project, schedule |

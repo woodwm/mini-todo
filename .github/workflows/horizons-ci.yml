@@ -89,6 +89,10 @@ jobs:
           cargo test --locked -p bearing-core
           cargo test --locked -p bearing-cli -p bearing-ipc
 
+      - name: Test the web page's scripts
+        if: runner.os == 'Linux'
+        run: node --test crates/bearing-server/web/tests/*.test.mjs
+
       # A path dependency outside this workspace, so --workspace skips its tests.
       # Test it with the features Bearing builds it with.
       - name: Test the shared Mini Todo core

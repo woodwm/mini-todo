@@ -48,6 +48,7 @@ Check the saved task’s ID, placement, deadline and parent after reopening the 
 | Task rules, queries or persistence | `cargo test --locked -p bearing-core` |
 | CLI or desktop communication | `cargo test --locked -p bearing-cli -p bearing-ipc` |
 | Sync server | `cargo test --locked -p bearing-server` |
+| The server’s web page | `node --test crates/bearing-server/web/tests/*.test.mjs` with Node 20 or later. `SEEDS=5000` tries more random edits. |
 | Desktop behaviour | `cargo test --locked -p bearing` |
 | macOS interactions and Windows menu simulation | `cargo test --locked -p bearing --features preview` and `cargo test --locked -p bearing --features windows-preview` on macOS |
 

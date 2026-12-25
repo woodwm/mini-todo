@@ -7,6 +7,14 @@ use chrono::{Datelike, NaiveDate};
 use mini_todo_core::{Database, ids};
 use rusqlite::{Connection, OptionalExtension, Result, Transaction};
 
+/// What the host of a request decides instead of SQLite's clock and chance.
+#[derive(Clone, Copy, Default)]
+pub(crate) struct Given {
+    pub completion_day: Option<NaiveDate>,
+    /// The ID of the task that the change creates. The host checks that it is free.
+    pub created: Option<i64>,
+}
+
 pub(super) fn insert(
     c: &Connection,
     title: &str,
@@ -257,7 +265,9 @@ pub fn commit(db: &Database, change: Change) -> Result<Saved> {
 
 // Keep the mutation, any next occurrence and the refreshed views in one transaction.
 pub(super) fn commit_inner(db: &Database, change: Change, incremental: bool) -> Result<Saved> {
-    db.with_transaction(|tx| execute_in_observing(tx, change, incremental, None, |_, _| Ok(())))
+    db.with_transaction(|tx| {
+        execute_in_observing(tx, change, incremental, Given::default(), |_, _| Ok(()))
+    })
 }
 
 /// Service undo returns only receipt metadata. The desktop command path
@@ -266,7 +276,7 @@ pub(crate) fn apply_inverse(
     tx: &Transaction<'_>,
     inverse: Change,
 ) -> Result<Vec<OperationOutcome>> {
-    Ok(write_operations(tx, inverse, None, |_, _| Ok(()))?.outcomes)
+    Ok(write_operations(tx, inverse, Given::default(), |_, _| Ok(()))?.outcomes)
 }
 
 /// Observe each effective operation before it runs, including earlier changes
@@ -275,7 +285,7 @@ pub(crate) fn execute_in_observing(
     tx: &Transaction<'_>,
     change: Change,
     incremental: bool,
-    completion_day: Option<NaiveDate>,
+    given: Given,
     before: impl FnMut(&Connection, &Change) -> Result<()>,
 ) -> Result<Saved> {
     // Structural operations, deletes and batches still need the full view.
@@ -304,7 +314,7 @@ pub(crate) fn execute_in_observing(
         outcomes,
         created,
         started,
-    } = write_operations(tx, change, completion_day, before)?;
+    } = write_operations(tx, change, given, before)?;
     let incremental = refresh.is_some();
     let (items, projects) = if let Some(mut ids) = refresh {
         ids.extend(created);
@@ -338,7 +348,7 @@ struct Applied {
 fn write_operations(
     tx: &Transaction<'_>,
     change: Change,
-    completion_day: Option<NaiveDate>,
+    given: Given,
     mut before: impl FnMut(&Connection, &Change) -> Result<()>,
 ) -> Result<Applied> {
     let mut created = None;
@@ -422,7 +432,7 @@ fn write_operations(
                 schedule,
                 project,
             } => {
-                let id = insert(tx, &title, place.lane, parent, place.date)?;
+                let id = insert_as(tx, given.created, &title, place.lane, parent, place.date)?;
                 if schedule != Schedule::default() {
                     set_schedule(tx, id, place, schedule)?;
                 }
@@ -552,7 +562,7 @@ fn write_operations(
                 }
             }
             Change::Complete(id, done) => {
-                let next = complete(tx, id, done, completion_day)?;
+                let next = complete(tx, id, done, given.completion_day)?;
                 outcome.occurrence = next;
                 if !batch {
                     created = next;
@@ -609,7 +619,7 @@ mod tests {
                 Change::Complete(id, false),
                 Change::Complete(id, true),
             ]);
-            execute_in_observing(tx, batch, false, None, |c, _| {
+            execute_in_observing(tx, batch, false, Given::default(), |c, _| {
                 observations.push(read_items(c, Some(id))?[0].done);
                 Ok(())
             })

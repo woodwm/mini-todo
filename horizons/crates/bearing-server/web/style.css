@@ -109,7 +109,11 @@ header { display: flex; align-items: center; justify-content: space-between; gap
   #sign-out { display: block; margin-top: auto; }
 }
 
-.notice { padding: .75rem; margin-bottom: .5rem; border-radius: .5rem; background: var(--wash); }
+.notice { padding: .25rem 0; margin-bottom: .5rem; font-size: .875rem; color: var(--muted); }
+.unsaved { display: grid; gap: .5rem; margin-bottom: .5rem; }
+.unsaved > div { padding: .75rem; border-radius: .5rem; background: var(--wash); overflow-wrap: anywhere; }
+.unsaved summary { padding: .5rem 0; cursor: pointer; }
+.unsaved .written { white-space: pre-wrap; }
 
 .tasks { list-style: none; border-top: 1px solid var(--line); }
 .task { display: flex; align-items: flex-start; border-bottom: 1px solid var(--line); }

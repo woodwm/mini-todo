@@ -1,8 +1,13 @@
 //! The web page and the requests it makes. The page itself is public and holds
 //! no data. Everything else needs the cookie that signing in with the key sets.
+//!
+//! The page keeps its own copy of the planner and works without the server. It
+//! may be older than the server for a while, so its requests must stay
+//! compatible.
 use crate::Planner;
 use axum::{
     Json, Router,
+    body::Bytes,
     extract::{Query, Request, State},
     http::{HeaderMap, HeaderName, HeaderValue, StatusCode, header},
     middleware::{self, Next},
@@ -12,14 +17,15 @@ use axum::{
 use bearing_core::{
     mutation::{
         Actor, ActorKind, Clock, Code, ExecutionContext, MutationPolicy, MutationRequest,
-        MutationResult, MutationService,
+        MutationResult, MutationService, Origin,
     },
-    service::{AccessPolicy, Held, PlannerCopy, QueryContext},
+    service::{AccessPolicy, Held, PlannerCopy, QueryContext, TaskId},
 };
 use chrono::{DateTime, FixedOffset, Utc};
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use std::{
-    collections::HashMap,
+    collections::{BTreeMap, HashMap},
     sync::{Arc, Mutex},
 };
 
@@ -28,6 +34,11 @@ const FILES: &[(&str, &[u8])] = &[
     ("/", include_bytes!("../web/index.html")),
     ("/app.js", include_bytes!("../web/app.js")),
     ("/store.js", include_bytes!("../web/store.js")),
+    ("/outbox.js", include_bytes!("../web/outbox.js")),
+    ("/words.js", include_bytes!("../web/words.js")),
+    ("/edits.js", include_bytes!("../web/edits.js")),
+    ("/storage.js", include_bytes!("../web/storage.js")),
+    ("/offline.js", include_bytes!("../web/offline.js")),
     ("/model.js", include_bytes!("../web/model.js")),
     ("/periods.js", include_bytes!("../web/periods.js")),
     ("/ui.js", include_bytes!("../web/ui.js")),
@@ -54,6 +65,51 @@ const FILES: &[(&str, &[u8])] = &[
     ),
 ];
 
+/// The files as they are served. Scripts and styles have the build in their
+/// path, so that a page never mixes files of two builds.
+fn page() -> Vec<(String, Vec<u8>)> {
+    let mut hash = Sha256::new();
+    for (path, body) in FILES {
+        hash.update((path.len() as u64).to_le_bytes());
+        hash.update(path);
+        hash.update((body.len() as u64).to_le_bytes());
+        hash.update(body);
+    }
+    let build = &hex::encode(hash.finalize())[..16];
+    let place = |path: &str| match path {
+        "/sw.js" => path.to_owned(),
+        _ if path.ends_with(".js") || path.ends_with(".css") => format!("/{build}{path}"),
+        _ => path.to_owned(),
+    };
+    let kept = || {
+        let paths = FILES.iter().map(|(path, _)| *path);
+        paths.filter(|path| *path != "/sw.js")
+    };
+    let serve = |(path, body): &(&str, &[u8])| {
+        let text = || String::from_utf8_lossy(body).into_owned();
+        let body = match *path {
+            "/" => kept()
+                .fold(text(), |html, path| {
+                    html.replace(&format!("\"{path}\""), &format!("\"{}\"", place(path)))
+                })
+                .into_bytes(),
+            // A browser installs the worker again when any of its bytes differ.
+            "/sw.js" => {
+                let files: Vec<_> = kept().map(place).collect();
+                let files = serde_json::json!(files);
+                format!(
+                    "const BUILD = \"{build}\";\nconst FILES = {files};\n{}",
+                    text()
+                )
+                .into_bytes()
+            }
+            _ => body.to_vec(),
+        };
+        (place(path), body)
+    };
+    FILES.iter().map(serve).collect()
+}
+
 type Shared = State<Arc<Planner>>;
 
 const COOKIE: &str = "bearing_session";
@@ -65,9 +121,11 @@ pub(crate) fn router(planner: &Arc<Planner>) -> Router<Arc<Planner>> {
         .route("/api/planner", get(planner_copy))
         .route("/api/apply", post(apply))
         .route("/api/undo", post(undo))
+        .route("/api/edited", get(edited))
         .route_layer(middleware::from_fn_with_state(planner.clone(), signed_in));
-    let mut page = Router::new();
-    for (path, body) in FILES {
+    let mut files = Router::new();
+    for (path, body) in page() {
+        let body = Bytes::from(body);
         let kind = match path.rsplit_once('.').map(|(_, end)| end) {
             Some("js") => "text/javascript; charset=utf-8",
             Some("css") => "text/css; charset=utf-8",
@@ -75,12 +133,13 @@ pub(crate) fn router(planner: &Arc<Planner>) -> Router<Arc<Planner>> {
             Some("webmanifest") => "application/manifest+json",
             _ => "text/html; charset=utf-8",
         };
-        page = page.route(
-            path,
-            get(move || async move { ([(header::CONTENT_TYPE, kind)], *body) }),
+        files = files.route(
+            &path,
+            get(move || async move { ([(header::CONTENT_TYPE, kind)], body) }),
         );
     }
-    page.route("/api/sign-in", post(sign_in))
+    files
+        .route("/api/sign-in", post(sign_in))
         .route("/api/sign-out", post(sign_out))
         .merge(api)
         .layer(middleware::map_response(protect))
@@ -301,6 +360,8 @@ async fn planner_copy(
 struct Apply {
     offset: Offset,
     request: MutationRequest,
+    /// When and as what the page made the edit, which may be days ago.
+    origin: Option<Origin>,
 }
 
 async fn apply(
@@ -309,7 +370,29 @@ async fn apply(
 ) -> Result<Json<MutationResult>, Failure> {
     run(planner, move |p| {
         let editor = p.editors.get(p, edit.offset)?;
-        editor.apply(edit.request).map_err(|e| e.code)
+        let result = match edit.origin {
+            Some(origin) => editor.apply_from(edit.request, origin),
+            None => editor.apply(edit.request),
+        };
+        result.map_err(|e| e.code)
+    })
+    .await
+}
+
+#[derive(Deserialize)]
+struct Edited {
+    task: TaskId,
+}
+
+/// When each field of a task was last edited. The page asks if a field is not
+/// what the person saw, because the later edit wins.
+async fn edited(
+    State(planner): Shared,
+    Query(query): Query<Edited>,
+) -> Result<Json<BTreeMap<String, i64>>, Failure> {
+    run(planner, move |p| {
+        p.db.sync_edited(query.task.0)
+            .map_err(|_| Code::StorageError)
     })
     .await
 }

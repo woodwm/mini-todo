@@ -13,10 +13,10 @@ mod tests;
 pub use migrations::VERSION as SCHEMA_VERSION;
 pub use profile::{ProfileError, open_existing_profile, open_profile};
 
-pub use mutations::{Saved, autosave, commit};
 pub(crate) use mutations::{
-    apply_inverse, execute_in_observing, persist_document, resolve_assignment,
+    Given, apply_inverse, execute_in_observing, persist_document, resolve_assignment,
 };
+pub use mutations::{Saved, autosave, commit};
 pub(crate) use queries::read_items;
 pub use queries::{load, load_period_notes, load_projects, read_snapshot};
 use std::path::{Path, PathBuf};

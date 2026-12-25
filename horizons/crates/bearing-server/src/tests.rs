@@ -1,5 +1,6 @@
 use super::*;
 
+mod rules;
 mod web;
 use bearing_core::{
     domain::{Change, Horizon, Placement, Schedule},

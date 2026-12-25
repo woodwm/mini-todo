@@ -4,9 +4,10 @@ use crate::{
     application::{Commands, PreparedCommand},
     domain::{Change, Horizon, Item, Project, Repeat},
     service::TaskId,
-    store::{queries, revisions},
+    store::{Given, queries, revisions},
 };
 use chrono::{Datelike, NaiveDate};
+use mini_todo_core::ids::MAX_SAFE_ID;
 use rusqlite::Transaction;
 use std::collections::{HashMap, HashSet};
 
@@ -121,7 +122,27 @@ pub(super) fn run(
     policy: &MutationPolicy,
     day: NaiveDate,
 ) -> Result<Execution> {
+    run_as(tx, ops, policy, day, None)
+}
+
+/// `created` is the ID for the only task that the request creates.
+pub(super) fn run_as(
+    tx: &Transaction<'_>,
+    ops: &[Operation],
+    policy: &MutationPolicy,
+    day: NaiveDate,
+    created: Option<TaskId>,
+) -> Result<Execution> {
     policy.authorize(ops)?;
+    if let Some(TaskId(id)) = created
+        && (!matches!(ops, [Operation::CreateTask { .. }])
+            || !(1..=MAX_SAFE_ID).contains(&id)
+            || tx
+                .prepare("SELECT 1 FROM todos WHERE id=?1")?
+                .exists([id])?)
+    {
+        return Err(Code::InvalidId.into());
+    }
     let details: Vec<_> = ops
         .iter()
         .filter_map(|op| match op {
@@ -171,7 +192,13 @@ pub(super) fn run(
         };
         let before_revision = item.map(|i| revision(i.id)).transpose()?;
         let committed = PreparedCommand::new(change, &items, &projects, day)
-            .execute_in_at(tx, Some(day))
+            .execute_in_as(
+                tx,
+                Given {
+                    completion_day: Some(day),
+                    created: created.map(|id| id.0),
+                },
+            )
             .map_err(|e| match (op, e) {
                 (Operation::SetParent { .. }, rusqlite::Error::InvalidQuery) => {
                     Error::new(Code::InvalidParent).field("parent").at(index)

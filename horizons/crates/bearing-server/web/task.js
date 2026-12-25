@@ -221,7 +221,9 @@ function send(id, name, quiet = false) {
       if (draft.trouble) break;
       draft.sent = text;
       draft.tried = Date.now();
-      const result = await edit({ ...field.change(text, task), task: id });
+      // Whatever arrives from now on is merged by the outbox, not asked about here.
+      const base = { title: task.title, notes: task.notes };
+      const result = await edit({ ...field.change(text, task), task: id, base });
       if (result.ok) {
         replaced.set(slot(id, name), before);
         pending(id, name);

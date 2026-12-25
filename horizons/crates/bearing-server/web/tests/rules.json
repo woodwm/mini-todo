@@ -1,0 +1,36 @@
+{
+  "about": "Where a task belongs on some day. Checked by tests/rules.test.mjs and by src/tests/rules.rs.",
+  "today": "2026-12-23",
+  "defaults": {
+    "horizon": "inbox", "period_start": null, "scheduled_start": null, "scheduled_end": null,
+    "deadline": null, "project_id": null, "completed": false, "completed_on": null
+  },
+  "tasks": [
+    { "is": [], "why": "not scheduled, but on a board", "task": { "project_id": "1" } },
+    { "is": ["backlog"], "why": "no date and no board", "task": {} },
+    { "is": ["backlog", "overdue"], "why": "a card with a missed deadline", "task": { "project_id": "1", "deadline": "2026-12-22" } },
+    { "is": ["backlog", "planned"], "why": "undated, but due today", "task": { "deadline": "2026-12-23" } },
+    { "is": ["planned"], "why": "planned for today", "task": { "horizon": "day", "period_start": "2026-12-23", "scheduled_start": "2026-12-23", "scheduled_end": "2026-12-23" } },
+    { "is": ["backlog", "overdue"], "why": "planned for yesterday", "task": { "horizon": "day", "period_start": "2026-12-22", "scheduled_start": "2026-12-22", "scheduled_end": "2026-12-22" } },
+    { "is": ["backlog", "overdue", "planned"], "why": "planned for yesterday and due today", "task": { "horizon": "day", "period_start": "2026-12-22", "scheduled_start": "2026-12-22", "scheduled_end": "2026-12-22", "deadline": "2026-12-23" } },
+    { "is": [], "why": "planned for tomorrow", "task": { "horizon": "day", "period_start": "2026-12-24", "scheduled_start": "2026-12-24", "scheduled_end": "2026-12-24" } },
+    { "is": ["overdue"], "why": "planned for tomorrow after a missed deadline", "task": { "horizon": "day", "period_start": "2026-12-24", "scheduled_start": "2026-12-24", "scheduled_end": "2026-12-24", "deadline": "2026-12-20" } },
+    { "is": ["planned"], "why": "began last week and ends today", "task": { "horizon": "day", "period_start": "2026-12-14", "scheduled_start": "2026-12-14", "scheduled_end": "2026-12-23" } },
+    { "is": ["backlog", "overdue"], "why": "ended yesterday", "task": { "horizon": "day", "period_start": "2026-12-14", "scheduled_start": "2026-12-14", "scheduled_end": "2026-12-22" } },
+    { "is": [], "why": "a goal of last week waits for its review", "task": { "horizon": "week", "period_start": "2026-12-14" } },
+    { "is": ["backlog", "overdue"], "why": "a goal of last week with a missed deadline", "task": { "horizon": "week", "period_start": "2026-12-14", "deadline": "2026-12-18" } },
+    { "is": ["overdue"], "why": "a goal of this week with a missed deadline", "task": { "horizon": "week", "period_start": "2026-12-21", "deadline": "2026-12-22" } },
+    { "is": ["backlog", "overdue"], "why": "a goal of last month with a missed deadline", "task": { "horizon": "month", "period_start": "2026-11-01", "deadline": "2026-12-01" } },
+    { "is": ["overdue"], "why": "a goal of this month with a missed deadline", "task": { "horizon": "month", "period_start": "2026-12-01", "deadline": "2026-12-01" } },
+    { "is": ["overdue"], "why": "a goal of this year with a missed deadline", "task": { "horizon": "year", "period_start": "2026-01-01", "deadline": "2026-12-01" } },
+    { "is": [], "why": "for some time in life", "task": { "horizon": "lifetime" } },
+    { "is": ["backlog", "overdue"], "why": "for some time in life, with a missed deadline", "task": { "horizon": "lifetime", "deadline": "2026-12-01" } },
+    { "is": ["finished"], "why": "done today as planned", "task": { "horizon": "day", "period_start": "2026-12-23", "scheduled_start": "2026-12-23", "scheduled_end": "2026-12-23", "completed": true, "completed_on": "2026-12-23" } },
+    { "is": ["finished"], "why": "done today, a day late", "task": { "horizon": "day", "period_start": "2026-12-22", "scheduled_start": "2026-12-22", "scheduled_end": "2026-12-22", "completed": true, "completed_on": "2026-12-23" } },
+    { "is": [], "why": "done today, ahead of its day", "task": { "horizon": "day", "period_start": "2026-12-24", "scheduled_start": "2026-12-24", "scheduled_end": "2026-12-24", "completed": true, "completed_on": "2026-12-23" } },
+    { "is": [], "why": "done yesterday", "task": { "horizon": "day", "period_start": "2026-12-22", "scheduled_start": "2026-12-22", "scheduled_end": "2026-12-22", "completed": true, "completed_on": "2026-12-22" } },
+    { "is": [], "why": "done without any date", "task": { "completed": true, "completed_on": "2026-12-23" } },
+    { "is": ["finished"], "why": "done today with a deadline today", "task": { "completed": true, "completed_on": "2026-12-23", "deadline": "2026-12-23" } },
+    { "is": ["finished"], "why": "planned for today and done on an unknown day", "task": { "horizon": "day", "period_start": "2026-12-23", "scheduled_start": "2026-12-23", "scheduled_end": "2026-12-23", "completed": true } }
+  ]
+}

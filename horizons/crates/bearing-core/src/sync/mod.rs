@@ -187,6 +187,48 @@ pub fn replace(db: &Database, server: &str, message: &Message) -> Result<()> {
     })
 }
 
+/// Record the edits that `work` makes at the time when a person made them on a
+/// client that had no connection, so that they win or lose as they should.
+pub(crate) fn dated<T, E: From<rusqlite::Error>>(
+    tx: &Transaction<'_>,
+    at: i64,
+    work: impl FnOnce() -> std::result::Result<T, E>,
+) -> std::result::Result<T, E> {
+    if !schema::installed(tx)? {
+        return work();
+    }
+    let clock: Option<i64> = tx.query_row("SELECT clock FROM sync_state", [], |r| r.get(0))?;
+    let set = |clock| tx.execute("UPDATE sync_state SET clock=?1", [clock]);
+    set(Some(at.min(schema::now(tx)?)))?;
+    // A failure rolls the transaction back, and the clock with it.
+    let result = work()?;
+    set(clock)?;
+    Ok(result)
+}
+
+/// When each field of a task was last edited, in milliseconds since 1970.
+pub fn edited(db: &Database, task: i64) -> Result<BTreeMap<String, i64>> {
+    db.with_transaction(|tx| {
+        let mut times = BTreeMap::new();
+        if !schema::installed(tx)? {
+            return Ok(times);
+        }
+        let mut query = tx.prepare(
+            "SELECT field,at FROM sync_dirty WHERE kind='task' AND entity=?1
+             UNION ALL
+             SELECT field,json_extract(value,'$.at') FROM sync_fields,json_each(versions)
+             WHERE kind='task' AND entity=?1",
+        )?;
+        let mut rows = query.query([task.to_string()])?;
+        while let Some(row) = rows.next()? {
+            let at: i64 = row.get(1)?;
+            let last = times.entry(row.get(0)?).or_insert(at);
+            *last = at.max(*last);
+        }
+        Ok(times)
+    })
+}
+
 /// Whether something was edited since the last [`changes`] or [`receive`].
 pub fn pending(db: &Database) -> Result<bool> {
     db.with_transaction(|tx| Ok(schema::installed(tx)? && capture::pending(tx)?))

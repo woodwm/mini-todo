@@ -12,8 +12,9 @@ import { boards } from "./boards.js";
 import { calendar } from "./calendar.js";
 import { day, later } from "./day.js";
 import { horizons } from "./horizons.js";
+import { askToSignOut, keepFiles, showConnection } from "./offline.js";
 import { search } from "./search.js";
-import { connection, edit, isLoaded, refresh, signIn, signOut, state, subscribe } from "./store.js";
+import { connection, edit, isLoaded, refresh, signIn, state, subscribe } from "./store.js";
 import { task } from "./task.js";
 import { $, element, toast } from "./ui.js";
 
@@ -27,18 +28,12 @@ function route() {
   return name in VIEWS ? { name, params } : { name: "day", params: [] };
 }
 
-const NOTICES = {
-  offline: "Cannot reach the server. Showing what was loaded last.",
-  failed: "The server had a problem. Trying again soon.",
-};
-
 function show() {
   const signedOut = connection() === "signed-out";
   if (signedOut && $("sign-in").hidden) $("sheet").close();
   $("sign-in").hidden = !signedOut;
   $("planner").hidden = signedOut || connection() === "loading";
-  $("notice").textContent = NOTICES[connection()] ?? "";
-  $("notice").hidden = !NOTICES[connection()];
+  showConnection();
   if (!isLoaded()) {
     leave();
     return;
@@ -104,11 +99,7 @@ $("sign-in").addEventListener("submit", async (event) => {
   $("sign-in-error").textContent = problem;
   if (!problem) $("key").value = "";
 });
-$("sign-out").addEventListener("click", async () => {
-  const problem = await signOut();
-  if (problem) toast(problem);
-  else location.replace("/");
-});
+$("sign-out").addEventListener("click", askToSignOut);
 
 window.addEventListener("hashchange", () => {
   show();
@@ -123,3 +114,4 @@ try {
 } catch { /* As above. */ }
 subscribe(show);
 refresh();
+keepFiles();

@@ -106,16 +106,16 @@ impl Pending {
         self,
         tx: &Transaction<'_>,
         change: Change,
-        completion_day: Option<NaiveDate>,
+        given: store::Given,
     ) -> Result<(store::Saved, Update)> {
         let mut inverses = Vec::new();
         let mut pending = self;
-        let day = if matches!(pending, Self::Pop(_)) {
-            None
+        let given = if matches!(pending, Self::Pop(_)) {
+            store::Given::default()
         } else {
-            completion_day
+            given
         };
-        let mut saved = store::execute_in_observing(tx, change, true, day, |c, op| {
+        let mut saved = store::execute_in_observing(tx, change, true, given, |c, op| {
             // Only effective writes reach this callback. For a batch, take the
             // inverse after all preceding edits and before this one.
             match &mut pending {

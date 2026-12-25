@@ -232,7 +232,7 @@ impl MutationService {
         request: MutationRequest,
         token: &str,
     ) -> Result<MutationResult> {
-        self.apply_checked(request, Some(token))
+        self.apply_checked(request, Some(token), None)
     }
 }
 

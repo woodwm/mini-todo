@@ -3,9 +3,15 @@ use super::*;
 
 impl Workspace {
     pub fn execute_at(&self, command: PreparedCommand, day: NaiveDate) -> Result<Committed> {
-        Ok(self
-            .db
-            .with_transaction(|tx| command.execute_in_at(tx, Some(day)))?)
+        Ok(self.db.with_transaction(|tx| {
+            command.execute_in_as(
+                tx,
+                store::Given {
+                    completion_day: Some(day),
+                    created: None,
+                },
+            )
+        })?)
     }
 
     pub fn total_changes(&self) -> Result<i64> {
