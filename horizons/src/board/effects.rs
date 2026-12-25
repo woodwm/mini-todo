@@ -108,11 +108,7 @@ impl Board {
                     &mut this.projects,
                 );
                 for (place, text) in notes {
-                    if text.is_empty() {
-                        this.period_notes.remove(&place);
-                    } else {
-                        this.period_notes.insert(place, text);
-                    }
+                    this.show_period_note(place, text);
                 }
                 // Quick Capture can append a change while the picker is open.
                 if matches!(this.editors.panel, Some(Panel::UndoHistory(_))) {

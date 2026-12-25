@@ -209,24 +209,16 @@ impl Board {
             let received = db.sync_receive(&message)?;
             Ok::<_, Error>((received, db.refreshed()))
         });
-        cx.spawn(async move |this, cx| {
-            let result = job.await;
-            let _ = this.update(cx, |b, cx| {
-                match result {
-                    Ok((received, planner)) => {
-                        b.commands.forget(&received);
-                        b.sync.status = Status::Synced(local_time());
-                        // Joining two edits can make a change of its own.
-                        b.sync.asked = None;
-                        b.show_planner(planner, cx);
-                    }
-                    Err(error) => b.sync_failed(error.into()),
-                }
-                b.operations.finish();
-                cx.notify();
-            });
-        })
-        .detach();
+        self.run_busy(job, cx, move |b, result, _, cx| match result {
+            Ok((received, planner)) => {
+                b.commands.forget(&received);
+                b.sync.status = Status::Synced(local_time());
+                // Joining two edits can make a change of its own.
+                b.sync.asked = None;
+                b.show_planner(planner, cx);
+            }
+            Err(error) => b.sync_failed(error.into()),
+        });
     }
 
     fn show_planner(
@@ -326,22 +318,14 @@ impl Board {
             }
             Ok::<_, Error>(db.refreshed())
         });
-        cx.spawn(async move |this, cx| {
-            let result = job.await;
-            let _ = this.update(cx, |b, cx| {
-                match result {
-                    Ok(planner) => {
-                        b.commands.clear_history();
-                        b.show_planner(planner, cx);
-                        b.sync_joined(connection, cx);
-                    }
-                    Err(error) => b.sync_failed(error.into()),
-                }
-                b.operations.finish();
-                cx.notify();
-            });
-        })
-        .detach();
+        self.run_busy(job, cx, move |b, result, _, cx| match result {
+            Ok(planner) => {
+                b.commands.clear_history();
+                b.show_planner(planner, cx);
+                b.sync_joined(connection, cx);
+            }
+            Err(error) => b.sync_failed(error.into()),
+        });
     }
 
     fn rejoin_sync(&mut self, choice: Restore, cx: &mut Context<Self>) {

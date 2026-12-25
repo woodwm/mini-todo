@@ -60,10 +60,7 @@ impl Board {
             }
         };
         self.operations.continuation = Some(Box::new(move |b, w, cx| resume(b, w, cx, value)));
-        self.operations.start();
-        cx.notify();
         let db = self.db.clone();
-        let window = self.window;
         let job = cx.background_executor().spawn(async move {
             match save {
                 Save::Document(save) => {
@@ -75,50 +72,36 @@ impl Board {
                 }
             }
         });
-        cx.spawn(async move |this, cx| {
-            let result = job.await;
-            let _ = window.update(cx, |_, w, cx| {
-                let _ = this.update(cx, |b, cx| {
-                    b.operations.finish();
-                    let Some(resume) = b.operations.continuation.take() else {
+        self.run_busy(job, cx, |b, result, w, cx| {
+            // A reload discards the action and the result.
+            let Some(resume) = b.operations.continuation.take() else {
+                return;
+            };
+            match result {
+                Save::Document(save) => {
+                    if !b.finish_save(&save, cx) {
                         return;
-                    };
-                    cx.notify();
-                    match result {
-                        Save::Document(save) => {
-                            if !b.finish_save(&save, cx) {
-                                return;
-                            }
-                        }
-                        Save::Note(result, key, text) => {
-                            let saved = match *result {
-                                Ok(saved) => saved,
-                                Err(e) => {
-                                    b.record_problem(
-                                        crate::report::Operation::SaveNote,
-                                        Some(e.kind()),
-                                    );
-                                    b.error = Some(format!("Could not save note: {e}"));
-                                    return;
-                                }
-                            };
-                            b.commands
-                                .apply_at(saved, local_time(), &mut b.items, &mut b.projects);
-                            if text.is_empty() {
-                                b.period_notes.remove(&key);
-                            } else {
-                                b.period_notes.insert(key, text);
-                            }
-                            b.error = None;
-                        }
                     }
-                    // Input can change while SQLite is busy. Re-read before
-                    // closing the editor, even if the user reverted an edit.
-                    b.continue_after_edits(w, cx, resume);
-                });
-            });
-        })
-        .detach();
+                }
+                Save::Note(result, key, text) => {
+                    let saved = match *result {
+                        Ok(saved) => saved,
+                        Err(e) => {
+                            b.record_problem(crate::report::Operation::SaveNote, Some(e.kind()));
+                            b.error = Some(format!("Could not save note: {e}"));
+                            return;
+                        }
+                    };
+                    b.commands
+                        .apply_at(saved, local_time(), &mut b.items, &mut b.projects);
+                    b.show_period_note(key, text);
+                    b.error = None;
+                }
+            }
+            // Input can change while SQLite is busy. Re-read before
+            // closing the editor, even if the user reverted an edit.
+            b.continue_after_edits(w, cx, resume);
+        });
         None
     }
 
