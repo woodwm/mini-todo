@@ -10,7 +10,12 @@
   <link rel="apple-touch-icon" href="/icon.png">
   <link rel="manifest" href="/manifest.webmanifest">
   <link rel="stylesheet" href="/style.css">
-  <script src="/app.js" defer></script>
+  <link rel="stylesheet" href="/task.css">
+  <link rel="stylesheet" href="/horizons.css">
+  <link rel="stylesheet" href="/calendar.css">
+  <link rel="stylesheet" href="/boards.css">
+  <link rel="stylesheet" href="/search.css">
+  <script src="/app.js" type="module"></script>
 </head>
 <body>
   <noscript>This page needs JavaScript.</noscript>
@@ -26,36 +31,42 @@
 
   <div id="planner" hidden>
     <header>
-      <div class="views" role="group" aria-label="View">
-        <button id="show-day" aria-pressed="true">Day</button>
-        <button id="show-backlog" aria-pressed="false">Backlog <span id="backlog-count" class="count"></span></button>
-      </div>
-      <button id="sign-out" class="quiet">Sign out</button>
       <div class="heading">
         <h1 id="title" tabindex="-1"></h1>
         <p id="subtitle" class="muted"></p>
-        <div id="day-moves" class="day-moves">
-          <button id="previous" class="square" aria-label="Previous day">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>
-          </button>
-          <button id="go-today" class="quiet">Today</button>
-          <button id="next" class="square" aria-label="Next day">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>
-          </button>
-        </div>
       </div>
+      <div id="tools" class="tools"></div>
     </header>
-
     <p id="notice" class="notice" role="status" hidden></p>
+    <main id="main"></main>
 
-    <main>
-      <ul id="open" class="tasks"></ul>
-      <p id="empty" class="muted empty" hidden></p>
-      <details id="done-section" hidden>
-        <summary id="done-title"></summary>
-        <ul id="done" class="tasks"></ul>
-      </details>
-    </main>
+    <nav id="tabs" aria-label="Views">
+      <a href="#/day" data-view="day">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v2M12 18v2M4 12h2M18 12h2M6.3 6.3l1.4 1.4M16.3 16.3l1.4 1.4M17.7 6.3l-1.4 1.4M7.7 16.3l-1.4 1.4M12 9a3 3 0 100 6 3 3 0 000-6z"/></svg>
+        <span>Day</span>
+      </a>
+      <a href="#/backlog" data-view="backlog">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 13l2-8h12l2 8v6H4zM4 13h5l1 2h4l1-2h5"/></svg>
+        <span>Backlog <span id="backlog-count" class="count"></span></span>
+      </a>
+      <a href="#/horizons" data-view="horizons">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5v14M8 5v14M12 5v14M16 5v14M20 5v14"/></svg>
+        <span>Horizons</span>
+      </a>
+      <a href="#/calendar" data-view="calendar">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16v14H4zM4 10h16M8 3v4M16 3v4"/></svg>
+        <span>Calendar</span>
+      </a>
+      <a href="#/boards" data-view="boards">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h4v14H4zM10 5h4v9h-4zM16 5h4v6h-4z"/></svg>
+        <span>Boards</span>
+      </a>
+      <a href="#/search" data-view="search">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 5a6 6 0 100 12 6 6 0 000-12zM15.5 15.5L20 20"/></svg>
+        <span>Search</span>
+      </a>
+      <button id="sign-out" type="button" class="quiet">Sign out</button>
+    </nav>
 
     <div class="dock">
       <div id="toast" class="toast" role="status" hidden>

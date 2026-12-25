@@ -14,14 +14,44 @@ use bearing_core::{
         Actor, ActorKind, Clock, Code, ExecutionContext, MutationPolicy, MutationRequest,
         MutationResult, MutationService,
     },
-    service::{AccessPolicy, DayPlan, QueryContext, ServiceError},
+    service::{AccessPolicy, Held, PlannerCopy, QueryContext},
 };
-use chrono::{DateTime, FixedOffset, NaiveDate, Utc};
+use chrono::{DateTime, FixedOffset, Utc};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::HashMap,
     sync::{Arc, Mutex},
 };
+
+/// The page is built into the program, so it always matches its requests.
+const FILES: &[(&str, &[u8])] = &[
+    ("/", include_bytes!("../web/index.html")),
+    ("/app.js", include_bytes!("../web/app.js")),
+    ("/store.js", include_bytes!("../web/store.js")),
+    ("/model.js", include_bytes!("../web/model.js")),
+    ("/ui.js", include_bytes!("../web/ui.js")),
+    ("/day.js", include_bytes!("../web/day.js")),
+    ("/task.js", include_bytes!("../web/task.js")),
+    ("/task.css", include_bytes!("../web/task.css")),
+    ("/horizons.js", include_bytes!("../web/horizons.js")),
+    ("/horizons.css", include_bytes!("../web/horizons.css")),
+    ("/calendar.js", include_bytes!("../web/calendar.js")),
+    ("/calendar.css", include_bytes!("../web/calendar.css")),
+    ("/boards.js", include_bytes!("../web/boards.js")),
+    ("/boards.css", include_bytes!("../web/boards.css")),
+    ("/search.js", include_bytes!("../web/search.js")),
+    ("/search.css", include_bytes!("../web/search.css")),
+    ("/sw.js", include_bytes!("../web/sw.js")),
+    ("/style.css", include_bytes!("../web/style.css")),
+    (
+        "/manifest.webmanifest",
+        include_bytes!("../web/manifest.webmanifest"),
+    ),
+    (
+        "/icon.png",
+        include_bytes!("../../../assets/icons/dawn.png"),
+    ),
+];
 
 type Shared = State<Arc<Planner>>;
 
@@ -31,50 +61,25 @@ const LIFETIME: u32 = 400 * 86_400;
 
 pub(crate) fn router(planner: &Arc<Planner>) -> Router<Arc<Planner>> {
     let api = Router::new()
-        .route("/api/plan", get(plan))
+        .route("/api/planner", get(planner_copy))
         .route("/api/apply", post(apply))
         .route("/api/undo", post(undo))
         .route_layer(middleware::from_fn_with_state(planner.clone(), signed_in));
-    let page = |content_type: &'static str, body: &'static [u8]| {
-        get(move || async move { ([(header::CONTENT_TYPE, content_type)], body) })
-    };
-    Router::new()
-        .route(
-            "/",
-            page(
-                "text/html; charset=utf-8",
-                include_bytes!("../web/index.html"),
-            ),
-        )
-        .route(
-            "/app.js",
-            page(
-                "text/javascript; charset=utf-8",
-                include_bytes!("../web/app.js"),
-            ),
-        )
-        .route(
-            "/style.css",
-            page(
-                "text/css; charset=utf-8",
-                include_bytes!("../web/style.css"),
-            ),
-        )
-        .route(
-            "/manifest.webmanifest",
-            page(
-                "application/manifest+json",
-                include_bytes!("../web/manifest.webmanifest"),
-            ),
-        )
-        .route(
-            "/icon.png",
-            page(
-                "image/png",
-                include_bytes!("../../../assets/icons/dawn.png"),
-            ),
-        )
-        .route("/api/sign-in", post(sign_in))
+    let mut page = Router::new();
+    for (path, body) in FILES {
+        let kind = match path.rsplit_once('.').map(|(_, end)| end) {
+            Some("js") => "text/javascript; charset=utf-8",
+            Some("css") => "text/css; charset=utf-8",
+            Some("png") => "image/png",
+            Some("webmanifest") => "application/manifest+json",
+            _ => "text/html; charset=utf-8",
+        };
+        page = page.route(
+            path,
+            get(move || async move { ([(header::CONTENT_TYPE, kind)], *body) }),
+        );
+    }
+    page.route("/api/sign-in", post(sign_in))
         .route("/api/sign-out", post(sign_out))
         .merge(api)
         .layer(middleware::map_response(protect))
@@ -232,7 +237,9 @@ impl Editors {
                 // Completing a repeating subtask creates one under its parent.
                 policy: MutationPolicy {
                     allow_reparent: true,
+                    allow_note_writes: true,
                     allow_undo: true,
+                    read: READ,
                     ..MutationPolicy::planner()
                 },
                 timezone: offset.now().offset().to_string(),
@@ -243,41 +250,46 @@ impl Editors {
     }
 }
 
+const READ: AccessPolicy = AccessPolicy {
+    allow_task_notes: true,
+    allow_archived_projects: false,
+};
+
 #[derive(Deserialize)]
-struct PlanQuery {
+struct PlannerQuery {
     offset: Offset,
-    /// Today if absent.
-    day: Option<NaiveDate>,
+    /// Both from the last answer. Without them, everything is sent.
+    generation: Option<String>,
+    counter: Option<i64>,
 }
 
 #[derive(Serialize)]
-struct Plan {
+struct Planned {
     #[serde(flatten)]
-    plan: DayPlan,
+    copy: PlannerCopy,
     /// Seconds since 1970, to begin the ID of an edit with.
     now: i64,
 }
 
-async fn plan(
+async fn planner_copy(
     State(planner): Shared,
-    Query(query): Query<PlanQuery>,
-) -> Result<Json<Plan>, Failure> {
+    Query(query): Query<PlannerQuery>,
+) -> Result<Json<Planned>, Failure> {
     run(planner, move |p| {
         let now = query.offset.now();
-        let today = now.date_naive();
         let context = QueryContext {
-            reference_date: today,
+            reference_date: now.date_naive(),
             timezone: now.offset().to_string(),
         };
-        let service = p.db.queries(context, AccessPolicy::default());
-        let plan = service
-            .day_plan(query.day.unwrap_or(today))
-            .map_err(|error| match error {
-                ServiceError::InvalidDateRange => Code::InvalidSchedule,
-                _ => Code::StorageError,
-            })?;
-        Ok(Plan {
-            plan,
+        let held = query.generation.zip(query.counter);
+        let held = held.map(|(generation, counter)| Held {
+            generation,
+            counter,
+        });
+        let service = p.db.queries(context, READ);
+        let copy = service.planner(held).map_err(|_| Code::StorageError)?;
+        Ok(Planned {
+            copy,
             now: now.timestamp(),
         })
     })

@@ -30,9 +30,17 @@ impl<'a> Browser<'a> {
     }
 
     fn plan(&self, query: &str) -> Value {
-        let (status, plan) = self.call(&format!("GET /api/plan?{query}"), "");
+        let (status, plan) = self.call(&format!("GET /api/planner?{query}"), "");
         assert_eq!(status, 200, "{query}");
         plan
+    }
+
+    /// The only task of an answer, asked for in full.
+    fn task(&self) -> (Value, Value) {
+        let plan = self.plan("offset=0");
+        let tasks = plan["changes"]["tasks"].as_array().unwrap();
+        assert_eq!(tasks.len(), 1, "{tasks:?}");
+        (plan.clone(), tasks[0].clone())
     }
 
     fn edit(&self, plan: &Value, nonce: &str, operation: Value) -> Value {
@@ -49,8 +57,8 @@ impl<'a> Browser<'a> {
     }
 }
 
-fn titles(tasks: &Value) -> Vec<&str> {
-    let tasks = tasks.as_array().unwrap().iter();
+fn titles(plan: &Value) -> Vec<&str> {
+    let tasks = plan["changes"]["tasks"].as_array().unwrap().iter();
     tasks.map(|t| t["title"].as_str().unwrap()).collect()
 }
 
@@ -66,6 +74,7 @@ fn only_the_page_itself_is_public() {
         ("/", "text/html"),
         ("/app.js", "text/javascript"),
         ("/style.css", "text/css"),
+        ("/model.js", "text/javascript"),
         ("/icon.png", "image/png"),
         ("/manifest.webmanifest", "application/manifest+json"),
     ] {
@@ -84,7 +93,7 @@ fn only_the_page_itself_is_public() {
         format!("Host: test\r\nAuthorization: Bearer {key}"),
     ] {
         for line in [
-            "GET /api/plan?offset=0",
+            "GET /api/planner?offset=0",
             "POST /api/apply",
             "POST /api/undo",
         ] {
@@ -148,10 +157,8 @@ fn a_phone_captures_moves_completes_and_undoes() {
     let (status, replay) = browser.apply(&create);
     assert_eq!((status, &replay["replayed"]), (200, &json!(true)));
 
-    let plan = browser.plan("offset=0");
-    assert_eq!(titles(&plan["open"]), ["Stretch <b>"]);
-    let task = &plan["open"][0];
-    let moved = json!({ "op": "set_schedule", "target": target(task), "schedule":
+    let (plan, task) = browser.task();
+    let moved = json!({ "op": "set_schedule", "target": target(&task), "schedule":
         { "horizon": "day", "date": today + Days::days(1), "start": "09:00", "end": "09:30" } });
     assert_eq!(
         browser.apply(&browser.edit(&plan, "b", moved.clone())).0,
@@ -161,30 +168,26 @@ fn a_phone_captures_moves_completes_and_undoes() {
     let (status, stale) = browser.apply(&browser.edit(&plan, "c", moved));
     assert_eq!((status, &stale["code"]), (409, &json!("revision_conflict")));
 
-    assert!(titles(&browser.plan("offset=0")["open"]).is_empty());
-    let tomorrow = format!("offset=0&day={}", today + Days::days(1));
-    let plan = browser.plan(&tomorrow);
-    let task = &plan["open"][0];
+    let (plan, task) = browser.task();
+    assert_eq!(task["scheduled_start"], json!(today + Days::days(1)));
     assert_eq!(task["block"], json!({ "start": "09:00", "end": "09:30" }));
     assert_eq!(task["repeat"], "daily");
 
-    let done = json!({ "op": "set_completion", "target": target(task), "completed": true });
+    let done = json!({ "op": "set_completion", "target": target(&task), "completed": true });
     let (status, result) = browser.apply(&browser.edit(&plan, "d", done));
     assert_eq!(status, 200);
-    let next = format!("offset=0&day={}", today + Days::days(2));
-    assert_eq!(titles(&browser.plan(&next)["open"]), ["Stretch <b>"]);
+    let next = browser.plan("offset=0");
+    assert_eq!(titles(&next), ["Stretch <b>", "Stretch <b>"]);
     // Undo also takes back the next occurrence.
     let undo = json!({ "offset": 0, "change": result["change_set"]["id"] }).to_string();
     assert_eq!(browser.call("POST /api/undo", &undo).0, 200);
-    assert!(titles(&browser.plan(&next)["open"]).is_empty());
-    assert_eq!(titles(&browser.plan(&tomorrow)["open"]), ["Stretch <b>"]);
+    let (plan, task) = browser.task();
+    assert_eq!(task["completed"], false);
     assert_eq!(browser.call("POST /api/undo", &undo).0, 409);
 
-    let plan = browser.plan(&tomorrow);
-    let inbox = json!({ "op": "set_schedule", "target": target(&plan["open"][0]), "schedule": { "horizon": "inbox" } });
+    let inbox = json!({ "op": "set_schedule", "target": target(&task), "schedule": { "horizon": "inbox" } });
     assert_eq!(browser.apply(&browser.edit(&plan, "e", inbox)).0, 200);
-    let plan = browser.plan("offset=0");
-    assert_eq!(titles(&plan["backlog"]), ["Stretch <b>"]);
+    assert_eq!(browser.task().1["horizon"], "inbox");
 
     // A desktop receives what the phone did.
     let db = device(dir.path());
@@ -215,10 +218,14 @@ fn today_follows_the_phone() {
         let plan = browser.plan(&format!("offset={minutes}"));
         let today = plan["today"].as_str().unwrap().to_owned();
         assert!(today == before || today == local(), "{minutes}");
-        assert_eq!(plan["day"], plan["today"]);
     }
-    for refused in ["", "offset=7", "offset=9000", "offset=0&day=soon"] {
-        let (status, _) = browser.call(&format!("GET /api/plan?{refused}"), "");
+    for refused in [
+        "",
+        "offset=7",
+        "offset=9000",
+        "offset=0&generation=x&counter=soon",
+    ] {
+        let (status, _) = browser.call(&format!("GET /api/planner?{refused}"), "");
         assert_eq!(status, 400, "{refused}");
     }
 }
@@ -237,7 +244,7 @@ fn a_page_cannot_do_more_than_it_offers() {
     let mut old = browser.edit(&plan, "b", create.clone());
     old["request"]["generation"] = json!("0".repeat(32));
     assert_eq!(browser.apply(&old).0, 409);
-    assert!(titles(&browser.plan("offset=0")["backlog"]).is_empty());
+    assert!(titles(&browser.plan("offset=0")).is_empty());
     // A form on another site cannot send JSON without the browser asking first.
     let mut stream = TcpStream::connect(server.address()).unwrap();
     let body = browser.edit(&plan, "c", create).to_string();
@@ -269,7 +276,56 @@ fn a_new_key_signs_every_browser_out_and_keeps_the_planner() {
     assert_eq!(status(&server, &old).0, 401);
     assert_eq!(status(&server, &new), (200, before));
     let headers = format!("Host: test\r\nCookie: {cookie}");
-    assert_eq!(send(&server, "GET /api/plan?offset=0", &headers, "").0, 401);
+    assert_eq!(
+        send(&server, "GET /api/planner?offset=0", &headers, "").0,
+        401
+    );
     let browser = Browser::sign_in(&server, home.path());
-    assert_eq!(titles(&browser.plan("offset=0")["backlog"]), ["Kept"]);
+    assert_eq!(titles(&browser.plan("offset=0")), ["Kept"]);
+}
+
+#[test]
+fn a_page_is_sent_only_what_changed() {
+    let home = tempfile::tempdir().unwrap();
+    let server = Server::start(home.path(), local()).unwrap();
+    let browser = Browser::sign_in(&server, home.path());
+    let add = |title: &str| {
+        let create = json!({ "op": "create_task", "title": title });
+        let edit = browser.edit(&browser.plan("offset=0"), title, create);
+        browser.apply(&edit).1["change_set"]["operations"][0]["task_id"].clone()
+    };
+    let since = |plan: &Value| {
+        let text = |field: &str| plan[field].as_str().unwrap().to_owned();
+        let (generation, counter) = (text("generation"), text("counter"));
+        browser.plan(&format!(
+            "offset=0&generation={generation}&counter={counter}"
+        ))
+    };
+    let (one, two) = (add("One"), add("Two"));
+    let first = browser.plan("offset=0");
+    assert_eq!(first["changes"]["full"], true);
+    assert_eq!(first["changes"]["order"], json!([one, two]));
+    assert_eq!(since(&first)["changes"], Value::Null);
+
+    let notes = json!({ "op": "update_task", "target": target(&first["changes"]["tasks"][1]),
+        "notes": "Bring the map", "add_tags": ["trip"] });
+    assert_eq!(browser.apply(&browser.edit(&first, "n", notes)).0, 200);
+    let next = since(&first);
+    assert_eq!(next["changes"]["full"], false);
+    assert_eq!(titles(&next), ["Two"]);
+    assert_eq!(next["changes"]["tasks"][0]["notes"], "Bring the map");
+    assert_eq!(next["changes"]["tasks"][0]["tags"], json!(["trip"]));
+    assert_eq!(next["changes"]["order"], json!([one, two]));
+    // Another copy of the planner, or a counter this one never reached.
+    for held in [
+        "generation=other&counter=1".to_owned(),
+        format!(
+            "generation={}&counter=99999999",
+            first["generation"].as_str().unwrap()
+        ),
+    ] {
+        let plan = browser.plan(&format!("offset=0&{held}"));
+        assert_eq!(plan["changes"]["full"], true);
+        assert_eq!(titles(&plan), ["One", "Two"]);
+    }
 }
