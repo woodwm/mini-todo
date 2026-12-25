@@ -148,7 +148,7 @@ impl Board {
         let goals = self.planner.items().iter().filter(|i| place.matches(i));
         let mut ids: Vec<_> = goals.map(|i| i.id).collect();
         if !weekly && !stacked {
-            ids.extend(self.week_bars(dates[0]).iter().map(|bar| bar.2.id));
+            ids.extend(self.planner.week_bars(dates[0]).iter().map(|bar| bar.2.id));
         }
         for date in dates {
             ids.extend(self.column_items(date, stacked).map(|i| i.id));

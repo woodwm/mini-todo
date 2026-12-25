@@ -133,12 +133,7 @@ impl Board {
                 )
             })
             .when(
-                task.is_some()
-                    && !self
-                        .planner
-                        .projects()
-                        .iter()
-                        .any(|b| !b.archived && b.template.is_none()),
+                task.is_some() && self.planner.open_boards().next().is_none(),
                 |s| s.child("Create a board from Boards first."),
             )
     }

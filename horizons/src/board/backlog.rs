@@ -87,42 +87,12 @@ pub(super) fn waiting_since(item: &Item, today: NaiveDate) -> (String, bool) {
 
 impl Board {
     pub(super) fn backlog_count(&self) -> usize {
-        let today = today_date();
-        self.planner
-            .items()
-            .iter()
-            .filter(|i| i.in_backlog(today))
-            .count()
+        self.planner.backlog_count(today_date())
     }
 
     /// Positions of the overdue and the undated tasks, in display order.
     pub(super) fn backlog(&self) -> (Vec<usize>, Vec<usize>) {
-        let today = today_date();
-        let (mut overdue, mut undated): (Vec<_>, Vec<_>) = (0..self.planner.items().len())
-            .filter(|&i| self.planner.items()[i].in_backlog(today))
-            .partition(|&i| self.planner.items()[i].overdue(today));
-        undated.reverse();
-        // Missed deadlines lead, oldest first; then the most recently slipped.
-        overdue.sort_by_key(|&i| {
-            let item = &self.planner.items()[i];
-            match item.deadline.filter(|day| *day < today) {
-                Some(day) => (0, day.num_days_from_ce()),
-                None => (
-                    1,
-                    -item
-                        .day_range()
-                        .map_or(0, |(_, end)| end.num_days_from_ce()),
-                ),
-            }
-        });
-        (overdue, undated)
-    }
-
-    fn done_without_date(&self) -> impl Iterator<Item = usize> + '_ {
-        (0..self.planner.items().len()).rev().filter(|&i| {
-            let item = &self.planner.items()[i];
-            item.lane == Horizon::Inbox && item.done
-        })
+        self.planner.backlog(today_date())
     }
 
     fn page_rows(&self) -> PageRows {
@@ -152,11 +122,11 @@ impl Board {
         if overdue.is_empty() && undated.is_empty() {
             page.heading(Heading::Empty);
         }
-        let completed = self.done_without_date().count();
+        let completed = self.planner.done_without_date().count();
         if completed > 0 {
             page.heading(Heading::Completed(completed));
             if self.show_completed {
-                page.rows.extend(self.done_without_date().map(Some));
+                page.rows.extend(self.planner.done_without_date().map(Some));
             }
         }
         page

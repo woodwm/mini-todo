@@ -102,9 +102,8 @@ fn project(cx: &mut VisualTestContext, board: &Entity<Board>) -> (i64, i64) {
     board.update(cx, |b, _| {
         let project = b
             .planner
-            .projects()
-            .iter()
-            .find(|p| !p.archived && p.template.is_none() && !p.columns.is_empty())
+            .open_boards()
+            .find(|p| !p.columns.is_empty())
             .unwrap();
         (project.id, project.columns[0].id)
     })

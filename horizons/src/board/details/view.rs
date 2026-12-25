@@ -203,12 +203,7 @@ impl Board {
     }
 
     fn show_board_property(&self, item: &Item) -> bool {
-        item.project.is_some()
-            || self
-                .planner
-                .projects()
-                .iter()
-                .any(|board| !board.archived && board.template.is_none())
+        item.project.is_some() || self.planner.open_boards().next().is_some()
     }
 
     fn task_column(&self, item: &Item) -> Option<(i64, &str)> {

@@ -176,11 +176,7 @@ impl Board {
         } = key;
         match page {
             Page::Project(id) => {
-                let board = self
-                    .planner
-                    .projects()
-                    .iter()
-                    .find(|p| p.id == id && !p.archived && p.template.is_none())?;
+                let board = self.planner.open_boards().find(|p| p.id == id)?;
                 if let Some(col) = column {
                     let column = board
                         .columns

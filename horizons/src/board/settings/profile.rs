@@ -19,11 +19,7 @@ impl Board {
 
     pub(in crate::board) fn ensure_valid_page(&mut self) {
         if let Page::Project(id) = self.page
-            && !self
-                .planner
-                .projects()
-                .iter()
-                .any(|p| p.id == id && !p.archived && p.template.is_none())
+            && !self.planner.open_boards().any(|p| p.id == id)
         {
             self.page = Page::Horizons;
         }

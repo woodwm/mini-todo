@@ -1,13 +1,9 @@
 use super::*;
 use calendar::Dragged;
+use planner::year_months;
 
 pub(super) fn columns(width: f32) -> usize {
     if width < 850. { 2 } else { 4 }
-}
-
-fn year_months(date: NaiveDate) -> [NaiveDate; 12] {
-    let first = Horizon::Year.start(date).unwrap();
-    std::array::from_fn(|i| first + Months::new(i as u32))
 }
 
 impl Board {
@@ -17,22 +13,6 @@ impl Board {
         self.month_scroll.scroll_to_item(
             self.selected.month0() as usize / columns(content_width(w, self.sidebar)),
         );
-    }
-
-    /// The Year page's tasks, in the order drawn: its goals, then each month's.
-    pub(super) fn year_ids(&self) -> Vec<i64> {
-        let year = Placement::new(Horizon::Year, self.selected);
-        let months = year_months(self.selected).map(|first| Placement::new(Horizon::Month, first));
-        std::iter::once(year)
-            .chain(months)
-            .flat_map(|place| {
-                self.planner
-                    .items()
-                    .iter()
-                    .filter(move |i| place.matches(i))
-            })
-            .map(|i| i.id)
-            .collect()
     }
 
     fn month_cell(

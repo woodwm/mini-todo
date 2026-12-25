@@ -25,7 +25,7 @@ Todo changes there.
 | --- | --- |
 | `src/main.rs` | Opens the profile and the single window. |
 | `src/board.rs` | `Board`, the desktop state, and the `Panel` enum of popovers. |
-| `src/board/` | The modules of `board`: pages, rendering (`view.rs`, `popover.rs`, `rows.rs`), saving (`effects.rs`), drafts, IPC, reminders, launch flags (`launch.rs`). |
+| `src/board/` | The modules of `board`: pages, the saved planner and questions about it (`planner.rs`), rendering (`view.rs`, `popover.rs`, `rows.rs`), saving (`effects.rs`), drafts, IPC, reminders, launch flags (`launch.rs`). |
 | `src/*.m` | Native macOS code, compiled by `build.rs`. |
 | `crates/bearing-core/` | Models, commands and Undo, SQLite storage, recovery. |
 | `crates/bearing-cli/` | Terminal commands. |

@@ -11,6 +11,9 @@ use bearing_core::{Workspace, WorkspaceError, sync::Received};
 use chrono::NaiveDateTime;
 use std::collections::HashMap;
 
+mod questions;
+pub(super) use questions::year_months;
+
 pub(super) type PeriodNotes = HashMap<Placement, String>;
 
 pub(super) struct Planner {

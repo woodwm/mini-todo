@@ -159,7 +159,7 @@ impl Board {
             Page::Day => vec![(key(Some(self.selected)), self.day_ids(w))],
             Page::Week => vec![(start(Horizon::Week), self.planner_ids(w))],
             Page::Month => vec![(start(Horizon::Month), self.planner_ids(w))],
-            Page::Year => vec![(start(Horizon::Year), self.year_ids())],
+            Page::Year => vec![(start(Horizon::Year), self.planner.year_ids(self.selected))],
             Page::CalendarGrid => {
                 // A narrow window lists one day's tasks under the month.
                 let shown = if self.compact_calendar(w) {

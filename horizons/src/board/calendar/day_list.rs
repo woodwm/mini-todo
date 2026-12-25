@@ -4,16 +4,7 @@ use super::*;
 impl Board {
     /// The selected day's tasks, open ones first.
     pub(super) fn day_list_items(&self) -> Vec<&Item> {
-        let place = Placement::new(Horizon::Today, self.selected);
-        let mut tasks: Vec<_> = self
-            .planner
-            .items()
-            .iter()
-            .filter(|item| place.shows(item))
-            .collect();
-        // Preserve manual order within each group. A deadline alone is not a placement.
-        tasks.sort_by_key(|item| item.done);
-        tasks
+        self.planner.day_list(self.selected)
     }
 
     pub(super) fn compact_day_list(&self, p: Palette, cx: &mut Context<Self>) -> Div {

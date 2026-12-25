@@ -261,7 +261,7 @@ pub(crate) fn install(cx: &mut App, board: WeakEntity<Board>) {
                         // AppKit copies each name before returning.
                         unsafe {
                             hz_capture_begin(board.demo);
-                            for project in board.capture_boards() {
+                            for project in board.planner.open_boards() {
                                 if let Ok(name) = CString::new(project.name.as_str()) {
                                     hz_capture_board(project.id, name.as_ptr());
                                 }

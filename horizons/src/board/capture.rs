@@ -38,14 +38,6 @@ use shortcut::{Choice, Platform};
 use shortcut::{Key, Mods, Shortcut};
 
 impl Board {
-    /// The boards Quick Capture offers. Archived boards and templates are left out.
-    fn capture_boards(&self) -> impl Iterator<Item = &Project> {
-        self.planner
-            .projects()
-            .iter()
-            .filter(|p| !p.archived && p.template.is_none())
-    }
-
     fn quick_capture(
         &mut self,
         title: String,
@@ -58,7 +50,7 @@ impl Board {
             return Err("Bearing is saving. Try again in a moment.");
         }
         if let Some(id) = project
-            && !self.capture_boards().any(|p| p.id == id)
+            && !self.planner.open_boards().any(|p| p.id == id)
         {
             return Err("That board is unavailable. Choose another board.");
         }
