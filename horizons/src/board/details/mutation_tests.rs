@@ -52,7 +52,7 @@ fn desktop_autosave_and_undo_invalidate_old_agent_revisions() {
             }),
         ))
         .unwrap();
-    let id = result.change_set.operations[0].task_id;
+    let id = result.change_set.operations[0].task_id.unwrap();
     let task = || {
         reads
             .versioned_task(GetTaskRequest {
