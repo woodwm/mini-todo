@@ -641,6 +641,13 @@ impl Board {
                     .child(self.quick_capture_settings(p, cx)),
             );
             body
+                .when(self.sync_available(), |body| {
+                    body.child(
+                        divided("settings-sync")
+                            .child(heading("Sync"))
+                            .child(self.sync_settings(p, cx)),
+                    )
+                })
                 .child(
                     divided("settings-calendars")
                         .child(heading("Calendars"))

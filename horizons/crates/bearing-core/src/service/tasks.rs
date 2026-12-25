@@ -135,6 +135,18 @@ pub enum RepeatRule {
     Yearly,
 }
 
+impl From<Repeat> for RepeatRule {
+    fn from(repeat: Repeat) -> Self {
+        match repeat {
+            Repeat::Off => Self::Off,
+            Repeat::Daily => Self::Daily,
+            Repeat::Weekly => Self::Weekly,
+            Repeat::Monthly => Self::Monthly,
+            Repeat::Yearly => Self::Yearly,
+        }
+    }
+}
+
 #[derive(Debug, Serialize)]
 pub struct TimeBlock {
     #[serde(rename = "start", serialize_with = "time_of_day")]
@@ -301,13 +313,7 @@ impl PlanningSnapshot {
             child_ids: children(&self.items, TaskId(item.id))
                 .map(|i| TaskId(i.id))
                 .collect(),
-            repeat: match item.schedule.repeat {
-                Repeat::Off => RepeatRule::Off,
-                Repeat::Daily => RepeatRule::Daily,
-                Repeat::Weekly => RepeatRule::Weekly,
-                Repeat::Monthly => RepeatRule::Monthly,
-                Repeat::Yearly => RepeatRule::Yearly,
-            },
+            repeat: item.schedule.repeat.into(),
             anchor: item.schedule.anchor,
             notes: request.include_notes.then(|| item.notes.clone()),
         })

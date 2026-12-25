@@ -14,6 +14,10 @@ pub struct MutationPolicy {
     pub allow_assign: bool,
     pub allow_reparent: bool,
     pub allow_note_writes: bool,
+    pub allow_delete: bool,
+    pub allow_order: bool,
+    /// Create, change and delete boards and their columns.
+    pub allow_boards: bool,
     pub allow_batch: bool,
     pub allow_undo: bool,
     pub max_batch_size: usize,
@@ -30,6 +34,9 @@ impl Default for MutationPolicy {
             allow_assign: false,
             allow_reparent: false,
             allow_note_writes: false,
+            allow_delete: false,
+            allow_order: false,
+            allow_boards: false,
             allow_batch: false,
             allow_undo: false,
             max_batch_size: 100,
@@ -57,7 +64,8 @@ impl MutationPolicy {
         }
     }
 
-    /// Notes and archived projects remain opt-in even for this preset.
+    /// Notes, archived projects, deleting, ordering and changing boards remain
+    /// opt-in even for this preset.
     pub fn full() -> Self {
         Self {
             allow_reparent: true,
@@ -102,6 +110,12 @@ impl MutationPolicy {
                 | Operation::SetRecurrence { .. } => self.allow_schedule,
                 Operation::AssignTask { .. } => self.allow_assign,
                 Operation::SetParent { .. } => self.allow_reparent,
+                Operation::DeleteTask { .. } => self.allow_delete,
+                Operation::OrderTasks { .. } => self.allow_order,
+                Operation::CreateProject { .. }
+                | Operation::RenameProject { .. }
+                | Operation::SetColumns { .. }
+                | Operation::DeleteProject { .. } => self.allow_boards,
             };
             if !allowed {
                 return Err(Error::new(Code::PermissionDenied).at(index));
@@ -142,12 +156,13 @@ impl MutationPolicy {
                 return Err(Code::PermissionDenied.into());
             }
         }
-        // Changing completion or parent updates another task's progress.
+        // Changing completion or parent, or deleting, updates another task's progress.
         // The engine resolves temporary references to visible tasks created
         // earlier in this batch. Check inherited and existing chains as well.
         let old = match op {
             Operation::SetCompletion { .. }
             | Operation::SetParent { .. }
+            | Operation::DeleteTask { .. }
             | Operation::AssignTask { .. } => item.and_then(|i| i.parent),
             _ => None,
         };

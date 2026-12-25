@@ -1,0 +1,30 @@
+/* Styles of calendar.js. Every selector starts with .view.calendar */
+.view.calendar .month { width: 100%; border-collapse: collapse; table-layout: fixed; }
+.view.calendar th { padding: .25rem 0; color: var(--muted); font-size: .8125rem; font-weight: 400; }
+.view.calendar td { padding: 0; border-top: 1px solid var(--line); }
+.view.calendar .date { width: 100%; min-height: 2.75rem; padding: .2rem 0; border-radius: .25rem; background: none; display: grid; justify-items: center; align-content: center; gap: .15rem; }
+.view.calendar .date:focus-visible { outline-offset: -2px; }
+.view.calendar .number { width: 1.75rem; height: 1.75rem; border: 2px solid transparent; border-radius: 50%; display: grid; place-items: center; }
+.view.calendar .outside .number { color: var(--muted); }
+/* A ring for today, and a filled circle for the chosen day. */
+.view.calendar [aria-current] .number { border-color: var(--accent); color: var(--accent); font-weight: 600; }
+.view.calendar [aria-selected="true"] .number { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 600; }
+.view.calendar .marks { height: .375rem; display: flex; align-items: center; gap: .15rem; }
+.view.calendar .dot { width: .3125rem; height: .3125rem; border-radius: 50%; background: var(--accent); }
+.view.calendar .dot.done { width: .375rem; height: .375rem; background: none; border: 1px solid var(--muted); }
+.view.calendar .due { width: .625rem; height: .1875rem; border-radius: 1px; background: var(--red); }
+
+.view.calendar .chosen { margin-top: .5rem; }
+.view.calendar .about { min-height: 2.75rem; display: flex; align-items: center; gap: .5rem; }
+.view.calendar .about .quiet { margin-left: auto; padding: 0 .5rem; }
+
+@media (hover: hover) {
+  .view.calendar .date:hover { background: var(--wash); }
+}
+
+@media (min-width: 48rem) {
+  .view.calendar { display: grid; grid-template-columns: minmax(0, 3fr) minmax(16rem, 2fr); gap: 2rem; align-items: start; }
+  .view.calendar .month { position: sticky; top: 1rem; }
+  .view.calendar .chosen { margin-top: 0; }
+  .view.calendar .date { min-height: 4rem; }
+}

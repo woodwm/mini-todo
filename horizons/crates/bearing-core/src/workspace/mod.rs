@@ -3,6 +3,7 @@
 mod error;
 #[cfg(feature = "test-support")]
 mod fixtures;
+mod sync;
 #[cfg(test)]
 mod tests;
 
@@ -25,6 +26,7 @@ use std::{
     path::{Path, PathBuf},
     sync::Arc,
 };
+pub use sync::Refreshed;
 
 pub type Result<T> = std::result::Result<T, WorkspaceError>;
 

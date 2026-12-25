@@ -18,7 +18,7 @@ Run `cargo run --locked -- --demo` for a sample planner. If it exits immediately
 
 ## Rust workspace
 
-The root package, `bearing`, builds the desktop executable. It owns the windows, native build steps and calendar connections. The three crates under `crates/` provide the shared planner logic, CLI and local communication.
+The root package, `bearing`, builds the desktop executable. It owns the windows, native build steps and calendar connections. The four crates under `crates/` provide the shared planner logic, CLI, local communication and the experimental sync server.
 
 | What you’re changing | Where to start |
 | --- | --- |
@@ -28,6 +28,7 @@ The root package, `bearing`, builds the desktop executable. It owns the windows,
 | Task rules and data | [bearing-core](../crates/bearing-core/src/lib.rs) contains [models](../crates/bearing-core/src/domain/), [commands and Undo](../crates/bearing-core/src/application/), [SQLite storage](../crates/bearing-core/src/store/) and [profile recovery](../crates/bearing-core/src/workspace/). |
 | Notes and imports | [Document saves](../crates/bearing-core/src/application/document.rs) and [HTML-to-Markdown conversion](../crates/bearing-core/src/reader.rs) live in `crates/bearing-core`. |
 | Terminal commands | [bearing-cli](../crates/bearing-cli/src/main.rs) parses commands and produces output. [bearing-ipc](../crates/bearing-ipc/src/lib.rs) carries requests to a running desktop. |
+| Sync | [sync](../crates/bearing-core/src/sync/mod.rs) merges, [bearing-server](../crates/bearing-server/src/lib.rs) is the server, [web](../crates/bearing-server/web/) is its page for phones and [board/sync.rs](../src/board/sync.rs) is the desktop side. See [Sync](sync.md). |
 | Shared libraries | [Task primitives](../../pc-gpui/crates/core/) and [Markdown](../../shared/mini-todo-markdown/) live outside the workspace. The [core manifest](../crates/bearing-core/Cargo.toml) disables the Markdown crate’s default GUI feature so the core and CLI build without GPUI. |
 
 ## How a task move is saved
@@ -46,6 +47,8 @@ Check the saved task’s ID, placement, deadline and parent after reopening the 
 | --- | --- |
 | Task rules, queries or persistence | `cargo test --locked -p bearing-core` |
 | CLI or desktop communication | `cargo test --locked -p bearing-cli -p bearing-ipc` |
+| Sync server | `cargo test --locked -p bearing-server` |
+| The server’s web page | `node --test crates/bearing-server/web/tests/*.test.mjs` with Node 20 or later. `SEEDS=5000` tries more random edits. |
 | Desktop behaviour | `cargo test --locked -p bearing` |
 | macOS interactions and Windows menu simulation | `cargo test --locked -p bearing --features preview` and `cargo test --locked -p bearing --features windows-preview` on macOS |
 

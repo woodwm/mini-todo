@@ -23,6 +23,7 @@
 pub mod agenda;
 mod context;
 mod error;
+mod planner;
 mod projects;
 pub mod search;
 mod tasks;
@@ -33,6 +34,7 @@ pub use versioned::*;
 pub use agenda::*;
 pub use context::*;
 pub use error::*;
+pub use planner::*;
 pub use projects::*;
 pub use tasks::*;
 pub use types::*;

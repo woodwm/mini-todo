@@ -146,13 +146,20 @@ impl MutationService {
     }
 
     pub fn apply(&self, request: MutationRequest) -> Result<MutationResult> {
-        self.apply_checked(request, None)
+        self.apply_checked(request, None, None)
+    }
+
+    /// Apply an edit that a client made earlier. An origin in the future counts
+    /// as now, and an ID that is in use is refused as [`Code::InvalidId`].
+    pub fn apply_from(&self, request: MutationRequest, origin: Origin) -> Result<MutationResult> {
+        self.apply_checked(request, None, Some(origin))
     }
 
     fn apply_checked(
         &self,
         request: MutationRequest,
         preview_token: Option<&str>,
+        origin: Option<Origin>,
     ) -> Result<MutationResult> {
         // Serialize the commit and publication of the inverse with session undo.
         let mut history = self.history.lock().map_err(|_| Code::StorageError)?;
@@ -169,12 +176,16 @@ impl MutationService {
                     return Ok(replay);
                 }
                 let before = revisions::counter(tx)?;
-                let result = engine::run(
-                    tx,
-                    &request.operations,
-                    &self.context.policy,
-                    now.date_naive(),
-                )?;
+                let today = now.date_naive();
+                let run = |day, id| {
+                    engine::run_as(tx, &request.operations, &self.context.policy, day, id)
+                };
+                let result = match origin {
+                    Some(Origin { at, day, id }) => {
+                        crate::sync::dated(tx, at, || run(day.min(today), id))?
+                    }
+                    None => run(today, None)?,
+                };
                 let changed = result.inverse.is_some();
                 let changes = ChangeSet {
                     id: tx.query_row("SELECT lower(hex(randomblob(16)))", [], |r| r.get(0))?,

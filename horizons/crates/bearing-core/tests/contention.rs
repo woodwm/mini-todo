@@ -28,7 +28,8 @@ fn concurrent_edits_of_the_same_revision_have_exactly_one_winner() {
         .unwrap()
         .change_set
         .operations[0]
-        .task_id;
+        .task_id
+        .unwrap();
     let a = f.request(
         "star",
         vec![Operation::SetPriority {
@@ -133,6 +134,7 @@ fn local_and_external_commands_agree_on_board_columns_and_parent_cycles() {
             .change_set
             .operations[0]
             .task_id
+            .unwrap()
     };
     let parent = make("parent");
     let child = make("child");

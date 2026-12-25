@@ -6,6 +6,7 @@ mod tests;
 
 use crate::domain::{Change, Item, Project};
 use crate::store;
+use crate::sync::Received;
 use chrono::{Local, NaiveDate, NaiveDateTime};
 use history::{Pending, Snapshot, Update};
 use mini_todo_core::Database;
@@ -56,17 +57,17 @@ impl PreparedCommand {
     }
 
     pub(crate) fn execute_in(self, tx: &rusqlite::Transaction<'_>) -> rusqlite::Result<Committed> {
-        self.execute_in_at(tx, None)
+        self.execute_in_as(tx, store::Given::default())
     }
 
     /// The mutation host resolves the profile's civil date once for the whole
     /// request. Desktop commands retain SQLite's local completion date.
-    pub(crate) fn execute_in_at(
+    pub(crate) fn execute_in_as(
         self,
         tx: &rusqlite::Transaction<'_>,
-        completion_day: Option<NaiveDate>,
+        given: store::Given,
     ) -> rusqlite::Result<Committed> {
-        let (saved, update) = self.pending?.execute(tx, self.change, completion_day)?;
+        let (saved, update) = self.pending?.execute(tx, self.change, given)?;
         Ok(Committed { saved, update })
     }
 }
@@ -78,6 +79,11 @@ impl Commands {
 
     pub fn clear_history(&mut self) {
         self.history.clear();
+    }
+
+    /// Drop only the entries that a sync made unsafe to undo.
+    pub fn forget(&mut self, received: &Received) {
+        history::forget(&mut self.history, received);
     }
 
     pub fn undo(&self) -> Option<PreparedCommand> {

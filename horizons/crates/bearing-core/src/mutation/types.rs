@@ -1,5 +1,6 @@
 use super::MutationPolicy;
-use crate::service::TaskId;
+use crate::service::{ProjectId, TaskId};
+use chrono::NaiveDate;
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
@@ -27,11 +28,30 @@ pub struct ExecutionContext {
     pub timezone: String,
 }
 
+/// What a client that works without a connection decided when the person made
+/// the edit, which can be long before the request arrives.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct Origin {
+    /// Milliseconds since 1970. Sync compares it with edits made elsewhere.
+    pub at: i64,
+    /// The person's day, which is when a completed task counts as completed.
+    pub day: NaiveDate,
+    /// The ID that the client already uses for the task or board that the
+    /// request creates.
+    pub id: Option<TaskId>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct OperationResult {
     pub operation_index: usize,
     pub changed: bool,
-    pub task_id: TaskId,
+    /// Absent if the operation is about a board.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub task_id: Option<TaskId>,
+    /// The board that the operation created, changed or deleted.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub project_id: Option<ProjectId>,
     /// Revisions immediately around this operation. A later step in the same
     /// request can advance the revision again, e.g. by attaching a child.
     pub before_revision: Option<String>,
