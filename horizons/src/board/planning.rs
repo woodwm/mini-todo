@@ -23,25 +23,27 @@ impl ReorderDestination {
         self,
         pointer: Point<Pixels>,
         preview: Size<Pixels>,
-        viewport: Size<Pixels>,
+        area: Bounds<Pixels>,
     ) -> (Point<Pixels>, Pixels) {
         let gap = px(8.);
-        let right = viewport.width - gap - preview.width;
-        let bottom = viewport.height - gap;
-        let y = (pointer.y + px(12.)).clamp(gap, bottom - preview.height);
+        let left = area.left() + gap;
+        let top = area.top() + gap;
+        let right = area.right() - gap - preview.width;
+        let bottom = area.bottom() - gap;
+        let y = (pointer.y + px(12.)).clamp(top, bottom - preview.height);
         let to_right = self.bounds.right() + gap;
         let to_left = self.bounds.left() - gap - preview.width;
         if to_right <= right {
             return (point(to_right, y), preview.height);
         }
-        if to_left >= gap {
+        if to_left >= left {
             return (point(to_left, y), preview.height);
         }
 
-        let x = (pointer.x + px(10.)).clamp(gap, right);
+        let x = (pointer.x + px(10.)).clamp(left, right);
         let mut above = self.bounds.top() - gap;
         let mut below = self.bounds.bottom() + gap;
-        if preview.height > above - gap && preview.height > bottom - below {
+        if preview.height > above - top && preview.height > bottom - below {
             // With a tall row in a short window, protect the insertion line itself.
             let edge = if self.insert_after {
                 self.bounds.bottom()
@@ -51,13 +53,13 @@ impl ReorderDestination {
             above = edge - gap;
             below = edge + gap;
         }
-        if bottom - below >= preview.height || bottom - below >= above - gap {
+        if bottom - below >= preview.height || bottom - below >= above - top {
             (
                 point(x, below),
                 preview.height.min((bottom - below).max(px(1.))),
             )
         } else {
-            let height = preview.height.min((above - gap).max(px(1.)));
+            let height = preview.height.min((above - top).max(px(1.)));
             (point(x, above - height), height)
         }
     }
@@ -104,15 +106,17 @@ impl TaskRowPreview {
             let board = board.read(cx);
             if let Some(item) = board.planner.item(self.task) {
                 let p = self.palette;
-                let viewport = window.viewport_size();
+                let viewport = view_size(window);
                 let preview_size = size(
                     row.width.min((viewport.width - px(16.)).max(px(1.))),
                     row.height.min((viewport.height - px(16.)).max(px(1.))),
                 );
                 let mut height = (viewport.height - px(16.)).max(px(1.));
                 if let Some(destination) = self.destination.take() {
+                    let margin = margins(window);
+                    let area = Bounds::new(point(margin.left, margin.top), viewport);
                     let (origin, available) =
-                        destination.preview_position(pointer, preview_size, viewport);
+                        destination.preview_position(pointer, preview_size, area);
                     preview = anchored().position(origin);
                     height = available;
                 }

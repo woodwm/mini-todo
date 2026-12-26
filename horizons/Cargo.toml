@@ -81,6 +81,7 @@ futures-util = "0.3"
 x11rb = "0.13"
 
 [target.'cfg(any(target_os = "linux", target_os = "freebsd"))'.dev-dependencies]
+gpui_platform_linux = { version = "=0.3.0", default-features = false, features = ["test-support"] }
 x11rb = { version = "0.13", features = ["xtest"] }
 
 # Measures real text in the preview tests.

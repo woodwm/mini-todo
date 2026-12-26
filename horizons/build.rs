@@ -1,9 +1,8 @@
 fn main() {
     println!("cargo::rustc-check-cfg=cfg(windows_menu)");
     let target = std::env::var("CARGO_CFG_TARGET_OS").unwrap_or_default();
-    if target == "windows"
-        || (target == "macos" && std::env::var_os("CARGO_FEATURE_WINDOWS_PREVIEW").is_some())
-    {
+    // Windows and Linux have their menus in the window, behind a button.
+    if target != "macos" || std::env::var_os("CARGO_FEATURE_WINDOWS_PREVIEW").is_some() {
         println!("cargo::rustc-cfg=windows_menu");
     }
 

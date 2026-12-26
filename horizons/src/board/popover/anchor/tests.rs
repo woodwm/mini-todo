@@ -75,7 +75,7 @@ fn inside(panel: Bounds<Pixels>, width: f32, height: f32) {
         "{panel:?}"
     );
     assert!(
-        panel.top() >= title_height() + px(52.) && panel.bottom() <= px(height),
+        panel.top() >= TITLE_ROW + px(8.) && panel.bottom() <= px(height),
         "{panel:?}"
     );
 }

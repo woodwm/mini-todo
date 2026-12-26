@@ -1,6 +1,6 @@
 # Tasks and project boards
 
-[Bearing guide](../README.md) · [Capture](#quick-capture) · [Search](#search) · [Boards](#project-boards) · [Windows shortcuts](#windows-menus) · [macOS shortcuts](#macos-menus)
+[Bearing guide](../README.md) · [Capture](#quick-capture) · [Search](#search) · [Boards](#project-boards) · [Windows and Linux shortcuts](#windows-and-linux-menus) · [macOS shortcuts](#macos-menus)
 
 ## Backlog
 
@@ -132,9 +132,9 @@ From `horizons/`, try `cargo run --locked -- --board-demo` for a sample Manuscri
 - **Duplicate board** makes a fresh checklist. **Save as template…** on a populated board saves a snapshot for reuse from the new board picker. Both preserve columns, colours, card placement, titles and links within that board, including completed steps as open work. Deadlines, exact dates, times, repeat rules and links to other boards are omitted. Board and template names share one namespace.
 - Undo immediately after creating a board removes the board and the tasks it generated together.
 
-## Windows menus
+## Windows and Linux menus
 
-The title bar contains **File**, **Edit**, **View** and **Help**. Press **Alt+F**, **Alt+E**, **Alt+V** or **Alt+H** to open one directly. **F10** opens File. Use the arrow keys to move through commands, Enter to choose and Esc to dismiss. The menu preserves the focused text field.
+The menu button at the start of the top row shows **File**, **Edit**, **View** and **Help**. They stay hidden until you select it or use the keyboard. Press **Alt+F**, **Alt+E**, **Alt+V** or **Alt+H** to open a menu directly. **Alt** or **F10** opens File. Use the arrow keys to move through commands, Enter to choose and Esc to dismiss. The menu preserves the focused text field.
 
 **Ctrl+1** through **Ctrl+5** open Backlog, Day, Horizons, Calendar and Completed. **Ctrl+T** returns every calendar view and Horizons column to today. **Ctrl+B** toggles the sidebar in a wide window. **File → Settings** opens with **Ctrl+,**. Use **Ctrl+N** for a task in the current view, **Ctrl+Shift+I** for a Backlog task and **Ctrl+F** to search.
 

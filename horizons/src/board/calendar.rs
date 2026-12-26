@@ -617,8 +617,8 @@ impl Board {
 
     /// The height of each week's row in the month grid.
     fn week_height(&self, rows: usize, w: &Window) -> f32 {
-        // App toolbar, month navigation, goal strip and weekday headings.
-        let mut reserved = 48. + 48. + 42. + 28.;
+        // Month navigation, goal strip, weekday headings and a gap below.
+        let mut reserved = 48. + 42. + 28. + 4.;
         if !self.selection.ids.is_empty() && self.editors.panel.is_none() {
             reserved += 40.;
         }

@@ -273,7 +273,7 @@ fn clicking_away_dismisses_inline_add_and_preserves_the_draft() {
         assert!(cx.debug_bounds("inline-input").is_some());
     };
     let dismiss = |cx: &mut VisualTestContext| {
-        cx.simulate_click(point(px(2.), title_height() + px(2.)), Modifiers::default());
+        cx.simulate_click(point(px(2.), TITLE_ROW + px(2.)), Modifiers::default());
         draw(cx);
         assert!(cx.debug_bounds("inline-input").is_none());
     };

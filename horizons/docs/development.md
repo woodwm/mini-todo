@@ -31,6 +31,8 @@ The root package, `bearing`, builds the desktop executable. It owns the windows,
 | Sync | [sync](../crates/bearing-core/src/sync/mod.rs) merges, [bearing-server](../crates/bearing-server/src/lib.rs) is the server, [web](../crates/bearing-server/web/) is its page for phones and [board/sync.rs](../src/board/sync.rs) is the desktop side. See [Sync](sync.md). |
 | Shared libraries | [Task primitives](../../pc-gpui/crates/core/) and [Markdown](../../shared/mini-todo-markdown/) live outside the workspace. The [core manifest](../crates/bearing-core/Cargo.toml) disables the Markdown crate’s default GUI feature so the core and CLI build without GPUI. |
 
+The toolbar and window buttons share one row, drawn by [title_row.rs](../src/board/title_row.rs). Lay out with the sizes in [frame.rs](../src/board/frame.rs), not `viewport_size()`: on Linux the viewport includes a transparent margin for the window’s shadow.
+
 ## How a task move is saved
 
 Suppose a task appears on the right day after a drag but moves back after restart. Trace one move through these steps.

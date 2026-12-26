@@ -250,11 +250,9 @@ impl Board {
         if !command_held(e) {
             return false;
         }
-        // The menu owns Command on macOS and Ctrl on Windows, even when
-        // an action is disabled. Keep the raw fallback for other platforms.
-        if cfg!(target_os = "windows")
-            || (cfg!(target_os = "macos") && e.keystroke.modifiers.platform)
-        {
+        // The menu owns Command on macOS and Ctrl elsewhere, even when an action
+        // is disabled. Ctrl on macOS keeps the raw fallback.
+        if cfg!(not(target_os = "macos")) || e.keystroke.modifiers.platform {
             return true;
         }
         match e.keystroke.key.as_str() {

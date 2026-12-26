@@ -35,7 +35,6 @@ fn spoken(keys: &[&str]) -> String {
 }
 
 impl Board {
-    #[cfg(any(target_os = "windows", target_os = "macos"))]
     pub(super) fn show_about(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         drop(w.prompt(
             PromptLevel::Info,
@@ -46,7 +45,6 @@ impl Board {
         ));
     }
 
-    #[cfg(any(target_os = "windows", target_os = "macos"))]
     pub(super) fn show_getting_started(&mut self, _w: &mut Window, cx: &mut Context<Self>) {
         self.selection.help = false;
         self.guide = true;
@@ -149,20 +147,15 @@ impl Board {
             .child(row("Toggle sidebar", &[cmd, "B"]))
             .child(row("Move in sidebar", &["↑", "↓"]))
             .child(row("Toggle shortcuts", &["?"]))
-            .when(
-                cfg!(any(target_os = "macos", target_os = "windows")),
-                |card| {
-                    card.child(row("Settings", &[cmd, ","]))
-                        .child(heading("Navigation"))
-                        .child(row(Page::Inbox.title(), &[cmd, "1"]))
-                        .child(row(Page::Day.title(), &[cmd, "2"]))
-                        .child(row(Page::Horizons.title(), &[cmd, "3"]))
-                        .child(row(Page::CalendarGrid.title(), &[cmd, "4"]))
-                        .child(row(Page::Completed.title(), &[cmd, "5"]))
-                        .child(row("Go to Today", &[cmd, "T"]))
-                },
-            )
-            .when(cfg!(target_os = "windows"), |card| {
+            .child(row("Settings", &[cmd, ","]))
+            .child(heading("Navigation"))
+            .child(row(Page::Inbox.title(), &[cmd, "1"]))
+            .child(row(Page::Day.title(), &[cmd, "2"]))
+            .child(row(Page::Horizons.title(), &[cmd, "3"]))
+            .child(row(Page::CalendarGrid.title(), &[cmd, "4"]))
+            .child(row(Page::Completed.title(), &[cmd, "5"]))
+            .child(row("Go to Today", &[cmd, "T"]))
+            .when(cfg!(windows_menu), |card| {
                 card.child(row("File, Edit, View, Help", &["Alt", "F / E / V / H"]))
             })
             .child(heading("Typing dates"))

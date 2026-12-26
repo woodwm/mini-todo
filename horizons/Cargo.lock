@@ -739,6 +739,7 @@ dependencies = [
  "futures-util",
  "gpui-kit",
  "gpui_platform_apple",
+ "gpui_platform_linux",
  "gpui_platform_macos",
  "gpui_platform_windows",
  "hex",

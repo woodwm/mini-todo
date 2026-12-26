@@ -100,24 +100,35 @@ fn main() -> Result<(), String> {
             cx.set_menus(vec![
                 Menu::new("Bearing").items([MenuItem::action("Quit Bearing", Quit)]),
             ]);
-            #[cfg(windows_menu)]
+            // Bearing draws the title bar. It shares its row with the toolbar.
             let base = gpui_kit::component::TitleBar::window_options();
-            #[cfg(not(windows_menu))]
-            let base = WindowOptions::default();
+            // Linux also puts a shadow margin of 20 px on each side inside the window.
+            // Wayland leaves it out of the smallest size, and X11 counts it.
+            #[cfg(target_os = "linux")]
+            let (shadow, min_shadow) = (
+                px(40.),
+                px(if guess_compositor() == "X11" { 40. } else { 0. }),
+            );
+            #[cfg(not(target_os = "linux"))]
+            let (shadow, min_shadow) = (px(0.), px(0.));
             let options = WindowOptions {
                 app_id: Some(id.into()),
                 window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
                     None,
                     if launch.narrow {
-                        size(px(560.), px(680.))
+                        size(px(560.) + shadow, px(680.) + shadow)
                     } else {
-                        size(px(1180.), px(680.))
+                        size(px(1180.) + shadow, px(680.) + shadow)
                     },
                     cx,
                 ))),
-                window_min_size: Some(size(px(480.), px(440.))),
+                window_min_size: Some(size(px(480.) + min_shadow, px(440.) + min_shadow)),
+                // Only Linux heeds this. X11 without a compositor keeps its own title bar.
+                window_decorations: Some(WindowDecorations::Client),
                 titlebar: Some(TitlebarOptions {
                     title: Some(launch.profile.window_title().into()),
+                    // Centres the macOS window buttons in the 44 px row.
+                    traffic_light_position: Some(point(px(14.), px(14.))),
                     ..base.titlebar.unwrap_or_default()
                 }),
                 ..base

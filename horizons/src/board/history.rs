@@ -41,7 +41,7 @@ impl Board {
         w: &Window,
         cx: &mut Context<Self>,
     ) -> Div {
-        let limit = (workspace_size(w).height - px(234.)).clamp(px(80.), px(300.));
+        let limit = (workspace_size(w).height - px(190.)).clamp(px(80.), px(300.));
         let action_label = if self.busy() {
             "Undoing…".to_owned()
         } else if count == 1 {

@@ -835,7 +835,7 @@ fn switching_templates_keeps_chooser_and_actions_in_place() {
         cx.simulate_resize(size(px(width), px(height)));
         draw(cx);
         let initial = bounds(cx);
-        let view = size(px(width), px(height) - title_height());
+        let view = size(px(width), px(height) - TITLE_ROW);
         let layout = ChooserLayout::new(view, false);
         assert_eq!(initial[0].size, size(layout.width, layout.height));
         assert!(initial[1].size.height >= px(100.));
@@ -885,7 +885,7 @@ fn switching_templates_keeps_chooser_and_actions_in_place() {
         assert_eq!(
             dialog.size.height,
             if width == 480. {
-                px(height) - title_height()
+                px(height) - TITLE_ROW
             } else {
                 px(560.)
             }

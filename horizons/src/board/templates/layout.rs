@@ -11,7 +11,7 @@ pub(super) struct ChooserLayout {
 impl ChooserLayout {
     // Only the preview should change size when switching templates.
     pub(super) fn new(view: Size<Pixels>, saving: bool) -> Self {
-        let short = view.height < px(500.);
+        let short = view.height < px(456.);
         let compact = short || view.width < px(800.);
         let margin = px(16.);
         let max_height = if saving { px(560.) } else { px(640.) };
@@ -35,7 +35,7 @@ impl ChooserLayout {
 
 #[core::prelude::v1::test]
 fn compact_chooser_fills_narrow_or_short_workspaces() {
-    for (width, height, short) in [(480., 440., true), (799., 900., false), (1280., 499., true)] {
+    for (width, height, short) in [(480., 396., true), (799., 856., false), (1280., 455., true)] {
         for saving in [false, true] {
             let view = size(px(width), px(height));
             let layout = ChooserLayout::new(view, saving);
@@ -50,7 +50,7 @@ fn compact_chooser_fills_narrow_or_short_workspaces() {
 #[core::prelude::v1::test]
 fn desktop_chooser_respects_margins_and_caps() {
     for (width, height, expected_width, expected_height) in [
-        (800., 500., 768., 468.),
+        (800., 456., 768., 424.),
         (1024., 768., 992., 640.),
         (1152., 672., 1120., 640.),
         (1920., 1080., 1120., 640.),
