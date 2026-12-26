@@ -84,6 +84,9 @@ cargo test --manifest-path ../pc-gpui/Cargo.toml -p mini-todo-core --locked
 
 **Interface**
 - Use SVG icons, not emoji.
+- When you edit a view that builds its own button or compares the window with a fixed size, move that
+  button to `src/board/ui.rs` or that size to `src/board/frame.rs`. Leave views you are not editing
+  alone: no sweeps.
 - For GUI review work, follow [horizons/docs/GUI-HANDOFF.md](horizons/docs/GUI-HANDOFF.md): how to
   present proposals and which design decisions to preserve.
 - Check visual changes in a wide and a narrow window.
