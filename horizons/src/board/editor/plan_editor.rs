@@ -95,7 +95,15 @@ impl Board {
         });
         ui::row_with_field(label, label, value, symbol, p, open, field)
             .track_focus(&plan.rows[section as usize])
-            .focus(move |s| s.bg(p.wash))
+            // The wash marks the row that keys act on, also after a mouse press.
+            .focus(move |s| {
+                let s = s.bg(p.wash);
+                if p.ring {
+                    ui::ring_style(s, p, ui::Ring::Inside)
+                } else {
+                    s
+                }
+            })
             .debug_selector(|| format!("schedule-{label}"))
             .on_click(cx.listener(move |b, _, w, cx| b.toggle_section(section, w, cx)))
     }

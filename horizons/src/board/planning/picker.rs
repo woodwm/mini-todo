@@ -223,7 +223,11 @@ impl Board {
                         .when(range.is_some_and(|(a, b)| a <= date && date <= b), |s| {
                             s.bg(p.accent.opacity(0.14))
                         })
-                        .when(picked, |s| s.bg(p.accent).text_color(p.paper))
+                        .when(picked, |s| {
+                            ui::focus_ring(s, p, ui::Ring::Outside)
+                                .bg(p.accent)
+                                .text_color(p.paper)
+                        })
                         .when(navigating && lane == Horizon::Today && date == today, |s| {
                             s.underline()
                         })
@@ -298,6 +302,12 @@ impl Board {
                                                 .role(Role::Button)
                                                 .aria_label(format!("Week of {day}"))
                                                 .aria_selected(Some(day) == selected)
+                                                // The picked week fills its row with accent.
+                                                .when(
+                                                    selected.and_then(|d| lane.start(d))
+                                                        == lane.start(week),
+                                                    |s| ui::focus_ring(s, p, ui::Ring::OnAccent),
+                                                )
                                                 .on_click(cx.listener(move |b, _, w, cx| {
                                                     b.pick_date(day, w, cx)
                                                 }))

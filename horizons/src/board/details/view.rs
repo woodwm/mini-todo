@@ -618,7 +618,7 @@ impl Board {
                 .id(key)
                 .role(Role::Button)
                 .aria_label(format!("Open {} {value}", key.to_lowercase()))
-                .map(|s| crate::board::date_picker::quiet_focus(s, p))
+                .map(|s| ui::keyboard_control(s, p))
                 .cursor_pointer()
                 .flex()
                 .flex_col()

@@ -147,6 +147,7 @@ impl Board {
             .child(row("Review drafts", &[cmd, "Shift", "D"]))
             .child(row("Undo", &[cmd, "Z"]))
             .child(row("Toggle sidebar", &[cmd, "B"]))
+            .child(row("Move in sidebar", &["↑", "↓"]))
             .child(row("Toggle shortcuts", &["?"]))
             .when(
                 cfg!(any(target_os = "macos", target_os = "windows")),

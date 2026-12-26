@@ -329,10 +329,7 @@ impl Board {
                         div()
                             .id("report-text")
                             .debug_selector(|| "report-text".into())
-                            .map(|el| {
-                                ui::keyboard_control(el, p)
-                                    .focus_visible(move |s| s.border_color(p.accent))
-                            })
+                            .map(|el| ui::focus_ring(el.tab_index(0), p, ui::Ring::Bordered))
                             .role(Role::Group)
                             .aria_label("Report text")
                             .track_scroll(&open.scroll)

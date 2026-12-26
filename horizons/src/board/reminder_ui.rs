@@ -36,7 +36,11 @@ fn option(
         } else {
             Toggled::False
         })
-        .when(active, |s| s.bg(p.accent).text_color(p.paper))
+        .when(active, |s| {
+            ui::focus_ring(s, p, ui::Ring::Outside)
+                .bg(p.accent)
+                .text_color(p.paper)
+        })
 }
 
 fn custom_time(input: &str, now: i64) -> Result<i64, &'static str> {

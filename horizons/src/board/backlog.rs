@@ -616,8 +616,7 @@ impl Board {
                             .when(added, |s| s.text_color(p.muted))
                             .when(!added, |s| {
                                 s.cursor_pointer()
-                                    .tab_index(0)
-                                    .focus_visible(move |s| s.bg(p.wash).text_color(p.accent))
+                                    .map(|s| ui::keyboard_control(s, p))
                                     .hover(move |s| s.bg(p.wash))
                                     .on_click(cx.listener(move |b, _, w, cx| {
                                         b.choose(id, cx);
@@ -810,6 +809,7 @@ fn choosing_from_backlog_keeps_the_list_open_and_can_be_undone() {
         board.update(cx, |b, cx| {
             // An open Add field on a day in Week offers it too.
             b.page = Page::Week;
+            b.selected = day;
             b.periods[Horizon::Today as usize] = day;
             b.reveal_period();
             b.drafts.inline = Some((b.page, Placement::new(Horizon::Today, day)));

@@ -268,7 +268,8 @@ impl CaptureWindow {
 
 impl Render for CaptureWindow {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let p = Palette::new(theme::is_dark(window, cx));
+        let p =
+            Palette::new(theme::is_dark(window, cx)).with_ring(window.last_input_was_keyboard());
         let (status, color) = match &self.error {
             Some(error) => (error.clone(), ui::red(p)),
             None if self.saving => ("Saving…".into(), p.muted),

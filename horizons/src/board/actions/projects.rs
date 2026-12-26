@@ -1,3 +1,4 @@
+use super::super::navigation::sidebar::{Item as SidebarItem, Stops};
 use super::super::popover::anchor::{AnchorSource, Hang};
 use super::*;
 
@@ -144,6 +145,17 @@ impl Board {
         p: Palette,
         cx: &mut Context<Self>,
     ) -> Div {
+        self.project_links_with(task, None, p, cx)
+    }
+
+    /// `stops` is given by the sidebar, where the links share one Tab stop.
+    pub(in crate::board) fn project_links_with(
+        &self,
+        task: Option<i64>,
+        stops: Option<&Stops>,
+        p: Palette,
+        cx: &mut Context<Self>,
+    ) -> Div {
         div().children(
             self.planner
                 .projects()
@@ -158,6 +170,7 @@ impl Board {
                         .id(("project", id as u64))
                         .role(Role::Button)
                         .map(|el| ui::keyboard_control(el, p))
+                        .map(|el| Stops::attach(stops, SidebarItem::Page(Page::Project(id)), el))
                         .aria_label(project.name.clone())
                         .aria_selected(selected)
                         .email_drop(Destination::Board(id, None), p, cx)

@@ -198,6 +198,7 @@ pub struct Board {
     #[cfg(windows_menu)]
     windows_menu: Option<windows::OpenMenu>,
     sidebar: bool,
+    sidebar_nav: navigation::sidebar::State,
     calendar_expanded: bool,
     selected: NaiveDate,
     agenda: ScrollHandle,
@@ -210,6 +211,8 @@ pub struct Board {
     periods: [NaiveDate; 5],
     last_day: NaiveDate,
     focus: FocusHandle,
+    /// Whether focused controls show the keyboard ring. See `Palette::ring`.
+    keyboard_ring: bool,
     deadline_apply: FocusHandle,
     history_scroll: ScrollHandle,
     #[cfg(any(target_os = "macos", target_os = "windows"))]
@@ -257,6 +260,7 @@ impl Board {
         theme::Choice::parse(db.preference(theme::Choice::PREFERENCE).as_deref()).apply(cx);
         theme::sync_components(window, cx);
         Self::observe_theme(window, cx);
+        Self::watch_keys_for_ring(window, cx);
         let capture = cx.new(|cx| InputState::new(window, cx).placeholder("Add a task or idea…"));
         cx.subscribe_in(&capture, window, |this, _, event: &InputEvent, _, cx| {
             if matches!(event, InputEvent::PressEnter { .. }) {
@@ -334,6 +338,7 @@ impl Board {
             #[cfg(windows_menu)]
             windows_menu: None,
             sidebar: true,
+            sidebar_nav: Default::default(),
             selected: now,
             agenda: ScrollHandle::new(),
             goal_scroll: ScrollHandle::new(),
@@ -345,6 +350,7 @@ impl Board {
             periods: [now; 5],
             last_day: now,
             focus,
+            keyboard_ring: false,
             deadline_apply: cx.focus_handle(),
             history_scroll: ScrollHandle::new(),
             demo,

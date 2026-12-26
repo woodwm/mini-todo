@@ -26,7 +26,8 @@ impl Board {
             ui::primary("save-plan", label, p)
                 .debug_selector(|| "save-plan".into())
                 .track_focus(&plan.submit)
-                .focus(move |s| s.bg(p.ink))
+                // Shown after a mouse press too, as Enter applies the plan.
+                .map(|s| ui::focus_ring(s, p.with_ring(true), ui::Ring::Outside))
                 .on_click(cx.listener(|b, _, _, cx| b.save(cx))),
         )
     }
@@ -65,6 +66,8 @@ impl Board {
         window: &Window,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
+        // A confirmation always shows which button Enter would press.
+        let p = p.with_ring(p.ring || self.editors.confirmation.is_some());
         let anchoring = panel.anchoring();
         let details = anchoring == Anchoring::Details;
         let max_width = (f32::from(window.viewport_size().width) - 28.).min(780.);

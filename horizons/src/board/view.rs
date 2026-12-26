@@ -534,17 +534,38 @@ impl Board {
     }
 }
 
-impl Render for Board {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let page = self.render_page(window, cx);
-        self.announce_error(cx);
-        page.child(self.live_region())
-    }
-}
-
 impl Board {
+    /// Shows the keyboard ring from the next key press. Holding Cmd or Ctrl makes a
+    /// command, which leaves the ring as it is.
+    ///
+    /// Keys are intercepted because a key binding, such as Tab's, keeps them from
+    /// key listeners.
+    pub(super) fn watch_keys_for_ring(window: &Window, cx: &mut Context<Self>) {
+        let board = cx.weak_entity();
+        let own = window.window_handle();
+        cx.intercept_keystrokes(move |event, window, cx| {
+            let key = &event.keystroke;
+            if window.window_handle() == own
+                && !key.is_modifier_key()
+                && !key.modifiers.platform
+                && !key.modifiers.control
+            {
+                board.update(cx, |b, cx| b.set_keyboard_ring(true, cx)).ok();
+            }
+        })
+        .detach();
+    }
+
+    fn set_keyboard_ring(&mut self, on: bool, cx: &mut Context<Self>) {
+        // GPUI redraws by itself only when the kind of input changes.
+        if self.keyboard_ring != on {
+            self.keyboard_ring = on;
+            cx.notify();
+        }
+    }
+
     fn render_page(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Div {
-        let p = Palette::new(theme::is_dark(window, cx));
+        let p = Palette::new(theme::is_dark(window, cx)).with_ring(self.keyboard_ring);
         if self.problem_report.is_open() && self.drafts.review.is_none() {
             return self.problem_report_page(window, p, cx);
         }
@@ -626,6 +647,35 @@ impl Board {
             .with_windows_title(div().size_full().flex().flex_col(), p, window, cx)
             .child(workspace.flex_1().min_h_0());
         workspace
+    }
+}
+
+impl Render for Board {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let page = self.render_page(window, cx);
+        self.announce_error(cx);
+        let page = page.child(self.live_region());
+        let board = cx.weak_entity();
+        // A window listener sees presses that an overlay would hide from elements.
+        // It comes first, before any that stops the event.
+        div()
+            .size_full()
+            .child(
+                canvas(
+                    |_, _, _| {},
+                    move |_, _, window, _| {
+                        window.on_mouse_event(move |_: &MouseDownEvent, phase, _, cx| {
+                            if phase == DispatchPhase::Capture {
+                                board
+                                    .update(cx, |b, cx| b.set_keyboard_ring(false, cx))
+                                    .ok();
+                            }
+                        });
+                    },
+                )
+                .absolute(),
+            )
+            .child(page)
     }
 }
 

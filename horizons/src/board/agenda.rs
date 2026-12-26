@@ -338,12 +338,8 @@ impl Board {
             s.opacity(0.)
                 .group_hover("list-row", |s| s.opacity(1.))
                 // This replaces the shared focus style, so it restates it.
-                .focus_visible(move |s| {
-                    s.opacity(1.)
-                        .bg(p.accent)
-                        .text_color(p.paper)
-                        .border_1()
-                        .border_color(p.ink)
+                .when(p.ring, |s| {
+                    s.focus(move |s| ui::ring_style(s, p, ui::Ring::Inside).opacity(1.))
                 })
         })
     }

@@ -180,7 +180,7 @@ impl Board {
                                         start.format("%-d %b"),
                                         end.format("%-d %b")
                                     ))
-                                    .map(|s| crate::board::date_picker::quiet_focus(s, p))
+                                    .map(|s| ui::keyboard_control(s, p))
                                     .track_focus(&self.row_handle(id, focus::TASK, cx))
                                     .flex_1()
                                     .min_w_0()

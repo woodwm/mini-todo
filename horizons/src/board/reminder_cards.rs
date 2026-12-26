@@ -35,7 +35,7 @@ impl Card {
 
 impl Render for Card {
     fn render(&mut self, w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let p = Palette::new(theme::is_dark(w, cx));
+        let p = Palette::new(theme::is_dark(w, cx)).with_ring(w.last_input_was_keyboard());
         let actions = div().flex().items_center().gap_1();
         let snooze = |action, label, name| self.action(action, label, p).aria_label(name);
         let actions = if self.alert.key.is_empty() {
