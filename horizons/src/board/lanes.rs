@@ -22,6 +22,15 @@ pub(super) fn visible_lanes(width: f32) -> usize {
     ((width / LANE_WIDTH).floor() as usize).clamp(1, Horizon::BOARD.len())
 }
 
+/// The height of the picture above the lanes, which shows when they all fit.
+pub(super) fn banner_height(w: &Window) -> Pixels {
+    if workspace_size(w).height < px(566.) {
+        px(64.)
+    } else {
+        px(100.)
+    }
+}
+
 /// Which columns of Horizons are in view when they do not all fit.
 pub(super) struct State {
     pub(super) scroll: ScrollHandle,
