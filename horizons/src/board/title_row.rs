@@ -2,13 +2,14 @@
 use super::*;
 use gpui_kit::component::TitleBar;
 
+/// Whether the toolbar uses smaller text and spacing.
+pub(super) fn is_narrow(w: &Window) -> bool {
+    view_size(w).width < px(580.)
+}
+
 /// The padding at both ends of the row.
 fn edge(w: &Window) -> Pixels {
-    if view_size(w).width < px(580.) {
-        px(8.)
-    } else {
-        px(20.)
-    }
+    if is_narrow(w) { px(8.) } else { px(20.) }
 }
 
 /// What comes before the first control. macOS keeps room for the traffic lights,

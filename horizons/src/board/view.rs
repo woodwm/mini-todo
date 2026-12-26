@@ -229,11 +229,7 @@ impl Board {
                 s.child(
                     img(self.sky.clone())
                         .w_full()
-                        .h(px(if workspace_size(window).height < px(566.) {
-                            64.
-                        } else {
-                            100.
-                        }))
+                        .h(banner_height(window))
                         .flex_shrink_0()
                         .object_fit(ObjectFit::Fill),
                 )

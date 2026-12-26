@@ -29,7 +29,9 @@ use email_drop::{Destination, EmailDrop};
 mod edge_scroll;
 mod kanban;
 mod lanes;
-use lanes::{SIDEBAR_MIN, SIDEBAR_WIDTH, content_width, sidebar_visible, visible_lanes};
+use lanes::{
+    SIDEBAR_MIN, SIDEBAR_WIDTH, banner_height, content_width, sidebar_visible, visible_lanes,
+};
 mod menu;
 mod months;
 mod navigation;
@@ -38,7 +40,7 @@ use page::Page;
 mod palette;
 use palette::{Palette, landscape};
 mod frame;
-use frame::{TITLE_ROW, margins, view_size, workspace_size, workspace_top};
+use frame::{TITLE_ROW, margins, right_edge, view_size, workspace_size, workspace_top};
 mod templates;
 mod title_row;
 mod type_scale;

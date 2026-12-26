@@ -124,7 +124,7 @@ impl Board {
             .min_w_0()
             .items_center()
             .gap_1()
-            .when(view_size(w).width < px(580.), |s| s.text_detail().gap_0())
+            .when(title_row::is_narrow(w), |s| s.text_detail().gap_0())
             .when(wide, |s| {
                 s.child(
                     div()

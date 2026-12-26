@@ -137,7 +137,7 @@ pub(super) fn hang(
                 let left_limit = margin.left + px(10.);
                 let top_limit = workspace_top(window) + top;
                 let bottom_limit = margin.top + viewport.height - bottom;
-                let right_limit = margin.left + viewport.width - px(10.);
+                let right_limit = right_edge(window) - px(10.);
                 let full = bottom_limit - top_limit;
 
                 // This runs after the page is laid out, so the bounds are this frame's.

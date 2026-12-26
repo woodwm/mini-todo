@@ -284,10 +284,7 @@ impl Board {
                     self.action("＋ Column", p, cx, move |this, w, cx| {
                         this.edit_field(
                             Field::ColumnName(id, None),
-                            point(
-                                margins(w).left + view_size(w).width - px(280.),
-                                workspace_top(w) + px(51.),
-                            ),
+                            point(right_edge(w) - px(280.), workspace_top(w) + px(51.)),
                             w,
                             cx,
                         )
@@ -310,10 +307,7 @@ impl Board {
                     move |this, w, cx| {
                         this.open(
                             Panel::BoardMenu(id),
-                            point(
-                                margins(w).left + view_size(w).width - px(90.),
-                                workspace_top(w) + px(51.),
-                            ),
+                            point(right_edge(w) - px(90.), workspace_top(w) + px(51.)),
                             cx,
                         )
                     },

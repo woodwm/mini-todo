@@ -72,8 +72,7 @@ impl Board {
         let anchoring = panel.anchoring();
         let details = anchoring == Anchoring::Details;
         let max_width = (f32::from(view_size(window).width) - 28.).min(780.);
-        // The right edge of what is visible, in window coordinates.
-        let right = margins(window).left + view_size(window).width;
+        let right = right_edge(window);
         let width = panel.width(self.details_width, max_width);
         // Leave a gap below the top row and at the bottom, even after snapping a tall menu.
         let top = px(8.);
@@ -149,13 +148,11 @@ impl Board {
         let underneath = details && self.editors.inspector().is_some();
         let height = workspace_size(window).height;
         let reserve = if anchoring == Anchoring::LaneHeader {
-            // Allow for the board banner or lane tabs, and the lane header.
+            // Allow for the lane tabs or the banner, and the lane header.
             if visible_lanes(content_width(window, self.sidebar)) < Horizon::BOARD.len() {
                 px(156.)
-            } else if height < px(566.) {
-                px(192.)
             } else {
-                px(228.)
+                banner_height(window) + px(128.)
             }
         } else {
             top + px(12.)
@@ -233,7 +230,7 @@ impl Board {
         window: &Window,
     ) -> Point<Pixels> {
         let left = margins(window).left;
-        let right = left + view_size(window).width;
+        let right = right_edge(window);
         let mut at = if anchoring == Anchoring::Center {
             point(
                 left + view_size(window).width / 2. - px(170.),
@@ -269,7 +266,7 @@ impl Board {
             .on_drag(ResizeDetails, |_, _, _, cx| cx.new(|_| ResizeDetails))
             .on_drag_move::<ResizeDetails>(cx.listener(
                 move |b, event: &DragMoveEvent<ResizeDetails>, window, cx| {
-                    let right = margins(window).left + view_size(window).width;
+                    let right = right_edge(window);
                     b.details_width = (f32::from(right - event.event.position.x) - 10.)
                         .clamp(380., max_width.max(380.));
                     cx.notify();

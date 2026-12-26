@@ -35,6 +35,11 @@ pub(super) fn view_size(w: &Window) -> Size<Pixels> {
     )
 }
 
+/// The right edge of what is visible, in window coordinates like those of the mouse.
+pub(super) fn right_edge(w: &Window) -> Pixels {
+    margins(w).left + view_size(w).width
+}
+
 /// The size of the area below the top row.
 pub(super) fn workspace_size(w: &Window) -> Size<Pixels> {
     let mut size = view_size(w);
