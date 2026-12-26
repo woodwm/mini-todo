@@ -32,7 +32,7 @@ impl Board {
         if page == Page::Day {
             self.reveal_hours()
         }
-        self.editors.panel = None;
+        self.editors.close_panel();
         self.focus.focus(w, cx);
         cx.notify()
     }
@@ -62,7 +62,7 @@ impl Board {
         self.selected = date;
         match self.page {
             Page::Horizons => {
-                self.editors.panel = None;
+                self.editors.close_panel();
                 self.focus.focus(w, cx);
                 cx.notify();
             }
@@ -83,7 +83,7 @@ impl Board {
             return;
         }
         self.page = page;
-        self.editors.panel = None;
+        self.editors.close_panel();
         self.selected = date;
         if page == Page::Day {
             self.reveal_hours()
@@ -400,8 +400,8 @@ impl Board {
             .child(icon("plus", p.muted))
             .child("Quick Capture")
             .on_click(cx.listener(|b, _, w, cx| {
-                if matches!(b.editors.panel, Some(Panel::Pages)) {
-                    b.editors.panel = None;
+                if matches!(b.editors.panel(), Some(Panel::Pages)) {
+                    b.editors.close_panel();
                     b.focus.focus(w, cx);
                     cx.notify();
                 }
@@ -635,7 +635,7 @@ fn toolbar_and_sidebar_skip_unavailable_actions() {
         b
     });
     let reset = |cx: &mut VisualTestContext| {
-        cx.update(|_, cx| board.update(cx, |b, _| b.editors.panel = None));
+        cx.update(|_, cx| board.update(cx, |b, _| b.editors.close_panel()));
         draw(cx);
         // Closing the panel returns focus to its opener; start from the board.
         cx.update(|w, cx| board.update(cx, |b, cx| b.focus.focus(w, cx)));
@@ -646,7 +646,12 @@ fn toolbar_and_sidebar_skip_unavailable_actions() {
         cx.simulate_resize(size(px(width), px(680.)));
         reset(cx);
         activate(cx, 4, "enter");
-        cx.update(|_, cx| assert!(matches!(board.read(cx).editors.panel, Some(Panel::Task(_)))));
+        cx.update(|_, cx| {
+            assert!(matches!(
+                board.read(cx).editors.panel(),
+                Some(Panel::Task(_))
+            ))
+        });
     }
     // The sidebar follows the toolbar as one stop, at the current page. Arrows
     // go on past Calendar and its disclosure to "Create a board".
@@ -665,14 +670,14 @@ fn toolbar_and_sidebar_skip_unavailable_actions() {
     choose(cx, 3, "enter");
     cx.update(|_, cx| {
         assert!(matches!(
-            board.read(cx).editors.panel,
+            board.read(cx).editors.panel(),
             Some(Panel::NewBoard(..))
         ))
     });
     choose(cx, 4, "space");
     cx.update(|_, cx| {
         assert!(matches!(
-            board.read(cx).editors.panel,
+            board.read(cx).editors.panel(),
             Some(Panel::Boards(None))
         ))
     });
@@ -682,7 +687,7 @@ fn toolbar_and_sidebar_skip_unavailable_actions() {
     activate(cx, 4, "enter");
     cx.update(|_, cx| {
         assert!(matches!(
-            board.read(cx).editors.panel,
+            board.read(cx).editors.panel(),
             Some(Panel::UndoHistory(_))
         ))
     });
@@ -765,7 +770,7 @@ fn header_button_picks_a_date_for_every_view() {
     assert!(panel.top() > cx.debug_bounds("go-to-date").unwrap().bottom());
     click(cx, "pick-2026-09-20");
     board.update(cx, |b, cx| {
-        assert!(b.page == Page::Horizons && b.editors.panel.is_none());
+        assert!(b.page == Page::Horizons && b.editors.panel().is_none());
         assert_eq!(b.periods, [picked; 5]);
         assert_eq!(b.selected, picked);
         // Moving one column afterwards leaves the others alone.

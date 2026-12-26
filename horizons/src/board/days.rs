@@ -495,7 +495,7 @@ fn goal_button_advances_and_stays_visible_after_save() {
     draw(cx);
     let place = Placement::new(Horizon::Month, day);
     board.update(cx, |b, cx| {
-        let Some(Panel::Task(task)) = &b.editors.panel else {
+        let Some(Panel::Task(task)) = b.editors.panel() else {
             panic!("Missing goal editor")
         };
         assert_eq!(

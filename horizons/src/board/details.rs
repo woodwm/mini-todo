@@ -63,17 +63,6 @@ impl Editor {
         self.sidebar = Some(true);
     }
 
-    fn active<'a>(
-        full: &'a mut Option<(i64, Editor)>,
-        panel: &'a mut Option<Panel>,
-    ) -> Option<&'a mut Self> {
-        match (full, panel) {
-            (Some((_, d)), _) => Some(d),
-            (_, Some(Panel::Inspect(_, Some(d)))) => Some(d.as_mut()),
-            _ => None,
-        }
-    }
-
     fn prepare_document(&mut self, w: &mut Window, cx: &mut Context<Board>) {
         let mut live = Live::new(w, cx);
         live.read_note(&self.notes, true, w, cx);
@@ -94,7 +83,7 @@ impl Editor {
 impl Board {
     /// Note styles hold their colours, so a new theme has to build them again.
     pub(super) fn recolor_notes(&mut self, w: &mut Window, cx: &mut Context<Self>) {
-        let Some(d) = Editor::active(&mut self.editors.full, &mut self.editors.panel) else {
+        let Some(d) = self.editors.details_mut() else {
             return;
         };
         if let Some(live) = &mut d.live {
@@ -153,15 +142,15 @@ impl Board {
         if self.editors.restore_inspector() {
             self.focus.focus(w, cx);
         }
-        if matches!((&self.editors.full,&self.editors.panel),(Some((current,_)),Some(Panel::Inspect(id,None))) if current==id)
+        if matches!((&self.editors.full,self.editors.panel()),(Some((current,_)),Some(Panel::Inspect(id,None))) if current==id)
         {
-            self.editors.panel = None;
+            self.editors.close_panel();
             self.focus.focus(w, cx);
         }
         // Secondary panels (planning, deadline, board) can change the title.
         if let Some((id, d)) = &self.editors.full
             && !self.busy()
-            && self.editors.panel.is_none()
+            && self.editors.panel().is_none()
             && d.refresh_title
         {
             let title = self.item(*id).title.clone();
@@ -171,7 +160,7 @@ impl Board {
             }
             self.editors.full.as_mut().unwrap().1.refresh_title = false;
         }
-        let deadline_id = match (&self.editors.full, &self.editors.panel) {
+        let deadline_id = match (&self.editors.full, self.editors.panel()) {
             (Some((id, _)), _) | (_, Some(Panel::Inspect(id, Some(_)))) => Some(*id),
             _ => None,
         };
@@ -188,7 +177,7 @@ impl Board {
                 }
             }
         }
-        let Some(Panel::Inspect(id, None)) = self.editors.panel else {
+        let Some(&Panel::Inspect(id, None)) = self.editors.panel() else {
             return;
         };
         let item = self.item(id);
@@ -273,18 +262,19 @@ impl Board {
             refresh_title: false,
         };
         if self.editors.full.is_some() {
-            self.editors.panel = None;
+            self.editors.close_panel();
             editor.prepare_document(w, cx);
             self.editors.full = Some((id, editor));
             self.focus.focus(w, cx);
             cx.notify();
         } else {
-            self.editors.panel = Some(Panel::Inspect(id, Some(Box::new(editor))));
+            self.editors
+                .replace(Panel::Inspect(id, Some(Box::new(editor))));
         }
     }
 
     pub(super) fn details_changed(&self, cx: &Context<Self>) -> bool {
-        let Some(Panel::Inspect(id, Some(d))) = &self.editors.panel else {
+        let Some(Panel::Inspect(id, Some(d))) = self.editors.panel() else {
             return false;
         };
         let item = self.item(*id);
@@ -299,11 +289,11 @@ impl Board {
         }
         // A property picker has its own unsubmitted draft. Restore the underlying
         // editor before looking for text that still needs to be flushed.
-        if self.editors.inspector.is_some() {
+        if self.editors.inspector().is_some() {
             self.cancel_plan(w, cx);
             self.editors.restore_inspector();
         }
-        if !matches!(self.editors.panel, Some(Panel::Inspect(..))) {
+        if !matches!(self.editors.panel(), Some(Panel::Inspect(..))) {
             return;
         }
         if self.error.is_some() && self.details_changed(cx) && !self.document_saving() {
@@ -318,13 +308,13 @@ impl Board {
     }
 
     fn dismiss_details(&mut self, cx: &mut Context<Self>) {
-        if let Some(Panel::Inspect(id, _)) = self.editors.panel
+        if let Some(&Panel::Inspect(id, _)) = self.editors.panel()
             && self.list_ids().contains(&id)
         {
             self.selection.ids = vec![id];
             self.selection.reveal.set(Some(id));
         }
-        self.editors.panel = None;
+        self.editors.close_panel();
         self.error = None;
         cx.notify();
     }
@@ -466,7 +456,7 @@ impl Board {
     }
 
     fn active_editor(&mut self) -> Option<&mut Editor> {
-        Editor::active(&mut self.editors.full, &mut self.editors.panel)
+        self.editors.details_mut()
     }
 
     pub(super) fn open_related_task(
@@ -482,7 +472,7 @@ impl Board {
     }
 
     fn inline_deadline_editor(&self) -> Option<(i64, &Editor)> {
-        match (&self.editors.full, &self.editors.panel) {
+        match (&self.editors.full, self.editors.panel()) {
             (Some((id, d)), _) => Some((*id, d)),
             (_, Some(Panel::Inspect(id, Some(d)))) => Some((*id, d)),
             _ => None,
@@ -491,7 +481,7 @@ impl Board {
 
     /// The deadline fields of the open task details, each with its saved value.
     pub(super) fn deadline_fields(&self) -> impl Iterator<Item = (Entity<InputState>, String)> {
-        let docked = [&self.editors.panel, &self.editors.inspector]
+        let docked = [self.editors.panel(), self.editors.inspector()]
             .into_iter()
             .filter_map(|panel| match panel {
                 Some(Panel::Inspect(id, Some(d))) => Some((*id, d.as_ref())),
@@ -639,19 +629,8 @@ impl Board {
     }
 
     pub(super) fn refresh_deadline(&mut self, id: i64) {
-        match (
-            &mut self.editors.full,
-            &mut self.editors.panel,
-            &mut self.editors.inspector,
-        ) {
-            (Some((task, d)), _, _) if *task == id => d.synced_deadline = None,
-            (_, Some(Panel::Inspect(task, Some(d))), _)
-            | (_, _, Some(Panel::Inspect(task, Some(d))))
-                if *task == id =>
-            {
-                d.synced_deadline = None
-            }
-            _ => {}
+        if let Some(d) = self.editors.details_of_mut(id) {
+            d.synced_deadline = None
         }
     }
 
@@ -718,7 +697,7 @@ impl Board {
     }
 
     fn document_snapshot(&mut self, cx: &mut Context<Self>) -> Result<Option<DocumentSave>, ()> {
-        let (id, d) = match (&self.editors.full, &self.editors.panel) {
+        let (id, d) = match (&self.editors.full, self.editors.panel()) {
             (Some((id, d)), _) => (*id, d),
             (_, Some(Panel::Inspect(id, Some(d)))) => (*id, d.as_ref()),
             _ => return Ok(None),
@@ -740,8 +719,7 @@ impl Board {
 
     pub(super) fn finish_save(&mut self, save: &DocumentSave, cx: &mut Context<Self>) -> bool {
         cx.notify();
-        let editor =
-            Editor::active(&mut self.editors.full, &mut self.editors.panel).expect("active editor");
+        let editor = self.editors.details_mut().expect("active editor");
         let saved = self
             .planner
             .document_saved(&self.db, &mut editor.session, save, local_time());
@@ -755,7 +733,7 @@ impl Board {
         if self.busy() {
             return;
         }
-        if let Some(Panel::Inspect(id, Some(mut d))) = self.editors.panel.take() {
+        if let Some((id, mut d)) = self.editors.take_details() {
             d.prepare_document(w, cx);
             self.editors.full = Some((id, *d));
             self.focus.focus(w, cx);
@@ -783,7 +761,7 @@ impl Board {
                 d.title.update(cx, |field, cx| {
                     field.set_value(self.item(id).title.clone(), w, cx)
                 });
-                self.editors.panel = Some(Panel::Inspect(id, Some(Box::new(d))));
+                self.editors.replace(Panel::Inspect(id, Some(Box::new(d))));
             }
             self.focus.focus(w, cx);
             cx.notify()
@@ -807,6 +785,7 @@ impl Board {
     }
 
     fn live_changed(&mut self, field: Entity<EditorState>, w: &mut Window, cx: &mut Context<Self>) {
+        let covered = self.editors.panel().is_some();
         let Some((_, d)) = &mut self.editors.full else {
             return;
         };
@@ -815,7 +794,7 @@ impl Board {
             return;
         }
         if !d.editing {
-            if !field.read(cx).focus_handle(cx).is_focused(w) || self.editors.panel.is_some() {
+            if !field.read(cx).focus_handle(cx).is_focused(w) || covered {
                 return;
             }
             d.editing = true;
@@ -859,7 +838,7 @@ impl Board {
     }
 
     fn document_keys(&mut self, e: &KeyDownEvent, w: &mut Window, cx: &mut Context<Self>) {
-        if self.editors.panel.is_some() {
+        if self.editors.panel().is_some() {
             return;
         }
         let Some((_, d)) = &mut self.editors.full else {

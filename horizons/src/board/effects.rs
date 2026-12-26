@@ -55,7 +55,7 @@ impl Board {
 
     pub(super) fn undo_last(&mut self, cx: &mut Context<Self>) {
         if !self.busy()
-            && matches!(self.editors.panel, None | Some(Panel::Choose(_)))
+            && matches!(self.editors.panel(), None | Some(Panel::Choose(_)))
             && let Some(command) = self.planner.undo()
         {
             self.dispatch(command, None, cx);
@@ -103,8 +103,8 @@ impl Board {
             Ok(committed) => {
                 this.planner.saved(committed, notes, local_time());
                 // Quick Capture can append a change while the picker is open.
-                if matches!(this.editors.panel, Some(Panel::UndoHistory(_))) {
-                    this.editors.panel = None;
+                if matches!(this.editors.panel(), Some(Panel::UndoHistory(_))) {
+                    this.editors.close_panel();
                 }
                 this.after_save(effects, on_capture, cx);
                 this.reminder_items_changed(cx);
@@ -132,7 +132,7 @@ impl Board {
             Change::Edit(id, _, place, _)
                 if !command.is_undo()
                     // The open list marks the row and has its own Undo.
-                    && !matches!(self.editors.panel, Some(Panel::Choose(_)))
+                    && !matches!(self.editors.panel(), Some(Panel::Choose(_)))
                     && !place.matches(self.item(*id))
                     && (self.item(*id).in_backlog(today_date())
                         || self.page == Page::Horizons
@@ -149,16 +149,16 @@ impl Board {
                 title,
                 parent: None,
                 ..
-            } if self.editors.panel.is_none() => self
+            } if self.editors.panel().is_none() => self
                 .draft_submission(cx)
                 .filter(|(_, text)| text.trim() == title),
             _ => None,
         };
         let keep_panel = match change {
-            _ if matches!(self.editors.panel, Some(Panel::Choose(_))) => true,
-            Change::Complete(..) => !matches!(self.editors.panel, Some(Panel::Menu(_))),
+            _ if matches!(self.editors.panel(), Some(Panel::Choose(_))) => true,
+            Change::Complete(..) => !matches!(self.editors.panel(), Some(Panel::Menu(_))),
             Change::Priority(id, _) | Change::Deadline(id, _) => {
-                matches!(&self.editors.panel, Some(Panel::Inspect(open, _)) if open == id)
+                matches!(self.editors.panel(), Some(Panel::Inspect(open, _)) if open == id)
             }
             _ => false,
         };
@@ -168,7 +168,7 @@ impl Board {
                 ..
             } => Some(*parent),
             Change::Link(id, _) | Change::Assign(id, _)
-                if !command.is_undo() && self.editors.panel.is_some() =>
+                if !command.is_undo() && self.editors.panel().is_some() =>
             {
                 Some(*id)
             }
@@ -305,20 +305,15 @@ impl Board {
         if self.page == Page::Trash {
             self.refresh_tools(cx);
         }
-        if let Some((id, _)) = &self.editors.full
-            && self.planner.item(*id).is_none()
-        {
-            self.editors.full = None;
-        }
-        if let Some(Panel::Inspect(id, _)) = &self.editors.inspector
-            && self.planner.item(*id).is_none()
-        {
-            self.editors.inspector = None;
-        }
+        self.editors
+            .close_missing_tasks(|id| self.planner.item(id).is_some());
         if let Some(finish) = on_capture {
             finish(None, cx);
         } else if !keep_panel {
-            self.editors.panel = inspect.map(|id| Panel::Inspect(id, None));
+            match inspect {
+                Some(id) => self.editors.replace(Panel::Inspect(id, None)),
+                None => self.editors.close_panel(),
+            }
         }
         if let Some(id) = deadline {
             self.refresh_deadline(id);

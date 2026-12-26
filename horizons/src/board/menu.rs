@@ -286,7 +286,7 @@ impl Board {
         let root = root.on_modifiers_changed(cx.listener(|_, _, _, cx| cx.notify()));
         // GPUI uses listeners on the focus path for native menu validation.
         if self.busy()
-            || self.editors.panel.is_some()
+            || self.editors.panel().is_some()
             || self.editors.full.is_some()
             || self.editors.note_editor.is_some()
         {
@@ -480,7 +480,7 @@ fn menu_and_shortcuts_preserve_drafts_and_respect_editor_focus() {
     press(cx, "n");
     draw(cx);
     cx.update(|w, cx| {
-        assert!(board.read(cx).editors.panel.is_some());
+        assert!(board.read(cx).editors.panel().is_some());
         assert!(!w.is_action_available(&Calendar, cx));
         let menus = board.read(cx).windows_menus(w, cx);
         assert!(menus[2].items.iter().any(

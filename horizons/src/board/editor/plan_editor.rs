@@ -7,10 +7,7 @@ impl Board {
         if self.busy() {
             return None;
         }
-        match &mut self.editors.panel {
-            Some(Panel::When(_, plan) | Panel::Task(TaskEditor { plan, .. })) => Some(plan),
-            _ => None,
-        }
+        self.editors.plan_mut()
     }
 
     pub(in crate::board) fn task_plan(
@@ -189,7 +186,7 @@ fn new_task_switches_one_picker_at_a_time() {
     };
     let state = |cx: &mut VisualTestContext| {
         cx.update(|_, cx| {
-            let Some(Panel::Task(task)) = &board.read(cx).editors.panel else {
+            let Some(Panel::Task(task)) = board.read(cx).editors.panel() else {
                 panic!()
             };
             (task.plan.section, task.plan.dropdown)
@@ -212,7 +209,7 @@ fn new_task_switches_one_picker_at_a_time() {
     assert_eq!(state(cx), (Some(Section::Repeat), None));
     assert!(cx.debug_bounds("time-Start").is_none());
     cx.update(|_, cx| {
-        let Some(Panel::Task(task)) = &board.read(cx).editors.panel else {
+        let Some(Panel::Task(task)) = board.read(cx).editors.panel() else {
             panic!()
         };
         assert_eq!(task.plan.read(cx).unwrap().1.block, Some((540, 630)));

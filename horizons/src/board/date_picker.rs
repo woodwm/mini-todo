@@ -26,7 +26,7 @@ impl Board {
                     .role(Role::Button)
                     .map(|s| ui::keyboard_control(s, p))
                     .aria_label("Go to date")
-                    .aria_expanded(matches!(self.editors.panel, Some(Panel::GoToDate)))
+                    .aria_expanded(matches!(self.editors.panel(), Some(Panel::GoToDate)))
                     .when(compact, |s| s.tooltip(planning::hint("Go to date")))
                     .flex()
                     .items_center()
@@ -44,7 +44,7 @@ impl Board {
                     })),
             )
             .map(|s| {
-                if let Some(panel @ Panel::GoToDate) = &self.editors.panel {
+                if let Some(panel @ Panel::GoToDate) = self.editors.panel() {
                     s.child(
                         div()
                             .absolute()
@@ -95,7 +95,7 @@ impl Board {
             .min_w_0()
             .relative()
             .map(|s| {
-                if let Some(panel @ Panel::DatePicker) = &self.editors.panel {
+                if let Some(panel @ Panel::DatePicker) = self.editors.panel() {
                     s.child(
                         div()
                             .absolute()
@@ -129,7 +129,7 @@ impl Board {
                         "Change {}, {label}",
                         calendar::name(scale).to_lowercase()
                     ))
-                    .aria_expanded(matches!(self.editors.panel, Some(Panel::DatePicker)))
+                    .aria_expanded(matches!(self.editors.panel(), Some(Panel::DatePicker)))
                     .flex()
                     .flex_col()
                     .justify_center()
@@ -211,7 +211,7 @@ fn heading_picker_selects_dates_across_months_and_scales() {
         board.update(cx, |b, _| {
             assert!(b.page == page);
             assert_eq!(format!("pick-{}", b.selected), target);
-            assert!(b.editors.panel.is_none());
+            assert!(b.editors.panel().is_none());
             assert_eq!(b.periods, [b.selected; 5]);
         });
         // A longer label may widen the heading, but must not move it.
@@ -252,7 +252,7 @@ fn heading_picker_selects_dates_across_months_and_scales() {
     draw(cx);
     board.update(cx, |b, _| {
         assert_eq!(b.selected, start);
-        assert!(b.editors.panel.is_none());
+        assert!(b.editors.panel().is_none());
     });
 }
 

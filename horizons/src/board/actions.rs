@@ -28,7 +28,7 @@ impl Board {
             .on_click(cx.listener(move |this, _, w, cx| {
                 // Actions can disappear or change their label as soon as they run.
                 // Keep Escape routed to the board unless the action opens an input.
-                if this.editors.panel.is_some()
+                if this.editors.panel().is_some()
                     && let Some(frame) = this.layer_frame(cx)
                 {
                     frame.focus(w, cx);

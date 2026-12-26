@@ -85,7 +85,7 @@ impl Layers {
 
 impl Board {
     fn layer_key(&self) -> Option<Key> {
-        let Some(panel) = &self.editors.panel else {
+        let Some(panel) = self.editors.panel() else {
             return self.selection.help.then_some(Key::Help);
         };
         Some(Key::Panel(discriminant(panel), panel.focus_id()))
@@ -93,7 +93,7 @@ impl Board {
 
     /// The focus handle around the open panel or shortcut help.
     pub(super) fn layer_frame(&self, cx: &App) -> Option<FocusHandle> {
-        match &self.editors.panel {
+        match self.editors.panel() {
             Some(Panel::Inspect(..)) => Some(self.editors.focus.details(cx)),
             Some(_) => Some(self.editors.focus.popover(cx)),
             None => self.selection.help.then(|| self.editors.focus.help(cx)),
@@ -286,7 +286,7 @@ impl Board {
 
     fn change_layer(&mut self, now: Option<Key>, w: &mut Window, cx: &mut Context<Self>) {
         let lost = self.focus_lost(w, cx);
-        let docked = self.editors.inspector.is_some();
+        let docked = self.editors.inspector().is_some();
         let back = self.editors.focus.last.clone();
         let stack = &mut self.editors.focus.stack;
         let Some(key) = now else {
@@ -326,7 +326,7 @@ impl Board {
             || [focus.popover(cx), focus.help(cx)]
                 .iter()
                 .any(|frame| frame.contains_focused(w, cx))
-            || !matches!(self.editors.panel, Some(Panel::Inspect(..)))
+            || !matches!(self.editors.panel(), Some(Panel::Inspect(..)))
                 && focus.details(cx).contains_focused(w, cx)
     }
 
@@ -456,7 +456,7 @@ impl Board {
             return;
         }
         // The When picker's field can sit in task details, outside its frame.
-        if let Some(Panel::When(_, plan)) = &self.editors.panel
+        if let Some(Panel::When(_, plan)) = self.editors.panel()
             && plan.date.focus_handle(cx).is_focused(w)
         {
             return;
@@ -464,7 +464,7 @@ impl Board {
         frame.focus(w, cx);
         // Mouse users get no highlighted field or row, and the Undo history
         // and shortcut help take keys as a whole.
-        match &self.editors.panel {
+        match self.editors.panel() {
             Some(Panel::Inspect(..) | Panel::When(..)) if !w.last_input_was_keyboard() => {}
             Some(Panel::When(_, plan)) => plan.focus_date_row(w, cx),
             Some(Panel::UndoHistory(_)) | None => {}

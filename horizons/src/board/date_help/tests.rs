@@ -30,7 +30,7 @@ impl<'a> Harness<'a> {
                     b.guide = false;
                     let at = Some(point(px(20.), px(90.)));
                     b.open_task(None, Placement::new(lane, today), None, at, w, cx);
-                    let Some(Panel::Task(task)) = &b.editors.panel else {
+                    let Some(Panel::Task(task)) = b.editors.panel() else {
                         panic!()
                     };
                     task.title.update(cx, |f, cx| f.set_value(title, w, cx));
@@ -131,14 +131,15 @@ impl<'a> Harness<'a> {
     /// The draft: its day, its typed text, and whether the cursor is in the date field.
     fn draft(&mut self) -> Option<(Option<NaiveDate>, String, bool)> {
         let board = self.board.clone();
-        self.cx.update(|w, cx| match &board.read(cx).editors.panel {
-            Some(Panel::When(_, plan) | Panel::Task(TaskEditor { plan, .. })) => Some((
-                plan.day(cx),
-                plan.date.read(cx).value().to_string(),
-                plan.date.focus_handle(cx).is_focused(w),
-            )),
-            _ => None,
-        })
+        self.cx
+            .update(|w, cx| match board.read(cx).editors.panel() {
+                Some(Panel::When(_, plan) | Panel::Task(TaskEditor { plan, .. })) => Some((
+                    plan.day(cx),
+                    plan.date.read(cx).value().to_string(),
+                    plan.date.focus_handle(cx).is_focused(w),
+                )),
+                _ => None,
+            })
     }
 
     fn saved(&self, id: i64) -> Item {
@@ -159,9 +160,9 @@ impl<'a> Harness<'a> {
             let b = board.read(cx);
             assert_eq!(b.editors.full.is_some(), full);
             if !full {
-                assert!(matches!(b.editors.panel, Some(Panel::Inspect(..))));
+                assert!(matches!(b.editors.panel(), Some(Panel::Inspect(..))));
             } else {
-                assert!(b.editors.panel.is_none());
+                assert!(b.editors.panel().is_none());
             }
         });
     }
@@ -365,7 +366,7 @@ fn tab_moves_between_the_row_the_field_and_the_form() {
         let focused = |h: &mut Harness| {
             let board = h.board.clone();
             h.cx.update(|w, cx| {
-                let Some(Panel::When(_, plan)) = &board.read(cx).editors.panel else {
+                let Some(Panel::When(_, plan)) = board.read(cx).editors.panel() else {
                     panic!()
                 };
                 if plan.date.focus_handle(cx).is_focused(w) {
@@ -617,7 +618,7 @@ fn the_cursor_reaches_the_row_after_a_pending_save() {
         let board = h.board.clone();
         h.cx.update(|w, cx| {
             board.update(cx, |b, cx| {
-                let title = match (&b.editors.full, &b.editors.panel) {
+                let title = match (&b.editors.full, b.editors.panel()) {
                     (Some((_, d)), _) => d.title_field(),
                     (_, Some(Panel::Inspect(_, Some(d)))) => d.title_field(),
                     _ => panic!("no details"),

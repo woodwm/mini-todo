@@ -172,7 +172,7 @@ impl Board {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.busy() || self.editors.panel.is_some() {
+        if self.busy() || self.editors.panel().is_some() {
             return;
         }
         let key = e.keystroke.key.as_str();
@@ -298,7 +298,7 @@ impl Board {
         let ids = &self.selection.ids;
         if ids.iter().any(|id| !visible.contains(id)) {
             self.selection.ids.clear();
-            self.editors.panel = None;
+            self.editors.close_panel();
             self.error = Some("The list changed. Select tasks again.".into());
             cx.notify();
             return;
@@ -307,13 +307,13 @@ impl Board {
         if !changes.is_empty() {
             self.write(Change::Batch(changes), cx)
         } else {
-            self.editors.panel = None;
+            self.editors.close_panel();
             self.selection.ids.clear();
             cx.notify()
         }
     }
     pub(super) fn apply_tags(&mut self, cx: &mut Context<Self>) {
-        let Some(Panel::BatchTag(input)) = &self.editors.panel else {
+        let Some(Panel::BatchTag(input)) = self.editors.panel() else {
             return;
         };
         let tags = details::normalize_tags(&input.read(cx).value());
@@ -538,7 +538,7 @@ fn keyboard_task_menu_and_tab_focus_survive_render() {
     draw(cx);
     cx.update(|_, cx| {
         let b = board.read(cx);
-        assert!(matches!(b.editors.panel,Some(Panel::Menu(id)) if b.selection.ids==[id]));
+        assert!(matches!(b.editors.panel(),Some(Panel::Menu(id)) if b.selection.ids==[*id]));
     });
     cx.simulate_keystrokes("escape");
     draw(cx);
@@ -546,7 +546,7 @@ fn keyboard_task_menu_and_tab_focus_survive_render() {
     draw(cx);
     cx.update(|w, cx| {
         let b = board.read(cx);
-        assert!(b.editors.panel.is_none());
+        assert!(b.editors.panel().is_none());
         assert!(!b.focus.is_focused(w));
         assert!(b.focus.contains_focused(w, cx));
     });

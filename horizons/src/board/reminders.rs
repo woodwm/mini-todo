@@ -306,7 +306,7 @@ impl Board {
                 // A task/property creation form holds uncommitted input. Never
                 // replace that form with an inspector on a notification click.
                 if self.editors.blocks_external_writes()
-                    && !matches!(self.editors.panel, None | Some(Panel::Inspect(..)))
+                    && !matches!(self.editors.panel(), None | Some(Panel::Inspect(..)))
                 {
                     self.error = Some(format!(
                         "Reminder for {}. Finish editing before opening it.",
@@ -442,7 +442,7 @@ fn reminder_delivery_snooze_and_completion_use_the_same_task() {
             b.reminder_action("delivered", &key, cx);
             assert!(Reminders::load(&db).plan(b.planner.items(), now)[0].at >= now + 600);
             b.reminder_action("open", &key, cx);
-            assert!(matches!(b.editors.panel, Some(Panel::Inspect(task,_)) if task==id));
+            assert!(matches!(b.editors.panel(), Some(Panel::Inspect(task,_)) if *task==id));
             key
         })
         .unwrap();

@@ -172,14 +172,14 @@ fn picker_previews_cancels_and_confirms_a_range() {
     draw(cx);
     cx.update(|_, cx| {
         assert!(matches!(
-            board.read(cx).editors.panel,
+            board.read(cx).editors.panel(),
             Some(Panel::UndoHistory(2))
         ))
     });
     cx.simulate_keystrokes("escape");
     draw(cx);
     cx.update(|_, cx| {
-        assert!(board.read(cx).editors.panel.is_none() && board.read(cx).item(id).done)
+        assert!(board.read(cx).editors.panel().is_none() && board.read(cx).item(id).done)
     });
     cx.simulate_click(button, Modifiers::default());
     draw(cx);
@@ -195,7 +195,7 @@ fn picker_previews_cancels_and_confirms_a_range() {
     cx.run_until_parked();
     cx.update(|_, cx| {
         let b = board.read(cx);
-        assert!(b.editors.panel.is_none() && b.item(id).priority && !b.item(id).done);
+        assert!(b.editors.panel().is_none() && b.item(id).priority && !b.item(id).done);
         assert_eq!(b.planner.labels().len(), 1);
         assert!(b.planner.note(&place).is_none());
         assert!(b.db.load_period_notes().unwrap().is_empty());

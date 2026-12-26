@@ -128,7 +128,7 @@ fn report_holds_no_content_however_the_profile_is_filled() {
     cx.update(|w, cx| {
         board.update(cx, |b, cx| {
             b.search(None, point(px(80.), px(80.)), w, cx);
-            if let Some(Panel::Search(None, query)) = &b.editors.panel {
+            if let Some(Panel::Search(None, query)) = b.editors.panel() {
                 let text = format!("{SENTINEL}-search");
                 query.update(cx, |q, cx| q.set_value(text, w, cx));
             } else {

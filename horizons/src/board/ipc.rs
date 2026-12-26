@@ -210,7 +210,7 @@ mod tests {
                 b.prepare_details(w, cx);
                 assert_eq!(b.begin_ipc(false, cx), Ok(true));
                 assert_eq!(b.begin_ipc(true, cx), Err(Refusal::Editing));
-                b.editors.panel = None;
+                b.editors.close_panel();
                 b.editors.note_editor =
                     Some((Placement::new(Horizon::Week, today), b.capture.clone()));
                 assert_eq!(b.begin_ipc(true, cx), Err(Refusal::Editing));
@@ -233,7 +233,7 @@ mod tests {
                 assert_eq!(b.begin_ipc(false, cx), Ok(false));
                 assert_eq!(b.begin_ipc(true, cx), Ok(false));
                 b.open(Panel::Inspect(id, None), point(px(20.), px(80.)), cx);
-                assert!(b.editors.panel.is_none());
+                assert!(b.editors.panel().is_none());
                 b.finish_ipc(
                     Some(Err(bearing_core::WorkspaceError::storage("failed refresh"))),
                     cx,

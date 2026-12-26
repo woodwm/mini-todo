@@ -81,7 +81,7 @@ fn tab_moves_focus_even_over_history_and_popovers() {
     assert!(!result.propagate && result.default_prevented);
     cx.update(|_, cx| {
         assert!(matches!(
-            board.read(cx).editors.panel,
+            board.read(cx).editors.panel(),
             Some(Panel::UndoHistory(1))
         ))
     });
@@ -105,13 +105,13 @@ fn a_focused_button_keeps_enter_and_space() {
     press(cx, "space");
     cx.update(|_, cx| {
         let b = board.read(cx);
-        assert!(b.editors.panel.is_none() && !b.item(b.selection.ids[0]).done);
+        assert!(b.editors.panel().is_none() && !b.item(b.selection.ids[0]).done);
     });
 
     act(&board, cx, |b, w, cx| b.navigate_to(Page::Week, w, cx));
     focus_button(&board, cx);
     press(cx, "enter");
-    cx.update(|_, cx| assert!(board.read(cx).editors.panel.is_none()));
+    cx.update(|_, cx| assert!(board.read(cx).editors.panel().is_none()));
 
     // The Day overlay would otherwise swallow the key.
     act(&board, cx, |b, w, cx| {
@@ -150,7 +150,7 @@ fn history_and_day_overlays_take_escape_first() {
     act(&board, cx, |b, w, cx| b.show_history(w, cx));
     // Unlike Escape elsewhere, the history panel stops the event.
     assert!(!press(cx, "escape").propagate);
-    cx.update(|_, cx| assert!(board.read(cx).editors.panel.is_none()));
+    cx.update(|_, cx| assert!(board.read(cx).editors.panel().is_none()));
 
     act(&board, cx, |b, w, cx| {
         b.navigate_to(Page::Day, w, cx);

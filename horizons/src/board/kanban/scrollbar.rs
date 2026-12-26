@@ -463,7 +463,7 @@ mod interaction {
 
         board.update_in(cx, |b, _, cx| {
             b.drafts.adding_card = None;
-            b.editors.panel = Some(Panel::ColumnMenu(project.id, column));
+            b.editors.replace(Panel::ColumnMenu(project.id, column));
             cx.notify();
         });
         draw(cx);
@@ -472,7 +472,7 @@ mod interaction {
         assert!(!menu.contains(&at));
         down(cx, at);
         up(cx, at);
-        board.read_with(cx, |b, _| assert!(b.editors.panel.is_some()));
+        board.read_with(cx, |b, _| assert!(b.editors.panel().is_some()));
 
         assert!(db.load().unwrap() == saved);
         board.read_with(cx, |b, _| {

@@ -579,7 +579,7 @@ impl Board {
             .debug_selector(|| "external-event".into())
             .block_mouse_except_scroll()
             // Capture before the popover's outside-click listener can discard a draft.
-            .when(self.editors.panel.is_some(), |s| {
+            .when(self.editors.panel().is_some(), |s| {
                 s.capture_any_mouse_down(|_, _, cx| cx.stop_propagation())
             })
             .cursor_pointer()
@@ -656,7 +656,7 @@ impl Board {
             .child(
                 div()
                     .id("calendar-all-day")
-                    .when(self.editors.panel.is_some(), |s| {
+                    .when(self.editors.panel().is_some(), |s| {
                         s.capture_any_mouse_down(|_, _, cx| cx.stop_propagation())
                     })
                     .debug_selector(|| "calendar-all-day".into())
@@ -1229,7 +1229,7 @@ fn full_width_meeting_inspects_and_accepts_only_explicit_slot_drop() {
                 w,
                 cx,
             );
-            let Some(Panel::Task(t)) = &b.editors.panel else {
+            let Some(Panel::Task(t)) = b.editors.panel() else {
                 panic!()
             };
             t.title
@@ -1242,7 +1242,7 @@ fn full_width_meeting_inspects_and_accepts_only_explicit_slot_drop() {
     draw(cx);
     cx.update(|w, cx| {
         board.update(cx, |b, cx| {
-            let Some(Panel::Task(t)) = &b.editors.panel else {
+            let Some(Panel::Task(t)) = b.editors.panel() else {
                 panic!("Event click dismissed draft")
             };
             assert_eq!(t.title.read(cx).value().as_ref(), "Unsaved draft");
@@ -1259,7 +1259,7 @@ fn full_width_meeting_inspects_and_accepts_only_explicit_slot_drop() {
     cx.update(|_, cx| {
         let b = board.read(cx);
         assert_eq!(b.external.detail.as_deref(), Some("only-meeting"));
-        assert!(b.editors.panel.is_none() && !b.planner.can_undo());
+        assert!(b.editors.panel().is_none() && !b.planner.can_undo());
     });
     cx.simulate_keystrokes("escape");
     draw(cx);
@@ -1335,7 +1335,12 @@ fn compact_day_can_expand_collapse_and_add_without_losing_the_timeline() {
     draw(cx);
     assert!(cx.debug_bounds("more-untimed").is_none());
     click(cx, "add-untimed");
-    cx.update(|_, cx| assert!(matches!(board.read(cx).editors.panel, Some(Panel::Task(_)))));
+    cx.update(|_, cx| {
+        assert!(matches!(
+            board.read(cx).editors.panel(),
+            Some(Panel::Task(_))
+        ))
+    });
 }
 
 #[cfg(all(test, debug_assertions, target_os = "macos", feature = "preview"))]
@@ -1395,7 +1400,7 @@ fn day_timeline_shows_working_hours_in_one_column_and_can_zoom() {
     click(cx, "day-scale");
     click(cx, "hour-slot-1290");
     cx.update(|_, cx| {
-        let Some(Panel::Task(task)) = &board.read(cx).editors.panel else {
+        let Some(Panel::Task(task)) = board.read(cx).editors.panel() else {
             panic!("the last half-hour should open the task editor");
         };
         assert_eq!(task.plan.start.read(cx).value().as_ref(), "21:30");
@@ -1469,7 +1474,9 @@ fn fitted_blocks_keep_the_title_and_checkbox_when_short_or_narrow() {
     });
     draw(cx);
     cx.update(|_, cx| {
-        assert!(matches!(board.read(cx).editors.panel, Some(Panel::Inspect(id, _)) if id == task));
+        assert!(
+            matches!(board.read(cx).editors.panel(), Some(Panel::Inspect(id, _)) if *id == task)
+        );
     });
     cx.simulate_keystrokes("escape");
     draw(cx);
@@ -1480,7 +1487,7 @@ fn fitted_blocks_keep_the_title_and_checkbox_when_short_or_narrow() {
     cx.update(|_, cx| {
         let board = board.read(cx);
         assert!(board.item(task).done);
-        assert!(board.editors.panel.is_none());
+        assert!(board.editors.panel().is_none());
     });
 }
 
@@ -1668,7 +1675,7 @@ fn early_blocks_stretch_the_day_and_reschedule_without_splitting() {
     click(cx, "hour-task");
     cx.update(|_, cx| {
         assert!(
-            matches!(board.read(cx).editors.panel, Some(Panel::Inspect(open, _)) if open == id)
+            matches!(board.read(cx).editors.panel(), Some(Panel::Inspect(open, _)) if *open == id)
         );
     });
     cx.simulate_keystrokes("escape");

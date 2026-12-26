@@ -397,7 +397,7 @@ impl Board {
                 column: item.column.map(ColumnId),
             })
         } else if let Page::Project(id) = self.page {
-            let column = if self.editors.panel.is_none() {
+            let column = if self.editors.panel().is_none() {
                 self.active_column(id)
             } else {
                 None

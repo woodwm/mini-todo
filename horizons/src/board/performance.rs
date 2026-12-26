@@ -22,7 +22,7 @@ fn switch(board: Entity<Board>, window: &Window, step: usize) {
         let name = board.update(cx, |b, cx| {
             let name = match step % 9 {
                 0 => {
-                    b.editors.panel = None;
+                    b.editors.close_panel();
                     b.page = Page::Inbox;
                     "inbox"
                 }
@@ -47,14 +47,14 @@ fn switch(board: Entity<Board>, window: &Window, step: usize) {
                     "open-search"
                 }
                 5 => {
-                    let Some(Panel::Search(_, query)) = &b.editors.panel else {
+                    let Some(Panel::Search(_, query)) = b.editors.panel() else {
                         return "no-search";
                     };
                     query.update(cx, |input, cx| input.set_value("Task 9", window, cx));
                     "search"
                 }
                 6 => {
-                    b.editors.panel = None;
+                    b.editors.close_panel();
                     b.capture
                         .update(cx, |field, cx| field.set_value("a", window, cx));
                     "echo"
@@ -79,7 +79,7 @@ fn switch(board: Entity<Board>, window: &Window, step: usize) {
                 switch(board, window, step + 1);
             } else {
                 board.update(cx, |b, cx| {
-                    b.editors.panel = None;
+                    b.editors.close_panel();
                     cx.notify();
                 });
                 window.on_next_frame(move |window, _| {

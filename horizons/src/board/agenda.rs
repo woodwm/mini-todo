@@ -662,7 +662,7 @@ fn day_backlog_list_and_attention_toggle() {
     draw(cx);
     cx.update(|_, cx| {
         assert!(
-            matches!(&board.read(cx).editors.panel, Some(Panel::Choose(list)) if list.date == today)
+            matches!(board.read(cx).editors.panel(), Some(Panel::Choose(list)) if list.date == today)
         );
     });
     let done = cx.debug_bounds("choose-done").unwrap();
@@ -670,7 +670,7 @@ fn day_backlog_list_and_attention_toggle() {
     draw(cx);
     cx.update(|_, cx| {
         let b = board.read(cx);
-        assert!(b.page == Page::Day && b.editors.panel.is_none());
+        assert!(b.page == Page::Day && b.editors.panel().is_none());
         assert_eq!(b.selected, today);
     });
 }

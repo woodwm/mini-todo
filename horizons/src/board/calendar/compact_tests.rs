@@ -43,7 +43,7 @@ fn compact_month_selection_add_and_resize_share_one_date() {
     cx.update(|_, cx| {
         let b = board.read(cx);
         assert_eq!(b.selected.day(), 31);
-        assert!(b.editors.panel.is_none());
+        assert!(b.editors.panel().is_none());
     });
     cx.simulate_keystrokes("right");
     draw(cx);
@@ -51,7 +51,7 @@ fn compact_month_selection_add_and_resize_share_one_date() {
     cx.simulate_keystrokes("enter");
     draw(cx);
     cx.update(|_, cx| {
-        let Some(Panel::List(place)) = &board.read(cx).editors.panel else {
+        let Some(Panel::List(place)) = board.read(cx).editors.panel() else {
             panic!("missing day list")
         };
         assert_eq!(place.lane, Horizon::Today);
@@ -61,7 +61,7 @@ fn compact_month_selection_add_and_resize_share_one_date() {
     draw(cx);
     click(cx, "compact-day-add");
     cx.update(|_, cx| {
-        let Some(Panel::Task(task)) = &board.read(cx).editors.panel else {
+        let Some(Panel::Task(task)) = board.read(cx).editors.panel() else {
             panic!("missing editor")
         };
         assert_eq!(task.plan.read(cx).unwrap().0.date, next);
@@ -74,7 +74,7 @@ fn compact_month_selection_add_and_resize_share_one_date() {
     ] {
         click(cx, name);
         cx.update(|_, cx| {
-            let Some(Panel::List(place)) = &board.read(cx).editors.panel else {
+            let Some(Panel::List(place)) = board.read(cx).editors.panel() else {
                 panic!("missing goal list")
             };
             assert_eq!(place.lane, lane);
@@ -134,7 +134,7 @@ fn compact_range_continuation_drags_from_selected_date() {
     assert!(add.top() >= row.bottom());
     click(cx, "compact-day-add");
     cx.update(|_, cx| {
-        let Some(Panel::Task(task)) = &board.read(cx).editors.panel else {
+        let Some(Panel::Task(task)) = board.read(cx).editors.panel() else {
             panic!("missing editor")
         };
         assert_eq!(
@@ -223,7 +223,7 @@ fn compact_calendar_keyboard_controls_use_the_selected_date() {
         draw(cx);
         cx.update(|_, cx| {
             let b = board.read(cx);
-            match &b.editors.panel {
+            match b.editors.panel() {
                 Some(Panel::Task(task)) if lane == Horizon::Today => {
                     assert_eq!(task.plan.read(cx).unwrap().0.date, day)
                 }
@@ -267,7 +267,7 @@ fn calendar_availability_opens_the_day_without_creating_a_task() {
         cx.update(|_, cx| {
             let b = board.read(cx);
             assert!(b.page == Page::Day && b.selected == day);
-            assert!(b.editors.panel.is_none());
+            assert!(b.editors.panel().is_none());
         });
         board.update(cx, |b, cx| {
             b.page = Page::Month;

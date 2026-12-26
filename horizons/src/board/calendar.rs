@@ -210,7 +210,7 @@ impl Board {
                     .map(|s| ui::keyboard_control(s, p))
                     .aria_label(format!("Change {}, {label}", name(lane).to_lowercase()))
                     .aria_expanded(
-                        matches!(self.editors.panel, Some(Panel::Browse(active)) if active == lane),
+                        matches!(self.editors.panel(), Some(Panel::Browse(active)) if *active == lane),
                     )
                     .debug_selector(|| format!("lane-browse-{}", name(lane)))
                     .tooltip(planning::hint(label.clone()))
@@ -318,7 +318,7 @@ impl Board {
     pub(super) fn move_task(&mut self, id: i64, place: Placement, cx: &mut Context<Self>) {
         let item = self.item(id);
         if place.lane != Horizon::Today && item.schedule != Schedule::default() {
-            self.editors.panel = Some(Panel::ConfirmMove(id, place));
+            self.editors.replace(Panel::ConfirmMove(id, place));
             cx.notify();
         } else if !place.matches(item) {
             self.write(item.move_to(place), cx)
@@ -619,7 +619,7 @@ impl Board {
     fn week_height(&self, rows: usize, w: &Window) -> f32 {
         // Month navigation, goal strip, weekday headings and a gap below.
         let mut reserved = 48. + 42. + 28. + 4.;
-        if !self.selection.ids.is_empty() && self.editors.panel.is_none() {
+        if !self.selection.ids.is_empty() && self.editors.panel().is_none() {
             reserved += 40.;
         }
         if self.guide {
@@ -971,7 +971,7 @@ fn selection_badge_follows_the_date_and_today_opens_the_day_list() {
     cx.update(|_, cx| {
         let b = board.read(cx);
         assert_eq!(b.selected, today);
-        assert!(matches!(b.editors.panel, Some(Panel::List(place)) if place.date == today));
+        assert!(matches!(b.editors.panel(), Some(Panel::List(place)) if place.date == today));
     });
 }
 
@@ -989,7 +989,7 @@ fn compact_period_headings_preserve_the_day_selected_in_a_cross_year_week() {
         b.navigate_to(Page::Week, w, cx);
         b.open(Panel::DatePicker, Point::default(), cx);
         b.select_period(date, w, cx);
-        assert!(b.page == Page::Week && b.editors.panel.is_none());
+        assert!(b.page == Page::Week && b.editors.panel().is_none());
     });
     for page in [
         Page::Week,

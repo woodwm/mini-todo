@@ -86,7 +86,7 @@ impl Board {
             .pr(edge(window));
         #[cfg(windows_menu)]
         let row = row.child(self.windows_menu_bar(p, window, cx));
-        let blocked = self.holds_presses(cx) || self.editors.inspector.is_some();
+        let blocked = self.holds_presses(cx) || self.editors.inspector().is_some();
         let row = match &self.editors.full {
             Some((id, d)) => {
                 let (back, name, buttons) = self.document_bar(self.item(*id), d, p, window, cx);
@@ -116,7 +116,7 @@ impl Board {
         let pages = self
             .navigation(p, window, cx)
             .relative()
-            .map(|s| match &self.editors.panel {
+            .map(|s| match self.editors.panel() {
                 Some(panel @ Panel::Pages) => s.child(
                     div()
                         .absolute()
@@ -129,7 +129,7 @@ impl Board {
         let search = div()
             .relative()
             .child(self.search_button(room < LABELS_FROM, p, cx))
-            .map(|s| match &self.editors.panel {
+            .map(|s| match self.editors.panel() {
                 Some(panel @ Panel::Search(None, _)) => s.child(
                     div()
                         .absolute()

@@ -352,7 +352,7 @@ impl Board {
         let query = cx.new(|cx| InputState::new(w, cx).placeholder("Search Backlog"));
         cx.subscribe_in(&query, w, |b, _, event: &InputEvent, _, cx| {
             if matches!(event, InputEvent::Change)
-                && let Some(Panel::Choose(list)) = &mut b.editors.panel
+                && let Some(list) = b.editors.choose_mut()
             {
                 list.selected = None;
                 list.scroll.set_offset(Default::default());
@@ -429,7 +429,7 @@ impl Board {
     }
 
     fn choose(&mut self, id: i64, cx: &mut Context<Self>) {
-        let Some(Panel::Choose(list)) = &self.editors.panel else {
+        let Some(Panel::Choose(list)) = self.editors.panel() else {
             return;
         };
         if self.busy() {
@@ -447,7 +447,7 @@ impl Board {
             return;
         };
         let next = waiting.get(at + 1).copied();
-        if let Some(Panel::Choose(list)) = &mut self.editors.panel {
+        if let Some(list) = self.editors.choose_mut() {
             list.selected = next;
         }
         self.plan_from_backlog(id, date, cx);
@@ -455,7 +455,7 @@ impl Board {
 
     // Clicks inside the list leave typing and the arrow keys in its search.
     fn keep_searching(&self, w: &mut Window, cx: &mut Context<Self>) {
-        if let Some(Panel::Choose(list)) = &self.editors.panel {
+        if let Some(Panel::Choose(list)) = self.editors.panel() {
             list.query
                 .clone()
                 .update(cx, |field, cx| field.focus(w, cx));
@@ -467,7 +467,7 @@ impl Board {
         if event.keystroke.modifiers.modified() || !matches!(key, "up" | "down" | "enter") {
             return;
         }
-        let Some(Panel::Choose(list)) = &self.editors.panel else {
+        let Some(Panel::Choose(list)) = self.editors.panel() else {
             return;
         };
         let rows = self.choose_rows(list, cx);
@@ -497,7 +497,7 @@ impl Board {
             current.map_or(last, |i| i.saturating_sub(1))
         };
         let (row, id) = waiting[next];
-        if let Some(Panel::Choose(list)) = &mut self.editors.panel {
+        if let Some(list) = self.editors.choose_mut() {
             list.selected = Some(id);
             list.scroll.scroll_to_item(row);
         }
@@ -666,7 +666,7 @@ impl Board {
 
     // Clicking a tab also ends a search, which spans both groups.
     fn choose_tab(&mut self, undated: bool, w: &mut Window, cx: &mut Context<Self>) {
-        let Some(Panel::Choose(list)) = &mut self.editors.panel else {
+        let Some(list) = self.editors.choose_mut() else {
             return;
         };
         list.undated = undated;
@@ -736,7 +736,7 @@ fn choosing_from_backlog_keeps_the_list_open_and_can_be_undone() {
         let item = b.item(late);
         assert!(item.scheduled_on(today) && item.schedule.block.is_none());
         assert_eq!(b.backlog_count(), 2);
-        let Some(Panel::Choose(list)) = &b.editors.panel else {
+        let Some(Panel::Choose(list)) = b.editors.panel() else {
             panic!("the list closed")
         };
         let rows: Vec<_> = b
@@ -751,7 +751,7 @@ fn choosing_from_backlog_keeps_the_list_open_and_can_be_undone() {
         let b = board.read(cx);
         assert!(b.item(late).scheduled_on(yesterday));
         assert_eq!(b.item(late).schedule.block, Some((540, 600)));
-        assert!(matches!(b.editors.panel, Some(Panel::Choose(_))));
+        assert!(matches!(b.editors.panel(), Some(Panel::Choose(_))));
     });
     // Typing searches both groups, and Return takes the first match.
     cx.simulate_keystrokes("i d e a");
@@ -762,7 +762,7 @@ fn choosing_from_backlog_keeps_the_list_open_and_can_be_undone() {
     click(cx, "choose-done");
     cx.update(|_, cx| {
         let b = board.read(cx);
-        assert!(b.editors.panel.is_none() && b.move_notice.is_none());
+        assert!(b.editors.panel().is_none() && b.move_notice.is_none());
     });
     // The page's own buttons appear on hover.
     cx.update(|_, cx| {
@@ -805,7 +805,7 @@ fn choosing_from_backlog_keeps_the_list_open_and_can_be_undone() {
     cx.simulate_keystrokes("escape");
     draw(cx);
     cx.update(|w, cx| {
-        assert!(board.read(cx).editors.panel.is_none(), "Escape closes it");
+        assert!(board.read(cx).editors.panel().is_none(), "Escape closes it");
         board.update(cx, |b, cx| {
             // An open Add field on a day in Week offers it too.
             b.page = Page::Week;
@@ -820,7 +820,7 @@ fn choosing_from_backlog_keeps_the_list_open_and_can_be_undone() {
     click(cx, "choose-backlog");
     cx.update(|_, cx| {
         assert!(
-            matches!(&board.read(cx).editors.panel, Some(Panel::Choose(list)) if list.date == day)
+            matches!(board.read(cx).editors.panel(), Some(Panel::Choose(list)) if list.date == day)
         );
     });
 }

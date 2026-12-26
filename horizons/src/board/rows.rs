@@ -41,7 +41,7 @@ impl Board {
 
     /// The keys that work on a task's row or card. Those in a popover take none.
     pub(super) fn task_keys(&self, item: &Item) -> Option<String> {
-        if self.editors.panel.is_some() {
+        if self.editors.panel().is_some() {
             return None;
         }
         let mut keys = vec![];
@@ -102,7 +102,7 @@ impl Board {
             parts.push(subtask_progress(done, total));
         }
         // Screen readers are not given the key shortcuts, so say how to reorder.
-        if self.editors.panel.is_none() && self.can_reorder(item) {
+        if self.editors.panel().is_none() && self.can_reorder(item) {
             parts.push("Alt+Up or Alt+Down reorders".into());
         }
         parts.join(". ")
@@ -207,7 +207,7 @@ impl Board {
             self.page,
             today_date(),
             item.project.map(|id| self.project_name(id)),
-            self.editors.panel.is_some(),
+            self.editors.panel().is_some(),
         );
         // A board's List labels the plan, and lines the details up when wide.
         let on_board = matches!(self.page, Page::Project(_));
@@ -238,7 +238,7 @@ impl Board {
             (deadline, schedule, period, subtasks, None)
         };
         let selected = cx.is_some()
-            && matches!(self.editors.inspector.as_ref().or(self.editors.panel.as_ref()), Some(Panel::Inspect(i, _)) if *i == id);
+            && matches!(self.editors.inspector().or(self.editors.panel()), Some(Panel::Inspect(i, _)) if *i == id);
         let layout = cx.map(|_| planning::RowDragLayout::default());
         let controls = layout.as_ref().zip(cx);
         let tracked = cx.filter(|_| tracked);
@@ -412,7 +412,7 @@ impl Board {
                                     b.open(Panel::Menu(id), e.position, cx)
                                 }),
                             )
-                            .when(self.editors.panel.is_none(), |s| {
+                            .when(self.editors.panel().is_none(), |s| {
                                 self.task_row_drag(s, item, p, layout, cx)
                             })
                             .on_click(cx.listener(move |b, e: &ClickEvent, w, cx| {
@@ -588,7 +588,7 @@ impl Board {
                         })
                     })
                     .map(|s| {
-                        if let Some(panel @ Panel::Browse(active)) = &self.editors.panel
+                        if let Some(panel @ Panel::Browse(active)) = self.editors.panel()
                             && *active == lane
                         {
                             s.child(

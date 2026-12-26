@@ -29,7 +29,7 @@ impl Board {
             || self.full_document_key(key, w, cx)
             || self.escape_key(key, w, cx)
             // An open popover keeps every other key from the page.
-            || self.editors.panel.is_some()
+            || self.editors.panel().is_some()
             || self.shortcut_help_key(e, w, cx)
             || self.command_key(e, w, cx)
             // The capture field keeps the rest of what is typed into it.
@@ -57,7 +57,7 @@ impl Board {
             && self.editors.panel_kind() == Some(PanelKind::Menu);
         if key != "tab" && !menu_arrow
             || command_held(e)
-            || self.editors.full.is_some() && self.editors.panel.is_none()
+            || self.editors.full.is_some() && self.editors.panel().is_none()
             || self.editors.note_editor.is_some()
             || self.editors.panel_kind() == Some(PanelKind::DateForm)
         {
@@ -73,7 +73,7 @@ impl Board {
     fn focused_button_key(&self, key: &str, w: &Window, cx: &App) -> bool {
         matches!(key, "enter" | "space")
             && !self.focus.is_focused(w)
-            && self.editors.panel.is_none()
+            && self.editors.panel().is_none()
             && !self.editors.focus.help(cx).is_focused(w)
     }
 
@@ -82,7 +82,7 @@ impl Board {
         if !(e.keystroke.modifiers.shift
             && command_held(e)
             && e.keystroke.key == "d"
-            && self.editors.panel.is_none()
+            && self.editors.panel().is_none()
             && self.editors.full.is_none()
             && self.draft_count(cx) > 0)
         {
@@ -95,7 +95,7 @@ impl Board {
 
     /// The Undo history panel takes every key. Arrows choose how far back to go.
     fn undo_history_key(&mut self, key: &str, w: &mut Window, cx: &mut Context<Self>) -> bool {
-        let Some(Panel::UndoHistory(count)) = self.editors.panel else {
+        let Some(&Panel::UndoHistory(count)) = self.editors.panel() else {
             return false;
         };
         if self.busy() {
@@ -113,7 +113,7 @@ impl Board {
                 } else {
                     (count + 1).min(self.planner.labels().len())
                 };
-                self.editors.panel = Some(Panel::UndoHistory(next));
+                self.editors.replace(Panel::UndoHistory(next));
                 self.history_scroll.scroll_to_item(next - 1);
                 cx.notify();
             }
@@ -126,7 +126,7 @@ impl Board {
     /// The external calendar's detail and lists over the Day view.
     fn day_overlay_key(&mut self, key: &str, cx: &mut Context<Self>) -> bool {
         if self.page != Page::Day
-            || self.editors.panel.is_some()
+            || self.editors.panel().is_some()
             || self.editors.full.is_some()
             || cx.has_active_drag()
         {
@@ -167,7 +167,7 @@ impl Board {
     /// The full document takes every key unless a popover is open over it.
     /// Escape leaves it.
     fn full_document_key(&mut self, key: &str, w: &mut Window, cx: &mut Context<Self>) -> bool {
-        if self.editors.full.is_none() || self.editors.panel.is_some() {
+        if self.editors.full.is_none() || self.editors.panel().is_some() {
             return false;
         }
         if key == "escape" {
@@ -182,23 +182,23 @@ impl Board {
         if key != "escape" {
             return false;
         }
-        if matches!(self.editors.panel, Some(Panel::Inspect(..))) {
+        if matches!(self.editors.panel(), Some(Panel::Inspect(..))) {
             self.close_details(w, cx);
             return true;
         }
-        if matches!(self.editors.panel, Some(Panel::When(..) | Panel::Task(_))) {
+        if matches!(self.editors.panel(), Some(Panel::When(..) | Panel::Task(_))) {
             self.cancel_plan(w, cx);
             return true;
         }
-        if self.editors.panel.is_none() {
+        if self.editors.panel().is_none() {
             self.selection.ids.clear();
         }
         // A focused row stays focused.
-        let keep = self.editors.panel.is_none() && self.focused_row(w, cx).is_some();
+        let keep = self.editors.panel().is_none() && self.focused_row(w, cx).is_some();
         cx.stop_active_drag(w);
         if !self.busy()
             && self.flush_before(cx, move |b, w, cx| {
-                b.editors.panel = None;
+                b.editors.close_panel();
                 b.drafts.close_inputs();
                 if !keep {
                     b.focus.focus(w, cx);
@@ -206,7 +206,7 @@ impl Board {
                 cx.notify()
             })
         {
-            self.editors.panel = None;
+            self.editors.close_panel();
             self.drafts.close_inputs();
             if !keep {
                 self.focus.focus(w, cx);

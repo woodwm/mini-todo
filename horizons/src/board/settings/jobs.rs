@@ -31,7 +31,7 @@ impl Board {
         } else {
             job
         };
-        self.editors.panel = None;
+        self.editors.close_panel();
         self.error = None;
         self.tools.export_status = matches!(job, Job::Export);
         self.tools.note = "Working…".into();

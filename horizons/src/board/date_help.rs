@@ -98,7 +98,7 @@ impl Board {
 
     /// What to say about the date field that has the cursor, if one does.
     pub(super) fn date_help(&self, w: &Window, cx: &App) -> Option<DateHelp> {
-        let planned = match &self.editors.panel {
+        let planned = match self.editors.panel() {
             Some(Panel::When(_, plan) | Panel::Task(TaskEditor { plan, .. })) => {
                 Some((plan.date.clone(), String::new()))
             }
