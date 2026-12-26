@@ -87,37 +87,6 @@ use std::sync::Arc;
 mod editor;
 use editor::{Field, TaskEditor};
 
-enum Panel {
-    UndoHistory(usize),
-    BatchSchedule,
-    BatchTag(Entity<InputState>),
-    BatchDelete,
-    RestoreBackup(std::path::PathBuf),
-    When(i64, editor::Plan),
-    Browse(Horizon),
-    DatePicker,
-    GoToDate,
-    Menu(i64),
-    BoardMenu(i64),
-    MoveCard(i64, i64),
-    ColumnMenu(i64, i64),
-    Field(Field, Entity<InputState>),
-    RemoveColumn(i64, i64),
-    Search(Option<i64>, Entity<InputState>),
-    Boards(Option<i64>),
-    NewBoard(Entity<InputState>, templates::Draft),
-    ConfirmDelete(i64),
-    ConfirmBoard(i64),
-    ConfirmMove(i64, Placement),
-    Pages,
-    Earlier(Horizon),
-    Choose(backlog::Choose),
-    List(Placement),
-    Inspect(i64, Option<Box<details::Editor>>),
-    InspectMenu(i64, FocusHandle),
-    Task(TaskEditor),
-}
-
 mod calendars;
 mod date_picker;
 mod drafts;
@@ -137,6 +106,7 @@ mod parity;
 #[cfg(all(target_os = "macos", feature = "preview"))]
 pub(crate) mod performance;
 mod popover;
+use popover::{Panel, PanelKind};
 mod reminder_cards;
 mod reminder_ui;
 mod reminders;

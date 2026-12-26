@@ -50,12 +50,7 @@ fn input(
         w,
         |this, field, event: &InputEvent, _, cx| match event {
             InputEvent::PressEnter { .. } => this.save(cx),
-            InputEvent::Change
-                if matches!(
-                    this.editors.panel,
-                    Some(Panel::Task(_) | Panel::When(..) | Panel::Field(Field::Deadline(_), _))
-                ) =>
-            {
+            InputEvent::Change if this.editors.panel_kind() == Some(PanelKind::DateForm) => {
                 // A typed date takes over from a browsed month and a pending end date,
                 // and gives a task with no date its day.
                 if let Some(plan) = this.plan_mut()

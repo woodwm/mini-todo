@@ -1,7 +1,7 @@
 //! Keys that reach the board. `Board::keys` offers each one to the modes below,
 //! and their order there decides which mode owns it.
 
-use crate::board::{Board, Page, Panel, calendar, content_width, drafts, editor::Field, months};
+use crate::board::{Board, Page, Panel, PanelKind, calendar, content_width, drafts, months};
 use crate::domain::{Horizon, Placement};
 use chrono::Duration;
 use gpui_kit::*;
@@ -54,23 +54,12 @@ impl Board {
         let key = e.keystroke.key.as_str();
         let menu_arrow = matches!(key, "up" | "down")
             && !e.keystroke.modifiers.modified()
-            && matches!(
-                self.editors.panel,
-                Some(
-                    Panel::Menu(_)
-                        | Panel::BoardMenu(_)
-                        | Panel::ColumnMenu(..)
-                        | Panel::InspectMenu(..)
-                )
-            );
+            && self.editors.panel_kind() == Some(PanelKind::Menu);
         if key != "tab" && !menu_arrow
             || command_held(e)
             || self.editors.full.is_some() && self.editors.panel.is_none()
             || self.editors.note_editor.is_some()
-            || matches!(
-                self.editors.panel,
-                Some(Panel::When(..) | Panel::Task(_) | Panel::Field(Field::Deadline(_), _))
-            )
+            || self.editors.panel_kind() == Some(PanelKind::DateForm)
         {
             return false;
         }

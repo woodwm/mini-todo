@@ -102,10 +102,7 @@ impl Board {
             _ => &["Today", "Tomorrow", "Weekend", "Next week"],
         };
         // Scheduling has the calendar and a typed date. Elsewhere "Today" navigates.
-        let scheduling = matches!(
-            self.editors.panel,
-            Some(Panel::When(..) | Panel::Task(_) | Panel::Field(Field::Deadline(_), _))
-        );
+        let scheduling = self.editors.panel_kind() == Some(PanelKind::DateForm);
         // In the schedule forms the arrows are in the Tab order of `schedule_keys`.
         let arrows = match &self.editors.panel {
             Some(Panel::When(_, plan) | Panel::Task(TaskEditor { plan, .. })) => {
