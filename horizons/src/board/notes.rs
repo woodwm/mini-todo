@@ -71,7 +71,10 @@ impl Board {
                 .aria_label(format!("{label}, {}", place.lane.subtitle(place.date)))
                 .tab_index(0)
                 // Shown when focused, as it is under the pointer.
-                .focus_visible(move |s| s.opacity(1.).bg(p.wash).text_color(p.accent))
+                .when(p.ring, |s| {
+                    s.focus(move |s| ui::ring_style(s, p, ui::Ring::Inside).opacity(1.))
+                })
+                .rounded_md()
                 .size(px(20.))
                 .text_center()
                 .line_height(px(20.))

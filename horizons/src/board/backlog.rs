@@ -616,8 +616,7 @@ impl Board {
                             .when(added, |s| s.text_color(p.muted))
                             .when(!added, |s| {
                                 s.cursor_pointer()
-                                    .tab_index(0)
-                                    .focus_visible(move |s| s.bg(p.wash).text_color(p.accent))
+                                    .map(|s| ui::keyboard_control(s, p))
                                     .hover(move |s| s.bg(p.wash))
                                     .on_click(cx.listener(move |b, _, w, cx| {
                                         b.choose(id, cx);

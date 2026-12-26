@@ -23,23 +23,6 @@ impl Board {
             .px_2()
             .py_1()
             .hover(move |s| s.bg(p.wash))
-            .when(
-                matches!(
-                    self.editors.panel,
-                    Some(Panel::Menu(_) | Panel::BoardMenu(_) | Panel::ColumnMenu(..))
-                ),
-                // A menu takes focus as it opens, so the ring must not move it.
-                |s| {
-                    s.focus_visible(move |s| {
-                        s.bg(p.accent)
-                            .text_color(p.paper)
-                            .border_1()
-                            .border_color(p.ink)
-                            .px(rems(0.4375))
-                            .py(rems(0.1875))
-                    })
-                },
-            )
             .when(label.starts_with("Delete"), |s| s.text_color(p.accent))
             .child(label)
             .on_click(cx.listener(move |this, _, w, cx| {
@@ -141,12 +124,8 @@ impl Board {
             .on_click(cx.listener(|b, _, w, cx| b.cancel_plan(w, cx)));
         let (cancel, action) = if let Some(focus) = &self.editors.confirmation {
             (
-                cancel
-                    .track_focus(&focus.cancel)
-                    .focus(move |s| s.bg(p.accent).text_color(p.paper)),
-                action
-                    .track_focus(&focus.submit)
-                    .focus(move |s| s.border_1().border_color(p.ink)),
+                cancel.track_focus(&focus.cancel),
+                action.track_focus(&focus.submit),
             )
         } else {
             (cancel, action)

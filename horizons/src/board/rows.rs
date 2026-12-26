@@ -538,6 +538,10 @@ impl Board {
                                             .role(Role::Button)
                                             .map(|el| ui::keyboard_control(el, p))
                                             .aria_label(format!("{title}, open"))
+                                            // Room for the ring; the text stays put.
+                                            .px_1()
+                                            .mx(px(-4.))
+                                            .rounded_md()
                                             .cursor_pointer()
                                             .hover(move |s| s.text_color(p.accent))
                                             .child(title)

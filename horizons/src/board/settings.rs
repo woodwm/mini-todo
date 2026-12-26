@@ -62,7 +62,7 @@ pub(super) fn setting_choice(
         .tab_index(0)
         .border_1()
         .border_color(if active { p.paper } else { p.wash })
-        .focus_visible(move |s| s.border_color(p.ink))
+        .map(|s| ui::focus_ring(s, p, ui::Ring::Bordered))
 }
 
 pub(super) fn setting_switch(
@@ -91,7 +91,7 @@ pub(super) fn setting_switch(
         .rounded_md()
         .border_1()
         .border_color(p.paper)
-        .focus_visible(move |s| s.border_color(p.ink))
+        .map(|s| ui::focus_ring(s, p, ui::Ring::Bordered))
         .hover(move |s| s.bg(p.wash))
         .child(label)
         .child(

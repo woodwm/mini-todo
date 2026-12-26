@@ -2,6 +2,8 @@ use super::popover::anchor::{AnchorSource, Hang};
 use super::*;
 
 mod keys;
+pub(super) mod sidebar;
+use sidebar::{Item, SidebarView, Stops};
 
 #[cfg(any(target_os = "windows", target_os = "macos"))]
 impl Page {
@@ -187,6 +189,7 @@ impl Board {
         &self,
         page: Page,
         sidebar: bool,
+        stops: Option<&Stops>,
         p: Palette,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
@@ -194,6 +197,7 @@ impl Board {
             .id(page.title())
             .role(Role::Button)
             .map(|el| ui::keyboard_control(el, p))
+            .map(|el| Stops::attach(stops, Item::Page(page), el))
             .aria_label(page.title())
             .aria_selected(self.page == page)
             .when(page == Page::Inbox, |s| {
@@ -303,9 +307,13 @@ impl Board {
     }
 
     pub(super) fn primary_links(&self, p: Palette, cx: &mut Context<Self>) -> Div {
+        self.primary_links_with(None, p, cx)
+    }
+
+    fn primary_links_with(&self, stops: Option<&Stops>, p: Palette, cx: &mut Context<Self>) -> Div {
         div()
             .children(Page::PRIMARY.into_iter().map(|page| {
-                let button = self.page_button(page, true, p, cx);
+                let button = self.page_button(page, true, stops, p, cx);
                 div()
                     .flex()
                     .items_center()
@@ -316,6 +324,7 @@ impl Board {
                                 .id("calendar-disclosure")
                                 .role(Role::Button)
                                 .map(|el| ui::keyboard_control(el, p))
+                                .map(|el| Stops::attach(stops, Item::CalendarViews, el))
                                 .aria_label("Calendar views")
                                 .aria_expanded(self.calendar_expanded)
                                 .cursor_pointer()
@@ -353,7 +362,7 @@ impl Board {
                         .children(
                             Page::CALENDAR
                                 .into_iter()
-                                .map(|page| self.page_button(page, false, p, cx)),
+                                .map(|page| self.page_button(page, false, stops, p, cx)),
                         ),
                 )
             })
@@ -361,12 +370,18 @@ impl Board {
 
     // Linux has no menu bar, so the sidebar and view switcher offer Quick Capture.
     #[cfg(any(windows_menu, not(target_os = "macos")))]
-    fn capture_link(&self, p: Palette, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+    fn capture_link(
+        &self,
+        stops: Option<&Stops>,
+        p: Palette,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
         div()
             .id("sidebar-quick-capture")
             .debug_selector(|| "sidebar-quick-capture".into())
             .role(Role::Button)
             .map(|el| ui::keyboard_control(el, p))
+            .map(|el| Stops::attach(stops, Item::QuickCapture, el))
             .aria_label("Quick Capture")
             .flex()
             .items_center()
@@ -390,19 +405,32 @@ impl Board {
     }
 
     pub(super) fn utilities(&self, p: Palette, cx: &mut Context<Self>) -> Div {
+        self.utilities_with(None, p, cx)
+    }
+
+    fn utilities_with(&self, stops: Option<&Stops>, p: Palette, cx: &mut Context<Self>) -> Div {
         let links = div().mt_2().pt_2().border_t_1().border_color(p.line);
         #[cfg(any(windows_menu, not(target_os = "macos")))]
-        let links = links.child(self.capture_link(p, cx));
+        let links = links.child(self.capture_link(stops, p, cx));
         links.children(
             Page::UTILITIES
                 .into_iter()
-                .map(|page| self.page_button(page, true, p, cx)),
+                .map(|page| self.page_button(page, true, stops, p, cx)),
         )
     }
 
     pub(super) fn sidebar(&self, p: Palette, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        SidebarView {
+            board: cx.entity(),
+            palette: p,
+        }
+    }
+
+    fn sidebar_content(&self, stops: &Stops, p: Palette, cx: &mut Context<Self>) -> Stateful<Div> {
+        let stops = Some(stops);
         div()
             .id("sidebar")
+            .on_key_down(cx.listener(Self::sidebar_keys))
             .flex()
             .flex_col()
             .min_h_0()
@@ -419,12 +447,14 @@ impl Board {
                     .flex_1()
                     .min_h_0()
                     .overflow_y_scroll()
-                    .child(self.primary_links(p, cx))
+                    .when_some(stops, |s, stops| s.track_scroll(&stops.scroll))
+                    .child(self.primary_links_with(stops, p, cx))
                     .child(
                         div()
                             .id("manage-projects")
                             .role(Role::Button)
                             .map(|el| ui::keyboard_control(el, p))
+                            .map(|el| Stops::attach(stops, Item::CreateBoard, el))
                             .aria_label("Create a board")
                             .cursor_pointer()
                             .mt_4()
@@ -453,13 +483,14 @@ impl Board {
                                 )
                             })),
                     )
-                    .child(self.project_links(None, p, cx))
+                    .child(self.project_links_with(None, stops, p, cx))
                     .when(self.planner.projects().iter().any(|b| b.archived), |s| {
                         s.child(
                             div()
                                 .id("archives")
                                 .role(Role::Button)
                                 .map(|el| ui::keyboard_control(el, p))
+                                .map(|el| Stops::attach(stops, Item::Archives, el))
                                 .aria_label("Archived boards")
                                 .cursor_pointer()
                                 .p_2()
@@ -473,7 +504,7 @@ impl Board {
                         )
                     }),
             )
-            .child(self.utilities(p, cx))
+            .child(self.utilities_with(stops, p, cx))
     }
 }
 
@@ -612,18 +643,28 @@ fn toolbar_and_sidebar_skip_unavailable_actions() {
         activate(cx, 4, "enter");
         cx.update(|_, cx| assert!(matches!(board.read(cx).editors.panel, Some(Panel::Task(_)))));
     }
-    // The sidebar follows the toolbar, primary links and calendar disclosure.
-    let create = 4 + Page::PRIMARY.len() + 2;
-    reset(cx);
-    activate(cx, create, "enter");
+    // The sidebar follows the toolbar as one stop, at the current page. Arrows
+    // go on past Calendar and its disclosure to "Create a board".
+    let choose = |cx: &mut VisualTestContext, downs: usize, key: &'static str| {
+        reset(cx);
+        for _ in 0..5 {
+            cx.simulate_keystrokes("tab");
+            draw(cx);
+        }
+        for _ in 0..downs {
+            cx.simulate_keystrokes("down");
+            draw(cx);
+        }
+        activate(cx, 0, key);
+    };
+    choose(cx, 3, "enter");
     cx.update(|_, cx| {
         assert!(matches!(
             board.read(cx).editors.panel,
             Some(Panel::NewBoard(..))
         ))
     });
-    reset(cx);
-    activate(cx, create + 1, "space");
+    choose(cx, 4, "space");
     cx.update(|_, cx| {
         assert!(matches!(
             board.read(cx).editors.panel,

@@ -12,6 +12,9 @@ pub(super) struct Palette {
     pub(super) wash: Rgba,
     pub(super) accent: Rgba,
     pub(super) today: Rgba,
+    /// Whether the focused control draws the keyboard ring: a key was pressed
+    /// since the last mouse press.
+    pub(super) ring: bool,
 }
 
 impl Palette {
@@ -28,7 +31,12 @@ impl Palette {
             wash: color(0xf4f2ee, 0x2b2e35),
             accent: color(0xb14426, 0xffa07c),
             today: color(0xfff8f2, 0x282425),
+            ring: false,
         }
+    }
+
+    pub(super) fn with_ring(self, ring: bool) -> Self {
+        Self { ring, ..self }
     }
 }
 

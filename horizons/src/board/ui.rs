@@ -55,14 +55,44 @@ pub(super) fn node(cx: &mut VisualTestContext, name: &str) -> serde_json::Value 
     found.unwrap_or_else(|| panic!("no node named {name}: {json}"))["aria"].clone()
 }
 
-// Shared focus treatment uses an inset colour change without shifting layout.
-pub(super) fn keyboard_control(control: Stateful<Div>, p: Palette) -> Stateful<Div> {
-    control.tab_index(0).focus_visible(move |s| {
-        s.bg(p.accent)
-            .text_color(p.paper)
-            .border_1()
-            .border_color(p.ink)
+/// Where the keyboard ring is drawn. It never changes fill, text or layout.
+#[derive(Clone, Copy)]
+pub(super) enum Ring {
+    /// Just inside the edge.
+    Inside,
+    /// Inside a 1px border, which GPUI paints over the outermost pixel.
+    Bordered,
+    /// Around an opaque control whose fill would hide the accent.
+    Outside,
+    /// Inside a transparent control that lies on an accent fill.
+    OnAccent,
+}
+
+/// The focus style shared by every control. Apply it only when `p.ring` is set.
+pub(super) fn ring_style(s: StyleRefinement, p: Palette, ring: Ring) -> StyleRefinement {
+    let shadow = |color: Rgba, spread, inset| BoxShadow {
+        color: color.into(),
+        offset: point(px(0.), px(0.)),
+        blur_radius: px(0.),
+        spread_radius: px(spread),
+        inset,
+    };
+    s.shadow(match ring {
+        Ring::Inside => vec![shadow(p.accent, 2., true)],
+        Ring::Bordered => vec![shadow(p.accent, 3., true)],
+        // The paper shadow is painted over the accent one, leaving a gap.
+        Ring::Outside => vec![shadow(p.accent, 4., false), shadow(p.paper, 2., false)],
+        Ring::OnAccent => vec![shadow(p.paper, 2., true)],
     })
+}
+
+/// Replaces any earlier focus style of the control.
+pub(super) fn focus_ring(control: Stateful<Div>, p: Palette, ring: Ring) -> Stateful<Div> {
+    control.when(p.ring, |s| s.focus(move |s| ring_style(s, p, ring)))
+}
+
+pub(super) fn keyboard_control(control: Stateful<Div>, p: Palette) -> Stateful<Div> {
+    focus_ring(control.tab_index(0), p, Ring::Inside)
 }
 
 fn button(id: impl Into<ElementId>) -> Stateful<Div> {
@@ -85,7 +115,7 @@ pub(super) fn primary(id: impl Into<ElementId>, label: &'static str, p: Palette)
 }
 
 pub(super) fn primary_button(id: impl Into<ElementId>, p: Palette) -> Stateful<Div> {
-    keyboard_control(button(id), p)
+    focus_ring(keyboard_control(button(id), p), p, Ring::Outside)
         .px_3()
         .bg(p.accent)
         .text_color(p.paper)
@@ -111,12 +141,10 @@ pub(super) fn icon_button(
     symbol: Svg,
     p: Palette,
 ) -> Stateful<Div> {
-    button(id)
+    keyboard_control(button(id), p)
         .size(px(28.))
         .px_0()
         .aria_label(label)
-        .tab_index(0)
-        .focus_visible(move |s| s.bg(p.wash).border_1().border_color(p.accent))
         .hover(move |s| s.bg(p.wash))
         .tooltip(planning::hint(label))
         .child(symbol)

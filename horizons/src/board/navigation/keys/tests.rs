@@ -276,3 +276,79 @@ fn only_pages_without_date_keys_redraw_for_an_unused_key() {
         assert_eq!(redraws.get() > 0, expected, "{}", page.title());
     }
 }
+
+fn ring(board: &Entity<Board>, cx: &mut VisualTestContext) -> bool {
+    cx.update(|_, cx| board.read(cx).keyboard_ring)
+}
+
+fn focused(cx: &mut VisualTestContext) -> Option<FocusHandle> {
+    cx.update(|w, cx| w.focused(cx))
+}
+
+fn click(cx: &mut VisualTestContext, button: MouseButton) {
+    let at = point(px(450.), px(680.));
+    cx.simulate_mouse_down(at, button, Modifiers::default());
+    cx.simulate_mouse_up(at, button, Modifiers::default());
+    draw(cx);
+}
+
+#[::core::prelude::v1::test]
+fn the_ring_follows_keys_and_mouse_presses_but_not_mouse_moves() {
+    let root = tempfile::tempdir().unwrap();
+    let mut app = TestAppContext::single();
+    let (board, cx) = open(&mut app, root.path(), Page::Inbox);
+    assert!(!ring(&board, cx));
+    press(cx, "tab");
+    assert!(ring(&board, cx));
+
+    let before = focused(cx);
+    cx.simulate_mouse_move(point(px(450.), px(350.)), None, Modifiers::default());
+    draw(cx);
+    assert!(ring(&board, cx));
+    assert_eq!(focused(cx), before);
+
+    for button in [MouseButton::Left, MouseButton::Right, MouseButton::Middle] {
+        press(cx, "tab");
+        assert!(ring(&board, cx));
+        click(cx, button);
+        assert!(!ring(&board, cx), "{button:?}");
+    }
+
+    // A popover covers the page, so elements under it miss the press.
+    act(&board, cx, |b, _, cx| {
+        b.open(Panel::Pages, point(px(10.), px(10.)), cx)
+    });
+    press(cx, "tab");
+    click(cx, MouseButton::Left);
+    assert!(!ring(&board, cx));
+}
+
+#[::core::prelude::v1::test]
+fn commands_leave_the_ring_as_it_is() {
+    let root = tempfile::tempdir().unwrap();
+    let mut app = TestAppContext::single();
+    let (board, cx) = open(&mut app, root.path(), Page::Inbox);
+    let commands = ["cmd-b", "ctrl-b", "ctrl-shift-tab"];
+    for key in commands {
+        press(cx, key);
+        assert!(!ring(&board, cx), "{key}");
+    }
+    press(cx, "tab");
+    for key in commands {
+        press(cx, key);
+        assert!(ring(&board, cx), "{key}");
+    }
+}
+
+#[::core::prelude::v1::test]
+fn the_ring_also_works_on_the_problem_report_page() {
+    let root = tempfile::tempdir().unwrap();
+    let mut app = TestAppContext::single();
+    let (board, cx) = open(&mut app, root.path(), Page::Inbox);
+    act(&board, cx, |b, w, cx| b.open_problem_report(w, cx));
+    cx.update(|_, cx| assert!(board.read(cx).problem_report.is_open()));
+    press(cx, "tab");
+    assert!(ring(&board, cx));
+    click(cx, MouseButton::Left);
+    assert!(!ring(&board, cx));
+}

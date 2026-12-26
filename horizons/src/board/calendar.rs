@@ -485,7 +485,9 @@ impl Board {
                             .cursor_pointer()
                             .opacity(0.)
                             .group_hover("calendar-cell", |s| s.opacity(1.))
-                            .focus_visible(move |s| s.opacity(1.).bg(p.wash))
+                            .when(p.ring, |s| {
+                                s.focus(move |s| ui::ring_style(s, p, ui::Ring::Inside).opacity(1.))
+                            })
                             .child(if has_events { "+" } else { "+ Add" })
                             .debug_selector(move || format!("calendar-add-{lane:?}-{date}"))
                             .on_click(cx.listener(move |this, e: &ClickEvent, w, cx| {

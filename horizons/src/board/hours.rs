@@ -79,7 +79,7 @@ fn fit_block(
         };
         let card = card
             .track_focus(&focus)
-            .focus_visible(move |s| s.bg(p.accent.opacity(0.28)))
+            .map(|s| ui::focus_ring(s, p, ui::Ring::Inside))
             .role(Role::Button)
             .aria_label(label.clone())
             .tooltip(timeline_hint(label.clone()))
@@ -521,7 +521,7 @@ impl Board {
             )
             .into_any_element()
         } else {
-            crate::board::date_picker::quiet_focus(card, p)
+            ui::keyboard_control(card, p)
                 .track_focus(&self.row_handle(id, focus::TASK, cx))
                 .aria_label(tooltip.clone())
                 .tooltip(planning::hint(tooltip))
@@ -621,7 +621,7 @@ impl Board {
             } else {
                 event.time.as_str()
             };
-            crate::board::date_picker::quiet_focus(card, p)
+            ui::keyboard_control(card, p)
                 .role(Role::Button)
                 .aria_label(format!("{label} · {time} · {name}"))
                 .text_detail()

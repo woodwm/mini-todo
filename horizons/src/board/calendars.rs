@@ -635,7 +635,7 @@ impl Board {
                             } else {
                                 Toggled::False
                             })
-                            .map(|el| crate::board::date_picker::quiet_focus(el, p))
+                            .map(|el| ui::keyboard_control(el, p))
                             .flex()
                             .items_center()
                             .gap_2()
@@ -699,7 +699,7 @@ impl Board {
                     .id(("calendar-list-task", id as u64))
                     .role(Role::Button)
                     .aria_label(text.clone())
-                    .map(|el| crate::board::date_picker::quiet_focus(el, p))
+                    .map(|el| ui::keyboard_control(el, p))
                     .py_1()
                     .cursor_pointer()
                     .hover(move |s| s.text_color(p.accent))
@@ -730,7 +730,7 @@ impl Board {
                     .id(("calendar-list-event", n))
                     .role(Role::Button)
                     .aria_label(text.clone())
-                    .map(|el| crate::board::date_picker::quiet_focus(el, p))
+                    .map(|el| ui::keyboard_control(el, p))
                     .py_1()
                     .cursor_pointer()
                     .text_color(p.muted)
@@ -910,7 +910,7 @@ impl Board {
                                 } else {
                                     Toggled::True
                                 })
-                                .map(|el| crate::board::date_picker::quiet_focus(el, p))
+                                .map(|el| ui::keyboard_control(el, p))
                                 .flex()
                                 .items_center()
                                 .gap_2()

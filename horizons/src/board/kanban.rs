@@ -329,6 +329,7 @@ impl Board {
                                 .rounded_full()
                                 .cursor_pointer()
                                 .bg(rgb(tint))
+                                .map(|el| ui::focus_ring(el, p, ui::Ring::Outside))
                                 .flex()
                                 .justify_center()
                                 .items_center()
@@ -528,7 +529,7 @@ impl Board {
             .child(Self::measure_drag_row(id, &layout, false, cx))
             .tab_index(0)
             .track_focus(&self.row_handle(id, focus::TASK, cx))
-            .focus_visible(move |s| s.border_color(p.accent).bg(p.today))
+            .map(|el| ui::focus_ring(el, p, ui::Ring::Bordered))
             .on_key_down(
                 cx.listener(move |b, e: &KeyDownEvent, w, cx| b.task_shortcut(id, e, w, cx)),
             )
@@ -653,7 +654,10 @@ impl Board {
                     ))
                     .cursor_pointer()
                     .text_color(p.muted)
-                    .py_1()
+                    // Room for the keyboard ring; the arrow stays put.
+                    .p_1()
+                    .mx(px(-4.))
+                    .rounded_md()
                     .child(if column.collapsed { "▸" } else { "▾" })
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.update_column(board, col, cx, |cols, i| {
