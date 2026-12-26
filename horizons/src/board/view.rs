@@ -167,121 +167,7 @@ impl Board {
         }
     }
 
-    fn header(
-        &self,
-        sidebar_visible: bool,
-        p: Palette,
-        window: &Window,
-        cx: &mut Context<Self>,
-    ) -> Div {
-        div()
-            .flex()
-            .items_center()
-            .px(if window.viewport_size().width < px(580.) {
-                px(8.)
-            } else {
-                px(20.)
-            })
-            .py_2()
-            .border_b_1()
-            .border_color(p.line)
-            .flex_shrink_0()
-            .gap_2()
-            .child(self.navigation(p, window, cx).relative().map(|s| {
-                if let Some(panel @ Panel::Pages) = &self.editors.panel {
-                    s.child(
-                        div()
-                            .absolute()
-                            .left_0()
-                            .top(relative(1.))
-                            .child(self.popover(panel, p, window, cx)),
-                    )
-                } else {
-                    s
-                }
-            }))
-            .when(sidebar_visible, |s| {
-                s.child(
-                    div()
-                        .id("page-title")
-                        .role(Role::Heading)
-                        .aria_label(self.page_label())
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_title()
-                        .min_w_0()
-                        .truncate()
-                        .child(self.page_label()),
-                )
-            })
-            .when(!matches!(self.page, Page::Settings | Page::Trash), |s| {
-                s.child(self.go_to_date_button(p, window, cx))
-            })
-            .when(self.demo, |s| {
-                s.child(
-                    div()
-                        .text_caption()
-                        .text_color(p.muted)
-                        .bg(p.wash)
-                        .px_2()
-                        .rounded_md()
-                        .child("Demo"),
-                )
-            })
-            .child(div().flex_1())
-            .child(div().relative().child(self.search_button(p, cx)).map(|s| {
-                if let Some(panel @ Panel::Search(None, _)) = &self.editors.panel {
-                    s.child(
-                        div()
-                            .absolute()
-                            .right_0()
-                            .top(relative(1.))
-                            .child(self.popover(panel, p, window, cx)),
-                    )
-                } else {
-                    s
-                }
-            }))
-            .child(self.undo_button(p, window, cx))
-            .child(self.new_button(window.viewport_size().width < px(540.), p, cx))
-    }
-
-    fn undo_button(&self, p: Palette, window: &Window, cx: &mut Context<Self>) -> Stateful<Div> {
-        div()
-            .id("undo")
-            .map(|el| {
-                if self.planner.can_undo() {
-                    ui::keyboard_control(el, p)
-                        .role(Role::Button)
-                        .aria_label("Undo history")
-                        .tooltip(planning::hint(shortcuts::UNDO_HINT))
-                        .cursor_pointer()
-                        .hover(move |s| s.bg(p.wash))
-                        .on_click(cx.listener(|this, _, w, cx| this.show_history(w, cx)))
-                } else {
-                    el.role(Role::Label)
-                        .aria_label("Undo unavailable")
-                        .aria_value("Undo unavailable")
-                        .tooltip(planning::hint("Nothing to undo"))
-                        .opacity(0.45)
-                }
-            })
-            .py_1()
-            .rounded_md()
-            .text_color(p.muted)
-            .px_2()
-            .flex()
-            .items_center()
-            .gap_1()
-            .child(icon("undo-2", p.muted))
-            .when(window.viewport_size().width >= px(620.), |s| {
-                s.child("Undo").when(self.planner.can_undo(), |s| {
-                    s.child(icon("chevron-down", p.muted).size(px(12.)))
-                })
-            })
-            .debug_selector(|| "undo-history".into())
-    }
-
-    // The sidebar and the current page, between the header and the footer.
+    // The sidebar and the current page, above the footer.
     fn main_area(
         &mut self,
         sidebar_visible: bool,
@@ -352,7 +238,7 @@ impl Board {
                 s.child(
                     img(self.sky.clone())
                         .w_full()
-                        .h(px(if workspace_size(window).height < px(610.) {
+                        .h(px(if workspace_size(window).height < px(566.) {
                             64.
                         } else {
                             100.
@@ -440,6 +326,13 @@ impl Board {
             )
     }
 
+    // Unsaved work under an open panel keeps presses from the controls behind it.
+    pub(super) fn holds_presses(&self, cx: &Context<Self>) -> bool {
+        self.details_changed(cx)
+            || (self.editors.full.is_none() && self.has_deadline_draft(cx))
+            || (self.editors.full.is_some() && self.editors.panel.is_some())
+    }
+
     // Everything drawn over the page, lowest first.
     fn with_overlays(
         &self,
@@ -464,12 +357,9 @@ impl Board {
             .when_some(self.editors.full.as_ref(), |s, (id, d)| {
                 s.child(self.document(self.item(*id), d, p, window, cx))
             })
-            .when(
-                self.details_changed(cx)
-                    || (self.editors.full.is_none() && self.has_deadline_draft(cx))
-                    || (self.editors.full.is_some() && self.editors.panel.is_some()),
-                |s| s.child(div().absolute().inset_0().occlude()),
-            )
+            .when(self.holds_presses(cx), |s| {
+                s.child(div().absolute().inset_0().occlude())
+            })
             .when_some(self.editors.inspector.as_ref(), |s, inspector| {
                 s.child(self.popover(inspector, p, window, cx))
                     .child(deferred(div().absolute().inset_0().occlude()).with_priority(2))
@@ -567,13 +457,17 @@ impl Board {
     fn render_page(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let p = Palette::new(theme::is_dark(window, cx)).with_ring(self.keyboard_ring);
         if self.problem_report.is_open() && self.drafts.review.is_none() {
-            return self.problem_report_page(window, p, cx);
+            let page = self.problem_report_page(p, cx);
+            // The one page of these that has the menu button.
+            return self.framed(page, true, p, window, cx);
         }
         if let Some(reason) = self.operations.recovery() {
-            return self.recovery_page(reason, p, cx);
+            let page = self.recovery_page(reason, p, cx);
+            return self.framed(page, false, p, window, cx);
         }
         if self.drafts.review.is_some() {
-            return self.draft_page(window, p, cx);
+            let page = self.draft_page(window, p, cx);
+            return self.framed(page, false, p, window, cx);
         }
         let day = self.prepare_view(window, cx);
         let draft_count = self.draft_count(cx);
@@ -584,11 +478,10 @@ impl Board {
         }
         let summary = self.footer_summary(day);
         let root = div();
-        #[cfg(any(target_os = "windows", target_os = "macos"))]
         let root = self.with_menu(root, window, cx);
         // Forget the last press before the control under a new one claims it.
         let (mouse, keyboard) = (self.editors.anchors.clone(), self.editors.anchors.clone());
-        let workspace = root
+        let root = root
             .track_focus(&self.focus)
             .capture_key_down(move |_, _, _| keyboard.forget_press())
             .child(
@@ -630,7 +523,13 @@ impl Board {
             .bg(p.paper)
             .text_color(p.ink)
             .text_body()
-            .child(self.header(sidebar_visible, p, window, cx))
+            .child(self.title_row(sidebar_visible, p, window, cx));
+        let workspace = div()
+            .relative()
+            .flex_1()
+            .min_h_0()
+            .flex()
+            .flex_col()
             .when(
                 !self.selection.ids.is_empty() && self.editors.panel.is_none(),
                 |s| s.child(self.batch_bar(p, cx)),
@@ -641,12 +540,33 @@ impl Board {
             )
             .child(self.main_area(sidebar_visible, width, p, window, cx))
             .child(self.status_footer(summary, draft_count, p, window, cx));
-        let workspace = self.with_overlays(workspace, day, p, window, cx);
+        let root = root.child(self.with_overlays(workspace, day, p, window, cx));
         #[cfg(windows_menu)]
-        let workspace = self
-            .with_windows_title(div().size_full().flex().flex_col(), p, window, cx)
-            .child(workspace.flex_1().min_h_0());
-        workspace
+        let root = root.children(self.windows_popup(p, window, cx));
+        root
+    }
+
+    // A page that stands alone, under a title row without the toolbar.
+    fn framed(
+        &self,
+        page: Div,
+        menus: bool,
+        p: Palette,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let root = div()
+            .size_full()
+            .flex()
+            .flex_col()
+            .bg(p.paper)
+            .text_color(p.ink)
+            .text_body()
+            .child(self.window_row(menus, p, window, cx))
+            .child(page.flex_1().min_h_0());
+        #[cfg(windows_menu)]
+        let root = root.children(menus.then(|| self.windows_popup(p, window, cx)).flatten());
+        root
     }
 }
 
@@ -886,9 +806,10 @@ fn new_task_and_context_menus_keep_the_toolbar_clear() {
     let panel = cx.debug_bounds("property-panel").unwrap();
     assert!(panel.top() > button.bottom() && panel.right() >= button.center().x);
     cx.simulate_keystrokes("escape");
-    for y in [52., 420.] {
+    let below_row = cx.update(|w, _| f32::from(workspace_top(w))) + 8.;
+    for y in [below_row, 420.] {
         board.update(cx, |b, cx| {
-            b.open(Panel::Menu(id), point(px(60.), title_height() + px(y)), cx)
+            b.open(Panel::Menu(id), point(px(60.), px(y)), cx)
         });
         draw(cx);
         let menu = cx.debug_bounds("property-panel").unwrap();

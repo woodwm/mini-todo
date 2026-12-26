@@ -228,12 +228,7 @@ impl Board {
         cx.notify();
     }
 
-    pub(super) fn problem_report_page(
-        &mut self,
-        w: &mut Window,
-        p: Palette,
-        cx: &mut Context<Self>,
-    ) -> Div {
+    pub(super) fn problem_report_page(&mut self, p: Palette, cx: &mut Context<Self>) -> Div {
         let Some(open) = &self.problem_report.open else {
             return div();
         };
@@ -271,7 +266,7 @@ impl Board {
             );
         let recording_hint = "Keeps up to 50 error codes, crash locations and times in this \
              profile’s folder. Turning it off deletes them.";
-        let page = div()
+        div()
             .track_focus(&open.focus)
             .on_key_down(cx.listener(Self::problem_report_keys))
             .size_full()
@@ -349,15 +344,7 @@ impl Board {
                         s.child(ui::readable(line, "report-message", message).role(Role::Status))
                     })
                     .child(actions),
-            );
-        // Without this the Windows title bar, and its window buttons, would be missing.
-        #[cfg(windows_menu)]
-        let page = self
-            .with_windows_title(div().size_full().flex().flex_col(), p, w, cx)
-            .child(page.flex_1().min_h_0());
-        #[cfg(not(windows_menu))]
-        let _ = w;
-        page
+            )
     }
 }
 

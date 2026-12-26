@@ -9,7 +9,7 @@ const FLAG_ICON: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 
 fn show_document_inspector(editor: &Editor, window: &Window) -> bool {
     editor
         .sidebar
-        .unwrap_or(window.viewport_size().width >= px(800.))
+        .unwrap_or(view_size(window).width >= px(800.))
 }
 
 impl Board {
@@ -723,30 +723,27 @@ impl Board {
         section.overflow_y_scrollbar()
     }
 
-    pub(in crate::board) fn document(
+    /// The full editor's controls, which take the toolbar's place in the title row:
+    /// Back, the name, and the buttons.
+    pub(in crate::board) fn document_bar(
         &self,
         item: &Item,
         d: &Editor,
         p: Palette,
         w: &Window,
         cx: &mut Context<Self>,
-    ) -> Stateful<Div> {
-        let narrow = w.viewport_size().width < px(800.);
+    ) -> (Stateful<Div>, Div, Div) {
+        let narrow = view_size(w).width < px(800.);
         let show = show_document_inspector(d, w);
         let id = item.id;
-        let bar = div()
+        let back = self
+            .action("← Back", p, cx, |b, w, cx| b.leave_document(false, w, cx))
+            .aria_label("Back")
+            .debug_selector(|| "document-back".into());
+        let name = div()
             .flex()
             .items_center()
             .gap_2()
-            .border_b_1()
-            .border_color(p.line)
-            .px_3()
-            .py_3()
-            .text_body()
-            .child(
-                self.action("← Back", p, cx, |b, w, cx| b.leave_document(false, w, cx))
-                    .aria_label("Back"),
-            )
             .child(
                 div()
                     .flex_1()
@@ -760,9 +757,17 @@ impl Board {
                     }),
             )
             .when_some(self.error.clone(), |s, message| {
-                let line = div().text_detail().text_color(p.accent);
+                let line = div()
+                    .min_w_0()
+                    .truncate()
+                    .text_detail()
+                    .text_color(p.accent);
                 s.child(ui::readable(line, "document-error", message))
-            })
+            });
+        let buttons = div()
+            .flex()
+            .items_center()
+            .gap_2()
             .child(self.action(
                 if show { "Hide details" } else { "Details" },
                 p,
@@ -789,6 +794,20 @@ impl Board {
                     Hang::Control,
                 ),
             );
+        (back, name, buttons)
+    }
+
+    pub(in crate::board) fn document(
+        &self,
+        item: &Item,
+        d: &Editor,
+        p: Palette,
+        w: &Window,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        let narrow = view_size(w).width < px(800.);
+        let show = show_document_inspector(d, w);
+        let id = item.id;
         let main = div()
             .flex_1()
             .min_w_0()
@@ -853,7 +872,6 @@ impl Board {
             .flex()
             .flex_col()
             .bg(p.paper)
-            .child(bar)
             .child(
                 div()
                     .relative()

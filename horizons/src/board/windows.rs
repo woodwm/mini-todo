@@ -1,11 +1,14 @@
+//! The menus of Windows and Linux, hidden behind a button in the top row.
+//!
 //! The menu leaves focus on the editor. Moving focus to a popup would commit
 //! inline notes on blur and make Undo act on the board instead of the selection.
 use super::*;
-use gpui_kit::component::TitleBar;
 
-const POPUP_WIDTH: f32 = 230.;
+const POPUP_WIDTH: f32 = 250.;
 const SUBMENU_WIDTH: f32 = 158.;
 const EDGE: f32 = 6.;
+const HEADING_WIDTH: Pixels = px(52.);
+pub(super) const BUTTON_WIDTH: Pixels = px(32.);
 
 const HEADINGS: [(&str, &str, &str); 4] = [
     ("File", "f", "windows-file"),
@@ -20,7 +23,6 @@ struct MenuColors {
     ink: Rgba,
     muted: Rgba,
     line: Rgba,
-    accent: Rgba,
     highlight: Rgba,
     highlighted_text: Rgba,
     disabled: Rgba,
@@ -37,7 +39,6 @@ impl MenuColors {
             ink: p.ink,
             muted: p.muted,
             line: p.line,
-            accent: p.accent,
             highlight: p.wash,
             highlighted_text: p.ink,
             disabled: Rgba { a: 0.45, ..p.ink },
@@ -80,7 +81,6 @@ impl MenuColors {
             ink,
             muted: ink,
             line: ink,
-            accent: ink,
             highlight: color(COLOR_HIGHLIGHT),
             highlighted_text: color(COLOR_HIGHLIGHTTEXT),
             disabled: color(COLOR_GRAYTEXT),
@@ -245,34 +245,103 @@ impl Board {
         cx.notify();
     }
 
-    pub(super) fn with_windows_title(
+    /// The button at the start of the top row. While a menu is open, the headings
+    /// cover the toolbar beside it.
+    pub(super) fn windows_menu_bar(
         &self,
-        root: Div,
         p: Palette,
         w: &Window,
         cx: &mut Context<Self>,
-    ) -> Div {
+    ) -> AnyElement {
         let p = MenuColors::new(p);
-        let width = w.viewport_size().width;
-        let padding = if cfg!(target_os = "macos") {
-            px(80.)
-        } else {
-            px(12.)
-        };
-        let compact = width < px(620.);
-        let button_width = if compact { px(45.) } else { px(52.) };
+        let open = self.windows_menu.is_some();
+        let button = div()
+            .id("windows-menu-button")
+            .debug_selector(|| "windows-menu-button".into())
+            .group("windows-menu-button")
+            .role(Role::Button)
+            .aria_label("Menu")
+            .aria_expanded(open)
+            .tooltip(planning::hint("Menu"))
+            .occlude()
+            .cursor_pointer()
+            .relative()
+            .w(BUTTON_WIDTH)
+            .h(px(28.))
+            .flex()
+            .items_center()
+            .justify_center()
+            .rounded_md()
+            .hover(|s| s.bg(p.highlight))
+            .child(
+                icon("menu", p.ink)
+                    .group_hover("windows-menu-button", |s| s.text_color(p.highlighted_text)),
+            )
+            .child(self.record_menu_bounds())
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|b, _, w, cx| {
+                    w.prevent_default();
+                    cx.stop_propagation();
+                    b.open_heading(0, false, w, cx);
+                }),
+            );
+        div()
+            .relative()
+            .flex_none()
+            .h(TITLE_ROW - px(2.))
+            .flex()
+            .items_center()
+            .child(button)
+            .when(open, |s| {
+                let strip = self
+                    .menu_headings(p, w, cx)
+                    .absolute()
+                    .top_0()
+                    .left_0()
+                    .h_full()
+                    .pr_1()
+                    .bg(p.paper)
+                    .border_r_1()
+                    .border_color(p.line)
+                    .child(self.record_menu_bounds());
+                s.child(deferred(strip).with_priority(10))
+            })
+            .into_any_element()
+    }
+
+    // Outside presses and the popup need to know where the menus were painted.
+    fn record_menu_bounds(&self) -> impl IntoElement {
+        let painted = self.menu_bounds.clone();
+        canvas(move |bounds, _, _| painted.set(bounds), |_, _, _, _| {})
+            .absolute()
+            .top_0()
+            .left_0()
+            .size_full()
+    }
+
+    fn menu_headings(&self, p: MenuColors, w: &Window, cx: &mut Context<Self>) -> Stateful<Div> {
         let show_keys = self.windows_menu.is_some() || w.modifiers().alt;
-        let headings = div()
+        div()
             .id("windows-menus")
             .role(Role::MenuBar)
-            // Leave non-client events unconsumed so the native caption can still drag.
-            .on_mouse_down_out(cx.listener(|b, e: &MouseDownEvent, _, cx| {
-                if e.position.y < title_height() && b.windows_menu.take().is_some() {
+            .flex()
+            .flex_none()
+            .items_center()
+            .occlude()
+            .text_detail()
+            .text_color(if w.is_window_active() { p.ink } else { p.muted })
+            // The workspace has its own surface for presses outside an open menu.
+            .on_mouse_down_out(cx.listener(|b, e: &MouseDownEvent, w, cx| {
+                if e.position.y < workspace_top(w) && b.windows_menu.take().is_some() {
                     cx.notify();
                 }
             }))
-            .flex()
-            .items_center()
+            // A press between headings must not move the window.
+            .on_mouse_down(MouseButton::Left, |_, w, cx| {
+                w.prevent_default();
+                cx.stop_propagation();
+            })
             .children(
                 HEADINGS
                     .into_iter()
@@ -288,7 +357,7 @@ impl Board {
                             .aria_expanded(open)
                             .occlude()
                             .cursor_pointer()
-                            .w(button_width)
+                            .w(HEADING_WIDTH)
                             .h(px(26.))
                             .flex()
                             .items_center()
@@ -328,45 +397,18 @@ impl Board {
                                 }
                             }))
                     }),
-            );
-        let title = TitleBar::new()
-            .bg(p.paper)
-            .border_color(p.line)
-            .text_color(if w.is_window_active() { p.ink } else { p.muted })
-            .text_detail()
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .child(icon(
-                        "layout-dashboard",
-                        if w.is_window_active() {
-                            p.accent
-                        } else {
-                            p.muted
-                        },
-                    ))
-                    .child(headings),
             )
-            .child(div().flex_1())
-            .when(width >= px(570.) + padding * 2., |bar| {
-                bar.child(
-                    div()
-                        .absolute()
-                        .left(width * 0.5 - px(85.) - padding)
-                        .w(px(170.))
-                        .text_center()
-                        .text_color(p.muted)
-                        .child(self.profile.window_title()),
-                )
-            });
-        let root = root
-            .on_modifiers_changed(cx.listener(|_, _, _, cx| cx.notify()))
-            .child(title);
-        let Some(state) = &self.windows_menu else {
-            return root;
-        };
+    }
+
+    /// The open menu, over the whole window below the top row.
+    pub(super) fn windows_popup(
+        &self,
+        p: Palette,
+        w: &Window,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        let p = MenuColors::new(p);
+        let state = self.windows_menu.as_ref()?;
         let menus = self.windows_menus(w, cx);
         let menu = &menus[state.heading];
         // Reserve the flyout width before hovering so the parent never moves
@@ -380,14 +422,15 @@ impl Board {
         } else {
             0.
         };
-        let left = (padding + px(24.) + button_width * state.heading as f32)
-            .min(width - px(POPUP_WIDTH + reserve + EDGE))
+        // The button and the headings it shows start at the same place.
+        let left = (self.menu_bounds.get().left() + HEADING_WIDTH * state.heading as f32)
+            .min(view_size(w).width - px(POPUP_WIDTH + reserve + EDGE))
             .max(px(0.));
         let popup = self.popup(menu, false, p, cx).left(left).top_0();
         let mut surface = div()
             .absolute()
             .inset_0()
-            .top(title_height())
+            .top(workspace_top(w))
             .occlude()
             .on_mouse_down(
                 MouseButton::Left,
@@ -414,16 +457,12 @@ impl Board {
                 })
                 .sum::<f32>();
             let top = px(y)
-                .min(
-                    w.viewport_size().height
-                        - title_height()
-                        - px(sub.items.len() as f32 * 28. + 14.),
-                )
+                .min(workspace_size(w).height - px(sub.items.len() as f32 * 28. + 14.))
                 .max(px(0.));
             let sub_left = left + px(POPUP_WIDTH);
             surface = surface.child(self.popup(sub, true, p, cx).left(sub_left).top(top));
         }
-        root.child(deferred(surface).with_priority(10))
+        Some(deferred(surface).with_priority(10).into_any_element())
     }
 
     fn popup(

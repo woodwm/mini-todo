@@ -284,7 +284,10 @@ impl Board {
                     self.action("＋ Column", p, cx, move |this, w, cx| {
                         this.edit_field(
                             Field::ColumnName(id, None),
-                            point(w.viewport_size().width - px(280.), px(95.)),
+                            point(
+                                margins(w).left + view_size(w).width - px(280.),
+                                workspace_top(w) + px(51.),
+                            ),
                             w,
                             cx,
                         )
@@ -297,7 +300,7 @@ impl Board {
             .child(self.view_switch(id, p, cx))
             .child(
                 self.action(
-                    if w.viewport_size().width < px(670.) {
+                    if view_size(w).width < px(670.) {
                         "•••"
                     } else {
                         "Board options ▾"
@@ -307,7 +310,10 @@ impl Board {
                     move |this, w, cx| {
                         this.open(
                             Panel::BoardMenu(id),
-                            point(w.viewport_size().width - px(90.), px(95.)),
+                            point(
+                                margins(w).left + view_size(w).width - px(90.),
+                                workspace_top(w) + px(51.),
+                            ),
                             cx,
                         )
                     },

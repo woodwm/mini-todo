@@ -15,7 +15,7 @@ impl Page {
 impl Board {
     /// The header control that moves every dated view.
     pub(super) fn go_to_date_button(&self, p: Palette, w: &Window, cx: &mut Context<Self>) -> Div {
-        let compact = w.viewport_size().width < px(580.);
+        let compact = title_row::room(w) < title_row::DATE_LABEL_FROM;
         div()
             .relative()
             .flex_shrink_0()

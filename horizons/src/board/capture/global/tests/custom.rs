@@ -424,7 +424,7 @@ fn windows_menu_keys_wait_and_opening_the_menu_ends_recording() {
             .read_with(&h.app, |b, _| assert!(b.windows_menu.is_none(), "{keys}"));
         assert!(h.recording(), "{keys}");
     }
-    h.click("windows-file");
+    h.click("windows-menu-button");
     assert!(!h.recording());
     h.board
         .read_with(&h.app, |b, _| assert!(b.windows_menu.is_some()));

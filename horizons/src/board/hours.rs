@@ -167,9 +167,9 @@ pub(super) struct Timeline {
 }
 
 fn preview_rows(height: f32) -> usize {
-    // Reserve the toolbar, footer, date and calendar controls. Share the
-    // remaining space with the timeline, budgeting 34 px per simple task.
-    ((((height - 200.) * 0.48 - 44.) / 34.) as usize).clamp(1, 4)
+    // Reserve the footer, date and calendar controls. Share the remaining
+    // space with the timeline, budgeting 34 px per simple task.
+    ((((height - 156.) * 0.48 - 44.) / 34.) as usize).clamp(1, 4)
 }
 
 fn regular_day(day: NaiveDate) -> bool {
@@ -899,7 +899,7 @@ impl Board {
         let width = content_width(w, self.sidebar);
         let compact = width < 720.;
         let fit = !self.timeline.detail;
-        let short_fit = fit && workspace_size(w).height < px(520.);
+        let short_fit = fit && workspace_size(w).height < px(476.);
         let inline_list = compact;
         let timeline_width =
             width - 24. - TIME_RULER_WIDTH - if inline_list { 0. } else { 240. + 12. };
@@ -1166,10 +1166,10 @@ impl Board {
 
 #[core::prelude::v1::test]
 fn compact_day_budgets_rows_for_the_timeline() {
-    assert_eq!(preview_rows(400.), 1);
-    assert_eq!(preview_rows(440.), 2);
-    assert_eq!(preview_rows(680.), 4);
-    assert_eq!(preview_rows(1080.), 4);
+    assert_eq!(preview_rows(356.), 1);
+    assert_eq!(preview_rows(396.), 2);
+    assert_eq!(preview_rows(636.), 4);
+    assert_eq!(preview_rows(1036.), 4);
 }
 
 #[cfg(all(test, debug_assertions, target_os = "macos", feature = "preview"))]

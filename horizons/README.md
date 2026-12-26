@@ -18,6 +18,10 @@ The demo keeps its own data and loads samples only on first launch. To use your 
 
 On macOS, the databases are `Demo/data.db` and `Personal/data.db` under `~/Library/Application Support/Bearing/`. On any platform, use **Settings → Open folder** to find the current profile.
 
+## The window
+
+One row at the top holds the toolbar and the window buttons. On Windows and Linux, a button at its start opens the menus. Drag the window by the row’s empty space, or double-click there to maximize it. On Linux, if your desktop draws its own title bar, such as X11 without a compositor, the row holds only the toolbar.
+
 ## Find a guide
 
 | Task | Guide |

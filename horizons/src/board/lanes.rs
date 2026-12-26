@@ -6,11 +6,11 @@ const LANE_WIDTH: f32 = 200.;
 pub(super) const SIDEBAR_MIN: f32 = SIDEBAR_WIDTH + LANE_WIDTH * Horizon::BOARD.len() as f32;
 
 pub(super) fn sidebar_visible(w: &Window, sidebar: bool) -> bool {
-    sidebar && w.viewport_size().width >= px(SIDEBAR_MIN)
+    sidebar && view_size(w).width >= px(SIDEBAR_MIN)
 }
 
 pub(super) fn content_width(w: &Window, sidebar: bool) -> f32 {
-    f32::from(w.viewport_size().width)
+    f32::from(view_size(w).width)
         - if sidebar_visible(w, sidebar) {
             SIDEBAR_WIDTH
         } else {

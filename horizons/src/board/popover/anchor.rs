@@ -132,10 +132,12 @@ pub(super) fn hang(
     deferred(
         canvas(
             move |row, window, cx| {
-                let viewport = window.viewport_size();
-                let top_limit = title_height() + top;
-                let bottom_limit = viewport.height - bottom;
-                let right_limit = viewport.width - px(10.);
+                let viewport = view_size(window);
+                let margin = margins(window);
+                let left_limit = margin.left + px(10.);
+                let top_limit = workspace_top(window) + top;
+                let bottom_limit = margin.top + viewport.height - bottom;
+                let right_limit = margin.left + viewport.width - px(10.);
                 let full = bottom_limit - top_limit;
 
                 // This runs after the page is laid out, so the bounds are this frame's.
@@ -154,12 +156,12 @@ pub(super) fn hang(
                 let room_below = bottom_limit - below;
                 let room_above = above - top_limit;
                 let area = source.as_ref().is_some_and(|s| s.hang == Hang::Area);
-                let beside = docked.map(|x| x.max(px(10.))).or_else(|| {
+                let beside = docked.map(|x| x.max(left_limit)).or_else(|| {
                     let after = target.right() + gap;
                     let before = target.left() - gap - px(width);
                     (area && after + px(width) <= right_limit)
                         .then_some(after)
-                        .or_else(|| (area && before >= px(10.)).then_some(before))
+                        .or_else(|| (area && before >= left_limit).then_some(before))
                 });
 
                 let kept = source
@@ -227,11 +229,12 @@ pub(super) fn hang(
                     current.side = Some((viewport, side));
                 }
 
-                let clamp_left =
-                    |left: Pixels| left.clamp(px(10.), (right_limit - size.width).max(px(10.)));
+                let clamp_left = |left: Pixels| {
+                    left.clamp(left_limit, (right_limit - size.width).max(left_limit))
+                };
                 // Controls align left, or right where that would pass the window's edge.
                 let flip = target.left() + size.width > right_limit
-                    && target.right() - size.width >= px(10.);
+                    && target.right() - size.width >= left_limit;
                 let aligned = if source.is_none() || flip {
                     target.right() - size.width
                 } else {

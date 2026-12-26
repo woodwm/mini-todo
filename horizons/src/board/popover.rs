@@ -70,10 +70,12 @@ impl Board {
         let p = p.with_ring(p.ring || self.editors.confirmation.is_some());
         let anchoring = panel.anchoring();
         let details = anchoring == Anchoring::Details;
-        let max_width = (f32::from(window.viewport_size().width) - 28.).min(780.);
+        let max_width = (f32::from(view_size(window).width) - 28.).min(780.);
+        // The right edge of what is visible, in window coordinates.
+        let right = margins(window).left + view_size(window).width;
         let width = panel.width(self.details_width, max_width);
-        // Leave the toolbar and a bottom gutter clear even after snapping a tall menu.
-        let top = px(52.);
+        // Leave a gap below the top row and at the bottom, even after snapping a tall menu.
+        let top = px(8.);
         // A panel with a typed date keeps clear of the date help below it.
         let typing = match panel {
             Panel::When(..) => true,
@@ -88,25 +90,24 @@ impl Board {
         }
         if anchoring == Anchoring::Opener && self.editors.anchors.is_anchored() {
             // Keep the task visible beside the panel.
-            let docked = self.editors.inspector.is_some().then(|| {
-                window.viewport_size().width - px(self.details_width.min(max_width) + width + 20.)
-            });
+            let docked = self
+                .editors
+                .inspector
+                .is_some()
+                .then(|| right - px(self.details_width.min(max_width) + width + 20.));
             let anchors = self.editors.anchors.clone();
             let from = anchor::From::Pressed { anchors, docked };
             return anchor::hang(content, width, top, bottom, from);
         }
         let at = if details {
-            // Leave the toolbar and footer accessible even with a long note.
-            let top = px(60.);
+            // Leave the page header and footer accessible even with a long note.
+            let top = px(16.);
             let bottom = px(48.);
             content = content
                 .h((workspace_size(window).height - top - bottom).max(px(1.)))
                 .relative()
                 .child(self.resize_handle(max_width, p, cx));
-            point(
-                window.viewport_size().width - px(width + 10.),
-                title_height() + top,
-            )
+            point(right - px(width + 10.), workspace_top(window) + top)
         } else {
             self.popover_position(anchoring, width, max_width, top, window)
         };
@@ -114,20 +115,21 @@ impl Board {
             Anchoring::LaneHeader | Anchoring::DateButton => {
                 anchored().offset(point(px(0.), px(6.)))
             }
-            Anchoring::ToolbarButton => anchored().offset(point(px(0.), px(14.))),
+            // Far enough below a button to clear the top row.
+            Anchoring::ToolbarButton => anchored().offset(point(px(0.), px(16.))),
             Anchoring::SearchButton => anchored()
                 .anchor(Anchor::TopRight)
-                .offset(point(px(0.), px(14.))),
-            Anchoring::ToolbarCorner => anchored().anchor(Anchor::TopRight).position(point(
-                window.viewport_size().width - px(14.),
-                title_height() + top,
-            )),
+                .offset(point(px(0.), px(16.))),
+            Anchoring::ToolbarCorner => anchored()
+                .anchor(Anchor::TopRight)
+                .position(point(right - px(14.), workspace_top(window) + top)),
             Anchoring::Center | Anchoring::Opener | Anchoring::Details => anchored().position(at),
         };
         deferred(
             anchor
+                // GPUI adds the Linux shadow margin to these itself.
                 .snap_to_window_with_margin(Edges {
-                    top: title_height() + top,
+                    top: TITLE_ROW + top,
                     bottom,
                     ..Edges::all(px(10.))
                 })
@@ -206,13 +208,13 @@ impl Board {
         let underneath = details && self.editors.inspector.is_some();
         let height = workspace_size(window).height;
         let reserve = if anchoring == Anchoring::LaneHeader {
-            // Allow for the toolbar, the board banner or lane tabs, and the lane header.
+            // Allow for the board banner or lane tabs, and the lane header.
             if visible_lanes(content_width(window, self.sidebar)) < Horizon::BOARD.len() {
-                px(200.)
-            } else if height < px(610.) {
-                px(236.)
+                px(156.)
+            } else if height < px(566.) {
+                px(192.)
             } else {
-                px(272.)
+                px(228.)
             }
         } else {
             top + px(12.)
@@ -297,10 +299,12 @@ impl Board {
         top: Pixels,
         window: &Window,
     ) -> Point<Pixels> {
+        let left = margins(window).left;
+        let right = left + view_size(window).width;
         let mut at = if anchoring == Anchoring::Center {
             point(
-                window.viewport_size().width / 2. - px(170.),
-                title_height() + workspace_size(window).height / 2. - px(60.),
+                left + view_size(window).width / 2. - px(170.),
+                workspace_top(window) + workspace_size(window).height / 2. - px(60.),
             )
         } else {
             self.position
@@ -308,14 +312,13 @@ impl Board {
         if self.editors.inspector.is_some() {
             // Keep the task visible beside the picker. On compact windows
             // the anchored element clamps to the available viewport.
-            at.x =
-                window.viewport_size().width - px(self.details_width.min(max_width) + width + 20.);
-        } else if at.x + px(width + 20.) > window.viewport_size().width {
+            at.x = right - px(self.details_width.min(max_width) + width + 20.);
+        } else if at.x + px(width + 20.) > right {
             at.x -= px(width + 10.);
         } else {
             at.x += px(10.);
         }
-        at.y = (at.y - px(20.)).max(title_height() + top);
+        at.y = (at.y - px(20.)).max(workspace_top(window) + top);
         at
     }
 
@@ -333,9 +336,9 @@ impl Board {
             .on_drag(ResizeDetails, |_, _, _, cx| cx.new(|_| ResizeDetails))
             .on_drag_move::<ResizeDetails>(cx.listener(
                 move |b, event: &DragMoveEvent<ResizeDetails>, window, cx| {
-                    b.details_width =
-                        (f32::from(window.viewport_size().width - event.event.position.x) - 10.)
-                            .clamp(380., max_width.max(380.));
+                    let right = margins(window).left + view_size(window).width;
+                    b.details_width = (f32::from(right - event.event.position.x) - 10.)
+                        .clamp(380., max_width.max(380.));
                     cx.notify();
                 },
             ))

@@ -239,7 +239,7 @@ impl Board {
                     .flex_col()
                     .flex_1()
                     .min_h_0()
-                    .pt(if workspace_size(w).height > px(550.) {
+                    .pt(if workspace_size(w).height > px(506.) {
                         px(24.)
                     } else {
                         px(12.)

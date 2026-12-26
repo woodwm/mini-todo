@@ -5,7 +5,6 @@ mod keys;
 pub(super) mod sidebar;
 use sidebar::{Item, SidebarView, Stops};
 
-#[cfg(any(target_os = "windows", target_os = "macos"))]
 impl Page {
     pub(super) fn can_go_to_today(self) -> bool {
         matches!(self, Self::Horizons | Self::CalendarGrid | Self::Day) || self.is_planner()
@@ -38,7 +37,6 @@ impl Board {
         cx.notify()
     }
 
-    #[cfg(any(target_os = "windows", target_os = "macos"))]
     pub(super) fn go_to_today(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         if self.busy() || !self.page.can_go_to_today() {
             return;
@@ -120,18 +118,18 @@ impl Board {
     }
 
     pub(super) fn navigation(&self, p: Palette, w: &Window, cx: &mut Context<Self>) -> Div {
-        let wide = w.viewport_size().width >= px(SIDEBAR_MIN);
+        let wide = view_size(w).width >= px(SIDEBAR_MIN);
         div()
             .flex()
+            .min_w_0()
             .items_center()
             .gap_1()
-            .when(w.viewport_size().width < px(580.), |s| {
-                s.text_detail().gap_0()
-            })
+            .when(view_size(w).width < px(580.), |s| s.text_detail().gap_0())
             .when(wide, |s| {
                 s.child(
                     div()
                         .id("toggle")
+                        .debug_selector(|| "header-toggle".into())
                         .role(Role::Button)
                         .map(|el| ui::keyboard_control(el, p))
                         .aria_label("Toggle sidebar")
@@ -166,6 +164,7 @@ impl Board {
                 s.child(
                     div()
                         .id("pages")
+                        .debug_selector(|| "header-pages".into())
                         .min_w_0()
                         .max_w(px(160.))
                         .truncate()
@@ -273,9 +272,15 @@ impl Board {
             .on_click(cx.listener(|this, _, w, cx| this.start_task(w, cx)))
     }
 
-    pub(super) fn search_button(&self, p: Palette, cx: &mut Context<Self>) -> Stateful<Div> {
+    pub(super) fn search_button(
+        &self,
+        compact: bool,
+        p: Palette,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
         div()
             .id("find")
+            .debug_selector(|| "header-search".into())
             .role(Role::Button)
             .map(|el| ui::keyboard_control(el, p))
             .aria_label("Search")
@@ -290,7 +295,7 @@ impl Board {
             .items_center()
             .gap_2()
             .child(icon("search", p.muted))
-            .child("Search")
+            .when(!compact, |s| s.child("Search"))
             .on_click(
                 cx.listener(|this, e: &ClickEvent, w, cx| this.search(None, e.position(), w, cx)),
             )
@@ -368,7 +373,7 @@ impl Board {
             })
     }
 
-    // Linux has no menu bar, so the sidebar and view switcher offer Quick Capture.
+    // macOS offers Quick Capture in the menu bar, which is always in view.
     #[cfg(any(windows_menu, not(target_os = "macos")))]
     fn capture_link(
         &self,

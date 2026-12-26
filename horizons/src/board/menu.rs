@@ -64,7 +64,7 @@ pub(super) fn install(cx: &mut App) {
         KeyBinding::new(key!("4"), Calendar, board),
         KeyBinding::new(key!("5"), Completed, board),
         KeyBinding::new(key!("t"), GoToToday, board),
-        // Input fields own their own undo/redo, including Ctrl+Y on Windows.
+        // Input fields own their own undo/redo, including Ctrl+Y outside macOS.
         KeyBinding::new(key!("z"), input::Undo, Some("HorizonsBoard && !Input")),
     ]);
 }
@@ -270,7 +270,7 @@ impl Board {
     }
 
     pub(super) fn with_menu(&mut self, root: Div, w: &Window, cx: &mut Context<Self>) -> Div {
-        let wide = w.viewport_size().width >= px(SIDEBAR_MIN);
+        let wide = view_size(w).width >= px(SIDEBAR_MIN);
         #[cfg(target_os = "macos")]
         {
             let state = self.current_menu_state(w);
@@ -281,6 +281,9 @@ impl Board {
             }
         }
         let root = root.on_action(cx.listener(|b, _: &About, w, cx| b.show_about(w, cx)));
+        // Holding Alt underlines the menu headings. GPUI only reports it on the focus path.
+        #[cfg(windows_menu)]
+        let root = root.on_modifiers_changed(cx.listener(|_, _, _, cx| cx.notify()));
         // GPUI uses listeners on the focus path for native menu validation.
         if self.busy()
             || self.editors.panel.is_some()
@@ -420,10 +423,7 @@ fn windows_layout_respects_action_availability_and_calendar_selection() {
     }));
 }
 
-#[cfg(all(
-    test,
-    any(target_os = "windows", all(target_os = "macos", feature = "preview"))
-))]
+#[cfg(all(test, any(not(target_os = "macos"), feature = "preview")))]
 #[core::prelude::v1::test]
 fn menu_and_shortcuts_preserve_drafts_and_respect_editor_focus() {
     let dir = tempfile::tempdir().unwrap();
@@ -435,10 +435,10 @@ fn menu_and_shortcuts_preserve_drafts_and_respect_editor_focus() {
     let draw = |cx: &mut VisualTestContext| cx.update(|w, cx| w.draw(cx).clear(cx));
     draw(cx);
     let press = |cx: &mut VisualTestContext, suffix: &str| {
-        let modifier = if cfg!(target_os = "windows") {
-            "ctrl"
-        } else {
+        let modifier = if cfg!(target_os = "macos") {
             "cmd"
+        } else {
+            "ctrl"
         };
         cx.simulate_keystrokes(&format!("{modifier}-{suffix}"));
     };

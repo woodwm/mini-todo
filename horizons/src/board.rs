@@ -30,7 +30,6 @@ mod edge_scroll;
 mod kanban;
 mod lanes;
 use lanes::{SIDEBAR_MIN, SIDEBAR_WIDTH, content_width, sidebar_visible, visible_lanes};
-#[cfg(any(target_os = "windows", target_os = "macos"))]
 mod menu;
 mod months;
 mod navigation;
@@ -38,7 +37,10 @@ mod page;
 use page::Page;
 mod palette;
 use palette::{Palette, landscape};
+mod frame;
+use frame::{TITLE_ROW, margins, view_size, workspace_size, workspace_top};
 mod templates;
+mod title_row;
 mod type_scale;
 pub(crate) use templates::seed_board_demo;
 use type_scale::{DISPLAY, HEADING, TypeScale};
@@ -49,20 +51,6 @@ mod weeks;
 mod windows;
 #[cfg(all(test, windows_menu))]
 mod windows_tests;
-
-fn title_height() -> Pixels {
-    if cfg!(windows_menu) {
-        gpui_kit::component::TITLE_BAR_HEIGHT
-    } else {
-        px(0.)
-    }
-}
-
-fn workspace_size(w: &Window) -> Size<Pixels> {
-    let mut size = w.viewport_size();
-    size.height -= title_height();
-    size
-}
 
 fn icon(name: &'static str, color: Rgba) -> Svg {
     svg()
@@ -181,8 +169,6 @@ pub struct Board {
     drafts: drafts::CaptureDrafts,
     timeline: hours::Timeline,
     day_attention_expanded: bool,
-    #[cfg(windows_menu)]
-    profile: launch::Profile,
     demo: bool,
     sky: Arc<RenderImage>,
     move_notice: Option<(i64, Task<()>)>,
@@ -197,6 +183,9 @@ pub struct Board {
     menu_state: Option<menu::MenuState>,
     #[cfg(windows_menu)]
     windows_menu: Option<windows::OpenMenu>,
+    /// Where the menu button, or the open menu headings, were last painted.
+    #[cfg(windows_menu)]
+    menu_bounds: std::rc::Rc<std::cell::Cell<Bounds<Pixels>>>,
     sidebar: bool,
     sidebar_nav: navigation::sidebar::State,
     calendar_expanded: bool,
@@ -224,10 +213,14 @@ impl Board {
     // Outside-click handlers run before a menu button can prevent focus changes.
     fn menu_click(&self, event: &MouseDownEvent) -> bool {
         #[cfg(windows_menu)]
-        if self.windows_menu.is_some() {
-            return true;
+        {
+            self.windows_menu.is_some() || self.menu_bounds.get().contains(&event.position)
         }
-        event.position.y >= px(0.) && event.position.y < title_height()
+        #[cfg(not(windows_menu))]
+        {
+            let _ = event;
+            false
+        }
     }
 
     #[cfg(all(test, any(windows_menu, all(target_os = "macos", feature = "preview"))))]
@@ -253,7 +246,6 @@ impl Board {
     ) -> Self {
         let demo = launch.profile != launch::Profile::Personal;
         // Horizons owns one board per application, including in the test harness.
-        #[cfg(any(target_os = "windows", target_os = "macos"))]
         menu::install(cx);
         #[cfg(windows_menu)]
         windows::install(window, cx);
@@ -337,6 +329,8 @@ impl Board {
             menu_state: None,
             #[cfg(windows_menu)]
             windows_menu: None,
+            #[cfg(windows_menu)]
+            menu_bounds: Default::default(),
             sidebar: true,
             sidebar_nav: Default::default(),
             selected: now,
@@ -354,8 +348,6 @@ impl Board {
             deadline_apply: cx.focus_handle(),
             history_scroll: ScrollHandle::new(),
             demo,
-            #[cfg(windows_menu)]
-            profile: launch.profile,
             sky: landscape(),
             move_notice: None,
             announcer: Default::default(),
