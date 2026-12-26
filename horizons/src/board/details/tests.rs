@@ -86,12 +86,15 @@ fn full_editor_autosaves_and_returns_to_original_view() {
     .unwrap();
     app.run_until_parked();
     win.update(&mut app, |b, w, cx| {
-        assert!(matches!(b.editors.panel, Some(Panel::When(..))));
+        assert!(matches!(b.editors.panel(), Some(Panel::When(..))));
         assert_eq!(b.item(id).title, "Title before schedule");
-        b.editors.panel = None;
+        b.editors.close_panel();
         b.prepare_details(w, cx);
         b.leave_document(true, w, cx);
-        assert!(matches!(b.editors.panel, Some(Panel::Inspect(_, Some(_)))));
+        assert!(matches!(
+            b.editors.panel(),
+            Some(Panel::Inspect(_, Some(_)))
+        ));
         assert_eq!(b.item(id).notes, "Final draft");
         assert_eq!(b.planner.labels().len(), 1);
         b.expand_document(w, cx);
@@ -354,19 +357,19 @@ fn compact_editor_autosaves_and_guards_empty_titles() {
             .title
             .update(cx, |field, cx| field.set_value("", w, cx));
         b.save_details(cx);
-        assert!(b.editors.panel.is_some());
+        assert!(b.editors.panel().is_some());
         assert!(b.error.is_some());
         b.active_editor()
             .unwrap()
             .title
             .update(cx, |field, cx| field.set_value("Finished", w, cx));
         b.save_details(cx);
-        assert!(b.busy() && b.editors.panel.is_some());
+        assert!(b.busy() && b.editors.panel().is_some());
     })
     .unwrap();
     app.run_until_parked();
     win.update(&mut app, |b, _, _| {
-        assert!(!b.busy() && b.editors.panel.is_none());
+        assert!(!b.busy() && b.editors.panel().is_none());
     })
     .unwrap();
     assert_eq!(db.load().unwrap()[0].title, "Finished");
@@ -388,7 +391,7 @@ fn task_without_board_keeps_edits_and_independent_deadline() {
     let inbox = Placement::new(Horizon::Inbox, today);
     win.update(&mut app, |b, w, cx| {
         b.add_at(inbox, at, w, cx);
-        let Some(Panel::Task(task)) = &b.editors.panel else {
+        let Some(Panel::Task(task)) = b.editors.panel() else {
             panic!()
         };
         task.title.update(cx, |f, cx| f.set_value("Draft", w, cx));
@@ -411,7 +414,7 @@ fn task_without_board_keeps_edits_and_independent_deadline() {
     .unwrap();
     app.run_until_parked();
     win.update(&mut app, |b, w, cx| {
-        let Some(Panel::Field(_, input)) = &b.editors.panel else {
+        let Some(Panel::Field(_, input)) = b.editors.panel() else {
             panic!()
         };
         input.update(cx, |f, cx| f.set_value(today.to_string(), w, cx));
@@ -424,17 +427,20 @@ fn task_without_board_keeps_edits_and_independent_deadline() {
         let id = b.planner.items()[0].id;
         let title = b.active_editor().unwrap().title.clone();
         b.open_when(id, at, w, cx);
-        assert!(b.editors.inspector.is_some());
+        assert!(b.editors.inspector().is_some());
         assert_eq!(title.read(cx).value().as_ref(), "Final title");
     })
     .unwrap();
     app.update_window(win.into(), |_, w, cx| w.draw(cx).clear(cx))
         .unwrap();
     win.update(&mut app, |b, w, cx| {
-        b.editors.panel = None;
+        b.editors.close_panel();
         b.prepare_details(w, cx);
-        assert!(matches!(b.editors.panel, Some(Panel::Inspect(_, Some(_)))));
-        assert!(b.editors.inspector.is_none());
+        assert!(matches!(
+            b.editors.panel(),
+            Some(Panel::Inspect(_, Some(_)))
+        ));
+        assert!(b.editors.inspector().is_none());
     })
     .unwrap();
     let saved = db.load().unwrap();
@@ -501,12 +507,12 @@ fn closing_during_autosave_keeps_latest_text_and_one_undo() {
         b.start_autosave(cx);
         title.update(cx, |f, cx| f.set_value("Latest", w, cx));
         b.save_details(cx);
-        assert!(b.busy() && b.editors.panel.is_some());
+        assert!(b.busy() && b.editors.panel().is_some());
     })
     .unwrap();
     app.run_until_parked();
     win.update(&mut app, |b, _, _| {
-        assert!(!b.busy() && b.editors.panel.is_none());
+        assert!(!b.busy() && b.editors.panel().is_none());
     })
     .unwrap();
     app.run_until_parked();
@@ -599,7 +605,7 @@ fn deadline_can_be_typed_in_details_or_picked_from_the_calendar() {
     cx.simulate_keystrokes("tab");
     draw(cx);
     cx.update(|w, cx| {
-        let Some(Panel::Field(Field::Deadline(_), field)) = &board.read(cx).editors.panel else {
+        let Some(Panel::Field(Field::Deadline(_), field)) = board.read(cx).editors.panel() else {
             panic!("deadline calendar closed while tabbing");
         };
         assert!(field.focus_handle(cx).contains_focused(w, cx));
@@ -700,7 +706,7 @@ fn unapplied_deadline_protects_close_and_back() {
     assert!(cx.has_pending_prompt());
     cx.simulate_prompt_answer("Apply and close");
     draw(cx);
-    cx.update(|_, cx| assert!(board.read(cx).editors.panel.is_none()));
+    cx.update(|_, cx| assert!(board.read(cx).editors.panel().is_none()));
     assert_eq!(deadline(), Some(saved));
 
     cx.update(|w, cx| {
@@ -946,7 +952,7 @@ fn closing_inspector_cancels_picker_and_flushes_only_text() {
         b.prepare_details(w, cx);
         let title = b.active_editor().unwrap().title.clone();
         b.edit_field(Field::Deadline(id), at, w, cx);
-        let Some(Panel::Field(_, date)) = &b.editors.panel else {
+        let Some(Panel::Field(_, date)) = b.editors.panel() else {
             panic!()
         };
         date.update(cx, |f, cx| f.set_value(today.to_string(), w, cx));
@@ -956,7 +962,7 @@ fn closing_inspector_cancels_picker_and_flushes_only_text() {
     .unwrap();
     app.run_until_parked();
     win.update(&mut app, |b, _, cx| {
-        assert!(b.editors.inspector.is_none() && b.editors.panel.is_none());
+        assert!(b.editors.inspector().is_none() && b.editors.panel().is_none());
         assert_eq!(b.item(id).deadline, deadline);
         assert_eq!(b.item(id).title, "Saved text");
         assert_eq!(b.selection.ids, vec![id]);
@@ -1007,7 +1013,7 @@ fn inspector_discard_keeps_saved_title_and_delete_reveals_neighbor() {
             .update(cx, |f, cx| f.set_value("", w, cx));
         b.close_details(w, cx);
         assert!(b.error.is_some());
-        assert!(b.editors.panel.is_some());
+        assert!(b.editors.panel().is_some());
         b.dismiss_details(cx);
         assert_eq!(b.item(first).title, "Saved title");
         assert_eq!(b.planner.labels().len(), 1);
@@ -1103,7 +1109,7 @@ fn task_detail_icons_edit_tags_and_open_the_subtask_form() {
         cx.simulate_click(subtask.center(), Modifiers::default());
         draw(cx);
         cx.update(|_, cx| {
-            let Some(Panel::Task(task)) = &board.read(cx).editors.panel else {
+            let Some(Panel::Task(task)) = board.read(cx).editors.panel() else {
                 panic!("subtask editor did not open");
             };
             assert_eq!(task.parent, Some(id));
@@ -1171,7 +1177,7 @@ fn compact_task_footer_stays_visible_and_children_survive_pending_edits() {
     cx.simulate_click(add.center(), Modifiers::default());
     draw(cx);
     cx.update(|_, cx| {
-        assert!(matches!(&board.read(cx).editors.panel, Some(Panel::Task(task)) if task.parent == Some(id)));
+        assert!(matches!(board.read(cx).editors.panel(), Some(Panel::Task(task)) if task.parent == Some(id)));
     });
     assert_eq!(
         db.load()
@@ -1240,7 +1246,7 @@ fn compact_deadline_draft_survives_subtask_creation_and_link_navigation() {
 
     click(cx, "add-child-button");
     cx.update(|w, cx| {
-        let Some(Panel::Task(task)) = &board.read(cx).editors.panel else {
+        let Some(Panel::Task(task)) = board.read(cx).editors.panel() else {
             panic!("expected the subtask form");
         };
         assert_eq!(task.parent, Some(id));
@@ -1270,7 +1276,7 @@ fn compact_deadline_draft_survives_subtask_creation_and_link_navigation() {
     draw(cx);
     cx.update(|_, cx| {
         let b = board.read(cx);
-        assert!(matches!(b.editors.panel, Some(Panel::Inspect(open, _)) if open == child));
+        assert!(matches!(b.editors.panel(), Some(Panel::Inspect(open, _)) if *open == child));
         assert_eq!(b.item(id).deadline, Some(due));
     });
 }
@@ -1327,7 +1333,7 @@ fn compact_title_actions_toggle_state_and_delete_after_confirmation() {
     board.update(cx, |b, _| {
         assert!(b.item(id).priority);
         assert!(b.item(id).done);
-        assert!(matches!(b.editors.panel, Some(Panel::Inspect(open, _)) if open == id));
+        assert!(matches!(b.editors.panel(), Some(Panel::Inspect(open, _)) if *open == id));
     });
     click(cx, "details-completion");
     board.update(cx, |b, _| assert!(!b.item(id).done));
@@ -1346,7 +1352,7 @@ fn compact_title_actions_toggle_state_and_delete_after_confirmation() {
     let trigger = cx.debug_bounds("detail-actions").unwrap();
     assert!(menu.top() >= trigger.bottom());
     board.update(cx, |b, _| {
-        assert!(matches!(b.editors.panel, Some(Panel::InspectMenu(open, _)) if open == id));
+        assert!(matches!(b.editors.panel(), Some(Panel::InspectMenu(open, _)) if *open == id));
         assert!(b.planner.item(id).is_some());
     });
     click(cx, "details-delete-menu-item");
@@ -1354,7 +1360,7 @@ fn compact_title_actions_toggle_state_and_delete_after_confirmation() {
     cx.simulate_keystrokes("escape");
     draw(cx);
     board.update(cx, |b, cx| {
-        assert!(matches!(b.editors.panel, Some(Panel::Inspect(open, _)) if open == id));
+        assert!(matches!(b.editors.panel(), Some(Panel::Inspect(open, _)) if *open == id));
         assert_eq!(
             b.active_editor()
                 .unwrap()
@@ -1368,7 +1374,7 @@ fn compact_title_actions_toggle_state_and_delete_after_confirmation() {
 
     click(cx, "detail-actions");
     cx.update(|w, cx| {
-        let Some(Panel::InspectMenu(_, focus)) = &board.read(cx).editors.panel else {
+        let Some(Panel::InspectMenu(_, focus)) = board.read(cx).editors.panel() else {
             panic!("expected the task actions menu");
         };
         assert!(focus.is_focused(w));
@@ -1384,7 +1390,7 @@ fn compact_title_actions_toggle_state_and_delete_after_confirmation() {
     press_enter(cx);
     board.update(cx, |b, _| {
         assert!(b.planner.items().iter().all(|item| item.id != id));
-        assert!(b.editors.inspector.is_none() && b.editors.panel.is_none());
+        assert!(b.editors.inspector().is_none() && b.editors.panel().is_none());
     });
     assert!(db.load().unwrap().iter().all(|item| item.id != id));
 }

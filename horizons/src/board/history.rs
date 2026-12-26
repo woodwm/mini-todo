@@ -13,7 +13,7 @@ pub(super) fn change_time(at: chrono::NaiveDateTime, today: NaiveDate) -> String
 impl Board {
     pub(super) fn show_history(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         if self.busy()
-            || self.editors.panel.is_some()
+            || self.editors.panel().is_some()
             || self.editors.full.is_some()
             || !self.planner.can_undo()
             || !self.flush_before(cx, Self::show_history)
@@ -27,7 +27,7 @@ impl Board {
 
     pub(super) fn confirm_history(&mut self, cx: &mut Context<Self>) {
         if !self.busy()
-            && let Some(Panel::UndoHistory(count)) = self.editors.panel
+            && let Some(&Panel::UndoHistory(count)) = self.editors.panel()
             && let Some(command) = self.planner.undo_count(count)
         {
             self.dispatch(command, None, cx);
@@ -99,7 +99,7 @@ impl Board {
                     )
                     .on_click(cx.listener(move |b, _, _, cx| {
                         if !b.busy() {
-                            b.editors.panel = Some(Panel::UndoHistory(i + 1));
+                            b.editors.replace(Panel::UndoHistory(i + 1));
                             cx.notify();
                         }
                     }))

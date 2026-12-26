@@ -230,7 +230,7 @@ fn closing_the_capture_window_leaves_the_board_alone() {
     h.keys(handle, "ctrl-w");
     assert_eq!(h.windows(), 1);
     h.board.read_with(&h.app, |b, cx| {
-        assert!(matches!(b.editors.panel, Some(Panel::Search(..))));
+        assert!(matches!(b.editors.panel(), Some(Panel::Search(..))));
         assert_eq!(b.capture.read(cx).value(), "Draft");
     });
 }
@@ -323,7 +323,7 @@ fn view_switcher_opens_capture_in_a_narrow_window() {
     cx.run_until_parked();
     assert_eq!(h.windows(), 2);
     h.board
-        .read_with(&h.app, |b, _| assert!(b.editors.panel.is_none()));
+        .read_with(&h.app, |b, _| assert!(b.editors.panel().is_none()));
 }
 
 #[cfg(windows_menu)]

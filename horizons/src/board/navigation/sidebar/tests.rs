@@ -236,7 +236,7 @@ fn view_switcher_keeps_every_link_a_tab_stop() {
     let closed = stops(cx);
     cx.update(|w, cx| {
         board.update(cx, |b, cx| {
-            b.editors.panel = Some(Panel::Pages);
+            b.editors.replace(Panel::Pages);
             b.focus.focus(w, cx);
             cx.notify();
         })

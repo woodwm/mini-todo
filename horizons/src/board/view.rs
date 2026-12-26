@@ -61,12 +61,8 @@ impl Board {
         }
         self.prepare_details(window, cx);
         self.focus_refused_date(window, cx);
-        if self.editors.inspector.is_some()
-            && !self
-                .editors
-                .panel
-                .as_ref()
-                .is_some_and(Panel::places_own_focus)
+        if self.editors.inspector().is_some()
+            && !self.editors.panel().is_some_and(Panel::places_own_focus)
             && !self.editors.focus.popover(cx).contains_focused(window, cx)
         {
             self.focus.focus(window, cx);
@@ -94,7 +90,7 @@ impl Board {
         self.sync_focus(window, cx);
         if self.editors.full.is_none()
             && self.editors.note_editor.is_none()
-            && self.editors.panel.is_none()
+            && self.editors.panel().is_none()
             // The shortcut recorder takes focus before it is first drawn.
             && self.tools.recorder.is_none()
         {
@@ -325,7 +321,7 @@ impl Board {
     pub(super) fn holds_presses(&self, cx: &Context<Self>) -> bool {
         self.details_changed(cx)
             || (self.editors.full.is_none() && self.has_deadline_draft(cx))
-            || (self.editors.full.is_some() && self.editors.panel.is_some())
+            || (self.editors.full.is_some() && self.editors.panel().is_some())
     }
 
     // Everything drawn over the page, lowest first.
@@ -339,7 +335,7 @@ impl Board {
     ) -> Div {
         workspace
             .when(
-                self.editors.panel.is_none() && self.editors.full.is_none() && !self.busy(),
+                self.editors.panel().is_none() && self.editors.full.is_none() && !self.busy(),
                 |s| {
                     s.when_some(self.move_notice.as_ref(), |s, (id, _)| {
                         s.child(self.moved_notice(*id, day, p, cx))
@@ -355,11 +351,11 @@ impl Board {
             .when(self.holds_presses(cx), |s| {
                 s.child(div().absolute().inset_0().occlude())
             })
-            .when_some(self.editors.inspector.as_ref(), |s, inspector| {
+            .when_some(self.editors.inspector(), |s, inspector| {
                 s.child(self.popover(inspector, p, window, cx))
                     .child(deferred(div().absolute().inset_0().occlude()).with_priority(2))
             })
-            .when_some(self.editors.panel.as_ref(), |s, panel| {
+            .when_some(self.editors.panel(), |s, panel| {
                 if panel.renders_at_control() || self.detail_picker(window).is_some() {
                     // These menus render at their controls.
                     s
@@ -523,11 +519,11 @@ impl Board {
             .flex()
             .flex_col()
             .when(
-                !self.selection.ids.is_empty() && self.editors.panel.is_none(),
+                !self.selection.ids.is_empty() && self.editors.panel().is_none(),
                 |s| s.child(self.batch_bar(p, cx)),
             )
             .when(
-                self.guide && self.editors.panel.is_none() && !self.busy(),
+                self.guide && self.editors.panel().is_none() && !self.busy(),
                 |s| s.child(self.start_guide(p, cx)),
             )
             .child(self.main_area(sidebar_visible, width, p, window, cx))

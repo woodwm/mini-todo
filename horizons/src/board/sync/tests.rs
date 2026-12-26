@@ -199,7 +199,7 @@ fn an_open_editor_is_left_alone_until_it_closes() {
         a.sync(app);
         assert_eq!(a.titles(app), ["Shared"]);
         assert!(a.status(app).contains("until you finish editing"));
-        a.update(app, |board, _, _| assert!(board.editors.panel.is_some()));
+        a.update(app, |board, _, _| assert!(board.editors.panel().is_some()));
     }
     // An edit made meanwhile counts as well.
     a.update(app, |board, _, _| {

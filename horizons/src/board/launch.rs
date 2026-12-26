@@ -274,7 +274,7 @@ mod tests {
                 .update(&mut app, |board, _, _| {
                     assert!(board.page == expected);
                     assert_eq!(
-                        matches!(board.editors.panel, Some(Panel::Search(None, _))),
+                        matches!(board.editors.panel(), Some(Panel::Search(None, _))),
                         review
                     );
                 })

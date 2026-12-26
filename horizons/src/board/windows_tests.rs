@@ -90,12 +90,22 @@ fn title_menu_at_minimum_size_keeps_focus_and_dispatches_commands() {
     cx.update(|_, cx| assert_eq!(board.read(cx).capture.read(cx).value(), "x"));
     cx.simulate_keystrokes("alt-f enter");
     draw(cx);
-    cx.update(|_, cx| assert!(matches!(board.read(cx).editors.panel, Some(Panel::Task(_)))));
+    cx.update(|_, cx| {
+        assert!(matches!(
+            board.read(cx).editors.panel(),
+            Some(Panel::Task(_))
+        ))
+    });
     open_menu(cx, "windows-edit");
     assert!(cx.debug_bounds("windows-popup").is_some());
     cx.simulate_keystrokes("escape");
     draw(cx);
-    cx.update(|_, cx| assert!(matches!(board.read(cx).editors.panel, Some(Panel::Task(_)))));
+    cx.update(|_, cx| {
+        assert!(matches!(
+            board.read(cx).editors.panel(),
+            Some(Panel::Task(_))
+        ))
+    });
 }
 
 #[core::prelude::v1::test]
@@ -123,11 +133,11 @@ fn title_click_dismisses_and_releasing_outside_cancels_a_command() {
     let away = point(px(800.), px(310.));
     cx.simulate_mouse_down(task, MouseButton::Left, Modifiers::default());
     draw(cx);
-    cx.update(|_, cx| assert!(board.read(cx).editors.panel.is_none()));
+    cx.update(|_, cx| assert!(board.read(cx).editors.panel().is_none()));
     cx.simulate_mouse_move(away, MouseButton::Left, Modifiers::default());
     cx.simulate_mouse_up(away, MouseButton::Left, Modifiers::default());
     draw(cx);
-    cx.update(|_, cx| assert!(board.read(cx).editors.panel.is_none()));
+    cx.update(|_, cx| assert!(board.read(cx).editors.panel().is_none()));
     assert!(cx.debug_bounds("windows-popup").is_some());
     let free = free_space(cx);
     cx.simulate_click(free, Modifiers::default());

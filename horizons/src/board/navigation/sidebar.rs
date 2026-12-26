@@ -201,7 +201,8 @@ impl Board {
             "down" => true,
             _ => return,
         };
-        if held.shift || held.alt || held.control || held.platform || self.editors.panel.is_some() {
+        if held.shift || held.alt || held.control || held.platform || self.editors.panel().is_some()
+        {
             return;
         }
         let Some(focused) = self.sidebar_nav.focused_item(w) else {

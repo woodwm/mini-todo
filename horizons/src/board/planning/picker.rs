@@ -13,7 +13,7 @@ impl Board {
         self.editors.picker = None;
         self.error = None;
         let outside = self.when_row_outside(w);
-        match &mut self.editors.panel {
+        match self.editors.panel() {
             Some(Panel::DatePicker | Panel::GoToDate) => return self.go_to_date(date, w, cx),
             Some(Panel::BatchSchedule) => self.batch(
                 |i| Some(i.move_to(Placement::new(Horizon::Today, date))),
@@ -21,10 +21,13 @@ impl Board {
             ),
             Some(Panel::Browse(lane)) => {
                 self.periods[*lane as usize] = date;
-                self.editors.panel = None;
+                self.editors.close_panel();
                 self.focus.focus(w, cx);
             }
-            Some(Panel::When(_, plan) | Panel::Task(TaskEditor { plan, .. })) => {
+            Some(Panel::When(..) | Panel::Task(_)) => {
+                let Some(plan) = self.editors.plan_mut() else {
+                    return;
+                };
                 let typing = plan.date.focus_handle(cx).is_focused(w);
                 if plan.picking_end && plan.lane == Horizon::Today {
                     // Unreadable text leaves the last chosen day as the start.
@@ -72,11 +75,11 @@ impl Board {
         let today = today_date();
         let month = self.editors.picker.or(selected).unwrap_or(today);
         let navigating = matches!(
-            self.editors.panel,
+            self.editors.panel(),
             Some(Panel::DatePicker | Panel::GoToDate)
         );
-        let browsing = matches!(self.editors.panel, Some(Panel::Browse(_)));
-        let lane = match &self.editors.panel {
+        let browsing = matches!(self.editors.panel(), Some(Panel::Browse(_)));
+        let lane = match self.editors.panel() {
             Some(Panel::DatePicker) => self.page.calendar_scale(),
             Some(Panel::Browse(lane)) => *lane,
             // A task with no date still gets the Day calendar.
@@ -86,7 +89,7 @@ impl Board {
             },
             _ => Horizon::Today,
         };
-        let range = match &self.editors.panel {
+        let range = match self.editors.panel() {
             Some(Panel::When(_, plan) | Panel::Task(TaskEditor { plan, .. }))
                 if plan.lane == Horizon::Today =>
             {
@@ -104,7 +107,7 @@ impl Board {
         // Scheduling has the calendar and a typed date. Elsewhere "Today" navigates.
         let scheduling = self.editors.panel_kind() == Some(PanelKind::DateForm);
         // In the schedule forms the arrows are in the Tab order of `schedule_keys`.
-        let arrows = match &self.editors.panel {
+        let arrows = match self.editors.panel() {
             Some(Panel::When(_, plan) | Panel::Task(TaskEditor { plan, .. })) => {
                 Some(plan.arrows.clone())
             }

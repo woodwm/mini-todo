@@ -123,7 +123,7 @@ fn compact_shortcuts_scroll_without_changing_periods() {
                 "{button}"
             );
             assert_eq!(b.periods, periods);
-            assert!(b.editors.panel.is_none() && b.page == Page::Horizons);
+            assert!(b.editors.panel().is_none() && b.page == Page::Horizons);
         });
     }
 }

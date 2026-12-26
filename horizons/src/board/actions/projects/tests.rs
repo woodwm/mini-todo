@@ -220,10 +220,8 @@ mod drawn {
         cx.simulate_click(plan, Modifiers::default());
         resize(cx, 1180.);
         board.update(cx, |b, cx| {
-            assert!(
-                matches!(b.editors.inspector.as_ref().or(b.editors.panel.as_ref()),
-                    Some(Panel::Inspect(id, _)) if *id == before[1])
-            );
+            assert!(matches!(b.editors.inspector().or(b.editors.panel()),
+                    Some(Panel::Inspect(id, _)) if *id == before[1]));
             b.editors = Default::default();
             cx.notify();
         });

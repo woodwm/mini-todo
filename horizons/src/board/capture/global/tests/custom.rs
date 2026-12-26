@@ -71,7 +71,7 @@ impl Harness {
 
     fn panel_open(&self) -> bool {
         self.board
-            .read_with(&self.app, |b, _| b.editors.panel.is_some())
+            .read_with(&self.app, |b, _| b.editors.panel().is_some())
     }
 
     /// Presses the global shortcut, and reports whether Quick Capture opened.

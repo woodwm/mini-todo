@@ -50,7 +50,7 @@ impl Board {
     }
 
     fn search_keys(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(Panel::Search(child, query)) = &self.editors.panel else {
+        let Some(Panel::Search(child, query)) = self.editors.panel() else {
             return;
         };
         let key = event.keystroke.key.as_str();
@@ -432,7 +432,7 @@ mod dialog_keyboard {
         draw(cx);
         let query = cx.update(|w, cx| {
             let b = board.read(cx);
-            let Some(Panel::Search(_, query)) = &b.editors.panel else {
+            let Some(Panel::Search(_, query)) = b.editors.panel() else {
                 panic!()
             };
             assert!(query.focus_handle(cx).is_focused(w));
@@ -452,7 +452,7 @@ mod dialog_keyboard {
         press(cx, "enter");
         cx.update(|w, cx| {
             board.update(cx, |b, cx| {
-                assert!(matches!(b.editors.panel,Some(Panel::Inspect(id,_)) if id==result));
+                assert!(matches!(b.editors.panel(),Some(Panel::Inspect(id,_)) if *id==result));
                 b.search(Some(child), point(px(60.), px(90.)), w, cx);
             })
         });
@@ -460,7 +460,7 @@ mod dialog_keyboard {
         press(cx, "enter");
         cx.update(|_, cx| {
             let b = board.read(cx);
-            assert!(matches!(b.editors.panel, Some(Panel::Search(Some(_), _))));
+            assert!(matches!(b.editors.panel(), Some(Panel::Search(Some(_), _))));
             assert!(b.item(child).parent.is_none());
         });
         press(cx, "down");
@@ -522,7 +522,7 @@ mod dialog_keyboard {
             cx.update(|_, cx| {
                 // Still searching, with the control run once: a second run would
                 // have turned the filter off again.
-                let Some(Panel::Search(_, query)) = &board.read(cx).editors.panel else {
+                let Some(Panel::Search(_, query)) = board.read(cx).editors.panel() else {
                     panic!("Enter on {control} opened a result");
                 };
                 assert_eq!(query.read(cx).value().as_ref(), value);
@@ -583,7 +583,7 @@ mod dialog_keyboard {
             press(cx, cancel);
             cx.update(|w, cx| {
                 let b = board.read(cx);
-                assert!(b.editors.panel.is_none());
+                assert!(b.editors.panel().is_none());
                 assert!(b.capture.focus_handle(cx).is_focused(w));
             });
             assert!(db.load().unwrap().iter().any(|item| item.id == id));

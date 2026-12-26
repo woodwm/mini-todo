@@ -414,7 +414,7 @@ impl Board {
         .detach();
     }
     pub(super) fn inspect_event(&mut self, id: String, cx: &mut Context<Self>) {
-        if self.editors.panel.is_none()
+        if self.editors.panel().is_none()
             && self.editors.full.is_none()
             && self
                 .external
@@ -868,7 +868,7 @@ impl Board {
                 )
             });
         let mut controls = div()
-            .when(self.editors.panel.is_some(), |s| {
+            .when(self.editors.panel().is_some(), |s| {
                 s.capture_any_mouse_down(|_, _, cx| cx.stop_propagation())
             })
             .flex()

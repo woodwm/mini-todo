@@ -288,7 +288,7 @@ fn time_lists_preserve_duration_and_end_at_midnight() {
             w,
             cx,
         );
-        let Some(Panel::Task(t)) = &b.editors.panel else {
+        let Some(Panel::Task(t)) = b.editors.panel() else {
             panic!()
         };
         t.title.update(cx, |f, cx| f.set_value("Late task", w, cx));

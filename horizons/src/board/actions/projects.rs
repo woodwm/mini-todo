@@ -210,7 +210,7 @@ impl Board {
                         .on_click(cx.listener(move |this, _, w, cx| {
                             if let Some(task) = task {
                                 if this.item(task).project == Some(id) {
-                                    this.editors.panel = None;
+                                    this.editors.close_panel();
                                     cx.notify()
                                 } else {
                                     this.write(Change::Assign(task, Some((id, None))), cx)
@@ -219,7 +219,7 @@ impl Board {
                                 if this.busy() {
                                     return;
                                 }
-                                this.editors.panel = None;
+                                this.editors.close_panel();
                                 this.page = Page::Project(id);
                                 this.focus.focus(w, cx);
                                 cx.notify()

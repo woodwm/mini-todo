@@ -194,7 +194,7 @@ fn clear_date_is_a_draft_until_applied() {
                 w,
                 cx,
             );
-            let Some(Panel::Task(task)) = &b.editors.panel else {
+            let Some(Panel::Task(task)) = b.editors.panel() else {
                 panic!()
             };
             task.title
@@ -235,7 +235,7 @@ fn clear_date_is_a_draft_until_applied() {
     // The row is typable from the start, and erasing the text leaves no date.
     let lane = |cx: &mut VisualTestContext| {
         cx.update(|_, cx| {
-            let Some(Panel::When(_, plan)) = &board.read(cx).editors.panel else {
+            let Some(Panel::When(_, plan)) = board.read(cx).editors.panel() else {
                 panic!()
             };
             plan.lane
@@ -281,7 +281,7 @@ fn typed_date_and_calendar_replace_each_other() {
     };
     let planned = |cx: &mut VisualTestContext| {
         cx.update(|_, cx| {
-            let Some(Panel::Task(task)) = &board.read(cx).editors.panel else {
+            let Some(Panel::Task(task)) = board.read(cx).editors.panel() else {
                 panic!()
             };
             (task.plan.day(cx), task.plan.date.read(cx).value())
@@ -298,7 +298,7 @@ fn typed_date_and_calendar_replace_each_other() {
                 w,
                 cx,
             );
-            let Some(Panel::Task(task)) = &b.editors.panel else {
+            let Some(Panel::Task(task)) = b.editors.panel() else {
                 panic!()
             };
             task.title
@@ -328,19 +328,19 @@ fn typed_date_and_calendar_replace_each_other() {
 
     // The field closed with the calendar, so it must hand the keyboard back.
     cx.update(|w, cx| {
-        let Some(Panel::Task(task)) = &board.read(cx).editors.panel else {
+        let Some(Panel::Task(task)) = board.read(cx).editors.panel() else {
             panic!()
         };
         assert!(!task.plan.date.focus_handle(cx).is_focused(w));
     });
     cx.simulate_keystrokes("escape");
     draw(cx);
-    cx.update(|_, cx| assert!(board.read(cx).editors.panel.is_none()));
+    cx.update(|_, cx| assert!(board.read(cx).editors.panel().is_none()));
     cx.update(|w, cx| {
         board.update(cx, |b, cx| {
             let at = Some(point(px(20.), px(40.)));
             b.open_task(None, Placement::new(Horizon::Today, today), None, at, w, cx);
-            let Some(Panel::Task(task)) = &b.editors.panel else {
+            let Some(Panel::Task(task)) = b.editors.panel() else {
                 panic!()
             };
             task.title

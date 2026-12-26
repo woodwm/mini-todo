@@ -12,7 +12,7 @@ impl Board {
         if self.busy() || mods.platform || mods.control || mods.alt {
             return;
         }
-        if let Some(Panel::Field(Field::Deadline(_), field)) = &self.editors.panel {
+        if let Some(Panel::Field(Field::Deadline(_), field)) = self.editors.panel() {
             let scope = field.focus_handle(cx);
             match e.keystroke.key.as_str() {
                 "tab" if mods.shift => {
@@ -46,13 +46,15 @@ impl Board {
             return;
         }
         let outside = self.when_row_outside(w);
-        let choose = matches!(&self.editors.panel,
+        let choose = matches!(self.editors.panel(),
             Some(Panel::Task(task)) if self.choose_instead(task, cx).is_some());
         let browsed = self.editors.picker;
-        let (plan, title) = match &mut self.editors.panel {
-            Some(Panel::Task(task)) => (&mut task.plan, Some(task.title.focus_handle(cx))),
-            Some(Panel::When(_, plan)) => (plan, None),
-            _ => return,
+        let title = match self.editors.panel() {
+            Some(Panel::Task(task)) => Some(task.title.focus_handle(cx)),
+            _ => None,
+        };
+        let Some(plan) = self.editors.plan_mut() else {
+            return;
         };
         let row = [Section::Date, Section::Time, Section::Repeat]
             .into_iter()
@@ -240,7 +242,7 @@ fn new_task_keyboard_skips_hidden_schedule_controls() {
     assert!(cx.debug_bounds("schedule-calendar").is_some());
     let planned = |cx: &mut VisualTestContext| {
         cx.update(|w, cx| {
-            let Some(Panel::Task(task)) = &board.read(cx).editors.panel else {
+            let Some(Panel::Task(task)) = board.read(cx).editors.panel() else {
                 panic!()
             };
             (task.plan.lane, task.plan.submit.is_focused(w))
@@ -260,7 +262,7 @@ fn new_task_keyboard_skips_hidden_schedule_controls() {
     // With no date, the first Down chooses today and the next moves a day on.
     keys(cx, "shift-tab shift-tab enter down down tab");
     cx.update(|w, cx| {
-        let Some(Panel::Task(task)) = &board.read(cx).editors.panel else {
+        let Some(Panel::Task(task)) = board.read(cx).editors.panel() else {
             panic!()
         };
         assert!(task.plan.date.focus_handle(cx).is_focused(w));
@@ -328,7 +330,7 @@ fn schedule_buttons_are_tab_stops_that_work_from_the_keyboard() {
     };
     let focused = |cx: &mut VisualTestContext| {
         cx.update(|w, cx| {
-            let Some(Panel::Task(task)) = &board.read(cx).editors.panel else {
+            let Some(Panel::Task(task)) = board.read(cx).editors.panel() else {
                 panic!()
             };
             let plan = &task.plan;
@@ -377,7 +379,7 @@ fn schedule_buttons_are_tab_stops_that_work_from_the_keyboard() {
     let plan = |cx: &mut VisualTestContext| {
         cx.update(|_, cx| {
             let b = board.read(cx);
-            let Some(Panel::Task(task)) = &b.editors.panel else {
+            let Some(Panel::Task(task)) = b.editors.panel() else {
                 panic!()
             };
             let end = task.plan.end.read(cx).value().to_string();
@@ -463,14 +465,14 @@ fn schedule_buttons_are_tab_stops_that_work_from_the_keyboard() {
 
     tab_to(cx, "cancel");
     press(cx, "enter");
-    cx.update(|_, cx| assert!(board.read(cx).editors.panel.is_none()));
+    cx.update(|_, cx| assert!(board.read(cx).editors.panel().is_none()));
 
     add(cx);
     tab_to(cx, "choose");
     press(cx, "enter");
     cx.update(|_, cx| {
         assert!(matches!(
-            board.read(cx).editors.panel,
+            board.read(cx).editors.panel(),
             Some(Panel::Choose(_))
         ));
     });

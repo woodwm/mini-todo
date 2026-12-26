@@ -88,7 +88,7 @@ impl Board {
             // Keep the task visible beside the panel.
             let docked = self
                 .editors
-                .inspector
+                .inspector()
                 .is_some()
                 .then(|| right - px(self.details_width.min(max_width) + width + 20.));
             let anchors = self.editors.anchors.clone();
@@ -146,7 +146,7 @@ impl Board {
     ) -> Stateful<Div> {
         let anchoring = panel.anchoring();
         let details = anchoring == Anchoring::Details;
-        let underneath = details && self.editors.inspector.is_some();
+        let underneath = details && self.editors.inspector().is_some();
         let height = workspace_size(window).height;
         let reserve = if anchoring == Anchoring::LaneHeader {
             // Allow for the board banner or lane tabs, and the lane header.
@@ -213,11 +213,11 @@ impl Board {
                 if !underneath
                     && !this.busy()
                     && this.flush_before(cx, |b, _, cx| {
-                        b.editors.panel = None;
+                        b.editors.close_panel();
                         cx.notify()
                     })
                 {
-                    this.editors.panel = None;
+                    this.editors.close_panel();
                     cx.notify()
                 }
             }))
@@ -242,7 +242,7 @@ impl Board {
         } else {
             self.position
         };
-        if self.editors.inspector.is_some() {
+        if self.editors.inspector().is_some() {
             // Keep the task visible beside the picker. On compact windows
             // the anchored element clamps to the available viewport.
             at.x = right - px(self.details_width.min(max_width) + width + 20.);

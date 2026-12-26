@@ -194,7 +194,7 @@ impl Board {
                 s.child(
                     self.action("Clear deadline", p, cx, |b, w, cx| {
                         if !b.busy()
-                            && let Some(Panel::Field(Field::Deadline(_), field)) = &b.editors.panel
+                            && let Some(Panel::Field(Field::Deadline(_), field)) = b.editors.panel()
                         {
                             field.update(cx, |f, cx| f.set_value("", w, cx));
                             b.editors.picker = None;
@@ -266,7 +266,7 @@ impl Board {
                                 if this.item(item).column != Some(id) {
                                     this.write(Change::Assign(item, Some((board, Some(id)))), cx)
                                 } else {
-                                    this.editors.panel = None;
+                                    this.editors.close_panel();
                                     cx.notify()
                                 }
                             }))

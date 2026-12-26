@@ -2,7 +2,7 @@ use super::*;
 
 impl Board {
     fn apply_plan(&mut self, cx: &mut Context<Self>) {
-        let Some(Panel::When(id, plan)) = &self.editors.panel else {
+        let Some(Panel::When(id, plan)) = self.editors.panel() else {
             return;
         };
         let (place, schedule) = match plan.read(cx) {
@@ -15,7 +15,7 @@ impl Board {
             && item.schedule.block == schedule.block
             && item.schedule.repeat == schedule.repeat
         {
-            self.editors.panel = None;
+            self.editors.close_panel();
             self.error = None;
             cx.notify();
         } else {
@@ -44,7 +44,7 @@ impl Board {
         if self.busy() {
             return;
         }
-        let value = match &self.editors.panel {
+        let value = match self.editors.panel() {
             Some(Panel::Field(_, field) | Panel::NewBoard(field, _)) => field,
             Some(Panel::When(..)) => return self.apply_plan(cx),
             Some(Panel::Task(task)) => &task.title,
@@ -54,7 +54,7 @@ impl Board {
         .value()
         .trim()
         .to_owned();
-        if let Some(Panel::Field(Field::Deadline(id), _)) = self.editors.panel {
+        if let Some(&Panel::Field(Field::Deadline(id), _)) = self.editors.panel() {
             match deadline_date(&value) {
                 Ok(date) => self.write(Change::Deadline(id, date), cx),
                 Err(message) => {
@@ -64,7 +64,7 @@ impl Board {
             }
             return;
         }
-        if matches!(self.editors.panel, Some(Panel::Task(_))) {
+        if matches!(self.editors.panel(), Some(Panel::Task(_))) {
             match crate::application::document::task_title(&value) {
                 Ok(title) => self.save_task(title.to_owned(), cx),
                 Err(message) => {
@@ -79,7 +79,7 @@ impl Board {
             cx.notify();
             return;
         }
-        match &self.editors.panel {
+        match self.editors.panel() {
             Some(Panel::Field(Field::ColumnName(board, col), _)) => {
                 self.save_column(*board, *col, value, cx)
             }
@@ -108,7 +108,7 @@ impl Board {
     }
 
     fn save_task(&mut self, title: String, cx: &mut Context<Self>) {
-        let Some(Panel::Task(task)) = &mut self.editors.panel else {
+        let Some(Panel::Task(task)) = self.editors.panel() else {
             return;
         };
         let (place, schedule) = match task.plan.read(cx) {

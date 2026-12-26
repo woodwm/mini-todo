@@ -107,7 +107,7 @@ fn capture_preserves_drafts_and_can_be_undone() {
     .unwrap();
     app.run_until_parked();
     win.update(&mut app, |b, _, cx| {
-        assert!(matches!(b.editors.panel, Some(Panel::Search(..))));
+        assert!(matches!(b.editors.panel(), Some(Panel::Search(..))));
         assert_eq!(b.capture.read(cx).value().as_ref(), "Draft");
         assert_eq!(b.planner.items().len(), 1);
         assert_eq!(b.planner.items()[0].title, "Report 日本語");
@@ -118,7 +118,7 @@ fn capture_preserves_drafts_and_can_be_undone() {
         );
         assert_eq!(b.planner.items()[0].lane, Horizon::Inbox);
         assert_eq!(b.planner.items()[0].period, None);
-        b.editors.panel = None;
+        b.editors.close_panel();
         b.undo_last(cx);
     })
     .unwrap();

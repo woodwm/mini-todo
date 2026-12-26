@@ -7,7 +7,7 @@ impl Board {
 
     pub(super) fn request_restore(&mut self, path: PathBuf, cx: &mut Context<Self>) {
         if self.draft_count(cx) > 0 {
-            self.editors.panel = None;
+            self.editors.close_panel();
             self.review_drafts(drafts::Review::Restore(path), cx);
         } else {
             self.run_job(Job::Restore(path), cx);

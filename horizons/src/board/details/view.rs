@@ -220,7 +220,7 @@ impl Board {
         &self,
         window: &Window,
     ) -> Option<(&Panel, &'static str)> {
-        let panel = self.editors.panel.as_ref()?;
+        let panel = self.editors.panel()?;
         let (task, row) = match *panel {
             Panel::InspectMenu(id, _) => (id, "detail-actions"),
             Panel::When(id, _) => (id, "detail-when"),
@@ -233,7 +233,7 @@ impl Board {
             }
             _ => return None,
         };
-        if let Some(Panel::Inspect(id, _)) = &self.editors.inspector {
+        if let Some(Panel::Inspect(id, _)) = self.editors.inspector() {
             return (*id == task && row != "document-column").then_some((panel, row));
         }
         let (id, editor) = self.editors.full.as_ref()?;
@@ -245,7 +245,7 @@ impl Board {
         if let Some((task, editor)) = &self.editors.full {
             return *task == id && show_document_inspector(editor, window);
         }
-        [&self.editors.panel, &self.editors.inspector]
+        [self.editors.panel(), self.editors.inspector()]
             .into_iter()
             .any(|panel| matches!(panel, Some(Panel::Inspect(task, _)) if *task == id))
     }
@@ -261,7 +261,7 @@ impl Board {
     ) -> Div {
         let panel = self
             .detail_picker(window)
-            .filter(|(_, active)| *active == key && compact == self.editors.inspector.is_some());
+            .filter(|(_, active)| *active == key && compact == self.editors.inspector().is_some());
         let row = row
             .debug_selector(move || key.into())
             .aria_expanded(panel.is_some());
@@ -321,7 +321,7 @@ impl Board {
                             .role(Role::Button)
                             .map(|s| ui::keyboard_control(s, p))
                             .aria_label("Choose deadline from calendar")
-                            .aria_expanded(matches!(self.editors.panel, Some(Panel::Field(Field::Deadline(task), _)) if task == id))
+                            .aria_expanded(matches!(self.editors.panel(), Some(Panel::Field(Field::Deadline(task), _)) if *task == id))
                             .tooltip(planning::hint("Choose deadline from calendar"))
                             .size(px(28.))
                             .flex()
@@ -359,7 +359,7 @@ impl Board {
     ) -> Stateful<Div> {
         let id = item.id;
         let open = self.detail_picker(window).filter(|(_, row)| {
-            *row == "detail-when" && compact == self.editors.inspector.is_some()
+            *row == "detail-when" && compact == self.editors.inspector().is_some()
         });
         let Some((Panel::When(_, plan), _)) = open else {
             let when = planning::item_when(item, today_date());
@@ -862,7 +862,7 @@ impl Board {
             .capture_key_down(cx.listener(Self::document_keys))
             // Escape in an open picker's field closes the picker, not the document.
             .capture_action(cx.listener(|b, _: &gpui_kit::base::input::Escape, w, cx| {
-                if b.editors.panel.is_none() {
+                if b.editors.panel().is_none() {
                     b.finish_edit(w, cx)
                 }
             }))

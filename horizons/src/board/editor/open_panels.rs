@@ -168,7 +168,7 @@ impl Board {
 
     /// Whether the open When picker hangs from the row in task details.
     pub(in crate::board) fn when_row_outside(&self, w: &Window) -> bool {
-        matches!(self.editors.panel, Some(Panel::When(..))) && self.detail_picker(w).is_some()
+        matches!(self.editors.panel(), Some(Panel::When(..))) && self.detail_picker(w).is_some()
     }
 
     /// A press on that row, or Return, brings the calendar back and keeps the draft.
@@ -192,7 +192,7 @@ impl Board {
         if self.busy() {
             return;
         }
-        self.editors.panel = None;
+        self.editors.close_panel();
         self.error = None;
         self.editors.picker = None;
         self.focus.focus(w, cx);
@@ -217,15 +217,15 @@ fn switching_panels_drops_unsaved_fields() {
             let at = point(px(10.), px(20.));
             let place = Placement::new(Horizon::Today, day);
             board.open_task(None, place, Some((540, 600)), Some(at), w, cx);
-            let Some(Panel::Task(task)) = &mut board.editors.panel else {
+            let Some(Panel::Task(task)) = board.editors.panel() else {
                 panic!()
             };
             assert_eq!(task.plan.read(cx).unwrap().1.block, Some((540, 600)));
             task.title
                 .update(cx, |field, cx| field.set_value("draft", w, cx));
-            task.plan.repeat = Repeat::Weekly;
+            board.editors.plan_mut().unwrap().repeat = Repeat::Weekly;
             board.open_when(id, at, w, cx);
-            let Some(Panel::When(_, plan)) = &board.editors.panel else {
+            let Some(Panel::When(_, plan)) = board.editors.panel() else {
                 panic!()
             };
             assert_eq!(
@@ -233,12 +233,12 @@ fn switching_panels_drops_unsaved_fields() {
                 board.item(id).schedule.block
             );
             board.edit_field(Field::Deadline(id), at, w, cx);
-            let Some(Panel::Field(_, field)) = &board.editors.panel else {
+            let Some(Panel::Field(_, field)) = board.editors.panel() else {
                 panic!()
             };
             assert!(field.read(cx).value().is_empty());
             board.add_at(place, at, w, cx);
-            let Some(Panel::Task(task)) = &board.editors.panel else {
+            let Some(Panel::Task(task)) = board.editors.panel() else {
                 panic!()
             };
             assert!(task.title.read(cx).value().is_empty());
@@ -252,7 +252,7 @@ fn switching_panels_drops_unsaved_fields() {
                 .date
                 .update(cx, |field, cx| field.set_value("invalid", w, cx));
             board.save(cx);
-            let Some(Panel::Task(task)) = &board.editors.panel else {
+            let Some(Panel::Task(task)) = board.editors.panel() else {
                 panic!()
             };
             assert_eq!(task.plan.section, Some(Section::Date));
@@ -263,7 +263,7 @@ fn switching_panels_drops_unsaved_fields() {
                 .start
                 .update(cx, |field, cx| field.set_value("invalid", w, cx));
             board.save(cx);
-            let Some(Panel::Task(task)) = &board.editors.panel else {
+            let Some(Panel::Task(task)) = board.editors.panel() else {
                 panic!()
             };
             assert_eq!(task.plan.section, Some(Section::Time));
