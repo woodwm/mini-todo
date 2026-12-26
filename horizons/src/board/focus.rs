@@ -88,21 +88,7 @@ impl Board {
         let Some(panel) = &self.editors.panel else {
             return self.selection.help.then_some(Key::Help);
         };
-        let id = match *panel {
-            Panel::When(id, _)
-            | Panel::Menu(id)
-            | Panel::BoardMenu(id)
-            | Panel::ConfirmDelete(id)
-            | Panel::ConfirmBoard(id)
-            | Panel::ConfirmMove(id, _)
-            | Panel::MoveCard(_, id)
-            | Panel::ColumnMenu(_, id)
-            | Panel::RemoveColumn(_, id)
-            | Panel::Inspect(id, _)
-            | Panel::InspectMenu(id, _) => id,
-            _ => 0,
-        };
-        Some(Key::Panel(discriminant(panel), id))
+        Some(Key::Panel(discriminant(panel), panel.focus_id()))
     }
 
     /// The focus handle around the open panel or shortcut help.

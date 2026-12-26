@@ -62,16 +62,11 @@ impl Board {
         self.prepare_details(window, cx);
         self.focus_refused_date(window, cx);
         if self.editors.inspector.is_some()
-            && !matches!(
-                self.editors.panel,
-                Some(
-                    Panel::Field(..)
-                        | Panel::When(..)
-                        | Panel::InspectMenu(..)
-                        | Panel::ConfirmDelete(_)
-                        | Panel::Task(_)
-                )
-            )
+            && !self
+                .editors
+                .panel
+                .as_ref()
+                .is_some_and(Panel::places_own_focus)
             && !self.editors.focus.popover(cx).contains_focused(window, cx)
         {
             self.focus.focus(window, cx);
@@ -506,10 +501,7 @@ impl Board {
                 }))
             })
             .when(
-                matches!(
-                    self.editors.panel,
-                    Some(Panel::Task(_) | Panel::When(..) | Panel::Field(Field::Deadline(_), _))
-                ),
+                self.editors.panel_kind() == Some(PanelKind::DateForm),
                 |s| s.capture_key_down(cx.listener(Self::schedule_keys)),
             )
             .when(self.editors.confirmation.is_some(), |s| {

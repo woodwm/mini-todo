@@ -30,15 +30,7 @@ impl Editors {
             && !matches!(self.panel, None | Some(Panel::Inspect(..)));
         self.anchors.opened(follows);
         if let Some(Panel::Inspect(id, Some(_))) = &self.panel
-            && match &panel {
-                Panel::When(target, _)
-                | Panel::Boards(Some(target))
-                | Panel::Field(Field::Deadline(target), _)
-                | Panel::InspectMenu(target, _)
-                | Panel::ConfirmDelete(target) => target == id,
-                Panel::Task(task) => task.parent == Some(*id),
-                _ => false,
-            }
+            && panel.keeps_details_of() == Some(*id)
         {
             self.inspector = self.panel.take();
         }
@@ -48,6 +40,10 @@ impl Editors {
             self.search_scroll = ScrollHandle::new();
         }
         self.panel = Some(panel);
+    }
+
+    pub(super) fn panel_kind(&self) -> Option<PanelKind> {
+        self.panel.as_ref().map(Panel::kind)
     }
 
     pub(super) fn restore_inspector(&mut self) -> bool {
@@ -68,23 +64,10 @@ impl Editors {
     }
 
     pub(super) fn blocks_external_writes(&self) -> bool {
-        !matches!(
-            self.panel,
-            None | Some(
-                Panel::Pages
-                    | Panel::Earlier(_)
-                    | Panel::Choose(_)
-                    | Panel::List(_)
-                    | Panel::Browse(_)
-                    | Panel::DatePicker
-                    | Panel::GoToDate
-                    | Panel::Search(None, _)
-                    | Panel::Boards(None)
-                    | Panel::Menu(_)
-                    | Panel::BoardMenu(_)
-                    | Panel::ColumnMenu(..)
-            )
-        ) || self.inspector.is_some()
+        self.panel
+            .as_ref()
+            .is_some_and(Panel::blocks_external_writes)
+            || self.inspector.is_some()
             || self.full.is_some()
             || self.note_editor.is_some()
     }
@@ -97,17 +80,7 @@ pub(super) struct ConfirmationFocus {
 
 impl Board {
     pub(super) fn sync_confirmation_focus(&mut self, w: &mut Window, cx: &mut Context<Self>) {
-        if matches!(
-            self.editors.panel,
-            Some(
-                Panel::ConfirmMove(..)
-                    | Panel::ConfirmBoard(_)
-                    | Panel::ConfirmDelete(_)
-                    | Panel::RemoveColumn(..)
-                    | Panel::BatchDelete
-                    | Panel::RestoreBackup(_)
-            )
-        ) {
+        if self.editors.panel_kind() == Some(PanelKind::Confirmation) {
             let focus = self
                 .editors
                 .confirmation
